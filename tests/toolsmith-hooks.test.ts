@@ -1236,6 +1236,23 @@ describe("approve-guard: toolsmith CLI commit runs are human-only", () => {
     expectAllow(pre("plugins/toolsmith/scripts/toolsmith.mjs approve --help"));
   });
 
+  // The `revoke` verb is the symmetric inverse of `approve` and is just as
+  // state-mutating: it strips the tool's Bash(...) rule from settings.json,
+  // flips the registry entry to "retired", and removes the live file. Its
+  // commit run is therefore human-only, exactly as REVOKE_HELP claims.
+  it("CLI revoke commit run is denied", () => {
+    expectDeny(pre("node plugins/toolsmith/scripts/toolsmith.mjs revoke scripts/agent-tools/gh-x"), "human");
+    expectDeny(pre("toolsmith revoke scripts/agent-tools/gh-x"), "human");
+  });
+
+  it("revoke --dry-run is allowed (read-only preview)", () => {
+    expectAllow(pre("node plugins/toolsmith/scripts/toolsmith.mjs revoke scripts/agent-tools/gh-x --dry-run"));
+  });
+
+  it("revoke --help is allowed", () => {
+    expectAllow(pre("plugins/toolsmith/scripts/toolsmith.mjs revoke --help"));
+  });
+
   it("mentioning toolsmith.mjs as data is not an invocation", () => {
     expectAllow(pre("cat plugins/toolsmith/scripts/toolsmith.mjs"));
     expectAllow(pre("rg approve plugins/toolsmith/scripts/toolsmith.mjs"));

@@ -91,14 +91,15 @@ function main() {
   const command = input.tool_input?.command;
   if (typeof command !== 'string' || !command.trim()) return;
 
-  // Promotion guard: agents never run a committing promotion — there is no
-  // marker or escape. Two invocation shapes are guarded: the `toolsmith` CLI
-  // (`toolsmith.mjs`/`toolsmith`) running its `approve` verb without
-  // `--dry-run`, and the legacy `toolsmith-approve.mjs` script (retired from
+  // Promotion guard: agents never run a committing promotion or retirement —
+  // there is no marker or escape. Two invocation shapes are guarded: the
+  // `toolsmith` CLI (`toolsmith.mjs`/`toolsmith`) running its `approve` or
+  // `revoke` verb without `--dry-run` (both mutate settings.json and the live
+  // tool files), and the legacy `toolsmith-approve.mjs` script (retired from
   // this plugin, but older installs and muscle memory still produce the
   // command shape). Read-only forms — `--dry-run`, `--help`, and every other
   // CLI verb (verify/lint/list/analyze) — always pass since they write
-  // nothing; a commit run is denied with a steer telling the agent to hand
+  // nothing; a committing run is denied with a steer telling the agent to hand
   // the exact command to the human, who runs it in their own terminal. This
   // hook IS the agent-side boundary for promotion; the durable cryptographic
   // gate is the attest-it seal (#76, docs/toolsmith/attest-it-admission.md).
@@ -106,9 +107,9 @@ function main() {
   // (`cat`/`grep`/`rg ... toolsmith.mjs`) pass through untouched.
   if (invokesCommittingPromotion(command)) {
     deny(
-      'Promotion is a human act, run in the human\'s own terminal — never by an ' +
-        'agent. Preview with `--dry-run`, then print the exact promotion command ' +
-        'and ask the user to run it themselves. See `/toolsmith:approve`.',
+      'Promotion and retirement are human acts, run in the human\'s own terminal ' +
+        '— never by an agent. Preview with `--dry-run`, then print the exact ' +
+        'command and ask the user to run it themselves. See `/toolsmith:approve`.',
       isCursor,
     );
     return;
@@ -305,14 +306,15 @@ const WRAPPER_ARG_FLAGS = {
   time: new Set(['-o', '-f', '--output', '--format']),
 };
 // True only when some segment of the command actually *executes* a committing
-// promotion — either directly (the script path in executable position) or via
-// `node <path>` — never when a filename merely appears as a data argument
-// (`cat`, `grep`, `rg`, editors reading the file, etc.).
+// promotion or retirement — either directly (the script path in executable
+// position) or via `node <path>` — never when a filename merely appears as a
+// data argument (`cat`, `grep`, `rg`, editors reading the file, etc.).
 //
 // Two guarded shapes:
 //   - the `toolsmith` CLI (a path ending in `toolsmith.mjs`, or the bare
-//     `toolsmith` bin): committing iff its verb is `approve` AND the segment
-//     carries no `--dry-run`/`--help` — every other verb is read-only;
+//     `toolsmith` bin): committing iff its verb is `approve` or `revoke` AND
+//     the segment carries no `--dry-run`/`--help` — every other verb is
+//     read-only;
 //   - the legacy `toolsmith-approve.mjs` script: committing unless the
 //     segment carries `--dry-run`/`--verify`/`--help` (its old flag surface).
 function invokesCommittingPromotion(command) {
@@ -349,7 +351,7 @@ function invokesCommittingPromotion(command) {
         verb = tokens[i];
         break;
       }
-      if (verb === 'approve' && !/--dry-run\b|--help\b|(^|\s)-h(\s|$)/.test(segment)) return true;
+      if ((verb === 'approve' || verb === 'revoke') && !/--dry-run\b|--help\b|(^|\s)-h(\s|$)/.test(segment)) return true;
     }
   }
   return false;
