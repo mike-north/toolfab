@@ -25,7 +25,7 @@
  *   node scripts/build.mjs --out <path>    build a single bundle to <path>
  */
 import { build } from 'esbuild';
-import { chmodSync, readFileSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -50,6 +50,12 @@ const watchlistDefaults = readFileSync(
   'utf8',
 );
 JSON.parse(watchlistDefaults); // fail the build on malformed defaults, not at runtime
+
+// A distribution build owns the whole output directory: prepack must never
+// publish stale executables left by an earlier package identity or build.
+// Explicit --out builds own only their requested artifact, so freshness checks
+// and isolated callers cannot erase another build's distribution output.
+if (!singleOut) rmSync(join(pkgRoot, 'dist'), { recursive: true, force: true });
 
 const outfiles = singleOut
   ? [singleOut]
