@@ -26,7 +26,7 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: git diff --exit-code
-      # npm's native OIDC flow supplies provenance; publication never uses a stored credential.
+      # Native npm authenticates through OIDC; no stored publishing credential is used.
       - name: Plan only unpublished versions
         run: pnpm exec changeset publish-plan --output .tmp/publish-plan.json
       - name: Publish planned versions through native npm OIDC

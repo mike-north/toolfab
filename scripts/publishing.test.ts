@@ -39,7 +39,7 @@ await test('real Changesets publication planning excludes already-published vers
       assert.equal(result.status, 0, result.stdout + result.stderr);
       if (published) assert.match(result.stdout, /already published; nothing to do/);
     }
-    assert.equal(readFileSync(calls, 'utf8'), JSON.stringify(['publish', '--access', 'public', '--provenance', '--tag', 'latest']) + '\n');
+    assert.equal(readFileSync(calls, 'utf8'), JSON.stringify(['publish', '--access', 'public', '--tag', 'latest']) + '\n');
   });
 });
 

@@ -16,7 +16,7 @@ function pages(root: string, directory = root): Map<string, string> {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) for (const [name, contents] of pages(root, path)) result.set(name, contents);
-    else result.set(relative(root, path), readFileSync(path, 'utf8'));
+    else result.set(relative(root, path), readFileSync(path, 'utf8').replaceAll('\r\n', '\n').trimEnd() + '\n');
   }
   return result;
 }

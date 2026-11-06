@@ -55,3 +55,31 @@ await test('native publisher refuses local execution before reading a plan or st
   assert.match(result.stderr, /owner-dispatched main workflow/);
   assert.doesNotMatch(result.stderr, /ENOENT/);
 });
+
+await test('generated API pages use canonical LF text', () => {
+  for (const path of ['docs/api/index.md', 'docs/api/toolfab.md']) {
+    const contents = readFileSync(path, 'utf8');
+    assert.ok(!contents.includes('\r'), path);
+    assert.ok(contents.endsWith('\n') && !contents.endsWith('\n\n'), path);
+  }
+});
+
+await test('private-repository release documentation separates OIDC authentication from unsupported attestations', () => {
+  const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+  const readme = readFileSync('README.md', 'utf8');
+  assert.doesNotMatch(workflow, /supplies provenance|generates? (?:provenance|attestations)/i);
+  assert.doesNotMatch(readme, /OIDC and provenance/);
+  assert.match(readme, /https:\/\/docs\.npmjs\.com\/trusted-publishers\//);
+  assert.match(readme, /private.*repositor/i);
+});
+
+await test('the ecosystem map has a unique file-copy boundary independent of founding facts', () => {
+  const instructions = readFileSync('AGENTS.md', 'utf8');
+  const begin = '<!-- BEGIN ECOSYSTEM RESPONSIBILITIES -->\n';
+  const end = '<!-- END ECOSYSTEM RESPONSIBILITIES -->';
+  assert.equal(instructions.split(begin).length, 2);
+  assert.equal(instructions.split(end).length, 2);
+  const body = instructions.split(begin)[1]?.split(end)[0];
+  assert.ok(body?.startsWith('## Responsibilities across the ecosystem\n'));
+  assert.ok(instructions.indexOf(end) < instructions.indexOf('## Founding toolfab facts'));
+});

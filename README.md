@@ -50,7 +50,7 @@ reviewed API reports (`node scripts/check-api.ts --local` updates them).
 CI validates every pushed branch and PR. Publishing is a separate owner-dispatched
 `release.yml` workflow on main in the GitHub `npm` environment. It reruns validation,
 uses Changesets' registry-aware publication plan to skip already-published versions,
-and delegates only planned releases to native npm with OIDC and provenance.
+and delegates only planned releases to native npm with OIDC authentication.
 Merging this repository does not trigger publication. Changesets access and package
 publishConfig both intentionally use public access for the scoped CLI package.
 The owner must configure the environment's main restriction and approval, manually
@@ -59,3 +59,14 @@ bootstrap the first npm version if needed, and register the exact trusted publis
 No long-lived registry secret is used. OIDC publication remains unverified until an
 authorized main workflow succeeds. Local validation never plans live publication
 or runs the publisher, except offline tests with fake package-manager transports.
+
+This GitHub repository is private. npm trusted publishing authenticates through
+OIDC, while npm provenance generation is unsupported for private repositories,
+even when the npm package is public. This workflow requests no npm attestation.
+Trusted publishing requires npm >=11.5.1 and Node >=22.14.0; the workspace uses
+Node 24. See [npm trusted publishing documentation](https://docs.npmjs.com/trusted-publishers/).
+
+`version:packages` refreshes pnpm's lock metadata after Changesets rewrites exact
+workspace dependency ranges, before the final release gates. The lock-only refresh
+explicitly permits a lock update and does not execute package lifecycle scripts;
+the next CI install still uses the frozen lockfile.

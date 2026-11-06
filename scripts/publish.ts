@@ -25,7 +25,7 @@ try {
   if (releases.length > 1) throw new Error('Duplicate publication target');
   if (releases.length === 0) console.log('All package versions are already published; nothing to do');
   for (const release of releases) {
-    const result = spawnSync('npm', ['publish', '--access', 'public', '--provenance', '--tag', release.tag], { cwd: 'packages/toolfab', stdio: 'inherit' });
+    const result = spawnSync('npm', ['publish', '--access', 'public', '--tag', release.tag], { cwd: 'packages/toolfab', stdio: 'inherit' });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error('npm publication failed');
   }
