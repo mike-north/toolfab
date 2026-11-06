@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { stripVTControlCharacters } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { build } from 'esbuild';
@@ -92,8 +91,7 @@ await test('all boundary outcomes run in an actual shallow detached checkout whi
   const temporary = mkdtempSync(resolve('.tmp/boundary-checkout-'));
   const checkout = join(temporary, 'checkout');
   /** Run real tools in the isolated checkout; no fetch can supply an ancestor missing from depth one. */
-  // Require CI-style color even when the invoking agent sets NO_COLOR or Vitest's Codex auto-detection flag.
-  const run = (command: string, args: string[]) => spawnSync(command, args, {cwd: checkout, encoding: 'utf8', env: {...process.env, CI: 'true', FORCE_COLOR: '1', NO_COLOR: undefined, CODEX_THREAD_ID: undefined}});
+  const run = (command: string, args: string[]) => spawnSync(command, args, {cwd: checkout, encoding: 'utf8', env: {...process.env, CI: 'true'}});
   try {
     const clone = spawnSync('git', ['clone', '--depth=1', '--no-local', '--no-checkout', pathToFileURL(resolve('.')).href, checkout], {encoding: 'utf8'});
     assert.equal(clone.status, 0, clone.stdout + clone.stderr);
@@ -113,11 +111,19 @@ await test('all boundary outcomes run in an actual shallow detached checkout whi
       assert.match(result.stdout, /Release gate passed/);
       context.diagnostic(result.stdout.trim());
     }
-    const suite = run(process.execPath, [resolve('node_modules/vitest/vitest.mjs'), 'run', 'tests/registry-boundaries.test.ts', '--root', checkout]);
+    // Completion evidence is machine-readable; inherited agent/color settings may change presentation only.
+    const reportPath = join(temporary, 'boundary-results.json');
+    const suite = run(process.execPath, [resolve('node_modules/vitest/vitest.mjs'), 'run', 'tests/registry-boundaries.test.ts', '--root', checkout, '--reporter=json', '--outputFile', reportPath]);
     assert.equal(suite.status, 0, suite.stdout + suite.stderr);
-    const summary = stripVTControlCharacters(suite.stdout);
-    assert.notEqual(summary, suite.stdout, 'Nested reporter output must exercise VT color controls');
-    assert.match(summary, /Tests\s+71 passed \(71\)/);
+    const report: unknown = JSON.parse(readFileSync(reportPath, 'utf8'));
+    assert.ok(typeof report === 'object' && report !== null && !Array.isArray(report), 'Expected a JSON reporter object');
+    assert.ok('success' in report && 'numTotalTests' in report && 'numPassedTests' in report && 'numFailedTests' in report && 'numPendingTests' in report, 'JSON reporter must include completion status and all test counts');
+    assert.equal(report.success, true);
+    assert.equal(report.numTotalTests, 71);
+    assert.equal(report.numPassedTests, 71);
+    assert.equal(report.numFailedTests, 0);
+    assert.equal(report.numPendingTests, 0);
+    context.diagnostic('Boundary JSON counts: ' + JSON.stringify({success: report.success, total: report.numTotalTests, passed: report.numPassedTests, failed: report.numFailedTests, pending: report.numPendingTests}));
     context.diagnostic('Depth-one detached checkout: all 71 boundary outcomes passed with no parent object available');
   } finally { rmSync(temporary, {recursive: true, force: true}); }
 });
