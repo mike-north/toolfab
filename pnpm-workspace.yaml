@@ -1,0 +1,7 @@
+# Only the extracted lifecycle package belongs to this standalone workspace.
+packages:
+  - packages/*
+
+# esbuild ships a platform binary; allow its upstream installer only.
+allowBuilds:
+  esbuild: true

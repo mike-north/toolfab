@@ -1,0 +1,33 @@
+name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm check
+      - run: pnpm test
+      - run: git diff --exit-code
+      # Native npm authenticates through OIDC; no stored publishing credential is used.
+      - name: Plan only unpublished versions
+        run: pnpm exec changeset publish-plan --output .tmp/publish-plan.json
+      - name: Publish planned versions through native npm OIDC
+        run: node scripts/publish.ts .tmp/publish-plan.json

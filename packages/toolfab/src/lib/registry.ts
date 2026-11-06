@@ -1,0 +1,78 @@
+/**
+ * Registry types and readers for the toolfab CLI.
+ *
+ * Schema reference:
+ * plugins/toolfab/skills/toolfab/references/registry-schema.md
+ */
+import { readFileSync } from "node:fs";
+
+/** A pending artifact is distinct from live approval; its advisory hash is never an approval pin. */
+export interface StagedDraft {
+  path: string;
+  sha256?: unknown;
+  note?: unknown;
+  since?: unknown;
+}
+
+/** Registry fields remain untrusted until consumed; optional display metadata must not erase independent path/status/pin evidence. @internal */
+export interface ToolEntry {
+  name?: unknown;
+  path?: unknown;
+  purpose?: unknown;
+  args?: unknown;
+  scope?: unknown;
+  /** Preserve inherited records verbatim; mining consumes string covers only, while hooks also accept objects. */
+  covers?: unknown;
+  status?: unknown;
+  approvedSha256?: unknown;
+  permissionRule?: unknown;
+  staged?: unknown;
+  [key: string]: unknown;
+}
+
+/** The tool list is required; unrelated metadata survives lifecycle writes. @internal */
+export interface Registry {
+  version?: unknown;
+  tools: ToolEntry[];
+  [key: string]: unknown;
+}
+
+/** Optional registry/config reads return unknown data and leave failure policy to their consumers. @internal */
+export function readJsonOrNull(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** Narrow JSON records without accepting arrays as named-field metadata. @internal */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Read the registry envelope and record entries without validating optional metadata.
+ * Individual consumers establish path, status, pin and staged-path meaning; a
+ * malformed display field must not erase other entries or integrity evidence.
+ * Callers decide whether null is a hard error (approve/verify: fail closed)
+ * or a reportable condition (list: surface a parse error for the scope).
+ */
+export function readRegistry(path: string): Registry | null {
+  const parsed = readJsonOrNull(path);
+  if (!isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
+  const tools: unknown[] = parsed['tools'];
+  if (!tools.every(isPlainObject)) return null;
+  return { ...parsed, tools };
+}
+
+/** Staged-path consumers establish the path they need without rejecting unrelated optional draft metadata. @internal */
+export function readStagedDraft(value: unknown): StagedDraft | null {
+  if (!isPlainObject(value) || typeof value['path'] !== 'string') return null;
+  return { ...value, path: value['path'] };
+}
+
+/** Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback. @internal */
+export function metadataText(value: unknown): string {
+  return String(value);
+}

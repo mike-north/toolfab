@@ -1,0 +1,41 @@
+/** Generate reviewable CLI help and API Documenter output, or compare them without editing tracked docs. */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Execute only documentation tools and read-only CLI help; this path cannot publish. */
+function run(command: string, args: string[]): string {
+  const result = spawnSync(command, args, { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(result.stdout + result.stderr);
+  return result.stdout;
+}
+/** Collect all generated pages so stale pages also fail verification. */
+function pages(root: string, directory = root): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) for (const [name, contents] of pages(root, path)) result.set(name, contents);
+    else result.set(relative(root, path), readFileSync(path, 'utf8').replaceAll('\r\n', '\n').trimEnd() + '\n');
+  }
+  return result;
+}
+mkdirSync('.tmp', { recursive: true });
+/** Documentation output is isolated so verification never overwrites reviewed pages. */
+const temporary = mkdtempSync(resolve('.tmp/documentation-'));
+try {
+  run(process.execPath, ['scripts/check-api.ts']);
+  run(process.execPath, [fileURLToPath(new URL('./bin/api-documenter', import.meta.resolve('@microsoft/api-documenter/package.json'))), 'markdown', '-i', 'packages/toolfab/temp', '-o', temporary]);
+  const help = ['', 'approve', 'revoke', 'verify', 'lint', 'list', 'analyze'].map(verb => run(process.execPath, ['plugins/toolfab/scripts/toolfab.mjs', ...(verb ? [verb] : []), '--help'])).join('\n');
+  const cli = '# toolfab CLI\n\nThis package exposes the `toolfab` executable only. It exports no programmatic library. Internal modules and hook executables are implementation details. The checked API Extractor report is intentionally empty; API Documenter generates the accompanying API index.\n\nThe extracted local promotion, hash pins, shell assessment stopgap and invocation hooks are inherited debt. They do not implement the founding toolbox PR/merge/commit-pin/revert lifecycle. Future assessment belongs to toolprep.\n\n```text\n' + help.trimEnd() + '\n```\n';
+  const expected = pages(temporary);
+  if (process.argv.includes('--check')) {
+    const actual = pages('docs/api');
+    if (JSON.stringify([...actual].sort()) !== JSON.stringify([...expected].sort()) || readFileSync('docs/cli.md', 'utf8') !== cli) throw new Error('Documentation drift: run pnpm build:docs and review the result');
+  } else {
+    rmSync('docs/api', { recursive: true, force: true });
+    mkdirSync('docs/api', { recursive: true });
+    for (const [name, contents] of expected) { mkdirSync(join('docs/api', name, '..'), { recursive: true }); writeFileSync(join('docs/api', name), contents); }
+    writeFileSync('docs/cli.md', cli);
+  }
+} finally { rmSync(temporary, { recursive: true, force: true }); }

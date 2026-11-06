@@ -1,0 +1,11 @@
+/** Installed hooks are bundled from checked TypeScript; hosts keep their existing executable paths. */
+import { build } from 'esbuild';
+import { chmodSync } from 'node:fs';
+
+/** Each executable remains independent so marketplace installs need no dependencies. */
+const hooks = ['toolfab-check', 'toolfab-write-check', 'toolfab-history'];
+for (const hook of hooks) {
+  const outfile = `plugins/toolfab/scripts/${hook}.mjs`;
+  await build({ entryPoints: [`plugins/toolfab/src/${hook}.ts`], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node24', banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
+  chmodSync(outfile, 0o755);
+}
