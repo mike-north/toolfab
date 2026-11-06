@@ -1,56 +1,178 @@
-<!-- BEGIN ECOSYSTEM RESPONSIBILITIES -->
-## Responsibilities across the ecosystem
+<!-- ecosystem-map:begin -->
+# Ecosystem map
 
-This repository is one layer of a five-layer system. Each layer owns one concern; work that belongs to another layer goes there, even when it would be quicker to do it here.
+Map version: 2. This file is kept verbatim, byte for byte, in every repository of the
+ecosystem. It changes only by a decision of the owner (Mike North), with the version number
+raised, and the new text is then copied to every repository in one pass. A copy that differs
+from the others is a defect in that repository, not a local variant. Nothing in this file names
+a branch, a commit, a terminal, a date, or a person other than the owner, so that it never has to
+change for operational reasons.
 
-| Layer | Owns | Must not do |
+## Purpose of the ecosystem
+
+Agents propose tools (small programs) for their own autonomous use. While proposing, the agent
+gets fast feedback on what the tool reaches and whether that fits policy. A human reviews and
+approves quickly, on GitHub. Approved tools become eligible for unattended use, and the human is
+told when an approved tool changes in a way that warrants another look.
+
+Six repositories each own one concern. Work that belongs to another layer goes there, even when
+it would be quicker to do it here. When a needed capability sits in another layer and does not
+exist yet, add it there, or record the gap in that repository, rather than approximating it here.
+
+## Layers
+
+### sh-ast
+
+Owns: shell syntax. A faithful TypeScript binding, through WebAssembly, of the maintained Go fork
+of mvdan/sh (mike-north/sh): the AST and its types, positions, traversal, printing. The grammar
+itself lives in the fork; grammar and lexer changes go to the fork and arrive here through the
+binding.
+
+Must not: interpret words, resolve commands, track working directories, or express any policy.
+Reimplement any part of the grammar in TypeScript.
+
+Straying signs: a shell lexer, tokenizer, or heredoc scanner written in TypeScript anywhere in
+the ecosystem. A guard that derives every position from sh-ast nodes is consumption of the
+binding and is allowed; if such a guard exists only because the binding's positions are
+imprecise, that imprecision is a sh-ast (or fork) defect to fix upstream.
+
+### sh-analysis
+
+Owns: observations over sh-ast syntax. Word resolution, command sites and argv0, wrapper chains
+(sudo, env, command, xargs and the like), interpreter invocations, working-directory and path
+facts, each with explicit uncertainty. Command and dependency harvesting (what a script invokes)
+lives here. Facts only.
+
+Must not: parse shell itself, decide what is allowed, format diagnostics, or know about ESLint,
+hosts, or agents.
+
+Straying signs: code that returns a verdict, a severity, or advice instead of a fact.
+
+### eslint-sh
+
+Owns: lint policy for shell files on disk. The ESLint language for shell, rules, presets, fixes,
+and the projection of sh-analysis facts into diagnostics. Exposes the shell evaluator that
+toolprep compiles its policy into.
+
+Must not: intercept commands at run time, reimplement word or command resolution, or approve
+tools.
+
+Straying signs: code that reads hook payloads, sockets, or live commands; a rule that resolves
+words or enumerates commands itself instead of asking sh-analysis.
+
+### command-steering
+
+Owns: invocation-time steering of an agent's shell commands, on syntax alone. The rule schema
+(matcher and action), the engine, host adapters, the daemon and shell shim, decision logs. It
+consumes sh-ast and sh-analysis to canonicalize the command it sees. It owns the externally
+registrable rule format that other layers register into, and never knows why a rule exists.
+
+Must not: build, vet, or approve tools; act as a sandbox or permission system; understand what a
+command means (secrets, network reach, file effects); reimplement parsing or analysis.
+
+Straying signs: code that stages, hashes, or approves a tool; code that inspects words by regex
+instead of asking sh-analysis; any wish to know what a command means rather than what it looks
+like. A semantic signal steering needs is a rule another layer registers; it is never
+understanding steering grows.
+
+### toolprep
+
+Owns: assessment and readiness for agent-authored executables (shell scripts, shebang'd
+TypeScript modules, hooks, plugin scripts, MCP server launch commands). One semantic reach
+policy, the user-facing policy surface: what a program executes, reaches over the network,
+reads, writes, and whether it touches credentials, with allow and deny lists, exceptions keyed
+by artifact and rule with a required reason, and compilation of the policy into per-language
+lint presets. A coverage report saying at configuration time which statements a language's
+preset cannot express. Findings for two audiences, the author iterating (fast local feedback)
+and the human reviewer (SARIF on GitHub), each finding carrying provenance (deterministic,
+model-backed, or human attestation). Merging SARIF from any evaluator, so a security agent is
+just another evaluator. A readiness record per artifact: capability summary, coverage achieved,
+exceptions that would be needed, what a host would have to grant for unattended use.
+Fingerprints (content identity plus capability summary) and diffs against per-consumer
+baselines on re-assessment, so a byte change with the same reach is quiet and a same-purpose
+change that adds a host or a credential path is loud. The analysis unit is a process: an
+entrypoint plus its in-language imports, with findings attributed over the import graph.
+
+Must not: decide anything. No verdicts, thresholds, gates, or approved states; the human is the
+judge, and consumers write their own rules over findings. Implement a language's analysis
+itself: eslint-sh owns the shell evaluator; ESLint and typescript-eslint own TypeScript, with one
+rule that parses spawn and exec strings through sh-ast. Run as a daemon, watcher, or scheduler;
+consumers trigger re-assessment. Know about tool lifecycle, registries, or scaffolds. Analyze
+across languages: tool-to-tool calls compose over registry capability summaries at process
+boundaries.
+
+Straying signs: a verdict, threshold, or "approved" state computed inside toolprep; a lint rule
+implemented inside toolprep instead of in the language's lint plugin; a classification corpus or
+catalog of commands maintained inside toolprep; a model-backed answer being the only thing that
+passes an artifact.
+
+### toolfab
+
+Owns: the lifecycle of agent-proposed tools, and nothing else. The proposal path an agent walks,
+staging, the human review and approval handshake, the registry with its pins and capability
+summaries, the toolbox scaffold, and curation: deciding whether a need is met by an existing
+tool, a native command, an extension, a consolidation, a new tool, or a retirement, and mining
+command history for candidates. A toolbox is a scaffolded project (lint, typecheck, tests) with
+a default language and an allowed set. A proposal is a branch and a pull request on the toolbox
+repository; approval is the merge; the registry pin is a commit; revocation is a revert.
+Submit rules over findings (for example, a proposal with error-level deterministic findings
+cannot be submitted) are toolfab's. toolfab calls toolprep at proposal time for findings and the
+readiness record, attaches the record to the approval, and calls toolprep again on
+re-assessment to learn that an approved tool has drifted. toolfab registers rule instances
+("when you see this shape, suggest this tool") through command-steering's rule format, as any
+power user would; the only difference is that its use results in new command-line tools
+appearing.
+
+Must not: assess, fingerprint, or compute readiness itself; grow its own checker; match or
+steer commands at invocation time; define its own rule or matcher format.
+
+Straying signs: code that decides what to do with a command an agent is about to run; a lint or
+reach check implemented inside toolfab; a capability summary computed anywhere but from
+toolprep's readiness record.
+
+## Interfaces
+
+| Consumer | Provider | What crosses the boundary |
 |---|---|---|
-| **sh-ast** | Shell syntax: a faithful TypeScript binding, via WASM, of the maintained Go fork of mvdan/sh (mike-north/sh). The grammar itself lives in that fork; sh-ast owns the binding, the AST and its types, positions, traversal, printing. Grammar or lexer changes go to the fork and arrive here through the binding. | Interpret words, resolve commands, track working directories, or express any policy. Reimplement any part of the grammar in TypeScript. |
-| **sh-analysis** | Observations over sh-ast syntax: word resolution, command sites and argv0, wrapper chains (sudo, env, command, xargs and the like), interpreter invocations, working-directory and path facts, each with explicit uncertainty. Facts only. | Parse shell itself, decide what is allowed, format diagnostics, or know about ESLint, hosts, or agents. |
-| **eslint-sh** | Lint policy for shell files on disk: the ESLint language, rules, presets, fixes, and the projection of sh-analysis facts into diagnostics. | Intercept commands at run time, reimplement word or command resolution, or approve tools. |
-| **command-steering** | Invocation-time steering of an agent's shell commands: the rule schema (matcher and action), the engine, host adapters, the daemon and shell shim, decision logs. Consumes sh-ast and sh-analysis for canonicalization. Owns the rule format that other layers register into. | Build, vet, or approve tools; act as a sandbox or permission system; reimplement parsing or analysis. |
-| **toolsmith** | The lifecycle of agent-proposed narrow tools: proposal, feedback during proposal, staging, human approval, the registry, revocation. Registers rule instances into command-steering's format and consumes eslint-sh for proposal analysis. | Match or steer commands at invocation time; define its own rule or matcher format. |
+| sh-analysis | sh-ast | AST nodes, positions, traversal |
+| eslint-sh | sh-ast | parsing of shell files for the ESLint language |
+| eslint-sh | sh-analysis | facts (word resolution, command sites, wrappers) projected into diagnostics |
+| command-steering | sh-ast, sh-analysis | canonical syntactic shape of the invoked command |
+| toolprep | eslint-sh | the shell evaluator preset that toolprep's policy compiles into |
+| toolprep | ESLint, typescript-eslint, sh-ast | the TypeScript evaluator; sh-ast parses spawn and exec strings |
+| toolprep | any evaluator | SARIF to merge, with provenance |
+| toolfab | toolprep | findings, readiness record, re-assessment and drift against toolfab's baseline |
+| toolfab | command-steering | rule instances registered in steering's external rule format |
+| any consumer | toolprep | findings, readiness record, fingerprints; harness audits, lead acceptance of branches, a repository's own scripts |
 
-Signs an implementation has strayed, each a reason to stop and move the work:
+Every arrow points downward in the list above. A layer never depends on a layer below it in
+this table's consumer column, and never on a consumer of itself.
 
-- A shell lexer, tokenizer, or heredoc handling written in TypeScript anywhere (grammar changes belong in the Go fork that sh-ast binds).
-- sh-analysis code that returns a verdict, a severity, or advice instead of a fact.
-- eslint-sh code that reads hook payloads, sockets, or live commands.
-- command-steering code that stages, hashes, or approves a tool, or that inspects words by regex instead of asking sh-analysis.
-- toolsmith code that decides what to do with a command an agent is about to run.
+## Glossary
 
-When a needed capability sits in another layer and does not exist yet, add it there (or record the gap in that repository) rather than approximating it here.
-
-## Clarification (2026-11-06, lead of leads)
-
-The prohibition on TypeScript lexing, tokenizing and heredoc handling targets reimplementing
-grammar: scanning source text to decide where tokens, words or heredoc bodies begin and end.
-A guard that derives every position from sh-ast nodes (for example, checking that the text at
-the end of a `Redirect.Hdoc` range is the redirect's delimiter before shortening an edit) is
-consumption of the binding, not reimplementation, and is allowed. When such a guard exists
-only because the binding's positions are imprecise, that imprecision is a sh-ast (or Go fork)
-defect to report and fix upstream, so the guard can eventually be deleted.
-
-Command and dependency harvesting (enumerating command sites, argv0, wrappers, what a script
-invokes) is sh-analysis's responsibility. Design documents in eslint-sh that assign it to
-`ast-services` predate the split; they describe extraction debt, not a competing boundary.
-
-## Addendum (2026-11-06): toolprep, a sixth layer
-
-| Layer | Owns | Must not do |
-|---|---|---|
-| **toolprep** | One semantic reach policy for agent-authored executables (what they execute, reach over the network, read, write, and whether they touch credentials), compiled into per-language lint presets; exceptions with required reasons; coverage reporting; provenance on findings; merging SARIF from any evaluator. Produces findings for the author and the reviewer. | Decide anything: no verdicts, gates or approvals (the human judges; consumers such as toolsmith write their own rules over findings). Implement a language's analysis itself (eslint-sh owns the shell evaluator; ESLint and typescript-eslint own TypeScript). Run or schedule jobs. Know about tool lifecycle or registries. |
-
-Straying signs: a verdict, threshold or "approved" state computed inside toolprep; a lint rule implemented inside toolprep rather than in the language's lint plugin; command-steering wanting to know what a command *means* (secrets, network) rather than what it *looks like*, which is a rule toolprep should emit downward, never understanding steering should grow.
-
-## Rename (2026-11-06): toolsmith is now toolfab
-
-Mike renamed the tool-lifecycle layer from toolsmith to toolfab (fabricate, and fabulous). Every "toolsmith" above reads as toolfab. The rename of the ai-plugins plugin and package, the dotfiles steering hook that points at it, and the "propose a narrow tool" wording in command-steering docs is a hard rename with no alias, per the no-backward-compat rule, and is a separate piece of work to be briefed through the ai-plugins lead when Mike says so.
-<!-- END ECOSYSTEM RESPONSIBILITIES -->
+- artifact: one agent-authored executable toolprep assesses, identified by content.
+- process: toolprep's analysis unit, an entrypoint plus its in-language imports.
+- fact: an observation sh-analysis makes over syntax, with explicit uncertainty, carrying no judgment.
+- finding: one statement about an artifact, with location, rule, severity, and provenance, carried as SARIF.
+- provenance: how a finding was produced: deterministic, model-backed, or human attestation.
+- evaluator: anything that produces findings for toolprep to merge; eslint-sh and typescript-eslint presets are the first, a security agent is another.
+- policy: toolprep's single semantic reach statement: execute, network, read, write, credentials, each with allow and deny lists.
+- exception: a policy carve-out keyed by artifact and rule, with a required reason.
+- coverage: which policy statements a language's preset can express, reported at configuration time.
+- readiness record: toolprep's per-artifact summary: capability summary, coverage achieved, exceptions needed, host grants required for unattended use.
+- capability summary: the reach of an artifact in policy terms, part of the readiness record and of the fingerprint.
+- fingerprint: content identity plus capability summary; the thing toolprep diffs on re-assessment.
+- baseline: a consumer's recorded fingerprint for an artifact, against which drift is reported.
+- rule (steering): a matcher and an action in command-steering's format; matches shape only.
+- rule instance: one registered rule, for example toolfab's "suggest this tool for this shape".
+- toolbox: a toolfab-scaffolded project holding tools, with a default language and an allowed set.
+- proposal, approval, pin, revocation: a pull request on the toolbox, its merge, the merge commit recorded in the registry, and a revert.
+- judge: the human. No layer decides; layers inform.
+<!-- ecosystem-map:end -->
 
 ## Founding toolfab facts
 
-toolfab is proposal/review/approval/curation lifecycle only: proposal path, staging, human review handshake, registry pins/capability summaries, toolbox scaffold, curation (existing tool, native command, extension, consolidation, new tool, retirement), command-history mining. Hard rename from toolsmith with NO alias, including home registry and user commands; Mike owns chezmoi dotfiles hook and agents leave it untouched. A toolbox is scaffolded lint/typecheck/test project with default language and allowed set; first usable version supports shell AND TypeScript. Feedback is the project's own check command. Proposal = branch/PR on toolbox repo; approval = merge; registry pin = commit; revocation = revert. toolprep supplies assessment findings/readiness at proposal and reassessment; toolfab never grows its own checker. Existing bash -n/shellcheck gate only temporary until toolprep exists. Submission rules (e.g. cannot submit error-level deterministic findings) belong to toolfab and are rules over findings, not assessment. toolfab registers ordinary command-steering external rules and never owns invocation matching/schema. Tool-to-tool calls compose capability summaries at process boundaries; summaries come from toolprep readiness. Existing extraction behavior is inherited debt, not implementation proof of target contracts. No compatibility shims before first usable version. All releases stay 0.x until owner removes gate.
+See [the fenced ecosystem map](#ecosystem-map) for layer responsibilities. Hard rename from toolsmith with NO alias, including home registry and user commands; Mike owns chezmoi dotfiles hook and agents leave it untouched. First usable version supports shell AND TypeScript. Feedback is the project's own check command. Existing bash -n/shellcheck gate is temporary implementation debt; see the fenced map for ownership. Existing extraction behavior is inherited debt, not implementation proof of target contracts. No compatibility shims before first usable version. All releases stay 0.x until owner removes gate.
 
 ## Engineering and delivery constraints
 

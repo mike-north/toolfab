@@ -77,12 +77,12 @@ await test('private-repository release documentation separates OIDC authenticati
 
 await test('the ecosystem map has a unique file-copy boundary independent of founding facts', () => {
   const instructions = readFileSync('AGENTS.md', 'utf8');
-  const begin = '<!-- BEGIN ECOSYSTEM RESPONSIBILITIES -->\n';
-  const end = '<!-- END ECOSYSTEM RESPONSIBILITIES -->';
+  const begin = '<!-- ecosystem-map:begin -->\n';
+  const end = '<!-- ecosystem-map:end -->';
   assert.equal(instructions.split(begin).length, 2);
   assert.equal(instructions.split(end).length, 2);
   const body = instructions.split(begin)[1]?.split(end)[0];
-  assert.ok(body?.startsWith('## Responsibilities across the ecosystem\n'));
+  assert.ok(body?.startsWith('# Ecosystem map\n'));
   assert.ok(instructions.indexOf(end) < instructions.indexOf('## Founding toolfab facts'));
 });
 
