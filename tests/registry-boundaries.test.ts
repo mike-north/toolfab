@@ -1,20 +1,14 @@
-/** Registry identity and integrity outcomes must survive untrusted optional metadata during tooling conversion. */
-import { execFileSync, spawnSync } from 'node:child_process';
+/** Registry identity and integrity contracts use declared outcomes, independent of checkout history. */
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-/** Accepted extraction executables supply differential controls; assertions also state the intended observable contract. */
-const accepted = '2739c1e753668a8184f13719df2626e1f4a3b516';
+/** Only the installed executable under test is run; archival differential evidence belongs outside this suite. */
 const root = resolve(import.meta.dirname, '..');
 const temporary = mkdtempSync(join(tmpdir(), 'toolfab-registry-boundaries-'));
-const baseHook = join(temporary, 'base-hook.mjs');
-const baseCli = join(temporary, 'base-cli.mjs');
-for (const [output, source] of [[baseHook, 'toolfab-check.mjs'], [baseCli, 'toolfab.mjs']] as const) {
-  writeFileSync(output, execFileSync('git', ['show', `${accepted}:plugins/toolfab/scripts/${source}`], {cwd: root}));
-}
 afterAll(() => { rmSync(temporary, {recursive: true, force: true}); });
 
 /** Each execution gets isolated project/home state; no installed registry or live user artifact is consulted. */
@@ -30,7 +24,7 @@ function fixture(scope: 'project' | 'user') {
   const pin = createHash('sha256').update(bytes).digest('hex');
   const registry = join(scope === 'project' ? project : home, '.claude/toolfab/registry.json');
   const entry = {name: 'protected', path, status: 'approved', approvedSha256: pin};
-  return {project, home, live, pin, registry, entry};
+  return {scope, project, home, live, pin, registry, entry};
 }
 
 /** Exercise installed executable IO directly; hook exit zero is not itself an allow/deny assertion. */
@@ -44,18 +38,49 @@ function invoke(executable: string, state: ReturnType<typeof fixture>, args: str
   return {status: result.status, stdout: result.stdout, stderr: result.stderr};
 }
 
-/** Wrong-type status/pins still participate in equality checks; display/coverage metadata cannot erase a path. */
-const mutations: {label: string; fields: Record<string, unknown>; deniesMatchingPin: boolean}[] = [
-  {label: 'valid control', fields: {}, deniesMatchingPin: false},
-  {label: 'numeric purpose', fields: {purpose: 42}, deniesMatchingPin: false},
-  {label: 'nonarray covers', fields: {covers: 'unused-for-hash'}, deniesMatchingPin: false},
-  {label: 'null status', fields: {status: null}, deniesMatchingPin: true},
-  {label: 'null pin', fields: {approvedSha256: null}, deniesMatchingPin: true},
-  {label: 'empty purpose and args', fields: {purpose: '', args: ''}, deniesMatchingPin: false},
-  {label: 'empty covers', fields: {covers: ''}, deniesMatchingPin: false},
-  {label: 'empty status', fields: {status: ''}, deniesMatchingPin: true},
-  {label: 'empty pin', fields: {approvedSha256: ''}, deniesMatchingPin: true},
+/** A hook denial is a successful hook process carrying the host's explicit denial contract. */
+function denial(reason: string) {
+  return {status: 0, stdout: JSON.stringify({hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason}}), stderr: ''};
+}
+
+/** Declared integrity controls preserve the existing status/hash messages and scope-specific approval command. */
+function integrityOutcome(state: ReturnType<typeof fixture>, failure: 'status' | 'pin' | null) {
+  if (failure === null) return {status: 0, stdout: '', stderr: ''};
+  const approve = `/toolfab:approve ${state.entry.path}${state.scope === 'user' ? ' --user' : ''}`;
+  if (failure === 'status') {
+    return denial('`protected` is registered but not yet approved. Have the user proofread it, ' +
+      `then run \`${approve}\` before using it.`);
+  }
+  const shown = state.scope === 'user' ? state.live : state.entry.path;
+  return denial(`\`protected\` (${shown}) has changed since it was approved (sha256 mismatch), so ` +
+    'its prior approval no longer applies. Have the user re-review the new contents and run ' +
+    `\`${approve}\` to re-pin it.`);
+}
+
+/** Inventory cells are declared test data; malformed display metadata must not change independent integrity state. */
+interface InventoryControl {
+  integrity: 'OK' | 'draft' | 'DRIFTED';
+  status: 'approved' | '';
+  purpose: '' | '42';
+}
+
+/** Wrong-type status/pins retain their denial semantics; other metadata cannot erase a registered path. */
+const mutations: {label: string; fields: Record<string, unknown>; failure: 'status' | 'pin' | null; inventory: InventoryControl}[] = [
+  {label: 'valid control', fields: {}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
+  {label: 'numeric purpose', fields: {purpose: 42}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: '42'}},
+  {label: 'nonarray covers', fields: {covers: 'unused-for-hash'}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
+  {label: 'null status', fields: {status: null}, failure: 'status', inventory: {integrity: 'draft', status: '', purpose: ''}},
+  {label: 'null pin', fields: {approvedSha256: null}, failure: 'pin', inventory: {integrity: 'DRIFTED', status: 'approved', purpose: ''}},
+  {label: 'empty purpose and args', fields: {purpose: '', args: ''}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
+  {label: 'empty covers', fields: {covers: ''}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
+  {label: 'empty status', fields: {status: ''}, failure: 'status', inventory: {integrity: 'draft', status: '', purpose: ''}},
+  {label: 'empty pin', fields: {approvedSha256: ''}, failure: 'pin', inventory: {integrity: 'DRIFTED', status: 'approved', purpose: ''}},
 ];
+
+/** Exact row formatting makes empty/nullish display behavior visible without depending on a long report footer. */
+function inventoryRow(state: ReturnType<typeof fixture>, control: InventoryControl): string {
+  return `| protected | \`${state.entry.path}\` | ${control.status} | ${control.integrity} | ${control.purpose} | \`\` |`;
+}
 
 for (const scope of ['project', 'user'] as const) {
   describe(`${scope} registered-path preservation`, () => {
@@ -64,12 +89,10 @@ for (const scope of ['project', 'user'] as const) {
         it(`${mutation.label}, drifted=${String(drifted)} preserves hook pin/status outcome`, () => {
           const state = fixture(scope);
           writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, approvedSha256: drifted ? '0'.repeat(64) : state.pin, ...mutation.fields}]}));
-          const before = invoke(baseHook, state, [], state.live);
           const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab-check.mjs'), state, [], state.live);
-          expect(before.status).toBe(0);
-          if (drifted || mutation.deniesMatchingPin) expect(before.stdout).toContain('"permissionDecision":"deny"');
-          else expect(before.stdout).toBe('');
-          expect(after).toEqual(before);
+          // A status refusal precedes pin checking; unrelated metadata retains the matching/drifted control.
+          const failure = mutation.failure ?? (drifted ? 'pin' : null);
+          expect(after).toEqual(integrityOutcome(state, failure));
         });
       }
     }
@@ -77,15 +100,11 @@ for (const scope of ['project', 'user'] as const) {
       it(`${mutation.label} preserves CLI field-consumption and empty-string semantics`, () => {
         const state = fixture(scope);
         writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, ...mutation.fields}]}));
-        const before = invoke(baseCli, state, ['list']);
         const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab.mjs'), state, ['list']);
-        const expected = mutation.label.includes('status') ? 'draft' : mutation.deniesMatchingPin ? 'DRIFTED' : 'OK';
-        expect(before.status).toBe(expected === 'DRIFTED' ? 1 : 0);
-        expect(before.stdout).toContain(`| ${expected} |`);
-        expect(after.status).toBe(before.status);
-        const row = (text: string) => text.split('\n').find(line => line.startsWith('| protected |'));
-        expect(row(before.stdout)).toBeDefined();
-        expect(row(after.stdout)).toBe(row(before.stdout));
+        expect(after.status).toBe(mutation.inventory.integrity === 'DRIFTED' ? 1 : 0);
+        expect(after.stderr).toBe('');
+        const row = after.stdout.split('\n').find(line => line.startsWith('| protected |'));
+        expect(row).toBe(inventoryRow(state, mutation.inventory));
       });
     }
     for (const fields of [{purpose: 42}, {covers: 'unused'}, {status: null}, {approvedSha256: null}]) {
@@ -93,14 +112,11 @@ for (const scope of ['project', 'user'] as const) {
         it(`unrelated metadata ${JSON.stringify(fields)}, drifted=${String(drifted)} cannot hide CLI inventory`, () => {
           const state = fixture(scope);
           writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, approvedSha256: drifted ? '0'.repeat(64) : state.pin}, {name: 'unrelated', path: scope === 'project' ? 'scripts/agent-tools/unrelated' : 'tools/unrelated', status: 'draft', ...fields}]}));
-          const before = invoke(baseCli, state, ['list']);
           const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab.mjs'), state, ['list']);
-          for (const output of [before, after]) {
-            expect(output.status).toBe(drifted ? 1 : 0);
-            expect(output.stdout).toContain('| protected |');
-            expect(output.stdout).toContain(drifted ? '| DRIFTED |' : '| OK |');
-            expect(output.stdout).not.toContain('lists no tools');
-          }
+          expect(after.status).toBe(drifted ? 1 : 0);
+          expect(after.stderr).toBe('');
+          expect(after.stdout).toContain(inventoryRow(state, {integrity: drifted ? 'DRIFTED' : 'OK', status: 'approved', purpose: ''}));
+          expect(after.stdout).not.toContain('lists no tools');
         });
       }
     }
@@ -108,14 +124,14 @@ for (const scope of ['project', 'user'] as const) {
 }
 
 it('redirect formatting retains inherited truthy and empty-string purpose/argument semantics', () => {
-  for (const purpose of [42, '', 'explanation']) {
+  for (const {purpose, description} of [{purpose: 42, description: '42'}, {purpose: '', description: 'see the registry'}, {purpose: 'explanation', description: 'explanation'}]) {
     const state = fixture('project');
     writeFileSync(join(state.project, '.claude/toolfab/config.json'), JSON.stringify({watchlist: {add: ['^watched-command$']}}));
     writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, covers: ['^watched-command$'], purpose, args: ''}]}));
-    const before = invoke(baseHook, state, [], 'watched-command');
     const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab-check.mjs'), state, [], 'watched-command');
-    expect(before.stdout).toContain('"permissionDecision":"deny"');
-    expect(before.stdout).toContain(purpose === '' ? 'see the registry' : String(purpose));
-    expect(after).toEqual(before);
+    expect(after).toEqual(denial('A purpose-built, pre-approved tool already covers this. Run ' +
+      `\`${state.entry.path}\` (the approved \`protected\` tool) instead of a one-off command — ${description}. ` +
+      'It exists precisely so this narrow operation is allowlisted while the broad command stays gated. ' +
+      'If it genuinely does not fit, tell the user why and ask them to run the raw command.'));
   }
 });
