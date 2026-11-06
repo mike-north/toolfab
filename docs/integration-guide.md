@@ -49,19 +49,26 @@ See [repository release setup](../README.md).
 ## 1. Start with the need and discover alternatives
 
 Suppose an agent repeatedly reads issue labels from one project to produce a
-report. It first states the desired result and checks the registry and native
-commands. If a native command already supplies those fields, it uses that
-command under ordinary host permissions. If an approved registry tool fits, it
-checks the approved commit, capability summary, required grants and limits.
+report that joins labels to a local dataset by stable label ID. Stable IDs are
+an illustrative requirement of this report, not a toolfab product contract.
+It first states the desired result and checks the registry and native commands.
+If a native command already supplies those fields, it uses that command under
+ordinary host permissions. If an approved registry tool fits, it checks the
+approved commit, capability summary, required grants and limits.
 Installation or a familiar name alone is insufficient evidence of approval.
 
 Illustrative discovery feedback:
 
 ```text
-Need: report issue labels for the current project, read-only.
-Existing tool: issue-summary at approved commit A; includes labels and status.
-Limit: does not cover organization-wide reports.
-Next action: use the existing tool for this project after checking host grants.
+Need: report current-project labels with stable IDs for joining, read-only.
+Existing tool: issue-summary at approved commit A; includes label names and status.
+Gap: A omits stable label IDs; names alone cannot supply the required join key.
+Native alternatives checked: none supplies the complete joined report.
+Curation: propose a small extension to issue-summary to include stable label IDs,
+rather than duplicate its project reporting in a new tool.
+Until that revision merges, keep A for covered name/status reports after checking
+host grants; the ID-based join remains on hold. Organization-wide work is outside
+this example.
 ```
 
 If the gap is real, curation chooses among extending an existing tool,
@@ -92,11 +99,12 @@ agent surface has been accepted by this documentation work (H1).
 
 ## 3. Author and iterate locally
 
-The agent creates a proposal branch on the toolbox repository, stages the tool
-and writes tests first from the intended result. For the issue-label example,
-tests should cover a successful read, an empty result and failed authentication
-without fabricating data. Tests should also express the intended read-only
-boundary. Durable comments explain the tool's purpose and limits.
+The agent creates a proposal branch on the toolbox repository, stages the
+issue-summary extension and writes tests first from the intended result. For
+this example, tests should cover a successful read with stable label IDs used as
+join keys, preservation of existing name/status reporting, an empty result and
+failed authentication without fabricating data. Tests should also express the
+intended read-only boundary. Durable comments explain the tool's purpose and limits.
 
 The agent runs the toolbox project's own check command. Toolfab calls toolprep
 for findings and the readiness record; toolprep owns reach policy, exceptions,
@@ -107,7 +115,7 @@ agent's local iteration and the reviewer's SARIF view on GitHub.
 Illustrative author feedback, with descriptive rather than settled rule IDs:
 
 ```text
-tools/issue-labels.ts:24 — network policy — error — deterministic
+tools/issue-summary.ts:24 — network policy — error — deterministic
 The request reaches api.other.example, outside the configured network allowlist.
 Next action: remove the unintended request, or explain the required reach and
 request a policy decision through toolprep's exception mechanism.
@@ -141,9 +149,12 @@ host would need to grant without reconstructing it from a script.
 Illustrative review summary:
 
 ```text
-Proposal: project issue-label report
-Alternative considered: existing summary omits the required label detail.
-Intended behavior: read labels; never modify issues.
+Proposal: extend issue-summary with stable label IDs for the report
+Alternatives considered: approved A covers names/status but omits the join key;
+no native alternative supplies the complete joined report. Extend the existing
+tool instead of creating a duplicate.
+Intended behavior: include stable IDs for joining, preserve name/status reporting
+and never modify issues. Keep A for covered work until the revision merges.
 Readiness from toolprep:
   Execute: the declared runtime and reported callees.
   Network: api.github.com.
@@ -176,7 +187,8 @@ Illustrative interruption feedback:
 
 ```text
 Proposal awaits human review. No approved registry revision has changed.
-The dependent task is on hold; continue work that does not require this tool.
+The ID-based join is on hold; approved A still covers name/status reports.
+Continue covered work under its existing host grants until the revision merges.
 Resume only after confirming the merge and the registry's approved commit.
 ```
 
@@ -203,8 +215,9 @@ toolfab neither defines a second matcher nor intercepts the invocation itself.
 Illustrative advice delivered through that integration:
 
 ```text
-An approved project issue-label tool covers this read-only report.
-See its registry entry, approved commit and required host grants.
+After the extension merges, approved issue-summary includes stable label IDs
+for this read-only report. See its registry entry, approved commit and required
+host grants.
 Organization-wide reporting remains outside its documented coverage.
 ```
 
