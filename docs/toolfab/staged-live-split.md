@@ -8,8 +8,8 @@
 
 Toolfab PM · 2026-07-19 · design for issue #75
 
-Governing canon: [Toolfab, narrowed](../harness-program/toolfab-narrowed.md) §"What's new:
-the staged/live split"; [steering ↔ toolfab contract](../harness-program/contracts/steering-toolfab.md)
+Governing canon: Toolfab, narrowed (historical source path: `../harness-program/toolfab-narrowed.md`) §"What's new:
+the staged/live split"; steering ↔ toolfab contract (historical source path: `../harness-program/contracts/steering-toolfab.md`)
 §1 (registration), §2 (integrity predicate); program invariants (fail closed to asking · only
 humans loosen · approval is content-addressed). Existing toolfab canon this extends:
 `registry-schema.md` (skill references), the approve handshake.

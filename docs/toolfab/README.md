@@ -2,8 +2,15 @@
 
 The documents in this directory are historical references carried with the
 extracted implementation. They are not current canon, even where their original
-text labels itself governing. Relative links to the former ecosystem documents
-are historical context; those source trees were deliberately not imported.
+text labels itself governing. References to former ecosystem documents are
+historical context; those source trees were deliberately not imported. Unavailable source-relative destinations
+are retained as code-formatted paths rather than broken navigation links.
+
+Start with today's [product principles](../product-principles.md) and
+[complete user/agent journey](../integration-guide.md), pending Mike's personal
+review. The [ecosystem map](../../AGENTS.md#ecosystem-map) governs ownership.
+For available behavior, use the generated [CLI reference](../cli.md); generated
+[internal analysis pages](../api/index.md) do not establish supported imports.
 
 Toolfab's founding scope is proposal, review, approval and curation, registry
 commit pins and capability summaries, toolbox scaffolding, and history mining.

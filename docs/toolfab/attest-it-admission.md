@@ -8,9 +8,9 @@
 
 Toolfab PM · 2026-07-19 · design for issue #76 · amended 2026-07-21 (#133, Mike's approval-channel ruling)
 
-Governing canon: [Toolfab, narrowed](../harness-program/toolfab-narrowed.md) (admission
-seals); [attest-it as substrate](../harness-program/attest-it-substrate.md) (the role, the
-nothing-leaks rule); [contract](../harness-program/contracts/steering-toolfab.md) §1–2;
+Governing canon: Toolfab, narrowed (historical source path: `../harness-program/toolfab-narrowed.md`) (admission
+seals); attest-it as substrate (historical source path: `../harness-program/attest-it-substrate.md`) (the role, the
+nothing-leaks rule); contract (historical source path: `../harness-program/contracts/steering-toolfab.md`) §1–2;
 [staged/live split](./staged-live-split.md) (promotion step 3, which this fills in).
 External: `mike-north/attest-it` (consumed as-is; stakeholder verification recorded on
 attest-it #149 — pure consumption confirmed on all three assumptions).

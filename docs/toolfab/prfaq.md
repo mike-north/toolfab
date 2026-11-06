@@ -9,10 +9,10 @@
 Mike North · 2026-07-15 · Draft for internal review
 
 > **Scope note (added 2026-07-19).** Predates toolfab's narrowing
-> ([toolfab-narrowed](../harness-program/toolfab-narrowed.md)). Answers about forging, signing,
+> (toolfab-narrowed (historical source path: `../harness-program/toolfab-narrowed.md`)). Answers about forging, signing,
 > review fatigue, and the two archetypes remain **governing**. Answers about blocking/redirect
 > behavior and telemetry describe **command steering** and are superseded →
-> [`docs/command-steering/`](../command-steering/). See the [canon map](./README.md).
+> `docs/command-steering/` (historical source path: `../command-steering/`). See the [canon map](./README.md).
 
 ---
 
