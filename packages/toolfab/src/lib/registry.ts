@@ -6,7 +6,9 @@
  */
 import { readFileSync } from "node:fs";
 
-/** A pending artifact is distinct from live approval; its advisory hash is never an approval pin. */
+/** A pending artifact is distinct from live approval; its advisory hash is never an approval pin.
+ * @internal
+ */
 export interface StagedDraft {
   path: string;
   sha256?: unknown;
@@ -33,7 +35,8 @@ export interface ToolEntry {
 /** The tool list is required; unrelated metadata survives lifecycle writes. @internal */
 export interface Registry {
   version?: unknown;
-  tools: ToolEntry[];
+  /** Empty slots are retained during lifecycle writes; consumers skip them when selecting tools. */
+  tools: (ToolEntry | null)[];
   [key: string]: unknown;
 }
 
@@ -57,12 +60,14 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
  * malformed display field must not erase other entries or integrity evidence.
  * Callers decide whether null is a hard error (approve/verify: fail closed)
  * or a reportable condition (list: surface a parse error for the scope).
+
+ * @internal
  */
 export function readRegistry(path: string): Registry | null {
   const parsed = readJsonOrNull(path);
   if (!isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools: unknown[] = parsed['tools'];
-  if (!tools.every(isPlainObject)) return null;
+  if (!tools.every((tool): tool is ToolEntry | null => tool === null || isPlainObject(tool))) return null;
   return { ...parsed, tools };
 }
 

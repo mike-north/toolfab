@@ -3,3 +3,947 @@
 [Home](./index.md) &gt; [@mike-north/toolfab](./toolfab.md)
 
 ## toolfab package
+
+Internal source analysis only; no supported package imports.
+
+## Functions
+
+<table><thead><tr><th>
+
+Function
+
+
+</th><th>
+
+Description
+
+
+</th></tr></thead>
+<tbody><tr><td>
+
+[atomicWrite(path, content)](./toolfab.atomicwrite.md)
+
+
+</td><td>
+
+Atomically write `content` to `path`<!-- -->: write to a temp file in the same directory, then rename over the target. Readers never observe a partial write; a crash mid-write leaves the original file intact.
+
+
+</td></tr>
+<tr><td>
+
+[attestItConfigPath(root)](./toolfab.attestitconfigpath.md)
+
+
+</td><td>
+
+Admission configuration belongs to the selected project rather than a global mutable registry.
+
+
+</td></tr>
+<tr><td>
+
+[checkCleanTree(root)](./toolfab.checkcleantree.md)
+
+
+</td><td>
+
+Fail-closed working-tree check (canon §Scope split: "attest-it seals committed content in a clean git tree — it is git-shaped by design"; AC5). Runs BEFORE attest-it is invoked at all, so a dirty tree gets a legible toolfab-authored message rather than depending on attest-it's own (CLI-only, not exposed by the programmatic surface) dirty-tree refusal.
+
+Covers the trust anchor as well as the sealed surface (security finding on PR \#147): `checkCleanTree` originally only watched `.claude/toolfab`<!-- -->, which let an agent edit the signer pin AND `.attest-it/config.yaml` in-place (both uncommitted, so VERIFY's pin check would see them agreeing with each other and pass) — an AC1/AC5 bypass. Both files must now be clean/committed too before SEAL/VERIFY runs at all.
+
+
+</td></tr>
+<tr><td>
+
+[chflagsAvailable()](./toolfab.chflagsavailable.md)
+
+
+</td><td>
+
+Discover the optional BSD filesystem flag utility; other platforms keep the documented protection limitation.
+
+
+</td></tr>
+<tr><td>
+
+[defaultWatchlistPath()](./toolfab.defaultwatchlistpath.md)
+
+
+</td><td>
+
+Locate the shipped watchlist defaults. The CLI bundle lives at `<plugin>/scripts/toolfab`<!-- -->, so the defaults sit at `../skills/toolfab/references/watchlist-defaults.json` relative to the executable; CLAUDE\_PLUGIN\_ROOT (set by the host when commands run) wins when present.
+
+
+</td></tr>
+<tr><td>
+
+[effectiveWatchlistPatterns(userConfigPath, projectConfigPath)](./toolfab.effectivewatchlistpatterns.md)
+
+
+</td><td>
+
+The effective watchlist pattern strings, defaults ± user ± project config. Defaults resolution: the plugin's on-disk watchlist-defaults.json when one is reachable (CLAUDE\_PLUGIN\_ROOT, or relative to the executable inside the plugin), falling back to the copy bundled at build time — so a bare npm install still classifies against the real shipped defaults.
+
+
+</td></tr>
+<tr><td>
+
+[errorMessage(value)](./toolfab.errormessage.md)
+
+
+</td><td>
+
+Unknown thrown values remain printable without pretending every exception is an Error.
+
+
+</td></tr>
+<tr><td>
+
+[extractTeamPublicKey(yamlText, slug)](./toolfab.extractteampublickey.md)
+
+
+</td><td>
+
+Extract `team.<slug>.publicKey` from the config.yaml text with a narrow, line-oriented scan — NOT a general YAML parser. This is deliberately minimal: toolfab only ever needs this one scalar, from a file whose `team:`<!-- -->/per-slug shape `approve --setup` itself writes (see approve-setup.ts's `upsertYamlBlock`<!-- -->); any structural surprise (comments, flow-style mappings, re-ordered keys) fails safe by returning null, which callers treat as "does not match the pin" — refuse, never silently trust.
+
+
+</td></tr>
+<tr><td>
+
+[isAdmissionConfigured(root)](./toolfab.isadmissionconfigured.md)
+
+
+</td><td>
+
+True only when this project has opted INTO the attest-it admission gate: `.attest-it/config.yaml` defines both the gate and the suite AND a signer pin has been recorded. Until `approve --setup` has run, promotion behaves exactly as it did before this feature (today's pin-only ceremony) — this is the "lazy migration" posture the canon's rollout section describes, the same posture the 0555+uchg protection migration used.
+
+
+</td></tr>
+<tr><td>
+
+[isArray(value)](./toolfab.isarray.md)
+
+
+</td><td>
+
+Array elements remain unknown until their consumer establishes their meaning.
+
+
+</td></tr>
+<tr><td>
+
+[isPlainObject(value)](./toolfab.isplainobject.md)
+
+
+</td><td>
+
+Narrow JSON records without accepting arrays as named-field metadata.
+
+
+</td></tr>
+<tr><td>
+
+[isPresenceBackedKeyType(type)](./toolfab.ispresencebackedkeytype.md)
+
+
+</td><td>
+
+Recognize inherited provider labels for setup; labels alone do not prove physical hardware presence.
+
+
+</td></tr>
+<tr><td>
+
+[isRecord(value)](./toolfab.isrecord.md)
+
+
+</td><td>
+
+Narrow untrusted values at IO boundaries without assigning JSON an unchecked type.
+
+
+</td></tr>
+<tr><td>
+
+[lintGate(bytes, displayPath)](./toolfab.lintgate.md)
+
+
+</td><td>
+
+Run the proposal gate over a draft's bytes. `displayPath` is used only in messages. Deterministic given the same bytes and the same installed toolchain; machine-dependent checks that cannot run are reported in `skipped`<!-- -->, never silently omitted.
+
+
+</td></tr>
+<tr><td>
+
+[loadAdmissionState(root)](./toolfab.loadadmissionstate.md)
+
+
+</td><td>
+
+Load the signer pin (and confirm the gate/suite are still present), fail-closed with a distinct legible reason for each broken shape (AC6). Callers must have already confirmed `isAdmissionConfigured()` — this function still re-validates defensively (a concurrent edit between the two calls).
+
+
+</td></tr>
+<tr><td>
+
+[metadataText(value)](./toolfab.metadatatext.md)
+
+
+</td><td>
+
+Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+
+
+</td></tr>
+<tr><td>
+
+[normalizeCommand(command)](./toolfab.normalizecommand.md)
+
+
+</td><td>
+
+Normalize a command into a cluster signature: keep the command's shape (executables, subcommands, flag names, pipeline structure) and mask the volatile values (numbers, hashes, quoted strings, flag values, long paths/URLs) so "the same broad operation repeated with only small argument changes" lands in one cluster.
+
+
+</td></tr>
+<tr><td>
+
+[normalizePath(rawPath)](./toolfab.normalizepath.md)
+
+
+</td><td>
+
+Validate a project-relative path: reject absolute paths, `..`<!-- -->/`.` traversal segments, backslashes, and any character outside a conservative safe set. Normalize a leading `./`<!-- -->. Returns the normalized path, or null if invalid.
+
+
+</td></tr>
+<tr><td>
+
+[normalizeStagedProjectPath(rawPath)](./toolfab.normalizestagedprojectpath.md)
+
+
+</td><td>
+
+A project-scope entry's `staged.path` must resolve strictly under `.claude/toolfab/staging/` (the mirrored sibling namespace, per docs/toolfab/staged-live-split.md §Registry schema changes) — unlike the live `path` field, which may be anywhere in the project.
+
+
+</td></tr>
+<tr><td>
+
+[normalizeUserPath(rawPath)](./toolfab.normalizeuserpath.md)
+
+
+</td><td>
+
+User live artifacts must stay within the inherited tools namespace.
+
+
+</td></tr>
+<tr><td>
+
+[normalizeUserScopedPath(rawPath, prefix)](./toolfab.normalizeuserscopedpath.md)
+
+
+</td><td>
+
+Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path, normalize the bare form to "<prefix>/<name>", validate with the same strict normalizePath() used for project paths, and additionally require the first path segment to be exactly `prefix` — so the result can only ever resolve under `<home>/.claude/toolfab/<prefix>/`<!-- -->.
+
+
+</td></tr>
+<tr><td>
+
+[normalizeUserStagedPath(rawPath)](./toolfab.normalizeuserstagedpath.md)
+
+
+</td><td>
+
+User pending artifacts must stay within the staging namespace and remain distinct from live tools.
+
+
+</td></tr>
+<tr><td>
+
+[projectRoot()](./toolfab.projectroot.md)
+
+
+</td><td>
+
+Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
+
+
+</td></tr>
+<tr><td>
+
+[readJsonOrNull(path)](./toolfab.readjsonornull.md)
+
+
+</td><td>
+
+Optional registry/config reads return unknown data and leave failure policy to their consumers.
+
+
+</td></tr>
+<tr><td>
+
+[readRegistry(path)](./toolfab.readregistry.md)
+
+
+</td><td>
+
+Read the registry envelope and record entries without validating optional metadata. Individual consumers establish path, status, pin and staged-path meaning; a malformed display field must not erase other entries or integrity evidence. Callers decide whether null is a hard error (approve/verify: fail closed) or a reportable condition (list: surface a parse error for the scope).
+
+
+</td></tr>
+<tr><td>
+
+[readSettingsStrict(path)](./toolfab.readsettingsstrict.md)
+
+
+</td><td>
+
+Strictly resolve the settings.json object we're about to merge into, for the write (non-dry-run) path only. Distinguishes "absent" (fine — start from `{}`<!-- -->) from "present but unparseable / not a JSON object" (a privileged, fail-closed writer must refuse to clobber a file it cannot understand).
+
+
+</td></tr>
+<tr><td>
+
+[readSignerPin(root)](./toolfab.readsignerpin.md)
+
+
+</td><td>
+
+Missing or malformed signer metadata grants no admission authority.
+
+
+</td></tr>
+<tr><td>
+
+[readStagedDraft(value)](./toolfab.readstageddraft.md)
+
+
+</td><td>
+
+Staged-path consumers establish the path they need without rejecting unrelated optional draft metadata.
+
+
+</td></tr>
+<tr><td>
+
+[redactSecrets(text)](./toolfab.redactsecrets.md)
+
+
+</td><td>
+
+Redact obvious secret material before anything is emitted. Belt-and- suspenders on top of normalization (which already masks values).
+
+
+</td></tr>
+<tr><td>
+
+[registryPathFor(root)](./toolfab.registrypathfor.md)
+
+
+</td><td>
+
+Project lifecycle metadata belongs under the renamed toolfab namespace only.
+
+
+</td></tr>
+<tr><td>
+
+[renderLintReport(result)](./toolfab.renderlintreport.md)
+
+
+</td><td>
+
+Render a lint result as deterministic, relay-friendly text.
+
+
+</td></tr>
+<tr><td>
+
+[required(value)](./toolfab.required.md)
+
+
+</td><td>
+
+Internal algorithm and fixture invariants must fail explicitly rather than assert away absence.
+
+
+</td></tr>
+<tr><td>
+
+[resolveHome()](./toolfab.resolvehome.md)
+
+
+</td><td>
+
+Resolve the user's home directory defensively: `os.homedir()` can throw or return an empty string in odd environments. The write side is fail-CLOSED, so an unresolvable home directory is a hard error for `--user` invocations.
+
+
+</td></tr>
+<tr><td>
+
+[resolveScope(userScope)](./toolfab.resolvescope.md)
+
+
+</td><td>
+
+Build the scope descriptor for project or user scope. Fail-closed on the two hard cases: `--user` with an unresolvable home directory, and a "project" registry that is actually the user registry because the session's project root IS the home directory (issue \#36).
+
+
+</td></tr>
+<tr><td>
+
+[runAnalyze()](./toolfab.runanalyze.md)
+
+
+</td><td>
+
+Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics.
+
+
+</td></tr>
+<tr><td>
+
+[runApprove({ rawPath, commit, userScope }, input)](./toolfab.runapprove.md)
+
+
+</td><td>
+
+Preview or apply the inherited staged-to-live promotion, retaining pin-before-grant ordering and admission checks.
+
+
+</td></tr>
+<tr><td>
+
+[runApproveSetup({ root }, input)](./toolfab.runapprovesetup.md)
+
+
+</td><td>
+
+Scaffold the inherited project admission configuration without claiming hardware presence or signing on the user's behalf.
+
+
+</td></tr>
+<tr><td>
+
+[runLint({ file }, input)](./toolfab.runlint.md)
+
+
+</td><td>
+
+`toolfab lint <file>` — lint one draft file (typically a staging draft). Exit 0 when the gate passes (warnings allowed), 1 on errors or an unreadable file. Warnings are advisory; the identical error set is what `approve` enforces fail-closed.
+
+
+</td></tr>
+<tr><td>
+
+[runList()](./toolfab.runlist.md)
+
+
+</td><td>
+
+Report both registries and drift while avoiding double-reporting when project root equals the user home.
+
+
+</td></tr>
+<tr><td>
+
+[runRevoke({ rawPath, commit, userScope }, input)](./toolfab.runrevoke.md)
+
+
+</td><td>
+
+Preview or apply inherited retirement, removing the permission grant before the live artifact disappears.
+
+
+</td></tr>
+<tr><td>
+
+[runVerify({ rawPath, userScope }, input)](./toolfab.runverify.md)
+
+
+</td><td>
+
+Check live artifact pins and signal missing or drifted approved files with a failing exit status.
+
+
+</td></tr>
+<tr><td>
+
+[safeTest(re, s)](./toolfab.safetest.md)
+
+
+</td><td>
+
+A missing or unusable inherited matcher never produces a positive match.
+
+
+</td></tr>
+<tr><td>
+
+[sameFile(a, b)](./toolfab.samefile.md)
+
+
+</td><td>
+
+True if two paths name the same file on disk. Used to detect the project-root-IS-home-directory conflation (issue \#36). Prefers realpath so a symlinked $HOME is still caught; if either path doesn't exist yet (realpath throws), falls back to a plain resolved-path string comparison.
+
+
+</td></tr>
+<tr><td>
+
+[settingsPathFor(root)](./toolfab.settingspathfor.md)
+
+
+</td><td>
+
+Project grants share the host's settings document; mutations must preserve unrelated settings.
+
+
+</td></tr>
+<tr><td>
+
+[sha256OfBytes(bytes)](./toolfab.sha256ofbytes.md)
+
+
+</td><td>
+
+Hash the exact artifact bytes used for the inherited integrity pin.
+
+
+</td></tr>
+<tr><td>
+
+[sha256OfFile(absPath)](./toolfab.sha256offile.md)
+
+
+</td><td>
+
+Read and hash the on-disk artifact; callers decide how missing or unreadable files affect their operation.
+
+
+</td></tr>
+<tr><td>
+
+[signerPinPath(root)](./toolfab.signerpinpath.md)
+
+
+</td><td>
+
+Toolfab's own signer-fingerprint pin (canon §Trust boundaries item 2). Deliberately NOT under `.claude/toolfab/` (the sealed surface) — an agent that edits the sealed surface must not be able to move the anchor that surface is checked against.
+
+
+</td></tr>
+<tr><td>
+
+[toJsonFile(obj)](./toolfab.tojsonfile.md)
+
+
+</td><td>
+
+Serialize registry/settings records consistently for atomic replacement and reviewable diffs.
+
+
+</td></tr>
+<tr><td>
+
+[toRegExp(pattern, flags)](./toolfab.toregexp.md)
+
+
+</td><td>
+
+Malformed user patterns contribute no match rather than breaking the caller's hook or report.
+
+
+</td></tr>
+<tr><td>
+
+[tryChflags(flag, absPath)](./toolfab.trychflags.md)
+
+
+</td><td>
+
+Best-effort `chflags <flag> <absPath>`<!-- -->. Never throws.
+
+
+</td></tr>
+<tr><td>
+
+[unifiedLineDiff(oldText, newText)](./toolfab.unifiedlinediff.md)
+
+
+</td><td>
+
+Minimal unified-style line diff (old to new), no external dependency. Standard LCS-based diff; scripts are expected to be small (single-purpose tools per the authoring checklist), so the O(n\*m) table is fine. Used for the promotion review surface (docs/toolfab/staged-live-split.md §Promotion, step 2): a revision is reviewed as a diff against live, so what is reviewed is exactly what is placed.
+
+
+</td></tr>
+<tr><td>
+
+[userRegistryPath(home)](./toolfab.userregistrypath.md)
+
+
+</td><td>
+
+User lifecycle metadata belongs under the renamed home registry only.
+
+
+</td></tr>
+<tr><td>
+
+[userSettingsPath(home)](./toolfab.usersettingspath.md)
+
+
+</td><td>
+
+User grants share the host's home settings document rather than a separate toolfab permission store.
+
+
+</td></tr>
+<tr><td>
+
+[verifyAdmissionSeal(root, pin)](./toolfab.verifyadmissionseal.md)
+
+
+</td><td>
+
+VERIFY (canon §Promotion integration step 4): `attest-it verify --json` (signature validity + fingerprint match against the CURRENT working tree) PLUS the signer-fingerprint pin — the interim self-enrollment guard (canon §Trust boundaries item 2, and AC1). Every failure mode returns a distinct, legible reason (AC6); nothing here mutates any state.
+
+
+</td></tr>
+<tr><td>
+
+[verifyTool(tool, scope)](./toolfab.verifytool.md)
+
+
+</td><td>
+
+Compute one tool's live-pin verification status. Never throws.
+
+
+</td></tr>
+<tr><td>
+
+[writeSignerPin(root, pin)](./toolfab.writesignerpin.md)
+
+
+</td><td>
+
+Persist the explicitly selected signer identity; this is a local trust anchor, not hardware attestation.
+
+
+</td></tr>
+</tbody></table>
+
+## Interfaces
+
+<table><thead><tr><th>
+
+Interface
+
+
+</th><th>
+
+Description
+
+
+</th></tr></thead>
+<tbody><tr><td>
+
+[ApproveOptions](./toolfab.approveoptions.md)
+
+
+</td><td>
+
+Promotion options separate explicit read-only review from the inherited human-run mutation path.
+
+
+</td></tr>
+<tr><td>
+
+[ApproveSetupOptions](./toolfab.approvesetupoptions.md)
+
+
+</td><td>
+
+Admission scaffolding is rooted in the selected project; user-scope admission is not implemented.
+
+
+</td></tr>
+<tr><td>
+
+[AttestItSeal](./toolfab.attestitseal.md)
+
+
+</td><td>
+
+Signed admission evidence binds a gate fingerprint to the signer and its recorded signing time.
+
+
+</td></tr>
+<tr><td>
+
+[LintFinding](./toolfab.lintfinding.md)
+
+
+</td><td>
+
+A stopgap shell finding carries the local rule identity and author-facing explanation.
+
+
+</td></tr>
+<tr><td>
+
+[LintOptions](./toolfab.lintoptions.md)
+
+
+</td><td>
+
+The proposal stopgap assesses the requested file and leaves staging and approval to its callers.
+
+
+</td></tr>
+<tr><td>
+
+[LintResult](./toolfab.lintresult.md)
+
+
+</td><td>
+
+Stopgap checks distinguish submission-blocking deterministic errors from advisory warnings and unavailable checks.
+
+
+</td></tr>
+<tr><td>
+
+[Registry](./toolfab.registry.md)
+
+
+</td><td>
+
+The tool list is required; unrelated metadata survives lifecycle writes.
+
+
+</td></tr>
+<tr><td>
+
+[RevokeOptions](./toolfab.revokeoptions.md)
+
+
+</td><td>
+
+Retirement options distinguish a read-only preview and the user/project registry being retired.
+
+
+</td></tr>
+<tr><td>
+
+[Scope](./toolfab.scope.md)
+
+
+</td><td>
+
+A scope descriptor shared by approve/verify/list so project and user scope run through one implementation.
+
+
+</td></tr>
+<tr><td>
+
+[SealCheckFail](./toolfab.sealcheckfail.md)
+
+
+</td><td>
+
+Admission refusal carries a concrete reason and never authorizes promotion.
+
+
+</td></tr>
+<tr><td>
+
+[SealCheckOk](./toolfab.sealcheckok.md)
+
+
+</td><td>
+
+A successful inherited admission check supplies the verified fingerprint and matching signer seal.
+
+
+</td></tr>
+<tr><td>
+
+[SignerPin](./toolfab.signerpin.md)
+
+
+</td><td>
+
+A local human signer identity pins a slug and Ed25519 public key for inherited admission verification.
+
+
+</td></tr>
+<tr><td>
+
+[StagedDraft](./toolfab.stageddraft.md)
+
+
+</td><td>
+
+A pending artifact is distinct from live approval; its advisory hash is never an approval pin.
+
+
+</td></tr>
+<tr><td>
+
+[ToolEntry](./toolfab.toolentry.md)
+
+
+</td><td>
+
+Registry fields remain untrusted until consumed; optional display metadata must not erase independent path/status/pin evidence.
+
+
+</td></tr>
+<tr><td>
+
+[VerifyLine](./toolfab.verifyline.md)
+
+
+</td><td>
+
+A single observed tool result supplies both CLI output and inventory reporting.
+
+
+</td></tr>
+<tr><td>
+
+[VerifyOptions](./toolfab.verifyoptions.md)
+
+
+</td><td>
+
+Verification can inspect one normalized path or the whole selected registry without mutation.
+
+
+</td></tr>
+</tbody></table>
+
+## Variables
+
+<table><thead><tr><th>
+
+Variable
+
+
+</th><th>
+
+Description
+
+
+</th></tr></thead>
+<tbody><tr><td>
+
+[ADMISSION\_GATE\_ID](./toolfab.admission_gate_id.md)
+
+
+</td><td>
+
+The inherited gate identity couples setup, verification and human-facing admission instructions.
+
+
+</td></tr>
+<tr><td>
+
+[ADMISSION\_SUITE\_NAME](./toolfab.admission_suite_name.md)
+
+
+</td><td>
+
+The inherited suite name selects the admission checks scaffolded for attest-it.
+
+
+</td></tr>
+</tbody></table>
+
+## Type Aliases
+
+<table><thead><tr><th>
+
+Type Alias
+
+
+</th><th>
+
+Description
+
+
+</th></tr></thead>
+<tbody><tr><td>
+
+[AdmissionLoadResult](./toolfab.admissionloadresult.md)
+
+
+</td><td>
+
+Admission loading distinguishes an unused gate, a usable configuration and a refusal that callers must report.
+
+
+</td></tr>
+<tr><td>
+
+[ChflagsResult](./toolfab.chflagsresult.md)
+
+
+</td><td>
+
+Best-effort filesystem protection reports failure without claiming the platform applied immutable flags.
+
+
+</td></tr>
+<tr><td>
+
+[ScopeResolution](./toolfab.scoperesolution.md)
+
+
+</td><td>
+
+A scope is either usable with explicit path/grant rules or carries a diagnostic; callers must not guess a root.
+
+
+</td></tr>
+<tr><td>
+
+[SealCheckResult](./toolfab.sealcheckresult.md)
+
+
+</td><td>
+
+Promotion must branch on admission success before consuming signed evidence.
+
+
+</td></tr>
+<tr><td>
+
+[SettingsRead](./toolfab.settingsread.md)
+
+
+</td><td>
+
+Settings failures remain distinguishable from an empty settings object so mutations can fail closed.
+
+
+</td></tr>
+<tr><td>
+
+[VerifyStatus](./toolfab.verifystatus.md)
+
+
+</td><td>
+
+Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts.
+
+
+</td></tr>
+</tbody></table>

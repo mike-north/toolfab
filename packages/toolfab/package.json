@@ -13,12 +13,13 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node scripts/build.ts",
+    "build": "node scripts/build.ts && pnpm build:types",
     "clean": "rm -rf dist",
     "typecheck": "tsc -p src",
     "prepack": "node scripts/build.ts",
     "test": "vitest run --root ../..",
-    "check": "pnpm typecheck"
+    "check": "pnpm typecheck",
+    "build:types": "tsc -p tsconfig.api.json"
   },
   "dependencies": {
     "attest-it": "^0.10.1"

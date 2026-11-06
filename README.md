@@ -28,9 +28,12 @@ and shell/TypeScript toolbox scaffolding are not delivered here. The inherited
 toolprep. Toolfab owns submission rules over error-level deterministic findings.
 
 The package is CLI-only: see [CLI reference](docs/cli.md). Internal modules
-are not a programmatic library. API Extractor checks the real executable's
-empty export surface in `packages/toolfab/api-report`; API Documenter generates
-[the API index](docs/api/index.md). Do not add a library facade for documentation.
+are not a programmatic library. API Extractor tracks internal source-module
+signatures in `packages/toolfab/api-report`; API Documenter generates
+[internal analysis pages](docs/api/index.md). These reports do not make modules
+supported package exports. The analysis entry exists only in generated declarations.
+Knip models command/lib modules as analysis entrypoints because this generator
+consumes their exports; ordinary unused-file/dependency checks remain enabled.
 
 `pnpm check` runs strict type-aware lint, type checks over all maintained source,
 hooks, scripts, tests and helpers, API/docs drift checks, syncpack, knip and both

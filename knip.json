@@ -17,7 +17,9 @@
     "packages/toolfab": {
       "entry": [
         "src/main.ts",
-        "tests/**/*.test.ts"
+        "tests/**/*.test.ts",
+        "src/commands/*.ts",
+        "src/lib/*.ts"
       ],
       "project": [
         "src/**/*.ts",

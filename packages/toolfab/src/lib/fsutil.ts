@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { dirname, join } from "node:path";
 import { isPlainObject } from "./registry.js";
 
@@ -33,6 +33,8 @@ export function sha256OfFile(absPath: string): string {
  * Atomically write `content` to `path`: write to a temp file in the same
  * directory, then rename over the target. Readers never observe a partial
  * write; a crash mid-write leaves the original file intact.
+
+ * @internal
  */
 export function atomicWrite(path: string, content: string | Buffer): void {
   const dir = dirname(path);
@@ -68,6 +70,8 @@ export type SettingsRead =
  * from `{}`) from "present but unparseable / not a JSON object" (a
  * privileged, fail-closed writer must refuse to clobber a file it cannot
  * understand).
+
+ * @internal
  */
 export function readSettingsStrict(path: string): SettingsRead {
   if (!existsSync(path)) return { ok: true, value: {} };
@@ -133,15 +137,18 @@ export function chflagsAvailable(): boolean {
 /** Best-effort filesystem protection reports failure without claiming the platform applied immutable flags. @internal */
 export type ChflagsResult = { ok: true } | { ok: false; reason: string };
 
-/** Best-effort `chflags <flag> <absPath>`. Never throws. */
+/** Best-effort `chflags <flag> <absPath>`. Never throws.
+ * @internal
+ */
 export function tryChflags(flag: "uchg" | "nouchg", absPath: string): ChflagsResult {
   if (!chflagsAvailable()) {
     return { ok: false, reason: "chflags is not available on this platform (non-macOS/BSD)" };
   }
   try {
-    const r = spawnSync("chflags", [flag, absPath], { stdio: "pipe" });
+    // A successful availability probe does not guarantee the next spawn produces output.
+    const r: SpawnSyncReturns<Buffer | null> = spawnSync("chflags", [flag, absPath], { stdio: "pipe" });
     if (r.status !== 0) {
-      const stderr = r.stderr.toString().trim();
+      const stderr = (r.stderr?.toString() ?? "").trim();
       return { ok: false, reason: stderr || `chflags ${flag} exited with status ${String(r.status)}` };
     }
     return { ok: true };

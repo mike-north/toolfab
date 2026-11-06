@@ -106,7 +106,7 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
     }
   }
 
-  const idx = registry ? registry.tools.findIndex((t) => t.path === path) : -1;
+  const idx = registry ? registry.tools.findIndex((t) => t?.path === path) : -1;
   const entry: ToolEntry | null = idx !== -1 ? required(required(registry).tools[idx]) : null;
   const noRegistryEntryNote = registry
     ? `No registry entry found for "${path}"`

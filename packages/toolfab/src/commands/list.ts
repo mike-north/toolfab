@@ -61,6 +61,7 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
     });
 
   const draftEntries = registry.tools.flatMap((entry) => {
+    if (entry === null) return [];
     const staged = readStagedDraft(entry.staged);
     return staged ? [{ entry, staged }] : [];
   });

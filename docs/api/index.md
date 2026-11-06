@@ -24,6 +24,8 @@ Description
 
 </td><td>
 
+Internal source analysis only; no supported package imports.
+
 
 </td></tr>
 </tbody></table>

@@ -25,7 +25,7 @@ function sourceMirror(): string {
   const mirror = makeTmpDir("toolfab-pack-source-");
   const pkg = join(mirror, "packages", "toolfab");
   mkdirSync(pkg, { recursive: true });
-  for (const input of ["package.json", "README.md", "scripts", "src"]) {
+  for (const input of ["package.json", "README.md", "scripts", "src", "tsconfig.api.json"]) {
     cpSync(join(REPO_ROOT, "packages", "toolfab", input), join(pkg, input), { recursive: true });
   }
   symlinkSync(join(REPO_ROOT, "packages", "toolfab", "node_modules"), join(pkg, "node_modules"), "dir");
@@ -92,6 +92,9 @@ describe("npm artifact with stale pre-rename dist output", () => {
     seedStaleOutput(buildPkg);
     execFileSync("pnpm", ["run", "build"], { cwd: buildPkg, stdio: "pipe" });
     expect(readdirSync(join(buildPkg, "dist"))).toEqual(["toolfab.mjs"]);
+    // Internal analysis consumes strict declarations from the ordinary package build.
+    expect(existsSync(join(buildPkg, 'temp/types/commands/lint.d.ts'))).toBe(true);
+    expect(readFileSync(join(buildPkg, 'temp/types/commands/lint.d.ts'), 'utf8')).toContain('lintGate');
   });
 
   it("the unpacked consumer reads and writes only new project and user state", () => {

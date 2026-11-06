@@ -1,3 +1,4 @@
+/** Source-module exports are inputs to reviewed internal analysis; the package exposes only its CLI. */
 /**
  * Scope resolution for the toolfab CLI: the project/user duality defined by
  * the shared-contract table in
@@ -21,8 +22,9 @@ const SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
  * Validate a project-relative path: reject absolute paths, `..`/`.` traversal
  * segments, backslashes, and any character outside a conservative safe set.
  * Normalize a leading `./`. Returns the normalized path, or null if invalid.
+ * @internal
  */
-function normalizePath(rawPath: unknown): string | null {
+export function normalizePath(rawPath: unknown): string | null {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim();
   if (!trimmed) return null;
@@ -45,8 +47,9 @@ function normalizePath(rawPath: unknown): string | null {
  * normalizePath() used for project paths, and additionally require the first
  * path segment to be exactly `prefix` — so the result can only ever resolve
  * under `<home>/.claude/toolfab/<prefix>/`.
+ * @internal
  */
-function normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null {
+export function normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim();
   if (!trimmed) return null;
@@ -58,13 +61,17 @@ function normalizeUserScopedPath(rawPath: unknown, prefix: string): string | nul
   return normalized;
 }
 
-/** User live artifacts must stay within the inherited tools namespace. */
-function normalizeUserPath(rawPath: unknown): string | null {
+/** User live artifacts must stay within the inherited tools namespace.
+ * @internal
+ */
+export function normalizeUserPath(rawPath: unknown): string | null {
   return normalizeUserScopedPath(rawPath, "tools");
 }
 
-/** User pending artifacts must stay within the staging namespace and remain distinct from live tools. */
-function normalizeUserStagedPath(rawPath: unknown): string | null {
+/** User pending artifacts must stay within the staging namespace and remain distinct from live tools.
+ * @internal
+ */
+export function normalizeUserStagedPath(rawPath: unknown): string | null {
   return normalizeUserScopedPath(rawPath, "staging");
 }
 
@@ -73,8 +80,9 @@ function normalizeUserStagedPath(rawPath: unknown): string | null {
  * `.claude/toolfab/staging/` (the mirrored sibling namespace, per
  * docs/toolfab/staged-live-split.md §Registry schema changes) — unlike the
  * live `path` field, which may be anywhere in the project.
+ * @internal
  */
-function normalizeStagedProjectPath(rawPath: unknown): string | null {
+export function normalizeStagedProjectPath(rawPath: unknown): string | null {
   const normalized = normalizePath(rawPath);
   if (!normalized) return null;
   const segments = normalized.split("/");
@@ -83,7 +91,7 @@ function normalizeStagedProjectPath(rawPath: unknown): string | null {
   return normalized;
 }
 
-/** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal */
+/** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal*/
 export function projectRoot(): string {
   return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
 }
@@ -92,7 +100,8 @@ export function projectRoot(): string {
  * Resolve the user's home directory defensively: `os.homedir()` can throw or
  * return an empty string in odd environments. The write side is fail-CLOSED,
  * so an unresolvable home directory is a hard error for `--user` invocations.
- */
+
+ * @internal*/
 export function resolveHome(): string | null {
   try {
     const home = homedir();
@@ -107,7 +116,8 @@ export function resolveHome(): string | null {
  * project-root-IS-home-directory conflation (issue #36). Prefers realpath so
  * a symlinked $HOME is still caught; if either path doesn't exist yet
  * (realpath throws), falls back to a plain resolved-path string comparison.
- */
+
+ * @internal*/
 export function sameFile(a: string, b: string): boolean {
   try {
     return realpathSync(a) === realpathSync(b);
@@ -116,28 +126,33 @@ export function sameFile(a: string, b: string): boolean {
   }
 }
 
-/** Project lifecycle metadata belongs under the renamed toolfab namespace only. @internal */
+/** Project lifecycle metadata belongs under the renamed toolfab namespace only. @internal*/
 export function registryPathFor(root: string): string {
   return join(root, ".claude", "toolfab", "registry.json");
 }
 
-/** Project grants share the host's settings document; mutations must preserve unrelated settings. */
-function settingsPathFor(root: string): string {
+/** Project grants share the host's settings document; mutations must preserve unrelated settings.
+ * @internal
+ */
+export function settingsPathFor(root: string): string {
   return join(root, ".claude", "settings.json");
 }
 
-/** User lifecycle metadata belongs under the renamed home registry only. @internal */
+/** User lifecycle metadata belongs under the renamed home registry only. @internal*/
 export function userRegistryPath(home: string): string {
   return join(home, ".claude", "toolfab", "registry.json");
 }
 
-/** User grants share the host's home settings document rather than a separate toolfab permission store. */
-function userSettingsPath(home: string): string {
+/** User grants share the host's home settings document rather than a separate toolfab permission store.
+ * @internal
+ */
+export function userSettingsPath(home: string): string {
   return join(home, ".claude", "settings.json");
 }
 
 /** A scope descriptor shared by approve/verify/list so project and user
- * scope run through one implementation. */
+ * scope run through one implementation.
+ * @internal*/
 export interface Scope {
   kind: "project" | "user";
   /** Absolute root the scope resolves against — the project root for
@@ -156,7 +171,7 @@ export interface Scope {
   invalidStagedPathMessage: (rawPath: string) => string;
 }
 
-/** A scope is either usable with explicit path/grant rules or carries a diagnostic; callers must not guess a root. @internal */
+/** A scope is either usable with explicit path/grant rules or carries a diagnostic; callers must not guess a root. @internal*/
 export type ScopeResolution = { ok: true; scope: Scope } | { ok: false; error: string };
 
 /**
@@ -164,7 +179,8 @@ export type ScopeResolution = { ok: true; scope: Scope } | { ok: false; error: s
  * two hard cases: `--user` with an unresolvable home directory, and a
  * "project" registry that is actually the user registry because the session's
  * project root IS the home directory (issue #36).
- */
+
+ * @internal*/
 export function resolveScope(userScope: boolean): ScopeResolution {
   if (!userScope) {
     const root = projectRoot();

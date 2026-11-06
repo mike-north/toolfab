@@ -8,7 +8,7 @@ function isArray(value) {
   return Array.isArray(value);
 }
 function required(value) {
-  if (value === void 0 || value === null) throw new Error("Required value is absent");
+  if (value === void 0 || value === null) throw new Error("Expected a defined value");
   return value;
 }
 function errorMessage(value) {
@@ -48,7 +48,7 @@ function readRegistry(path) {
   const parsed = readJsonOrNull(path);
   if (!isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools = parsed["tools"];
-  if (!tools.every(isPlainObject)) return null;
+  if (!tools.every((tool) => tool === null || isPlainObject(tool))) return null;
   return { ...parsed, tools };
 }
 function readStagedDraft(value) {
@@ -142,7 +142,7 @@ function tryChflags(flag, absPath) {
   try {
     const r = spawnSync("chflags", [flag, absPath], { stdio: "pipe" });
     if (r.status !== 0) {
-      const stderr = r.stderr.toString().trim();
+      const stderr = (r.stderr?.toString() ?? "").trim();
       return { ok: false, reason: stderr || `chflags ${flag} exited with status ${String(r.status)}` };
     }
     return { ok: true };
@@ -393,7 +393,7 @@ function lintGate(bytes, displayPath) {
   if (bashAvailable()) {
     const r = spawnSync2("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
     if (r.status !== 0) {
-      const stderr = r.stderr.toString().trim().replace(/^bash: line /gm, "line ");
+      const stderr = (r.stderr?.toString() ?? "").trim().replace(/^bash: line /gm, "line ");
       errors.push({
         rule: "bash-syntax",
         message: `bash -n rejected the script${stderr ? `: ${stderr}` : ""}.`
@@ -408,7 +408,7 @@ function lintGate(bytes, displayPath) {
       stdio: ["pipe", "pipe", "ignore"]
     });
     if (err.status !== 0) {
-      const lines = err.stdout.toString().trim().split("\n").filter(Boolean);
+      const lines = (err.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
       for (const line of lines) {
         errors.push({ rule: "shellcheck", message: line.replace(/^-:/, "") });
       }
@@ -421,7 +421,7 @@ function lintGate(bytes, displayPath) {
       stdio: ["pipe", "pipe", "ignore"]
     });
     if (warn.status !== 0) {
-      const lines = warn.stdout.toString().trim().split("\n").filter(Boolean);
+      const lines = (warn.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
       const errorSet = new Set(errors.map((e) => e.message));
       for (const line of lines) {
         const msg = line.replace(/^-:/, "");
@@ -674,7 +674,7 @@ function maybeCorruptRegistryForTest(regPath) {
 function migrateProtection(registry, scope) {
   const notes = [];
   for (const tool of registry.tools) {
-    if (tool.status !== "approved" || typeof tool.path !== "string") continue;
+    if (tool?.status !== "approved" || typeof tool.path !== "string") continue;
     const normalized = scope.normalize(tool.path);
     if (!normalized) continue;
     const abs = scope.scriptAbs(normalized);
@@ -727,7 +727,7 @@ function runApprove({ rawPath, commit, userScope }) {
     );
     return 1;
   }
-  const idx = registry.tools.findIndex((t) => t.path === path);
+  const idx = registry.tools.findIndex((t) => t?.path === path);
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and grants the permission \u2014 it does not invent name/purpose/args/scope/covers. Author a draft entry first (see skills/toolfab/references/registry-schema.md). Nothing written.
@@ -977,7 +977,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     staleRegistryNote = `Warning: ${regPath} could not be re-read as a valid registry after the rule was granted (missing "tools" array \u2014 concurrent edit or corruption?); falling back to this promotion's in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
     registryAfterRule = { ...registry, tools: toolsWithPin };
   }
-  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t.path === path);
+  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t?.path === path);
   const finalTools = registryAfterRule.tools.slice();
   if (idxAfterRule !== -1) {
     const { staged: _staged, ...withoutStaged } = required(registryAfterRule.tools[idxAfterRule]);
@@ -1229,7 +1229,7 @@ function runRevoke({ rawPath, commit, userScope }) {
       return 1;
     }
   }
-  const idx = registry ? registry.tools.findIndex((t) => t.path === path) : -1;
+  const idx = registry ? registry.tools.findIndex((t) => t?.path === path) : -1;
   const entry = idx !== -1 ? required(required(registry).tools[idx]) : null;
   const noRegistryEntryNote = registry ? `No registry entry found for "${path}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path);
@@ -1406,7 +1406,7 @@ function runVerify({ rawPath, userScope }) {
       return 1;
     }
   }
-  const tools = filterPath ? registry.tools.filter((t) => t.path === filterPath) : registry.tools;
+  const tools = filterPath ? registry.tools.filter((t) => t?.path === filterPath) : registry.tools;
   if (filterPath && tools.length === 0) {
     process.stderr.write(`Error: no registry entry found with path "${filterPath}".
 `);
@@ -1438,6 +1438,7 @@ function buildScopeReport(label, scope) {
     return { entry, verify: line.status, verifiedPath: line.path };
   });
   const draftEntries = registry.tools.flatMap((entry) => {
+    if (entry === null) return [];
     const staged = readStagedDraft(entry.staged);
     return staged ? [{ entry, staged }] : [];
   });
@@ -1731,7 +1732,7 @@ function approvedTools() {
   const tools = [];
   for (const registry of registries) {
     for (const tool of registry?.tools ?? []) {
-      if (tool.status !== "approved") continue;
+      if (tool?.status !== "approved") continue;
       const covers = (Array.isArray(tool.covers) ? tool.covers : []).map((p) => typeof p === "string" ? toRegExp(p) : null).filter((r) => r !== null);
       tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", covers });
     }

@@ -1,3 +1,4 @@
+/** Source-module exports are inputs to reviewed internal analysis; the package exposes only its CLI. */
 /**
  * Inherited invocation-matching debt: command-steering owns the rule schema
  * and matcher. This copy exists only to keep the extracted mining behavior
@@ -44,8 +45,9 @@ function bundledDefaults(): unknown {
  * `../skills/toolfab/references/watchlist-defaults.json` relative to the
  * executable; CLAUDE_PLUGIN_ROOT (set by the host when commands run) wins
  * when present.
+ * @internal
  */
-function defaultWatchlistPath(): string | null {
+export function defaultWatchlistPath(): string | null {
   const pluginRoot = process.env["CLAUDE_PLUGIN_ROOT"];
   const rel = ["skills", "toolfab", "references", "watchlist-defaults.json"];
   if (pluginRoot) return join(pluginRoot, ...rel);
@@ -74,7 +76,8 @@ function applyWatchlistLayer(patterns: string[], config: unknown): string[] {
  * Defaults resolution: the plugin's on-disk watchlist-defaults.json when one
  * is reachable (CLAUDE_PLUGIN_ROOT, or relative to the executable inside the
  * plugin), falling back to the copy bundled at build time — so a bare npm
- * install still classifies against the real shipped defaults. */
+ * install still classifies against the real shipped defaults.
+ * @internal*/
 export function effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[] {
   const defaultsPath = defaultWatchlistPath();
   const defaults = (defaultsPath ? readJsonOrNull(defaultsPath) : null) ?? bundledDefaults();
@@ -93,7 +96,7 @@ export function effectiveWatchlistPatterns(userConfigPath: string | null, projec
   return patterns;
 }
 
-/** Malformed user patterns contribute no match rather than breaking the caller's hook or report. @internal */
+/** Malformed user patterns contribute no match rather than breaking the caller's hook or report. @internal*/
 export function toRegExp(pattern: string, flags?: string): RegExp | null {
   try {
     return new RegExp(pattern, flags);
@@ -102,7 +105,7 @@ export function toRegExp(pattern: string, flags?: string): RegExp | null {
   }
 }
 
-/** A missing or unusable inherited matcher never produces a positive match. @internal */
+/** A missing or unusable inherited matcher never produces a positive match. @internal*/
 export function safeTest(re: RegExp | null, s: string): boolean {
   if (!re) return false;
   try {
