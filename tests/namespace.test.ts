@@ -1,3 +1,4 @@
+import { record as recordJson } from './json.js';
 /** Hard-rename contract: only the new namespace participates in runtime state or installation. */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -89,9 +90,9 @@ describe("standalone hard namespace break", () => {
     expect(existsSync(join(project, ".claude", "toolfab", "history.jsonl"))).toBe(true);
   });
   it("ships one new package/bin identity and no old installed identifiers", () => {
-    const manifest = JSON.parse(readFileSync(join(root, "packages", existsSync(join(root, "packages", "toolfab")) ? "toolfab" : oldName, "package.json"), "utf8")) as { name: string; bin: Record<string, string> };
-    expect(manifest.name).toBe("@mike-north/toolfab");
-    expect(manifest.bin).toEqual({ toolfab: "./dist/toolfab.mjs" });
+    const manifest = recordJson(readFileSync(join(root, "packages", existsSync(join(root, "packages", "toolfab")) ? "toolfab" : oldName, "package.json"), "utf8"));
+    expect(manifest['name']).toBe("@mike-north/toolfab");
+    expect(manifest['bin']).toEqual({ toolfab: "./dist/toolfab.mjs" });
     for (const path of files(plugin)) {
       expect(path.toLowerCase()).not.toContain(oldName);
       expect(readFileSync(path, "utf8").toLowerCase(), path).not.toContain(oldName);

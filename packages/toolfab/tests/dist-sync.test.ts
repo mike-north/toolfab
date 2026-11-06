@@ -1,3 +1,4 @@
+import { record as recordJson } from '../../../tests/json.js';
 /**
  * The plugin ships a COMMITTED copy of the CLI bundle
  * (plugins/toolfab/scripts/toolfab.mjs) so marketplace installs need no
@@ -18,7 +19,7 @@ describe("committed plugin bundle", () => {
   it("is byte-identical to a fresh build from src/ (run `pnpm --filter @mike-north/toolfab build` if this fails)", () => {
     const tmp = makeTmpDir("toolfab-dist-sync-");
     const freshPath = join(tmp, "toolfab.mjs");
-    execFileSync(process.execPath, [join(REPO_ROOT, "packages", "toolfab", "scripts", "build.mjs"), "--out", freshPath], {
+    execFileSync(process.execPath, [join(REPO_ROOT, "packages", "toolfab", "scripts", "build.ts"), "--out", freshPath], {
       stdio: "pipe",
     });
     const fresh = readFileSync(freshPath, "utf8");
@@ -27,10 +28,8 @@ describe("committed plugin bundle", () => {
   });
 
   it("reports the package.json version for --version (never a hand-typed literal)", () => {
-    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "packages", "toolfab", "package.json"), "utf8")) as {
-      version: string;
-    };
+    const pkg = recordJson(readFileSync(join(REPO_ROOT, "packages", "toolfab", "package.json"), "utf8"));
     const out = execFileSync(process.execPath, [CLI, "--version"], { encoding: "utf8" });
-    expect(out.trim()).toBe(pkg.version);
+    expect(out.trim()).toBe(pkg['version']);
   });
 });

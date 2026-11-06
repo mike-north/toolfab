@@ -1,3 +1,4 @@
+import { errorMessage } from '../lib/validation.js';
 /**
  * `toolfab approve --setup` — one-time (idempotent) scaffolding of the
  * attest-it admission gate for THIS project (docs/toolfab/
@@ -38,10 +39,12 @@ import {
   writeSignerPin,
 } from "../lib/attestation.js";
 
+/** Admission scaffolding is rooted in the selected project; user-scope admission is not implemented. @internal */
 export interface ApproveSetupOptions {
   root: string;
 }
 
+/** Create the inherited admission suite definition for the selected human signer and trusted public key. */
 function defaultConfigYaml(): string {
   return `version: 1
 settings:
@@ -101,16 +104,17 @@ function upsertYamlBlock(yamlText: string, key: "team" | "gates" | "suites", slu
   return lines.join("\n");
 }
 
+/** Scaffold the inherited project admission configuration without claiming hardware presence or signing on the user's behalf. @internal */
 export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<number> {
   let attestIt: typeof import("attest-it");
   try {
-    // Dynamic + external (scripts/build.mjs): this is the one place in the
+    // Dynamic + external (scripts/build.ts): this is the one place in the
     // CLI that touches attest-it's programmatic API — see lib/attestation.ts
-    // and scripts/build.mjs's `external` comment for why.
+    // and scripts/build.ts's `external` comment for why.
     attestIt = await import("attest-it");
   } catch (err) {
     process.stderr.write(
-      `Error: could not load the \`attest-it\` library (${(err as Error).message}). This installation ` +
+      `Error: could not load the \`attest-it\` library (${errorMessage(err)}). This installation ` +
         `of toolfab cannot resolve it from node_modules. Either run \`toolfab approve --setup\` from ` +
         `an npm-installed @mike-north/toolfab (which declares attest-it as a dependency), or hand-author ` +
         `.attest-it/config.yaml per docs/toolfab/attest-it-admission.md and ` +
@@ -124,7 +128,7 @@ export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<nu
     local = loadLocalConfigSync();
   } catch (err) {
     process.stderr.write(
-      `Error: could not read the local attest-it identity config: ${(err as Error).message}. Run ` +
+      `Error: could not read the local attest-it identity config: ${errorMessage(err)}. Run ` +
         `\`attest-it identity create\` first. Nothing written.\n`,
     );
     return 1;

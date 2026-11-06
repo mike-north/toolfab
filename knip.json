@@ -1,0 +1,34 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/*.ts",
+        "tests/**/*.test.ts",
+        "plugins/toolfab/aipm.config.ts",
+        "plugins/toolfab/src/toolfab-*.ts"
+      ],
+      "project": [
+        "scripts/**/*.ts",
+        "tests/**/*.ts",
+        "plugins/toolfab/src/**/*.ts"
+      ]
+    },
+    "packages/toolfab": {
+      "entry": [
+        "src/main.ts",
+        "tests/**/*.test.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "scripts/**/*.ts",
+        "tests/**/*.ts"
+      ]
+    }
+  },
+  "ignoreBinaries": [
+    "shellcheck",
+    "chflags",
+    "shasum"
+  ]
+}

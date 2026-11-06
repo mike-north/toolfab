@@ -138,7 +138,7 @@ maybeDescribe("toolfab approve --setup", () => {
   });
 
   it("degrades to a clear, actionable error from the committed plugin copy (no node_modules nearby)", () => {
-    // The marketplace-shipped copy (scripts/build.mjs's `external` comment)
+    // The marketplace-shipped copy (scripts/build.ts's `external` comment)
     // cannot resolve attest-it's programmatic API at all — this is expected
     // and must fail closed with guidance, never a stack trace or a silent
     // no-op.

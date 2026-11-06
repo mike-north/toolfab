@@ -1,3 +1,6 @@
+import { isRecord, isArray } from '../lib/validation.js';
+import { errorMessage } from '../lib/validation.js';
+import { required } from '../lib/validation.js';
 /**
  * `toolfab approve` — the one trust boundary (docs/toolfab/cli-surface.md
  * §Verbs): promotes an agent-authored staging draft into the tool's live path
@@ -49,6 +52,7 @@ function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** Fault injection terminates at named durable-write boundaries so tests can verify recovery ordering. */
 function killAfter(step: string): void {
   if (process.env["TOOLFAB_APPROVE_KILL_AFTER"] === step) {
     process.stderr.write(`[toolfab-approve test fault injection] killed after step "${step}"\n`);
@@ -78,7 +82,7 @@ function maybeCorruptRegistryForTest(regPath: string): void {
 function migrateProtection(registry: Registry, scope: Scope): string[] {
   const notes: string[] = [];
   for (const tool of registry.tools) {
-    if (!tool || tool.status !== "approved" || typeof tool.path !== "string") continue;
+    if (tool.status !== "approved" || typeof tool.path !== "string") continue;
     const normalized = scope.normalize(tool.path);
     if (!normalized) continue;
     const abs = scope.scriptAbs(normalized);
@@ -93,7 +97,7 @@ function migrateProtection(registry: Registry, scope: Scope): string[] {
     try {
       chmodSync(abs, 0o555);
     } catch (err) {
-      notes.push(`Warning: could not protect pre-existing live tool ${abs}: ${(err as Error).message}`);
+      notes.push(`Warning: could not protect pre-existing live tool ${abs}: ${errorMessage(err)}`);
       continue;
     }
     const flagResult = tryChflags("uchg", abs);
@@ -106,12 +110,14 @@ function migrateProtection(registry: Registry, scope: Scope): string[] {
   return notes;
 }
 
+/** Promotion options separate explicit read-only review from the inherited human-run mutation path. @internal */
 export interface ApproveOptions {
   rawPath: string;
   commit: boolean;
   userScope: boolean;
 }
 
+/** Preview or apply the inherited staged-to-live promotion, retaining pin-before-grant ordering and admission checks. @internal */
 export function runApprove({ rawPath, commit, userScope }: ApproveOptions): number {
   const resolution = resolveScope(userScope);
   if (!resolution.ok) {
@@ -143,7 +149,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
     return 1;
   }
 
-  const idx = registry.tools.findIndex((t) => t && t.path === path);
+  const idx = registry.tools.findIndex((t) => t.path === path);
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and ` +
@@ -152,7 +158,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
     );
     return 1;
   }
-  const entry = registry.tools[idx]!;
+  const entry = required(registry.tools[idx]);
 
   // The entry MUST carry a staged draft — promotion always moves bytes FROM
   // staging TO live; nothing is ever authored directly at the live path.
@@ -180,7 +186,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
   try {
     stagedBytes = readFileSync(stagedAbs);
   } catch (err) {
-    process.stderr.write(`Error: could not read ${stagedAbs}: ${(err as Error).message}. Nothing written.\n`);
+    process.stderr.write(`Error: could not read ${stagedAbs}: ${errorMessage(err)}. Nothing written.\n`);
     return 1;
   }
   const stagedSha = sha256OfBytes(stagedBytes);
@@ -220,15 +226,14 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
   // refuse fail-closed on a malformed settings.json, so the preview must not
   // present it as a clean "no".
   const settingsExists = existsSync(settingsFile);
-  const existingSettings = settingsExists
-    ? (readRegistrylike(settingsFile) as { permissions?: { allow?: unknown } } | null)
-    : {};
+  const rawSettings = settingsExists ? readRegistrylike(settingsFile) : {};
+  const existingSettings = isRecord(rawSettings) ? rawSettings : null;
   const settingsMalformed = settingsExists && existingSettings === null;
   const allowList =
-    existingSettings && Array.isArray(existingSettings.permissions?.allow)
-      ? (existingSettings.permissions.allow as unknown[])
+    existingSettings && isRecord(existingSettings["permissions"]) && isArray(existingSettings["permissions"]["allow"])
+      ? existingSettings["permissions"]["allow"]
       : null;
-  const alreadyGranted = allowList !== null && allowList.includes(rule);
+  const alreadyGranted = allowList?.includes(rule) ?? false;
 
   if (!commit) {
     const reviewSurface = isRevision
@@ -300,7 +305,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
     // process facilitates only: it prints the exact seal command and polls
     // for the seal a human produced in a separate terminal; it never hosts
     // the prompt (AC3b).
-    const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
+    const interactive = process.stdin.isTTY && process.stdout.isTTY;
     const sealCommand = `attest-it run --suite ${ADMISSION_SUITE_NAME}`;
     if (interactive && process.env["TOOLFAB_ATTEST_IT_SKIP_RUN"] !== "1") {
       process.stdout.write(`\nSealing admission — running \`${sealCommand}\` in this terminal:\n\n`);
@@ -393,7 +398,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
     atomicWrite(liveAbs, stagedBytes);
   } catch (err) {
     process.stderr.write(
-      `Error: could not place the staged bytes at ${liveAbs}: ${(err as Error).message}. ` +
+      `Error: could not place the staged bytes at ${liveAbs}: ${errorMessage(err)}. ` +
         `The place step is atomic (write to a temp file, then rename) — it either fully happens or not at all, ` +
         `and it did not: live is unchanged. Fix the underlying issue (disk space, parent directory permissions) and re-run approve.\n`,
     );
@@ -409,7 +414,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
     chmodSync(liveAbs, 0o555);
   } catch (err) {
     process.stderr.write(
-      `Error: staged bytes were placed at ${liveAbs} but chmod 0555 failed: ${(err as Error).message}. ` +
+      `Error: staged bytes were placed at ${liveAbs} but chmod 0555 failed: ${errorMessage(err)}. ` +
         `Live now holds the new bytes but is neither mode-protected nor re-pinned; its hash no longer matches ` +
         `the registered pin, so invocation already fails closed. Re-run approve to converge.\n`,
     );
@@ -426,7 +431,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
     placedBytes = readFileSync(liveAbs);
   } catch (err) {
     process.stderr.write(
-      `Error: promotion placed ${liveAbs} but it could not be re-read to pin the hash: ${(err as Error).message}. ` +
+      `Error: promotion placed ${liveAbs} but it could not be re-read to pin the hash: ${errorMessage(err)}. ` +
         `Live is now in an unpinned state — re-run approve to converge.\n`,
     );
     return 1;
@@ -447,10 +452,10 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
   // Step 5: ensure the permission rule is granted in the scope's settings.json.
   const settingsBefore = settingsCheck.value;
   const permissionsBefore =
-    settingsBefore["permissions"] && typeof settingsBefore["permissions"] === "object"
-      ? (settingsBefore["permissions"] as Record<string, unknown>)
+    isRecord(settingsBefore["permissions"])
+      ? settingsBefore["permissions"]
       : {};
-  const allowBefore = Array.isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"] as unknown[]) : [];
+  const allowBefore = isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
   const allowAfter = allowBefore.includes(rule) ? allowBefore : [...allowBefore, rule];
   atomicWrite(
     settingsFile,
@@ -477,10 +482,10 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
       `in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
     registryAfterRule = { ...registry, tools: toolsWithPin };
   }
-  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t && t.path === path);
+  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t.path === path);
   const finalTools = registryAfterRule.tools.slice();
   if (idxAfterRule !== -1) {
-    const { staged: _staged, ...withoutStaged } = registryAfterRule.tools[idxAfterRule]!;
+    const { staged: _staged, ...withoutStaged } = required(registryAfterRule.tools[idxAfterRule]);
     finalTools[idxAfterRule] = withoutStaged;
   }
   atomicWrite(regPath, toJsonFile({ ...registryAfterRule, tools: finalTools }));
@@ -488,7 +493,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
   try {
     if (existsSync(stagedAbs)) unlinkSync(stagedAbs);
   } catch (err) {
-    process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${(err as Error).message}\n`);
+    process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${errorMessage(err)}\n`);
   }
 
   process.stdout.write(

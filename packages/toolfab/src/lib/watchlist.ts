@@ -12,6 +12,7 @@ import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readJsonOrNull, isPlainObject } from "./registry.js";
 
+/** Inherited config layers add and remove textual patterns; canonical rule ownership belongs to command-steering. */
 interface WatchlistConfigLayer {
   watchlist?: {
     add?: unknown;
@@ -20,12 +21,13 @@ interface WatchlistConfigLayer {
 }
 
 /** The shipped watchlist defaults, injected at build time from the plugin's
- * watchlist-defaults.json (see packages/toolfab/scripts/build.mjs). This is
+ * watchlist-defaults.json (see packages/toolfab/scripts/build.ts). This is
  * the fallback that keeps a bare npm install (`npm i -g @mike-north/toolfab`,
  * no plugin directory anywhere nearby) working with the real shipped
  * defaults instead of silently starting from an empty watchlist. */
 declare const __TOOLFAB_WATCHLIST_DEFAULTS__: string;
 
+/** Use build-injected defaults when the npm executable has no adjacent plugin installation. */
 function bundledDefaults(): unknown {
   try {
     return typeof __TOOLFAB_WATCHLIST_DEFAULTS__ === "string"
@@ -43,7 +45,7 @@ function bundledDefaults(): unknown {
  * executable; CLAUDE_PLUGIN_ROOT (set by the host when commands run) wins
  * when present.
  */
-export function defaultWatchlistPath(): string | null {
+function defaultWatchlistPath(): string | null {
   const pluginRoot = process.env["CLAUDE_PLUGIN_ROOT"];
   const rel = ["skills", "toolfab", "references", "watchlist-defaults.json"];
   if (pluginRoot) return join(pluginRoot, ...rel);
@@ -91,6 +93,7 @@ export function effectiveWatchlistPatterns(userConfigPath: string | null, projec
   return patterns;
 }
 
+/** Malformed user patterns contribute no match rather than breaking the caller's hook or report. @internal */
 export function toRegExp(pattern: string, flags?: string): RegExp | null {
   try {
     return new RegExp(pattern, flags);
@@ -99,6 +102,7 @@ export function toRegExp(pattern: string, flags?: string): RegExp | null {
   }
 }
 
+/** A missing or unusable inherited matcher never produces a positive match. @internal */
 export function safeTest(re: RegExp | null, s: string): boolean {
   if (!re) return false;
   try {

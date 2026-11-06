@@ -1,3 +1,4 @@
+import { required } from '../lib/validation.js';
 /**
  * `toolfab list` — deterministic inventory of the registry across both
  * scopes, plus hash-drift status and pending staged drafts, emitted as
@@ -17,24 +18,27 @@ import {
 } from "../lib/scope.js";
 import { verifyTool, type VerifyStatus } from "./verify.js";
 
+/** Pending draft state compares staged bytes with the existing live artifact and its recorded pin. */
 type DriftState = "pending" | "live-drifted-too" | "staged-missing" | "new";
 
+/** One scope's inventory distinguishes absent registries, malformed registries, live integrity and staged drift. */
 interface ScopeReport {
   label: string;
   regPath: string;
   parseError: boolean;
   absent: boolean;
-  tools: Array<{
+  tools: {
     entry: ToolEntry;
     verify: VerifyStatus;
     verifiedPath: string;
-  }>;
-  drafts: Array<{
+  }[];
+  drafts: {
     entry: ToolEntry;
     state: DriftState;
-  }>;
+  }[];
 }
 
+/** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
 function buildScopeReport(label: string, scope: Scope): ScopeReport {
   const regPath = scope.regPath;
   if (!existsSync(regPath)) {
@@ -46,7 +50,7 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
     // malformed registry, so the redirect and tamper block are silently
     // disarmed for this scope until the JSON is fixed. Surface prominently.
     const parsed = readJsonOrNull(regPath);
-    const parseError = !isPlainObject(parsed) || !Array.isArray((parsed as Record<string, unknown>)["tools"]);
+    const parseError = !isPlainObject(parsed) || !Array.isArray((parsed)["tools"]);
     return { label, regPath, parseError, absent: false, tools: [], drafts: [] };
   }
 
@@ -58,9 +62,9 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
     });
 
   const drafts = registry.tools
-    .filter((t): t is ToolEntry => Boolean(t?.staged) && typeof t?.staged?.path === "string")
+    .filter((t): t is ToolEntry => Boolean(t.staged) && typeof t.staged?.path === "string")
     .map((entry) => {
-      const staged = entry.staged!;
+      const staged = required(entry.staged);
       // Three-way drift state (commands/list.md step 5): the pinned hash vs.
       // the live file's on-disk hash vs. the staged file's on-disk hash. The
       // staged hash is computed from disk — staged.sha256 is advisory
@@ -88,12 +92,14 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
  * backtick cannot be backslash-escaped and would terminate the span (letting
  * registry-controlled text inject into the relay-markdown). */
 function mdEscape(value: unknown): string {
+  // eslint-disable-next-line @typescript-eslint/no-base-to-string -- Unknown registry metadata retains the inherited printable representation before markdown escaping.
   return String(value ?? "")
     .replace(/`/g, "'")
     .replace(/\|/g, "\\|")
     .replace(/\n/g, " ");
 }
 
+/** Render already-observed scope facts as escaped relay markdown for the author and reviewer. */
 function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] {
   const lines: string[] = [];
   lines.push(`## ${report.label} tools`);
@@ -160,16 +166,19 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
   return lines;
 }
 
+/** Detect whether a draft state needs its explanatory warning in a scope report. */
 function d3(drafts: ScopeReport["drafts"], state: DriftState): boolean {
   return drafts.some((d) => d.state === state);
 }
 
+/** Count each live entry once under its observed integrity state. */
 function countByStatus(report: ScopeReport): Record<VerifyStatus, number> {
   const counts: Record<VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
 
+/** Summarize scope observations without treating pending drafts as approved live tools. */
 function summaryLine(label: string, report: ScopeReport): string {
   const c = countByStatus(report);
   return (
@@ -179,6 +188,7 @@ function summaryLine(label: string, report: ScopeReport): string {
   );
 }
 
+/** Report both registries and drift while avoiding double-reporting when project root equals the user home. @internal */
 export function runList(): number {
   const root = projectRoot();
   const home = resolveHome();
@@ -186,7 +196,7 @@ export function runList(): number {
   // When the session's project root IS the home directory, the "project"
   // registry is the user registry (issue #36) — report user scope only
   // rather than double-reporting the same file under both labels.
-  const conflated = Boolean(home) && sameFile(registryPathFor(root), userRegistryPath(home!));
+  const conflated = Boolean(home) && sameFile(registryPathFor(root), userRegistryPath(required(home)));
 
   const reports: ScopeReport[] = [];
   if (!conflated) {

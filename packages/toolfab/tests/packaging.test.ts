@@ -1,3 +1,4 @@
+import { record as recordJson } from '../../../tests/json.js';
 /**
  * The npm archive is a hard namespace boundary: stale local build output must
  * never restore the retired CLI or its registry behavior for consumers.
@@ -77,11 +78,9 @@ describe("npm artifact with stale pre-rename dist output", () => {
       expect(entry.toLowerCase()).not.toContain(retiredName);
       expect(readFileSync(join(unpacked, entry), "utf8").toLowerCase()).not.toContain(retiredName);
     }
-    const manifest = JSON.parse(readFileSync(join(unpacked, "package", "package.json"), "utf8")) as {
-      name: string; bin: Record<string, string>;
-    };
-    expect(manifest.name).toBe("@mike-north/toolfab");
-    expect(manifest.bin).toEqual({ toolfab: "./dist/toolfab.mjs" });
+    const manifest = recordJson(readFileSync(join(unpacked, "package", "package.json"), "utf8"));
+    expect(manifest['name']).toBe("@mike-north/toolfab");
+    expect(manifest['bin']).toEqual({ toolfab: "./dist/toolfab.mjs" });
   });
 
   it("removes stale output during prepack instead of leaving an old local executable", () => {

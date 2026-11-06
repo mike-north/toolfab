@@ -1,3 +1,4 @@
+import { required } from '../lib/validation.js';
 /**
  * `toolfab analyze` — the deterministic half of the mining split
  * (docs/toolfab/cli-surface.md §Verbs): inventories this project's
@@ -23,12 +24,14 @@ import { readRegistry, isPlainObject } from "../lib/registry.js";
 import { projectRoot, registryPathFor, resolveHome, sameFile, userRegistryPath } from "../lib/scope.js";
 import { effectiveWatchlistPatterns, safeTest, toRegExp } from "../lib/watchlist.js";
 
+/** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
 interface HistoryEntry {
   ts: string | null;
   command: string;
   exitCode: number | null;
 }
 
+/** A recurrence group combines inherited normalized signatures with frequency, failures and coverage hints. */
 interface Cluster {
   signature: string;
   count: number;
@@ -42,7 +45,7 @@ interface Cluster {
 
 /** Redact obvious secret material before anything is emitted. Belt-and-
  * suspenders on top of normalization (which already masks values). */
-export function redactSecrets(text: string): string {
+function redactSecrets(text: string): string {
   return text
     .replace(
       // Environment-style assignments whose variable name smells like a
@@ -67,7 +70,7 @@ export function redactSecrets(text: string): string {
  * paths/URLs) so "the same broad operation repeated with only small argument
  * changes" lands in one cluster.
  */
-export function normalizeCommand(command: string): string {
+function normalizeCommand(command: string): string {
   let s = command.replace(/\s+/g, " ").trim();
   // Quoted strings first, so their contents can't leak into later masks.
   s = s.replace(/"(?:[^"\\]|\\.)*"/g, '"…"').replace(/'[^']*'/g, "'…'");
@@ -83,6 +86,7 @@ export function normalizeCommand(command: string): string {
   return s;
 }
 
+/** Read usable JSONL observations while skipping malformed or non-command records. */
 function parseHistory(historyPath: string): HistoryEntry[] {
   let raw: string;
   try {
@@ -109,19 +113,20 @@ function parseHistory(historyPath: string): HistoryEntry[] {
   return entries;
 }
 
-function approvedTools(): Array<{ name: string; covers: RegExp[] }> {
+/** Collect inherited coverage expressions from both scopes, respecting home-root scope conflation. */
+function approvedTools(): { name: string; covers: RegExp[] }[] {
   const root = projectRoot();
   const home = resolveHome();
   const projectRegPath = registryPathFor(root);
-  const conflated = Boolean(home) && sameFile(projectRegPath, userRegistryPath(home!));
+  const conflated = Boolean(home) && sameFile(projectRegPath, userRegistryPath(required(home)));
   const registries = [
     ...(conflated ? [] : [readRegistry(projectRegPath)]),
     ...(home ? [readRegistry(userRegistryPath(home))] : []),
   ];
-  const tools: Array<{ name: string; covers: RegExp[] }> = [];
+  const tools: { name: string; covers: RegExp[] }[] = [];
   for (const registry of registries) {
     for (const tool of registry?.tools ?? []) {
-      if (!tool || tool.status !== "approved") continue;
+      if (tool.status !== "approved") continue;
       const covers = (Array.isArray(tool.covers) ? tool.covers : [])
         .map((p) => (typeof p === "string" ? toRegExp(p) : null))
         .filter((r): r is RegExp => r !== null);
@@ -131,8 +136,10 @@ function approvedTools(): Array<{ name: string; covers: RegExp[] }> {
   return tools;
 }
 
+/** Bound relay output to the most recurrent command shapes rather than exposing an unbounded history dump. */
 const TOP_CLUSTERS = 20;
 
+/** Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics. @internal */
 export function runAnalyze(): number {
   const root = projectRoot();
   const historyPath = join(root, ".claude", "toolfab", "history.jsonl");

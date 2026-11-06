@@ -13,10 +13,10 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.ts",
     "clean": "rm -rf dist",
     "typecheck": "tsc -p src",
-    "prepack": "node scripts/build.mjs",
+    "prepack": "node scripts/build.ts",
     "test": "vitest run --root ../..",
     "check": "pnpm typecheck"
   },
@@ -35,8 +35,9 @@
     "node": ">=24 <25"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
+    "@types/node": "24.19.2",
     "esbuild": "^0.25.0",
-    "typescript": "^5.7.0"
-  }
+    "typescript": "6.0.3"
+  },
+  "exports": {}
 }

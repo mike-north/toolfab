@@ -1,3 +1,5 @@
+import { isRecord, isArray } from './validation.js';
+import { errorMessage } from './validation.js';
 /**
  * attest-it admission gate (docs/toolfab/attest-it-admission.md
  * §Promotion integration) — project scope only per D-018; user-scope
@@ -42,9 +44,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
+/** The inherited gate identity couples setup, verification and human-facing admission instructions. @internal */
 export const ADMISSION_GATE_ID = "toolfab-admission";
+/** The inherited suite name selects the admission checks scaffolded for attest-it. @internal */
 export const ADMISSION_SUITE_NAME = "toolfab-admission";
 
+/** Admission configuration belongs to the selected project rather than a global mutable registry. @internal */
 export function attestItConfigPath(root: string): string {
   return join(root, ".attest-it", "config.yaml");
 }
@@ -57,6 +62,7 @@ export function signerPinPath(root: string): string {
   return join(root, ".attest-it", "toolfab-admission-signer.json");
 }
 
+/** A local human signer identity pins a slug and Ed25519 public key for inherited admission verification. @internal */
 export interface SignerPin {
   /** Team member slug pinned at `approve --setup` time. */
   slug: string;
@@ -66,19 +72,14 @@ export interface SignerPin {
   pinnedAt: string;
 }
 
+/** Missing or malformed signer metadata grants no admission authority. @internal */
 export function readSignerPin(root: string): SignerPin | null {
   const path = signerPinPath(root);
   if (!existsSync(path)) return null;
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      typeof (parsed as Record<string, unknown>)["slug"] === "string" &&
-      typeof (parsed as Record<string, unknown>)["publicKey"] === "string" &&
-      typeof (parsed as Record<string, unknown>)["pinnedAt"] === "string"
-    ) {
-      return parsed as SignerPin;
+    if (isRecord(parsed) && typeof parsed['slug'] === 'string' && typeof parsed['publicKey'] === 'string' && typeof parsed['pinnedAt'] === 'string') {
+      return { slug: parsed['slug'], publicKey: parsed['publicKey'], pinnedAt: parsed['pinnedAt'] };
     }
     return null;
   } catch {
@@ -86,6 +87,7 @@ export function readSignerPin(root: string): SignerPin | null {
   }
 }
 
+/** Persist the explicitly selected signer identity; this is a local trust anchor, not hardware attestation. @internal */
 export function writeSignerPin(root: string, pin: SignerPin): void {
   const path = signerPinPath(root);
   mkdirSync(dirname(path), { recursive: true });
@@ -101,7 +103,7 @@ export function writeSignerPin(root: string, pin: SignerPin): void {
  * flow-style mappings, re-ordered keys) fails safe by returning null, which
  * callers treat as "does not match the pin" — refuse, never silently trust.
  */
-export function extractTeamPublicKey(yamlText: string, slug: string): string | null {
+function extractTeamPublicKey(yamlText: string, slug: string): string | null {
   const teamMatch = /^team:\s*$/m.exec(yamlText);
   if (!teamMatch) return null;
   const afterTeam = yamlText.slice(teamMatch.index + teamMatch[0].length);
@@ -146,6 +148,7 @@ export function isAdmissionConfigured(root: string): boolean {
   );
 }
 
+/** Admission loading distinguishes an unused gate, a usable configuration and a refusal that callers must report. @internal */
 export type AdmissionLoadResult = { ok: true; pin: SignerPin } | { ok: false; reason: string };
 
 /**
@@ -216,6 +219,7 @@ export function checkCleanTree(root: string): { ok: true } | { ok: false; reason
   return { ok: true };
 }
 
+/** Signed admission evidence binds a gate fingerprint to the signer and its recorded signing time. */
 interface AttestItSeal {
   gateId: string;
   fingerprint: string;
@@ -224,6 +228,7 @@ interface AttestItSeal {
   signature: string;
 }
 
+/** External verification output is untrusted until its gate, state and optional seal have been checked. */
 interface AttestItGateVerifyResult {
   gateId: string;
   state: string;
@@ -231,15 +236,18 @@ interface AttestItGateVerifyResult {
   message?: string;
 }
 
-export interface SealCheckOk {
+/** A successful inherited admission check supplies the verified fingerprint and matching signer seal. */
+interface SealCheckOk {
   ok: true;
   fingerprint: string;
   seal: AttestItSeal;
 }
-export interface SealCheckFail {
+/** Admission refusal carries a concrete reason and never authorizes promotion. */
+interface SealCheckFail {
   ok: false;
   reason: string;
 }
+/** Promotion must branch on admission success before consuming signed evidence. @internal */
 export type SealCheckResult = SealCheckOk | SealCheckFail;
 
 /**
@@ -257,7 +265,7 @@ export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResu
       encoding: "utf8",
     });
   } catch (err) {
-    return { ok: false, reason: `could not run attest-it: ${(err as Error).message}` };
+    return { ok: false, reason: `could not run attest-it: ${errorMessage(err)}` };
   }
   if (spawned.error) {
     const code = (spawned.error as NodeJS.ErrnoException).code;
@@ -271,12 +279,14 @@ export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResu
   }
   let parsed: AttestItGateVerifyResult[];
   try {
-    parsed = JSON.parse(spawned.stdout) as AttestItGateVerifyResult[];
+    const value: unknown = JSON.parse(spawned.stdout);
+    if (!isArray(value) || !value.every(isGateResult)) throw new Error('Invalid verification result');
+    parsed = value;
   } catch (err) {
     return {
       ok: false,
       reason:
-        `\`attest-it verify --json\` produced unparseable output: ${(err as Error).message}. ` +
+        `\`attest-it verify --json\` produced unparseable output: ${errorMessage(err)}. ` +
         `stderr: ${spawned.stderr.trim()}`,
     };
   }
@@ -318,7 +328,7 @@ export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResu
   try {
     configText = readFileSync(attestItConfigPath(root), "utf8");
   } catch (err) {
-    return { ok: false, reason: `could not re-read attest-it config to verify the pinned signer's key: ${(err as Error).message}` };
+    return { ok: false, reason: `could not re-read attest-it config to verify the pinned signer's key: ${errorMessage(err)}` };
   }
   const currentKey = extractTeamPublicKey(configText, pin.slug);
   if (currentKey !== pin.publicKey) {
@@ -349,6 +359,15 @@ export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResu
  */
 const PRESENCE_BACKED_KEY_TYPES: ReadonlySet<string> = new Set(["1password", "yubikey"]);
 
+/** Recognize inherited provider labels for setup; labels alone do not prove physical hardware presence. @internal */
 export function isPresenceBackedKeyType(type: string): boolean {
   return PRESENCE_BACKED_KEY_TYPES.has(type);
+}
+
+/** Admission output is an external process boundary, including the optional signed seal. */
+function isGateResult(value: unknown): value is AttestItGateVerifyResult {
+ if (!isRecord(value) || typeof value['gateId'] !== 'string' || typeof value['state'] !== 'string') return false;
+ if (value['message'] !== undefined && typeof value['message'] !== 'string') return false;
+ const seal=value['seal'];
+ return seal === undefined || (isRecord(seal) && ['gateId','fingerprint','timestamp','sealedBy','signature'].every(key => typeof seal[key] === 'string'));
 }

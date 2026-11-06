@@ -1,3 +1,4 @@
+import { errorMessage } from '../lib/validation.js';
 /**
  * Extracted proposal-check stopgap: bash -n, optional shellcheck, and inherited
  * text heuristics provide limited feedback until toolprep supplies assessment.
@@ -10,11 +11,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
-export interface LintFinding {
+/** A stopgap shell finding carries the local rule identity and author-facing explanation. */
+interface LintFinding {
   rule: string;
   message: string;
 }
 
+/** Stopgap checks distinguish submission-blocking deterministic errors from advisory warnings and unavailable checks. @internal */
 export interface LintResult {
   errors: LintFinding[];
   warnings: LintFinding[];
@@ -40,7 +43,9 @@ const PENDING_FORGE_RULES = [
   "no-inline-config",
 ] as const;
 
+/** Cache executable discovery for the shell syntax stopgap during one CLI process. */
 let _bashAvailable: boolean | undefined;
+/** Probe only for bash availability; proposal bytes are never executed by this discovery step. */
 function bashAvailable(): boolean {
   if (_bashAvailable === undefined) {
     try {
@@ -52,7 +57,9 @@ function bashAvailable(): boolean {
   return _bashAvailable;
 }
 
+/** Cache optional shellcheck availability independently from bash syntax checking. */
 let _shellcheckAvailable: boolean | undefined;
+/** Absence of optional shellcheck is reported as a skip, not invented assessment coverage. */
 function shellcheckAvailable(): boolean {
   if (_shellcheckAvailable === undefined) {
     try {
@@ -109,7 +116,7 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
   if (bashAvailable()) {
     const r = spawnSync("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
     if (r.status !== 0) {
-      const stderr = r.stderr ? r.stderr.toString().trim().replace(/^bash: line /gm, "line ") : "";
+      const stderr = r.stderr.toString().trim().replace(/^bash: line /gm, "line ");
       errors.push({
         rule: "bash-syntax",
         message: `bash -n rejected the script${stderr ? `: ${stderr}` : ""}.`,
@@ -128,7 +135,7 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
       stdio: ["pipe", "pipe", "ignore"],
     });
     if (err.status !== 0) {
-      const lines = (err.stdout ? err.stdout.toString() : "").trim().split("\n").filter(Boolean);
+      const lines = err.stdout.toString().trim().split("\n").filter(Boolean);
       for (const line of lines) {
         errors.push({ rule: "shellcheck", message: line.replace(/^-:/, "") });
       }
@@ -141,7 +148,7 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
       stdio: ["pipe", "pipe", "ignore"],
     });
     if (warn.status !== 0) {
-      const lines = (warn.stdout ? warn.stdout.toString() : "").trim().split("\n").filter(Boolean);
+      const lines = warn.stdout.toString().trim().split("\n").filter(Boolean);
       const errorSet = new Set(errors.map((e) => e.message));
       for (const line of lines) {
         const msg = line.replace(/^-:/, "");
@@ -185,6 +192,7 @@ export function renderLintReport(result: LintResult): string {
   return lines.length ? lines.join("\n") + "\n" : "";
 }
 
+/** The proposal stopgap assesses the requested file and leaves staging and approval to its callers. @internal */
 export interface LintOptions {
   file: string;
 }
@@ -204,7 +212,7 @@ export function runLint({ file }: LintOptions): number {
   try {
     bytes = readFileSync(file);
   } catch (err) {
-    process.stderr.write(`Error: could not read ${file}: ${(err as Error).message}\n`);
+    process.stderr.write(`Error: could not read ${file}: ${errorMessage(err)}\n`);
     return 1;
   }
   const result = lintGate(bytes, file);

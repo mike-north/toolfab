@@ -1,3 +1,4 @@
+import { errorMessage } from './validation.js';
 /**
  * Filesystem primitives shared by the toolfab CLI's write paths: sha256
  * hashing, atomic placement, strict settings.json reading, and the BSD
@@ -18,10 +19,12 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { isPlainObject } from "./registry.js";
 
+/** Hash the exact artifact bytes used for the inherited integrity pin. @internal */
 export function sha256OfBytes(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+/** Read and hash the on-disk artifact; callers decide how missing or unreadable files affect their operation. @internal */
 export function sha256OfFile(absPath: string): string {
   return sha256OfBytes(readFileSync(absPath));
 }
@@ -49,10 +52,12 @@ export function atomicWrite(path: string, content: string | Buffer): void {
   }
 }
 
+/** Serialize registry/settings records consistently for atomic replacement and reviewable diffs. @internal */
 export function toJsonFile(obj: unknown): string {
   return JSON.stringify(obj, null, 2) + "\n";
 }
 
+/** Settings failures remain distinguishable from an empty settings object so mutations can fail closed. @internal */
 export type SettingsRead =
   | { ok: true; value: Record<string, unknown> }
   | { ok: false; reason: string };
@@ -70,7 +75,7 @@ export function readSettingsStrict(path: string): SettingsRead {
   try {
     raw = readFileSync(path, "utf8");
   } catch (err) {
-    return { ok: false, reason: `could not read ${path}: ${(err as Error).message}` };
+    return { ok: false, reason: `could not read ${path}: ${errorMessage(err)}` };
   }
   let parsed: unknown;
   try {
@@ -112,6 +117,7 @@ export function readSettingsStrict(path: string): SettingsRead {
 // and 3 still hold without it.
 
 let _chflagsAvailable: boolean | undefined;
+/** Discover the optional BSD filesystem flag utility; other platforms keep the documented protection limitation. @internal */
 export function chflagsAvailable(): boolean {
   if (_chflagsAvailable === undefined) {
     try {
@@ -124,6 +130,7 @@ export function chflagsAvailable(): boolean {
   return _chflagsAvailable;
 }
 
+/** Best-effort filesystem protection reports failure without claiming the platform applied immutable flags. @internal */
 export type ChflagsResult = { ok: true } | { ok: false; reason: string };
 
 /** Best-effort `chflags <flag> <absPath>`. Never throws. */
@@ -134,11 +141,11 @@ export function tryChflags(flag: "uchg" | "nouchg", absPath: string): ChflagsRes
   try {
     const r = spawnSync("chflags", [flag, absPath], { stdio: "pipe" });
     if (r.status !== 0) {
-      const stderr = r.stderr ? r.stderr.toString().trim() : "";
-      return { ok: false, reason: stderr || `chflags ${flag} exited with status ${r.status}` };
+      const stderr = r.stderr.toString().trim();
+      return { ok: false, reason: stderr || `chflags ${flag} exited with status ${String(r.status)}` };
     }
     return { ok: true };
   } catch (err) {
-    return { ok: false, reason: (err as Error).message };
+    return { ok: false, reason: errorMessage(err) };
   }
 }

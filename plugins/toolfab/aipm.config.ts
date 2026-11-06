@@ -1,3 +1,4 @@
+/** Marketplace metadata describes the preserved extracted plugin; it does not define a library API. */
 import { defineConfig } from '@ai-plugin-marketplace/core';
 
 export default defineConfig({

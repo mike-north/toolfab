@@ -22,7 +22,7 @@ const SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
  * segments, backslashes, and any character outside a conservative safe set.
  * Normalize a leading `./`. Returns the normalized path, or null if invalid.
  */
-export function normalizePath(rawPath: unknown): string | null {
+function normalizePath(rawPath: unknown): string | null {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim();
   if (!trimmed) return null;
@@ -46,7 +46,7 @@ export function normalizePath(rawPath: unknown): string | null {
  * path segment to be exactly `prefix` — so the result can only ever resolve
  * under `<home>/.claude/toolfab/<prefix>/`.
  */
-export function normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null {
+function normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim();
   if (!trimmed) return null;
@@ -58,11 +58,13 @@ export function normalizeUserScopedPath(rawPath: unknown, prefix: string): strin
   return normalized;
 }
 
-export function normalizeUserPath(rawPath: unknown): string | null {
+/** User live artifacts must stay within the inherited tools namespace. */
+function normalizeUserPath(rawPath: unknown): string | null {
   return normalizeUserScopedPath(rawPath, "tools");
 }
 
-export function normalizeUserStagedPath(rawPath: unknown): string | null {
+/** User pending artifacts must stay within the staging namespace and remain distinct from live tools. */
+function normalizeUserStagedPath(rawPath: unknown): string | null {
   return normalizeUserScopedPath(rawPath, "staging");
 }
 
@@ -72,7 +74,7 @@ export function normalizeUserStagedPath(rawPath: unknown): string | null {
  * docs/toolfab/staged-live-split.md §Registry schema changes) — unlike the
  * live `path` field, which may be anywhere in the project.
  */
-export function normalizeStagedProjectPath(rawPath: unknown): string | null {
+function normalizeStagedProjectPath(rawPath: unknown): string | null {
   const normalized = normalizePath(rawPath);
   if (!normalized) return null;
   const segments = normalized.split("/");
@@ -81,6 +83,7 @@ export function normalizeStagedProjectPath(rawPath: unknown): string | null {
   return normalized;
 }
 
+/** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal */
 export function projectRoot(): string {
   return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
 }
@@ -113,19 +116,23 @@ export function sameFile(a: string, b: string): boolean {
   }
 }
 
+/** Project lifecycle metadata belongs under the renamed toolfab namespace only. @internal */
 export function registryPathFor(root: string): string {
   return join(root, ".claude", "toolfab", "registry.json");
 }
 
-export function settingsPathFor(root: string): string {
+/** Project grants share the host's settings document; mutations must preserve unrelated settings. */
+function settingsPathFor(root: string): string {
   return join(root, ".claude", "settings.json");
 }
 
+/** User lifecycle metadata belongs under the renamed home registry only. @internal */
 export function userRegistryPath(home: string): string {
   return join(home, ".claude", "toolfab", "registry.json");
 }
 
-export function userSettingsPath(home: string): string {
+/** User grants share the host's home settings document rather than a separate toolfab permission store. */
+function userSettingsPath(home: string): string {
   return join(home, ".claude", "settings.json");
 }
 
@@ -149,6 +156,7 @@ export interface Scope {
   invalidStagedPathMessage: (rawPath: string) => string;
 }
 
+/** A scope is either usable with explicit path/grant rules or carries a diagnostic; callers must not guess a root. @internal */
 export type ScopeResolution = { ok: true; scope: Scope } | { ok: false; error: string };
 
 /**

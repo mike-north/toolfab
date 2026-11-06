@@ -1,10 +1,11 @@
+import { required } from '../src/lib/validation.js';
 /**
  * Shared fixtures for the toolfab CLI test suites: isolated temp project
  * roots and HOME dirs, registry writers mirroring
  * plugins/toolfab/scripts/test-approve.sh's fixtures, and a runner that
  * spawns the real committed CLI bundle (plugins/toolfab/scripts/toolfab.mjs)
  * exactly as a human or hook would. dist-sync.test.ts guarantees the bundle
- * matches src/toolfab-cli/ — so exercising the artifact IS exercising the
+ * matches src/ — so exercising the artifact IS exercising the
  * source.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -14,37 +15,22 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { computeFingerprintSync, createSeal, generateEd25519KeyPair, writeSealsSync } from "attest-it";
 
+/** All CLI fixtures resolve artifacts within the current worktree rather than an installed user plugin. @internal */
 export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+/** The committed plugin executable is the production artifact most suites exercise. @internal */
 export const CLI = join(REPO_ROOT, "plugins", "toolfab", "scripts", "toolfab.mjs");
-export const PLUGIN_ROOT = join(REPO_ROOT, "plugins", "toolfab");
-/** The npm-package build (packages/toolfab/dist/), which — unlike the
- * committed, dependency-free plugin copy at `CLI` above — sits under a real
- * node_modules and so CAN resolve `attest-it`'s dynamically-imported
- * programmatic API. Only `approve --setup` needs this distinction (see
- * scripts/build.mjs's `external` comment and commands/approve-setup.ts); the
- * SEAL/VERIFY hot path in commands/attestation.ts is CLI-only and works
- * identically from either build. */
-export const DIST_CLI = join(REPO_ROOT, "packages", "toolfab", "dist", "toolfab.mjs");
 
+/** A test process builds the optional-dependency npm artifact at most once. */
 let distCliBuilt = false;
 
-/**
- * Build `DIST_CLI` fresh via the package's own `scripts/build.mjs --out`
- * (single-target, so this never touches the committed plugin copy
- * `dist-sync.test.ts` guards). `packages/toolfab/dist/` is gitignored and
- * NOT produced by the repo-level `pnpm check`/`aipm build` (that only builds
- * plugin bundles) — CI runs `pnpm test` without ever having run
- * `pnpm --filter @mike-north/toolfab build`, so any suite that spawns
- * `DIST_CLI` (only `approve --setup`, which needs `attest-it` resolvable
- * from a real node_modules — see DIST_CLI's own doc comment) must build it
- * itself. Idempotent per test-process run (a `beforeAll` may call this from
- * more than one file).
- */
+/** Build the npm artifact independently when optional-dependency setup tests need it.
+ * Single-output mode preserves the committed plugin artifact so freshness tests
+ * remain meaningful even when a suite runs without a prior workspace build. */
 export function ensureDistCliBuilt(): void {
   if (distCliBuilt) return;
   execFileSync(
     process.execPath,
-    [join(REPO_ROOT, "packages", "toolfab", "scripts", "build.mjs"), "--out", DIST_CLI],
+    [join(REPO_ROOT, "packages", "toolfab", "scripts", "build.ts"), "--out", DIST_CLI],
     { stdio: "pipe" },
   );
   distCliBuilt = true;
@@ -53,6 +39,7 @@ export function ensureDistCliBuilt(): void {
 /** Deterministic timestamp used across fixtures (never `new Date()`). */
 export const SINCE = "2024-01-15T10:30:00.000Z";
 
+/** Every temporary project/home created by these helpers must be removed after the suite. */
 const cleanupDirs: string[] = [];
 
 /** mktemp -d equivalent, tracked for cleanup. */
@@ -93,14 +80,17 @@ export function newHome(): string {
   return home;
 }
 
+/** Write pending project bytes without granting execution or modifying the live artifact. @internal */
 export function writeStaged(proj: string, name: string, content: string): void {
   writeFileSync(join(proj, ".claude", "toolfab", "staging", name), content);
 }
 
+/** Write pending user-scope bytes into the isolated test home only. @internal */
 export function writeUserStaged(home: string, name: string, content: string): void {
   writeFileSync(join(home, ".claude", "toolfab", "staging", name), content);
 }
 
+/** Fixture metadata supplies the explicit lifecycle state and optional pending/live pins under test. @internal */
 export interface RegistryToolInit {
   name: string;
   path: string;
@@ -114,34 +104,12 @@ export interface RegistryToolInit {
   scope?: string;
 }
 
-export function registryJson(tools: RegistryToolInit[]): string {
-  return (
-    JSON.stringify(
-      {
-        version: 1,
-        tools: tools.map((t) => ({
-          name: t.name,
-          path: t.path,
-          purpose: t.purpose ?? "Do a narrow thing",
-          args: t.args ?? "<foo>",
-          scope: t.scope ?? "repo (read-only)",
-          covers: t.covers ?? ["some\\s+pattern"],
-          status: t.status,
-          approvedSha256: t.approvedSha256 ?? "",
-          permissionRule: t.permissionRule ?? "",
-          ...(t.staged ? { staged: t.staged } : {}),
-        })),
-      },
-      null,
-      2,
-    ) + "\n"
-  );
-}
-
+/** Persist only the fixture project registry; never modify a real user registry. @internal */
 export function writeProjectRegistry(proj: string, tools: RegistryToolInit[]): void {
   writeFileSync(join(proj, ".claude", "toolfab", "registry.json"), registryJson(tools));
 }
 
+/** Persist only the fixture home registry, independent from the project scope. @internal */
 export function writeUserRegistry(home: string, tools: RegistryToolInit[]): void {
   writeFileSync(join(home, ".claude", "toolfab", "registry.json"), registryJson(tools));
 }
@@ -173,9 +141,10 @@ export function revisionTool(name: string, liveSha: string): RegistryToolInit {
   };
 }
 
+/** Use an independent system hash command as the oracle for exact artifact-byte pins. @internal */
 export function sha256Hex(content: string | Buffer): string {
   const out = execFileSync("shasum", ["-a", "256"], { input: content });
-  return out.toString().split(" ")[0]!;
+  return required(out.toString().split(" ")[0]);
 }
 
 /** Write an executable live script and return its sha256. */
@@ -186,12 +155,14 @@ export function writeLive(proj: string, name: string, content: string): string {
   return sha256Hex(content);
 }
 
+/** A real executable result preserves exit status and both output streams for behavioral assertions. @internal */
 export interface CliResult {
   status: number;
   stdout: string;
   stderr: string;
 }
 
+/** Fixture execution explicitly selects project, isolated home, artifact and additional environment. @internal */
 export interface RunCliOptions {
   proj?: string;
   home?: string;
@@ -207,6 +178,7 @@ export interface RunCliOptions {
  * human who ran `pnpm install` in packages/toolfab. */
 const TOOLFAB_BIN_DIR = join(REPO_ROOT, "packages", "toolfab", "node_modules", ".bin");
 
+/** Run the actual built executable with isolated state roots; optional setup uses the npm artifact. @internal */
 export function runCli(args: string[], opts: RunCliOptions = {}): CliResult {
   const env: Record<string, string | undefined> = {
     ...process.env,
@@ -248,6 +220,7 @@ export function fileMode(path: string): string {
   return gnu.stdout.trim();
 }
 
+/** Platform capability controls immutable-flag expectations without claiming unsupported filesystem protection. @internal */
 export function chflagsAvailableInTests(): boolean {
   try {
     return spawnSync("which", ["chflags"], { stdio: "ignore" }).status === 0;
@@ -256,6 +229,7 @@ export function chflagsAvailableInTests(): boolean {
   }
 }
 
+/** Admission tests require the installed attest-it executable rather than a fabricated verification service. @internal */
 export function attestItAvailableInTests(): boolean {
   try {
     return (
@@ -281,10 +255,6 @@ export function gitCommitAll(proj: string, message = "init"): void {
   spawnSync("git", ["commit", "-q", "-m", message], { cwd: proj });
 }
 
-export function gitDirty(proj: string, relPath: string, content: string): void {
-  writeFileSync(join(proj, relPath), content);
-}
-
 /** A fresh Ed25519 identity + the `.attest-it/config.yaml` +
  * `.attest-it/toolfab-admission-signer.json` this suite's `approve
  * --setup` would produce for it, written directly (setup itself is exercised
@@ -295,6 +265,7 @@ export interface AdmissionFixture {
   publicKeyBase64: string;
 }
 
+/** Create a synthetic Ed25519 admission identity for fixture verification; no hardware presence is claimed. @internal */
 export function writeAdmissionFixture(proj: string, slug = "testhuman"): AdmissionFixture {
   const kp = generateEd25519KeyPair();
   const configYaml = `version: 1
@@ -353,4 +324,41 @@ export function sealAdmission(proj: string, fixture: AdmissionFixture): string {
   });
   writeSealsSync(proj, { version: 1, seals: { "toolfab-admission": seal } });
   return fp.fingerprint;
+}
+
+/** The fixture plugin root supplies shipped defaults and hook assets from this worktree. */
+const PLUGIN_ROOT = join(REPO_ROOT, "plugins", "toolfab");
+
+/** The npm-package build (packages/toolfab/dist/), which — unlike the
+ * committed, dependency-free plugin copy at `CLI` above — sits under a real
+ * node_modules and so CAN resolve `attest-it`'s dynamically-imported
+ * programmatic API. Only `approve --setup` needs this distinction (see
+ * scripts/build.ts's `external` comment and commands/approve-setup.ts); the
+ * SEAL/VERIFY hot path in commands/attestation.ts is CLI-only and works
+ * identically from either build. */
+const DIST_CLI = join(REPO_ROOT, "packages", "toolfab", "dist", "toolfab.mjs");
+
+/** Serialize fixture metadata with deterministic defaults while preserving each test's explicit lifecycle state. */
+function registryJson(tools: RegistryToolInit[]): string {
+  return (
+    JSON.stringify(
+      {
+        version: 1,
+        tools: tools.map((t) => ({
+          name: t.name,
+          path: t.path,
+          purpose: t.purpose ?? "Do a narrow thing",
+          args: t.args ?? "<foo>",
+          scope: t.scope ?? "repo (read-only)",
+          covers: t.covers ?? ["some\\s+pattern"],
+          status: t.status,
+          approvedSha256: t.approvedSha256 ?? "",
+          permissionRule: t.permissionRule ?? "",
+          ...(t.staged ? { staged: t.staged } : {}),
+        })),
+      },
+      null,
+      2,
+    ) + "\n"
+  );
 }

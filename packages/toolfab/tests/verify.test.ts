@@ -1,3 +1,4 @@
+import { registry as registryJson } from '../../../tests/json.js';
 /**
  * Regression tests for `toolfab verify` — the read-only integrity-check
  * side of the toolfab proofread-then-allowlist handshake
@@ -40,11 +41,11 @@ const DRAFT = "#!/bin/bash\necho hi\n";
 
 interface RegistryFile {
   version: number;
-  tools: Array<Record<string, unknown>>;
+  tools: Record<string, unknown>[];
 }
 
 function readRegistryFile(path: string): RegistryFile {
-  return JSON.parse(readFileSync(path, "utf8")) as RegistryFile;
+  return registryJson(readFileSync(path, "utf8"));
 }
 
 function writeRegistryFile(path: string, registry: RegistryFile): void {

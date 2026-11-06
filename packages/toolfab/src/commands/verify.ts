@@ -11,8 +11,10 @@ import { sha256OfFile } from "../lib/fsutil.js";
 import { readRegistry, type ToolEntry } from "../lib/registry.js";
 import { resolveScope, type Scope } from "../lib/scope.js";
 
+/** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
 export type VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 
+/** A single observed tool result supplies both CLI output and inventory reporting. @internal */
 export interface VerifyLine {
   status: VerifyStatus;
   name: string;
@@ -54,6 +56,7 @@ export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): Ve
   return sha === tool.approvedSha256 ? { status: "OK", name, path } : { status: "DRIFTED", name, path };
 }
 
+/** Stable status columns keep integrity output legible across all lifecycle states. */
 const STATUS_PAD: Record<VerifyStatus, string> = {
   OK: "OK       ",
   DRIFTED: "DRIFTED  ",
@@ -62,11 +65,13 @@ const STATUS_PAD: Record<VerifyStatus, string> = {
   retired: "retired  ",
 };
 
+/** Verification can inspect one normalized path or the whole selected registry without mutation. @internal */
 export interface VerifyOptions {
   rawPath?: string | undefined;
   userScope: boolean;
 }
 
+/** Check live artifact pins and signal missing or drifted approved files with a failing exit status. @internal */
 export function runVerify({ rawPath, userScope }: VerifyOptions): number {
   const resolution = resolveScope(userScope);
   if (!resolution.ok) {
@@ -95,7 +100,7 @@ export function runVerify({ rawPath, userScope }: VerifyOptions): number {
     }
   }
 
-  const tools = filterPath ? registry.tools.filter((t) => t && t.path === filterPath) : registry.tools;
+  const tools = filterPath ? registry.tools.filter((t) => t.path === filterPath) : registry.tools;
   if (filterPath && tools.length === 0) {
     process.stderr.write(`Error: no registry entry found with path "${filterPath}".\n`);
     return 1;

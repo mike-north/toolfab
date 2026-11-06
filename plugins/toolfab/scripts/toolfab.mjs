@@ -1,5 +1,20 @@
 #!/usr/bin/env node
 
+// src/lib/validation.ts
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isArray(value) {
+  return Array.isArray(value);
+}
+function required(value) {
+  if (value === void 0 || value === null) throw new Error("Required value is absent");
+  return value;
+}
+function errorMessage(value) {
+  return value instanceof Error ? value.message : String(value);
+}
+
 // src/commands/approve.ts
 import { chmodSync, existsSync as existsSync4, readFileSync as readFileSync5, statSync, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
 
@@ -32,7 +47,19 @@ function isPlainObject(value) {
 function readRegistry(path) {
   const parsed = readJsonOrNull(path);
   if (!isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
-  return parsed;
+  const tools = parsed["tools"];
+  if (!tools.every(isToolEntry)) return null;
+  return { ...parsed, tools };
+}
+function isToolEntry(value) {
+  if (!isPlainObject(value)) return false;
+  for (const key of ["name", "path", "purpose", "args", "scope", "status", "approvedSha256", "permissionRule"]) {
+    if (value[key] !== void 0 && typeof value[key] !== "string") return false;
+  }
+  const covers = value["covers"];
+  if (covers !== void 0 && !Array.isArray(covers)) return false;
+  const staged = value["staged"];
+  return staged === void 0 || isPlainObject(staged) && typeof staged["path"] === "string" && ["sha256", "note", "since"].every((key) => staged[key] === void 0 || typeof staged[key] === "string");
 }
 
 // src/lib/fsutil.ts
@@ -67,7 +94,7 @@ function readSettingsStrict(path) {
   try {
     raw = readFileSync2(path, "utf8");
   } catch (err) {
-    return { ok: false, reason: `could not read ${path}: ${err.message}` };
+    return { ok: false, reason: `could not read ${path}: ${errorMessage(err)}` };
   }
   let parsed;
   try {
@@ -118,12 +145,12 @@ function tryChflags(flag, absPath) {
   try {
     const r = spawnSync("chflags", [flag, absPath], { stdio: "pipe" });
     if (r.status !== 0) {
-      const stderr = r.stderr ? r.stderr.toString().trim() : "";
-      return { ok: false, reason: stderr || `chflags ${flag} exited with status ${r.status}` };
+      const stderr = r.stderr.toString().trim();
+      return { ok: false, reason: stderr || `chflags ${flag} exited with status ${String(r.status)}` };
     }
     return { ok: true };
   } catch (err) {
-    return { ok: false, reason: err.message };
+    return { ok: false, reason: errorMessage(err) };
   }
 }
 
@@ -135,10 +162,10 @@ function unifiedLineDiff(oldText, newText) {
   const m = b.length;
   const lcs = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
   for (let i2 = n - 1; i2 >= 0; i2--) {
-    const row = lcs[i2];
-    const next = lcs[i2 + 1];
+    const row = required(lcs[i2]);
+    const next = required(lcs[i2 + 1]);
     for (let j2 = m - 1; j2 >= 0; j2--) {
-      row[j2] = a[i2] === b[j2] ? next[j2 + 1] + 1 : Math.max(next[j2], row[j2 + 1]);
+      row[j2] = a[i2] === b[j2] ? required(next[j2 + 1]) + 1 : Math.max(required(next[j2]), required(row[j2 + 1]));
     }
   }
   const lines = [];
@@ -146,23 +173,23 @@ function unifiedLineDiff(oldText, newText) {
   let j = 0;
   while (i < n && j < m) {
     if (a[i] === b[j]) {
-      lines.push(`  ${a[i]}`);
+      lines.push(`  ${required(a[i])}`);
       i++;
       j++;
-    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
-      lines.push(`- ${a[i]}`);
+    } else if (required(required(lcs[i + 1])[j]) >= required(required(lcs[i])[j + 1])) {
+      lines.push(`- ${required(a[i])}`);
       i++;
     } else {
-      lines.push(`+ ${b[j]}`);
+      lines.push(`+ ${required(b[j])}`);
       j++;
     }
   }
   while (i < n) {
-    lines.push(`- ${a[i]}`);
+    lines.push(`- ${required(a[i])}`);
     i++;
   }
   while (j < m) {
-    lines.push(`+ ${b[j]}`);
+    lines.push(`+ ${required(b[j])}`);
     j++;
   }
   return lines.join("\n");
@@ -369,7 +396,7 @@ function lintGate(bytes, displayPath) {
   if (bashAvailable()) {
     const r = spawnSync2("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
     if (r.status !== 0) {
-      const stderr = r.stderr ? r.stderr.toString().trim().replace(/^bash: line /gm, "line ") : "";
+      const stderr = r.stderr.toString().trim().replace(/^bash: line /gm, "line ");
       errors.push({
         rule: "bash-syntax",
         message: `bash -n rejected the script${stderr ? `: ${stderr}` : ""}.`
@@ -384,7 +411,7 @@ function lintGate(bytes, displayPath) {
       stdio: ["pipe", "pipe", "ignore"]
     });
     if (err.status !== 0) {
-      const lines = (err.stdout ? err.stdout.toString() : "").trim().split("\n").filter(Boolean);
+      const lines = err.stdout.toString().trim().split("\n").filter(Boolean);
       for (const line of lines) {
         errors.push({ rule: "shellcheck", message: line.replace(/^-:/, "") });
       }
@@ -397,7 +424,7 @@ function lintGate(bytes, displayPath) {
       stdio: ["pipe", "pipe", "ignore"]
     });
     if (warn.status !== 0) {
-      const lines = (warn.stdout ? warn.stdout.toString() : "").trim().split("\n").filter(Boolean);
+      const lines = warn.stdout.toString().trim().split("\n").filter(Boolean);
       const errorSet = new Set(errors.map((e) => e.message));
       for (const line of lines) {
         const msg = line.replace(/^-:/, "");
@@ -441,7 +468,7 @@ function runLint({ file }) {
   try {
     bytes = readFileSync3(file);
   } catch (err) {
-    process.stderr.write(`Error: could not read ${file}: ${err.message}
+    process.stderr.write(`Error: could not read ${file}: ${errorMessage(err)}
 `);
     return 1;
   }
@@ -475,8 +502,8 @@ function readSignerPin(root) {
   if (!existsSync3(path)) return null;
   try {
     const parsed = JSON.parse(readFileSync4(path, "utf8"));
-    if (parsed && typeof parsed === "object" && typeof parsed["slug"] === "string" && typeof parsed["publicKey"] === "string" && typeof parsed["pinnedAt"] === "string") {
-      return parsed;
+    if (isRecord(parsed) && typeof parsed["slug"] === "string" && typeof parsed["publicKey"] === "string" && typeof parsed["pinnedAt"] === "string") {
+      return { slug: parsed["slug"], publicKey: parsed["publicKey"], pinnedAt: parsed["pinnedAt"] };
     }
     return null;
   } catch {
@@ -561,7 +588,7 @@ function verifyAdmissionSeal(root, pin) {
       encoding: "utf8"
     });
   } catch (err) {
-    return { ok: false, reason: `could not run attest-it: ${err.message}` };
+    return { ok: false, reason: `could not run attest-it: ${errorMessage(err)}` };
   }
   if (spawned.error) {
     const code = spawned.error.code;
@@ -572,11 +599,13 @@ function verifyAdmissionSeal(root, pin) {
   }
   let parsed;
   try {
-    parsed = JSON.parse(spawned.stdout);
+    const value = JSON.parse(spawned.stdout);
+    if (!isArray(value) || !value.every(isGateResult)) throw new Error("Invalid verification result");
+    parsed = value;
   } catch (err) {
     return {
       ok: false,
-      reason: `\`attest-it verify --json\` produced unparseable output: ${err.message}. stderr: ${spawned.stderr.trim()}`
+      reason: `\`attest-it verify --json\` produced unparseable output: ${errorMessage(err)}. stderr: ${spawned.stderr.trim()}`
     };
   }
   const result = parsed.find((r) => r.gateId === ADMISSION_GATE_ID);
@@ -606,7 +635,7 @@ function verifyAdmissionSeal(root, pin) {
   try {
     configText = readFileSync4(attestItConfigPath(root), "utf8");
   } catch (err) {
-    return { ok: false, reason: `could not re-read attest-it config to verify the pinned signer's key: ${err.message}` };
+    return { ok: false, reason: `could not re-read attest-it config to verify the pinned signer's key: ${errorMessage(err)}` };
   }
   const currentKey = extractTeamPublicKey(configText, pin.slug);
   if (currentKey !== pin.publicKey) {
@@ -620,6 +649,12 @@ function verifyAdmissionSeal(root, pin) {
 var PRESENCE_BACKED_KEY_TYPES = /* @__PURE__ */ new Set(["1password", "yubikey"]);
 function isPresenceBackedKeyType(type) {
   return PRESENCE_BACKED_KEY_TYPES.has(type);
+}
+function isGateResult(value) {
+  if (!isRecord(value) || typeof value["gateId"] !== "string" || typeof value["state"] !== "string") return false;
+  if (value["message"] !== void 0 && typeof value["message"] !== "string") return false;
+  const seal = value["seal"];
+  return seal === void 0 || isRecord(seal) && ["gateId", "fingerprint", "timestamp", "sealedBy", "signature"].every((key) => typeof seal[key] === "string");
 }
 
 // src/commands/approve.ts
@@ -642,7 +677,7 @@ function maybeCorruptRegistryForTest(regPath) {
 function migrateProtection(registry, scope) {
   const notes = [];
   for (const tool of registry.tools) {
-    if (!tool || tool.status !== "approved" || typeof tool.path !== "string") continue;
+    if (tool.status !== "approved" || typeof tool.path !== "string") continue;
     const normalized = scope.normalize(tool.path);
     if (!normalized) continue;
     const abs = scope.scriptAbs(normalized);
@@ -657,7 +692,7 @@ function migrateProtection(registry, scope) {
     try {
       chmodSync(abs, 365);
     } catch (err) {
-      notes.push(`Warning: could not protect pre-existing live tool ${abs}: ${err.message}`);
+      notes.push(`Warning: could not protect pre-existing live tool ${abs}: ${errorMessage(err)}`);
       continue;
     }
     const flagResult = tryChflags("uchg", abs);
@@ -695,7 +730,7 @@ function runApprove({ rawPath, commit, userScope }) {
     );
     return 1;
   }
-  const idx = registry.tools.findIndex((t) => t && t.path === path);
+  const idx = registry.tools.findIndex((t) => t.path === path);
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and grants the permission \u2014 it does not invent name/purpose/args/scope/covers. Author a draft entry first (see skills/toolfab/references/registry-schema.md). Nothing written.
@@ -703,7 +738,7 @@ function runApprove({ rawPath, commit, userScope }) {
     );
     return 1;
   }
-  const entry = registry.tools[idx];
+  const entry = required(registry.tools[idx]);
   const staged = entry.staged;
   if (!staged || typeof staged !== "object" || typeof staged.path !== "string") {
     process.stderr.write(
@@ -727,7 +762,7 @@ function runApprove({ rawPath, commit, userScope }) {
   try {
     stagedBytes = readFileSync5(stagedAbs);
   } catch (err) {
-    process.stderr.write(`Error: could not read ${stagedAbs}: ${err.message}. Nothing written.
+    process.stderr.write(`Error: could not read ${stagedAbs}: ${errorMessage(err)}. Nothing written.
 `);
     return 1;
   }
@@ -755,10 +790,11 @@ function runApprove({ rawPath, commit, userScope }) {
   const rule = scope.ruleFor(path, liveAbs);
   const settingsFile = scope.settingsFile;
   const settingsExists = existsSync4(settingsFile);
-  const existingSettings = settingsExists ? readRegistrylike(settingsFile) : {};
+  const rawSettings = settingsExists ? readRegistrylike(settingsFile) : {};
+  const existingSettings = isRecord(rawSettings) ? rawSettings : null;
   const settingsMalformed = settingsExists && existingSettings === null;
-  const allowList = existingSettings && Array.isArray(existingSettings.permissions?.allow) ? existingSettings.permissions.allow : null;
-  const alreadyGranted = allowList !== null && allowList.includes(rule);
+  const allowList = existingSettings && isRecord(existingSettings["permissions"]) && isArray(existingSettings["permissions"]["allow"]) ? existingSettings["permissions"]["allow"] : null;
+  const alreadyGranted = allowList?.includes(rule) ?? false;
   if (!commit) {
     const reviewSurface = isRevision ? unifiedLineDiff(liveTextBefore, stagedBytes.toString("utf8")) : stagedBytes.toString("utf8");
     process.stdout.write(
@@ -801,7 +837,7 @@ function runApprove({ rawPath, commit, userScope }) {
 `);
       return 1;
     }
-    const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
+    const interactive = process.stdin.isTTY && process.stdout.isTTY;
     const sealCommand = `attest-it run --suite ${ADMISSION_SUITE_NAME}`;
     if (interactive && process.env["TOOLFAB_ATTEST_IT_SKIP_RUN"] !== "1") {
       process.stdout.write(`
@@ -887,7 +923,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     atomicWrite(liveAbs, stagedBytes);
   } catch (err) {
     process.stderr.write(
-      `Error: could not place the staged bytes at ${liveAbs}: ${err.message}. The place step is atomic (write to a temp file, then rename) \u2014 it either fully happens or not at all, and it did not: live is unchanged. Fix the underlying issue (disk space, parent directory permissions) and re-run approve.
+      `Error: could not place the staged bytes at ${liveAbs}: ${errorMessage(err)}. The place step is atomic (write to a temp file, then rename) \u2014 it either fully happens or not at all, and it did not: live is unchanged. Fix the underlying issue (disk space, parent directory permissions) and re-run approve.
 `
     );
     return 1;
@@ -897,7 +933,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     chmodSync(liveAbs, 365);
   } catch (err) {
     process.stderr.write(
-      `Error: staged bytes were placed at ${liveAbs} but chmod 0555 failed: ${err.message}. Live now holds the new bytes but is neither mode-protected nor re-pinned; its hash no longer matches the registered pin, so invocation already fails closed. Re-run approve to converge.
+      `Error: staged bytes were placed at ${liveAbs} but chmod 0555 failed: ${errorMessage(err)}. Live now holds the new bytes but is neither mode-protected nor re-pinned; its hash no longer matches the registered pin, so invocation already fails closed. Re-run approve to converge.
 `
     );
     return 1;
@@ -909,7 +945,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     placedBytes = readFileSync5(liveAbs);
   } catch (err) {
     process.stderr.write(
-      `Error: promotion placed ${liveAbs} but it could not be re-read to pin the hash: ${err.message}. Live is now in an unpinned state \u2014 re-run approve to converge.
+      `Error: promotion placed ${liveAbs} but it could not be re-read to pin the hash: ${errorMessage(err)}. Live is now in an unpinned state \u2014 re-run approve to converge.
 `
     );
     return 1;
@@ -926,8 +962,8 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   atomicWrite(regPath, toJsonFile({ ...registry, tools: toolsWithPin }));
   killAfter("pin");
   const settingsBefore = settingsCheck.value;
-  const permissionsBefore = settingsBefore["permissions"] && typeof settingsBefore["permissions"] === "object" ? settingsBefore["permissions"] : {};
-  const allowBefore = Array.isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
+  const permissionsBefore = isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
+  const allowBefore = isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
   const allowAfter = allowBefore.includes(rule) ? allowBefore : [...allowBefore, rule];
   atomicWrite(
     settingsFile,
@@ -944,17 +980,17 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     staleRegistryNote = `Warning: ${regPath} could not be re-read as a valid registry after the rule was granted (missing "tools" array \u2014 concurrent edit or corruption?); falling back to this promotion's in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
     registryAfterRule = { ...registry, tools: toolsWithPin };
   }
-  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t && t.path === path);
+  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t.path === path);
   const finalTools = registryAfterRule.tools.slice();
   if (idxAfterRule !== -1) {
-    const { staged: _staged, ...withoutStaged } = registryAfterRule.tools[idxAfterRule];
+    const { staged: _staged, ...withoutStaged } = required(registryAfterRule.tools[idxAfterRule]);
     finalTools[idxAfterRule] = withoutStaged;
   }
   atomicWrite(regPath, toJsonFile({ ...registryAfterRule, tools: finalTools }));
   try {
     if (existsSync4(stagedAbs)) unlinkSync(stagedAbs);
   } catch (err) {
-    process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${err.message}
+    process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${errorMessage(err)}
 `);
   }
   process.stdout.write(
@@ -1034,7 +1070,7 @@ async function runApproveSetup({ root }) {
     attestIt = await import("attest-it");
   } catch (err) {
     process.stderr.write(
-      `Error: could not load the \`attest-it\` library (${err.message}). This installation of toolfab cannot resolve it from node_modules. Either run \`toolfab approve --setup\` from an npm-installed @mike-north/toolfab (which declares attest-it as a dependency), or hand-author .attest-it/config.yaml per docs/toolfab/attest-it-admission.md and plugins/toolfab/skills/toolfab/references/registry-schema.md. Nothing written.
+      `Error: could not load the \`attest-it\` library (${errorMessage(err)}). This installation of toolfab cannot resolve it from node_modules. Either run \`toolfab approve --setup\` from an npm-installed @mike-north/toolfab (which declares attest-it as a dependency), or hand-author .attest-it/config.yaml per docs/toolfab/attest-it-admission.md and plugins/toolfab/skills/toolfab/references/registry-schema.md. Nothing written.
 `
     );
     return 1;
@@ -1045,7 +1081,7 @@ async function runApproveSetup({ root }) {
     local = loadLocalConfigSync();
   } catch (err) {
     process.stderr.write(
-      `Error: could not read the local attest-it identity config: ${err.message}. Run \`attest-it identity create\` first. Nothing written.
+      `Error: could not read the local attest-it identity config: ${errorMessage(err)}. Run \`attest-it identity create\` first. Nothing written.
 `
     );
     return 1;
@@ -1196,8 +1232,8 @@ function runRevoke({ rawPath, commit, userScope }) {
       return 1;
     }
   }
-  const idx = registry ? registry.tools.findIndex((t) => t && t.path === path) : -1;
-  const entry = idx !== -1 ? registry.tools[idx] : null;
+  const idx = registry ? registry.tools.findIndex((t) => t.path === path) : -1;
+  const entry = idx !== -1 ? required(required(registry).tools[idx]) : null;
   const noRegistryEntryNote = registry ? `No registry entry found for "${path}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path);
   const liveExistsNow = existsSync6(liveAbs);
@@ -1210,9 +1246,9 @@ function runRevoke({ rawPath, commit, userScope }) {
     if (!settingsPreview.ok) {
       ruleGranted = null;
     } else {
-      const permissions = settingsPreview.value["permissions"] && typeof settingsPreview.value["permissions"] === "object" ? settingsPreview.value["permissions"] : {};
-      const allowList = Array.isArray(permissions["allow"]) ? permissions["allow"] : null;
-      ruleGranted = allowList !== null && allowList.includes(rule);
+      const permissions = isRecord(settingsPreview.value["permissions"]) ? settingsPreview.value["permissions"] : {};
+      const allowList = isArray(permissions["allow"]) ? permissions["allow"] : null;
+      ruleGranted = allowList?.includes(rule) ?? false;
     }
     const ruleLine = !settingsPreview.ok ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)` : `Permission rule: ${rule}
 Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
@@ -1235,8 +1271,8 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
     return 1;
   }
   const settingsBefore = settingsCheck.value;
-  const permissionsBefore = settingsBefore["permissions"] && typeof settingsBefore["permissions"] === "object" ? settingsBefore["permissions"] : {};
-  const allowBefore = Array.isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
+  const permissionsBefore = isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
+  const allowBefore = isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
   const ruleRemoved = allowBefore.includes(rule);
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
@@ -1281,7 +1317,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
     } catch (err) {
       process.stderr.write(
         [
-          `Error: could not remove the live file: ${err.message}`,
+          `Error: could not remove the live file: ${errorMessage(err)}`,
           `  path: ${liveAbs}`,
           `  State so far: the permission rule and registry registration are already removed \u2014`,
           `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,
@@ -1373,7 +1409,7 @@ function runVerify({ rawPath, userScope }) {
       return 1;
     }
   }
-  const tools = filterPath ? registry.tools.filter((t) => t && t.path === filterPath) : registry.tools;
+  const tools = filterPath ? registry.tools.filter((t) => t.path === filterPath) : registry.tools;
   if (filterPath && tools.length === 0) {
     process.stderr.write(`Error: no registry entry found with path "${filterPath}".
 `);
@@ -1406,8 +1442,8 @@ function buildScopeReport(label, scope) {
     const line = verifyTool(entry, scope);
     return { entry, verify: line.status, verifiedPath: line.path };
   });
-  const drafts = registry.tools.filter((t) => Boolean(t?.staged) && typeof t?.staged?.path === "string").map((entry) => {
-    const staged = entry.staged;
+  const drafts = registry.tools.filter((t) => Boolean(t.staged) && typeof t.staged?.path === "string").map((entry) => {
+    const staged = required(entry.staged);
     const stagedRel = scope.normalizeStaged(staged.path);
     const stagedAbs = stagedRel ? scope.stagedAbs(stagedRel) : null;
     let state;
@@ -1497,7 +1533,7 @@ function summaryLine(label, report) {
 function runList() {
   const root = projectRoot();
   const home = resolveHome();
-  const conflated = Boolean(home) && sameFile(registryPathFor(root), userRegistryPath(home));
+  const conflated = Boolean(home) && sameFile(registryPathFor(root), userRegistryPath(required(home)));
   const reports = [];
   if (!conflated) {
     const projectScope = resolveScope(false);
@@ -1689,7 +1725,7 @@ function approvedTools() {
   const root = projectRoot();
   const home = resolveHome();
   const projectRegPath = registryPathFor(root);
-  const conflated = Boolean(home) && sameFile(projectRegPath, userRegistryPath(home));
+  const conflated = Boolean(home) && sameFile(projectRegPath, userRegistryPath(required(home)));
   const registries = [
     ...conflated ? [] : [readRegistry(projectRegPath)],
     ...home ? [readRegistry(userRegistryPath(home))] : []
@@ -1697,7 +1733,7 @@ function approvedTools() {
   const tools = [];
   for (const registry of registries) {
     for (const tool of registry?.tools ?? []) {
-      if (!tool || tool.status !== "approved") continue;
+      if (tool.status !== "approved") continue;
       const covers = (Array.isArray(tool.covers) ? tool.covers : []).map((p) => typeof p === "string" ? toRegExp(p) : null).filter((r) => r !== null);
       tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", covers });
     }
@@ -1975,7 +2011,7 @@ function main() {
   const verb = argv[0];
   const rest = argv.slice(1);
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
-  if (!verb || wantsHelp && !verb.match(/^(approve|revoke|verify|lint|list|analyze)$/)) {
+  if (!verb || wantsHelp && !/^(approve|revoke|verify|lint|list|analyze)$/.exec(verb)) {
     process.stdout.write(HELP);
     process.exit(verb ? 0 : 1);
   }
@@ -1993,7 +2029,7 @@ function main() {
           process.exit(1);
         }
         runApproveSetup({ root: projectRoot() }).then((code) => process.exit(code)).catch((err) => {
-          process.stderr.write(`Error: ${err.message}
+          process.stderr.write(`Error: ${errorMessage(err)}
 `);
           process.exit(1);
         });

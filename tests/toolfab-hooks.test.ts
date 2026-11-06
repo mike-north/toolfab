@@ -1,3 +1,7 @@
+import { record as recordJson, registry as registryJson } from './json.js';
+import { isArray } from '../packages/toolfab/src/lib/validation.js';
+import assert from 'node:assert/strict';
+import { required } from '../packages/toolfab/src/lib/validation.js';
 /**
  * Regression tests for the toolfab PreToolUse/PostToolUse hooks:
  * toolfab-gate.sh + toolfab-check.mjs (the "brain") + toolfab-log.sh,
@@ -253,10 +257,11 @@ function writeUserRegistry(sha: string, status: string): void {
 
 /** Append a `covers` pattern to a registry's first tool entry. */
 function addCover(registryPath: string, pattern: string): void {
-  const data = JSON.parse(readFileSync(registryPath, "utf8")) as {
-    tools: { covers: string[] }[];
-  };
-  data.tools[0]!.covers.push(pattern);
+  const data = registryJson(readFileSync(registryPath, "utf8"));
+  const tool = required(data.tools[0]);
+  const covers = tool['covers'];
+  assert.ok(isArray(covers));
+  covers.push(pattern);
   writeFileSync(registryPath, JSON.stringify(data));
 }
 
@@ -776,7 +781,7 @@ describe("user-global watchlist layer (issue #68)", () => {
 
     const out = preHomeroot("echo zzhomeadd");
     expectDeny(out, "gh-user-tool");
-    expect(() => JSON.parse(out)).not.toThrow(); // single well-formed JSON object
+    expect(() => { const value: unknown = JSON.parse(out); return value; }).not.toThrow(); // single well-formed JSON object
 
     rmIfExists(userConfigPath());
     rmIfExists(userRegistryPath());
@@ -793,8 +798,8 @@ describe.skipIf(!HAS_JQ)("PostToolUse: logging + rotation", () => {
   it("logger appends a line", () => {
     post("echo hello", 0);
     const lines = readFileSync(historyPath(), "utf8").trim().split("\n");
-    const last = JSON.parse(lines[lines.length - 1]!) as { command: string };
-    expect(last.command).toBe("echo hello");
+    const last = recordJson(required(lines[lines.length - 1]));
+    expect(last['command']).toBe("echo hello");
   });
 
   it("logger writes .gitignore", () => {
@@ -805,8 +810,8 @@ describe.skipIf(!HAS_JQ)("PostToolUse: logging + rotation", () => {
   it("logger records Cursor Shell calls (tool_name Shell, hook_event_name postToolUse)", () => {
     postCursorShell("echo cursor");
     const lines = readFileSync(historyPath(), "utf8").trim().split("\n");
-    const last = JSON.parse(lines[lines.length - 1]!) as { command: string };
-    expect(last.command).toBe("echo cursor");
+    const last = recordJson(required(lines[lines.length - 1]));
+    expect(last['command']).toBe("echo cursor");
   });
 
   it("rotation caps history: seeding >2000 lines and logging once truncates to <=1500+1", () => {
@@ -903,7 +908,7 @@ describe("staged/live split", () => {
       // this is a real write attempt, not a stat of the mode bits, and
       // holds regardless of chflags availability (standard POSIX mode
       // enforcement).
-      expect(() => writeFileSync(LIVE, "x", { flag: "a" })).toThrow();
+      expect(() => { writeFileSync(LIVE, "x", { flag: "a" }); }).toThrow();
     });
 
     it("an untampered protected live tool still invokes normally", () => {

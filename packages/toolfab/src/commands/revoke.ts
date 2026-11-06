@@ -1,3 +1,6 @@
+import { isRecord, isArray } from '../lib/validation.js';
+import { errorMessage } from '../lib/validation.js';
+import { required } from '../lib/validation.js';
 /**
  * `toolfab revoke` — the symmetric demotion/retirement counterpart to
  * `approve` (docs/toolfab/staged-live-split.md §Promotion, "Demotion/
@@ -63,12 +66,14 @@ function killAfter(step: string): void {
   }
 }
 
+/** Retirement options distinguish a read-only preview and the user/project registry being retired. @internal */
 export interface RevokeOptions {
   rawPath: string;
   commit: boolean;
   userScope: boolean;
 }
 
+/** Preview or apply inherited retirement, removing the permission grant before the live artifact disappears. @internal */
 export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number {
   const resolution = resolveScope(userScope);
   if (!resolution.ok) {
@@ -101,8 +106,8 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
     }
   }
 
-  const idx = registry ? registry.tools.findIndex((t) => t && t.path === path) : -1;
-  const entry: ToolEntry | null = idx !== -1 ? registry!.tools[idx]! : null;
+  const idx = registry ? registry.tools.findIndex((t) => t.path === path) : -1;
+  const entry: ToolEntry | null = idx !== -1 ? required(required(registry).tools[idx]) : null;
   const noRegistryEntryNote = registry
     ? `No registry entry found for "${path}"`
     : `No registry found at ${regPath}`;
@@ -129,11 +134,11 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
       ruleGranted = null;
     } else {
       const permissions =
-        settingsPreview.value["permissions"] && typeof settingsPreview.value["permissions"] === "object"
-          ? (settingsPreview.value["permissions"] as Record<string, unknown>)
+        isRecord(settingsPreview.value["permissions"])
+      ? settingsPreview.value["permissions"]
           : {};
-      const allowList = Array.isArray(permissions["allow"]) ? (permissions["allow"] as unknown[]) : null;
-      ruleGranted = allowList !== null && allowList.includes(rule);
+      const allowList = isArray(permissions["allow"]) ? (permissions["allow"]) : null;
+      ruleGranted = allowList?.includes(rule) ?? false;
     }
     const ruleLine = !settingsPreview.ok
       ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)`
@@ -171,10 +176,10 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   }
   const settingsBefore = settingsCheck.value;
   const permissionsBefore =
-    settingsBefore["permissions"] && typeof settingsBefore["permissions"] === "object"
-      ? (settingsBefore["permissions"] as Record<string, unknown>)
+    isRecord(settingsBefore["permissions"])
+      ? settingsBefore["permissions"]
       : {};
-  const allowBefore = Array.isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"] as unknown[]) : [];
+  const allowBefore = isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
   const ruleRemoved = allowBefore.includes(rule);
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
@@ -239,7 +244,7 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
     } catch (err) {
       process.stderr.write(
         [
-          `Error: could not remove the live file: ${(err as Error).message}`,
+          `Error: could not remove the live file: ${errorMessage(err)}`,
           `  path: ${liveAbs}`,
           `  State so far: the permission rule and registry registration are already removed —`,
           `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,

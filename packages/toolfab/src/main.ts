@@ -1,3 +1,4 @@
+import { errorMessage } from './lib/validation.js';
 /**
  * toolfab — the deterministic backbone for repeatable toolfab operations
  * (docs/toolfab/cli-surface.md). Verbs: approve (the one trust boundary),
@@ -21,11 +22,13 @@ import { runLint } from "./commands/lint.js";
 import { projectRoot } from "./lib/scope.js";
 
 /** Injected at build time from the plugin manifest (never hand-typed — see
- * scripts/build-toolfab-cli.mjs and ~/.claude/rules/no-hardcoded-versions.md). */
+ * packages/toolfab/scripts/build.ts and ~/.claude/rules/no-hardcoded-versions.md). */
 declare const __TOOLFAB_VERSION__: string;
 
+/** CLI identity is supplied by the package build; the source-only fallback is never a release version authority. */
 const VERSION: string = typeof __TOOLFAB_VERSION__ === "string" ? __TOOLFAB_VERSION__ : "0.0.0";
 
+/** Top-level CLI discovery describes the inherited executable surface without exposing internal modules as a library. */
 const HELP = `toolfab ${VERSION} — purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
@@ -45,6 +48,7 @@ verify / lint / list / analyze.
 Run \`toolfab <verb> --help\` for verb details.
 `;
 
+/** Human-facing promotion guidance includes the read-only preview and inherited admission ceremony. */
 const APPROVE_HELP = `toolfab approve — the staged/live promotion handshake (write side)
 
 You are the human in this handshake. An agent authored a draft under the
@@ -93,6 +97,7 @@ re-run; re-running converges. Every future edit to a promoted tool goes back
 through staging — live never accepts a direct edit.
 `;
 
+/** Retirement guidance explains the inherited local grant and artifact removal contract. */
 const REVOKE_HELP = `toolfab revoke — retire a live tool (the symmetric inverse of approve)
 
 You are the human in this handshake, same as approve. Agents are denied the
@@ -123,6 +128,7 @@ clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
 re-running converges.
 `;
 
+/** Integrity help exposes the read-only live-pin check and its failure exit status. */
 const VERIFY_HELP = `toolfab verify — read-only integrity check of LIVE pins
 
 Usage:
@@ -138,6 +144,7 @@ Prints one line per registry tool, prefixed with its status:
 Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
 `;
 
+/** Proposal help labels shell checking as a temporary assessment stopgap owned by future toolprep. */
 const LINT_HELP = `toolfab lint — the proposal gate for staged drafts
 
 Usage:
@@ -154,6 +161,7 @@ reported as such — never silently implied to have run.
 Exit 0 on pass (warnings allowed), 1 on errors.
 `;
 
+/** Inventory help explains scope and drift reporting without mutating registry state. */
 const LIST_HELP = `toolfab list — deterministic registry inventory (relay-markdown)
 
 Usage:
@@ -172,6 +180,7 @@ Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING or a registry
 fails to parse.
 `;
 
+/** Mining help describes inherited history reports; heuristic matching remains extraction debt. */
 const ANALYZE_HELP = `toolfab analyze — deterministic mining of the Bash history log
 
 Usage:
@@ -187,6 +196,7 @@ normalized and secret-redacted, and the raw log should never leave the
 machine.
 `;
 
+/** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
 function main(): void {
   const argv = process.argv.slice(2);
 
@@ -199,7 +209,7 @@ function main(): void {
   const rest = argv.slice(1);
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
 
-  if (!verb || (wantsHelp && !verb.match(/^(approve|revoke|verify|lint|list|analyze)$/))) {
+  if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|analyze)$/.exec(verb)))) {
     process.stdout.write(HELP);
     process.exit(verb ? 0 : 1);
   }
@@ -220,7 +230,7 @@ function main(): void {
         runApproveSetup({ root: projectRoot() })
           .then((code) => process.exit(code))
           .catch((err: unknown) => {
-            process.stderr.write(`Error: ${(err as Error).message}\n`);
+            process.stderr.write(`Error: ${errorMessage(err)}\n`);
             process.exit(1);
           });
         return;

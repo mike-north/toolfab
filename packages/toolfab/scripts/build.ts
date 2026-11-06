@@ -21,8 +21,8 @@
  * never hand-typed (no-hardcoded-versions rule).
  *
  * Usage:
- *   node scripts/build.mjs                 build dist/ + the plugin copy
- *   node scripts/build.mjs --out <path>    build a single bundle to <path>
+ *   node scripts/build.ts                 build dist/ + the plugin copy
+ *   node scripts/build.ts --out <path>    build a single bundle to <path>
  */
 import { build } from 'esbuild';
 import { chmodSync, readFileSync, rmSync } from 'node:fs';
@@ -36,8 +36,8 @@ const args = process.argv.slice(2);
 const outIdx = args.indexOf('--out');
 const singleOut = outIdx !== -1 && args[outIdx + 1] ? args[outIdx + 1] : null;
 
-const manifest = JSON.parse(readFileSync(join(pkgRoot, 'package.json'), 'utf8'));
-if (typeof manifest.version !== 'string' || !manifest.version) {
+const manifest: unknown = JSON.parse(readFileSync(join(pkgRoot, 'package.json'), 'utf8'));
+if (typeof manifest !== 'object' || manifest === null || !('version' in manifest) || typeof manifest.version !== 'string' || !manifest.version) {
   console.error('package.json has no version string — refusing to build an unversioned CLI');
   process.exit(1);
 }

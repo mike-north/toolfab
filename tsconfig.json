@@ -1,5 +1,21 @@
 {
   "extends": "./packages/toolfab/src/tsconfig.json",
-  "compilerOptions": { "types": ["node", "vitest/globals"] },
-  "include": ["tests/**/*.ts", "packages/*/tests/**/*.ts", "vitest.config.ts", "eslint.config.ts", "plugins/*/aipm.config.ts"]
+  "compilerOptions": {
+    "types": [
+      "node",
+      "vitest/globals"
+    ],
+    "noImplicitAny": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "tests/**/*.ts",
+    "packages/*/tests/**/*.ts",
+    "vitest.config.ts",
+    "eslint.config.ts",
+    "plugins/*/aipm.config.ts",
+    "scripts/**/*.ts",
+    "packages/*/scripts/**/*.ts",
+    "plugins/*/src/**/*.ts"
+  ]
 }

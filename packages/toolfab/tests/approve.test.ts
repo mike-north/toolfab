@@ -1,3 +1,5 @@
+import { registry as registryJson, settings as settingsJson } from '../../../tests/json.js';
+import { required } from '../src/lib/validation.js';
 /**
  * Regression tests for `toolfab approve` — the staged/live promotion side
  * of the toolfab proofread-then-allowlist handshake
@@ -49,12 +51,12 @@ const DRAFT = "#!/bin/bash\necho hi\n";
 
 interface RegistryFile {
   version: number;
-  tools: Array<Record<string, unknown>>;
+  tools: Record<string, unknown>[];
 }
 
 /** Read back a registry.json that this suite itself wrote — trusted shape. */
 function readRegistryFile(path: string): RegistryFile {
-  return JSON.parse(readFileSync(path, "utf8")) as RegistryFile;
+  return registryJson(readFileSync(path, "utf8"));
 }
 
 interface SettingsFile {
@@ -63,7 +65,7 @@ interface SettingsFile {
 }
 
 function readSettingsFile(path: string): SettingsFile {
-  return JSON.parse(readFileSync(path, "utf8")) as SettingsFile;
+  return settingsJson(readFileSync(path, "utf8"));
 }
 
 function ruleCount(settingsPath: string, rule: string): number {
@@ -136,7 +138,7 @@ describe("AC5 (new-tool flow e2e): draft -> staged -> approve -> live+granted", 
 
   const commitOut = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
   const registryAfter = readRegistryFile(regPathOf(proj));
-  const entry = registryAfter.tools[0]!;
+  const entry = required(registryAfter.tools[0]);
 
   it("AC5: promote pins registry fields from the STAGED bytes", () => {
     expect(commitOut.status).toBe(0);
@@ -193,7 +195,7 @@ describe("AC1 (lockout dead): staged revision never disturbs live", () => {
 
   it("AC1: the pending draft is visible in the registry (what /toolfab:list surfaces)", () => {
     const registry = readRegistryFile(regPathOf(proj));
-    expect(Object.hasOwn(registry.tools[0]!, "staged")).toBe(true);
+    expect(Object.hasOwn(required(registry.tools[0]), "staged")).toBe(true);
   });
 });
 
@@ -218,7 +220,7 @@ describe("AC1 (continued): promoting a revision replaces live and re-pins", () =
 
   runCli(["approve", "scripts/agent-tools/mytool"], { proj });
   const newSha = sha256Hex(readFileSync(liveAbsOf(proj, "mytool")));
-  const pinnedSha = readRegistryFile(regPathOf(proj)).tools[0]!["approvedSha256"];
+  const pinnedSha = required(readRegistryFile(regPathOf(proj)).tools[0])["approvedSha256"];
 
   it("AC1: promoting a revision replaces live content and re-pins the new hash", () => {
     expect(readFileSync(liveAbsOf(proj, "mytool"), "utf8")).toBe("#!/bin/bash\necho improved\n");
@@ -245,7 +247,7 @@ describe("AC4 (promotion atomicity + idempotence): kill-mid-apply then converge"
     proj,
     env: { TOOLFAB_APPROVE_KILL_AFTER: "mode" },
   });
-  const statusAfterKill = readRegistryFile(regPathOf(proj)).tools[0]!["status"];
+  const statusAfterKill = required(readRegistryFile(regPathOf(proj)).tools[0])["status"];
   // Captured immediately after the kill (not inside `it`): the very next
   // action in this block is a real, converging approve run that removes the
   // staging file — asserting existsSync() lazily inside `it` would observe
@@ -264,7 +266,7 @@ describe("AC4 (promotion atomicity + idempotence): kill-mid-apply then converge"
   });
 
   const convergeOut = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
-  const registryAfter = readRegistryFile(regPathOf(proj)).tools[0]!;
+  const registryAfter = required(readRegistryFile(regPathOf(proj)).tools[0]);
 
   it("AC4: re-running approve after a mid-apply kill converges to live+pinned+granted", () => {
     expect(convergeOut.status).toBe(0);
@@ -314,7 +316,7 @@ describe("finding #4: corrupted post-rule registry re-read degrades gracefully",
     proj,
     env: { TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6: "1" },
   });
-  const registryAfter = readRegistryFile(regPathOf(proj)).tools[0]!;
+  const registryAfter = required(readRegistryFile(regPathOf(proj)).tools[0]);
 
   it("finding #4: corrupted post-rule registry re-read degrades gracefully instead of throwing", () => {
     expect(out.status).toBe(0);
@@ -592,7 +594,7 @@ describe("user scope: full new-tool promotion (AC5)", () => {
   });
 
   const commitOut = runCli(["approve", "mytool", "--user"], { proj: NO_PROJ, home });
-  const registryEntry = readRegistryFile(userRegPathOf(home)).tools[0]!;
+  const registryEntry = required(readRegistryFile(userRegPathOf(home)).tools[0]);
 
   it("user promote pins registry with fully-expanded absolute rule", () => {
     expect(commitOut.status).toBe(0);
@@ -697,7 +699,7 @@ describe("$HOME-rooted session (issue #36): approve without/with --user", () => 
   });
 
   const withUserOut = runCli(["approve", "mytool", "--user"], { proj: home, home });
-  const statusAfter = readRegistryFile(userRegPathOf(home)).tools[0]!["status"];
+  const statusAfter = required(readRegistryFile(userRegPathOf(home)).tools[0])["status"];
 
   it("$HOME-rooted approve WITH --user still works normally (staged promotion)", () => {
     expect(withUserOut.status).toBe(0);

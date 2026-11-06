@@ -16,11 +16,9 @@ pnpm test
 node plugins/toolfab/scripts/toolfab.mjs --help
 ```
 
-`check` runs strict TypeScript checks and the minimal extraction lint policy.
-The full repository tooling standard is a separate assignment. The committed
-plugin CLI must match a fresh build; the test suite checks byte identity.
-Generated host adapters are preserved from extraction; the build regenerates
-the TypeScript CLI bundle, not host manifests or adapters.
+The committed plugin CLI and hook executables must match fresh builds; the test
+suite checks byte identity. Generated host adapters are preserved from extraction;
+the build regenerates TypeScript CLI/hooks, not host manifests or adapters.
 
 Read [the extraction boundary](docs/toolfab/README.md) before using the inherited
 design documents. Local promotion/hash pins and invocation hooks remain
@@ -28,3 +26,36 @@ extraction debt. Toolbox PR approval, registry commit pins, revert revocation,
 and shell/TypeScript toolbox scaffolding are not delivered here. The inherited
 `bash -n`/shellcheck proposal check is a stopgap; future assessment belongs to
 toolprep. Toolfab owns submission rules over error-level deterministic findings.
+
+The package is CLI-only: see [CLI reference](docs/cli.md). Internal modules
+are not a programmatic library. API Extractor checks the real executable's
+empty export surface in `packages/toolfab/api-report`; API Documenter generates
+[the API index](docs/api/index.md). Do not add a library facade for documentation.
+
+`pnpm check` runs strict type-aware lint, type checks over all maintained source,
+hooks, scripts, tests and helpers, API/docs drift checks, syncpack, knip and both
+0.x release gates. `pnpm test` also exercises invalid programs, real Changesets
+planning and packed/generated distribution. Generated hook JavaScript comes from
+`plugins/toolfab/src`; shell wrappers and host adapter paths remain installed
+contracts. `scratch` and `.tmp` are disposable evidence, never maintained inputs.
+The optional `shellcheck`, BSD `chflags` and system `shasum` binaries in knip's
+allowlist are inherited external commands, not missing npm dependencies.
+
+Use `pnpm exec changeset` for release notes and `pnpm version:packages` to apply
+versions locally. Changesets CLI and planner dependencies are pinned together;
+all current and projected versions, including private packages, must stay 0.x.
+`pnpm build:docs` updates generated documentation; `pnpm check:api-report` verifies
+reviewed API reports (`node scripts/check-api.ts --local` updates them).
+
+CI validates every pushed branch and PR. Publishing is a separate owner-dispatched
+`release.yml` workflow on main in the GitHub `npm` environment. It reruns validation,
+uses Changesets' registry-aware publication plan to skip already-published versions,
+and delegates only planned releases to native npm with OIDC and provenance.
+Merging this repository does not trigger publication. Changesets access and package
+publishConfig both intentionally use public access for the scoped CLI package.
+The owner must configure the environment's main restriction and approval, manually
+bootstrap the first npm version if needed, and register the exact trusted publisher;
+`scripts/setup-trusted-publishing.sh` prints those steps without remote writes.
+No long-lived registry secret is used. OIDC publication remains unverified until an
+authorized main workflow succeeds. Local validation never plans live publication
+or runs the publisher, except offline tests with fake package-manager transports.
