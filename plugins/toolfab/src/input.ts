@@ -24,19 +24,21 @@ export function parseInput(text: string): HookInput {
   const record = parseRecord(text);
   return { tool_name: record['tool_name'], hook_event_name: record['hook_event_name'], cwd: record['cwd'], ...(isRecord(record['tool_input']) ? { tool_input: record['tool_input'] } : {}) };
 }
-/** Narrow a legacy registry entry without changing its stored representation. */
+/** A registered executable path survives independently of optional, untrusted registry metadata. */
 export interface Tool {
   path: string;
-  name?: string;
-  status?: string;
-  covers?: unknown[];
-  args?: string;
-  purpose?: string;
-  approvedSha256?: string;
+  name?: unknown;
+  status?: unknown;
+  covers?: unknown;
+  args?: unknown;
+  purpose?: unknown;
+  approvedSha256?: unknown;
 }
-/** Registry entries are usable only when their path and optional textual fields are meaningful. */
+/** Establish only the identity needed by invocation/pin guards; consumers narrow unrelated fields when used. */
 export function isTool(value: unknown): value is Tool {
-  return isRecord(value) && typeof value['path'] === 'string' &&
-    ['name','status','args','purpose','approvedSha256'].every(key => value[key] === undefined || typeof value[key] === 'string') &&
-    (value['covers'] === undefined || isArray(value['covers']));
+  return isRecord(value) && typeof value['path'] === 'string';
+}
+/** Preserve inherited display coercion without treating display metadata as executable identity or approval. */
+export function metadataText(value: unknown): string {
+  return String(value);
 }

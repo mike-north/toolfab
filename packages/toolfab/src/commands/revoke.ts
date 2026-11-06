@@ -50,7 +50,7 @@ import { required } from '../lib/validation.js';
  */
 import { existsSync, unlinkSync } from "node:fs";
 import { atomicWrite, chflagsAvailable, readSettingsStrict, toJsonFile, tryChflags } from "../lib/fsutil.js";
-import { readRegistry, type Registry, type ToolEntry } from "../lib/registry.js";
+import { readRegistry, metadataText, type Registry, type ToolEntry } from "../lib/registry.js";
 import { resolveScope } from "../lib/scope.js";
 
 /**
@@ -145,9 +145,9 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
       : `Permission rule: ${rule}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${entry.name ?? "(unnamed)"}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${metadataText(entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
-        `Current status: ${entry?.status ?? "(no registry entry)"}`,
+        `Current status: ${metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
@@ -259,7 +259,7 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   if (!ruleRemoved && !statusChanged && !liveRemoved) {
     process.stdout.write(
       entry
-        ? `Already retired: ${entry.name ?? path} — nothing to do.\n`
+        ? `Already retired: ${metadataText(entry.name ?? path)} — nothing to do.\n`
         : `${noRegistryEntryNote} — no stale grant or live file either. Nothing to do.\n`,
     );
     return 0;
@@ -268,7 +268,7 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   process.stdout.write(
     [
       entry
-        ? `Revoked ${entry.name ?? "(unnamed)"} (${scope.displayPath(path, liveAbs)}):`
+        ? `Revoked ${metadataText(entry.name ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
         : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved
         ? `Removed rule from ${settingsFile} permissions.allow.`

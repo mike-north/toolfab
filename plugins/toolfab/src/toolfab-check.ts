@@ -31,7 +31,7 @@
  *
  * @see https://code.claude.com/docs/en/hooks.md
  */
-import { isRecord, isArray, isTool, parseInput, parseRecord } from './input.ts';
+import { isRecord, isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, JsonRecord, Tool } from './input.ts';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -199,10 +199,10 @@ function main() {
     // the allowlist's `Bash(<path>:*)` rule actually matches. Telling the
     // agent to "use `<name>`" would run the bare name, miss the rule, and
     // still trigger a permission prompt — defeating the whole redirect.
-    const call = `${displayPath(tool)}${tool.args ? ' ' + tool.args : ''}`;
+    const call = `${displayPath(tool)}${tool.args ? ' ' + metadataText(tool.args) : ''}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +
-        `\`${String(tool.name)}\` tool) instead of a one-off command — ${tool.purpose || 'see the registry'}. ` +
+        `\`${metadataText(tool.name)}\` tool) instead of a one-off command — ${metadataText(tool.purpose || 'see the registry')}. ` +
         `It exists precisely so this narrow operation is allowlisted while the broad ` +
         `command stays gated. ` +
         `If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
@@ -404,7 +404,7 @@ function hashDenial(tool: ScopedTool) {
   const approveCmd = tool._scope === 'user' ? `/toolfab:approve ${tool.path} --user` : `/toolfab:approve ${tool.path}`;
   if (tool.status !== 'approved') {
     return (
-      `\`${String(tool.name)}\` is registered but not yet approved. Have the user proofread it, ` +
+      `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, ` +
       `then run \`${approveCmd}\` before using it.`
     );
   }
@@ -414,14 +414,14 @@ function hashDenial(tool: ScopedTool) {
     contents = readFileSync(abs);
   } catch {
     return (
-      `\`${String(tool.name)}\` is approved in the registry but its file (${shown}) could not be ` +
+      `\`${metadataText(tool.name)}\` is approved in the registry but its file (${shown}) could not be ` +
       `read. Restore it or re-run \`${approveCmd}\`.`
     );
   }
   const sha = createHash('sha256').update(contents).digest('hex');
   if (sha !== tool.approvedSha256) {
     return (
-      `\`${String(tool.name)}\` (${shown}) has changed since it was approved (sha256 mismatch), so ` +
+      `\`${metadataText(tool.name)}\` (${shown}) has changed since it was approved (sha256 mismatch), so ` +
       `its prior approval no longer applies. Have the user re-review the new contents and run ` +
       `\`${approveCmd}\` to re-pin it.`
     );

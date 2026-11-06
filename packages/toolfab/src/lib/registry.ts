@@ -7,32 +7,32 @@
 import { readFileSync } from "node:fs";
 
 /** A pending artifact is distinct from live approval; its advisory hash is never an approval pin. */
-interface StagedDraft {
+export interface StagedDraft {
   path: string;
-  sha256?: string;
-  note?: string;
-  since?: string;
+  sha256?: unknown;
+  note?: unknown;
+  since?: unknown;
 }
 
-/** Registry metadata describes the extracted local lifecycle; it is not the founding Git commit-pin contract. @internal */
+/** Registry fields remain untrusted until consumed; optional display metadata must not erase independent path/status/pin evidence. @internal */
 export interface ToolEntry {
-  name?: string;
-  path?: string;
-  purpose?: string;
-  args?: string;
-  scope?: string;
+  name?: unknown;
+  path?: unknown;
+  purpose?: unknown;
+  args?: unknown;
+  scope?: unknown;
   /** Preserve inherited records verbatim; mining consumes string covers only, while hooks also accept objects. */
-  covers?: unknown[];
-  status?: string;
-  approvedSha256?: string;
-  permissionRule?: string;
-  staged?: StagedDraft;
+  covers?: unknown;
+  status?: unknown;
+  approvedSha256?: unknown;
+  permissionRule?: unknown;
+  staged?: unknown;
   [key: string]: unknown;
 }
 
 /** The tool list is required; unrelated metadata survives lifecycle writes. @internal */
 export interface Registry {
-  version?: number;
+  version?: unknown;
   tools: ToolEntry[];
   [key: string]: unknown;
 }
@@ -52,8 +52,9 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 }
 
 /**
- * Read a registry file leniently: returns the parsed registry when it has the
- * expected shape, or null when the file is missing/unparseable/wrong-shaped.
+ * Read the registry envelope and record entries without validating optional metadata.
+ * Individual consumers establish path, status, pin and staged-path meaning; a
+ * malformed display field must not erase other entries or integrity evidence.
  * Callers decide whether null is a hard error (approve/verify: fail closed)
  * or a reportable condition (list: surface a parse error for the scope).
  */
@@ -61,18 +62,17 @@ export function readRegistry(path: string): Registry | null {
   const parsed = readJsonOrNull(path);
   if (!isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools: unknown[] = parsed['tools'];
-  if (!tools.every(isToolEntry)) return null;
+  if (!tools.every(isPlainObject)) return null;
   return { ...parsed, tools };
 }
 
-/** Narrow only the optional fields consumed by the inherited CLI; retain unknown registry metadata. */
-function isToolEntry(value: unknown): value is ToolEntry {
- if (!isPlainObject(value)) return false;
- for (const key of ['name','path','purpose','args','scope','status','approvedSha256','permissionRule']) {
-  if (value[key] !== undefined && typeof value[key] !== 'string') return false;
- }
- const covers: unknown = value['covers'];
- if (covers !== undefined && !Array.isArray(covers)) return false;
- const staged=value['staged'];
- return staged === undefined || (isPlainObject(staged) && typeof staged['path'] === 'string' && ['sha256','note','since'].every(key => staged[key] === undefined || typeof staged[key] === 'string'));
+/** Staged-path consumers establish the path they need without rejecting unrelated optional draft metadata. @internal */
+export function readStagedDraft(value: unknown): StagedDraft | null {
+  if (!isPlainObject(value) || typeof value['path'] !== 'string') return null;
+  return { ...value, path: value['path'] };
+}
+
+/** Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback. @internal */
+export function metadataText(value: unknown): string {
+  return String(value);
 }

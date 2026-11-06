@@ -17,7 +17,10 @@ function parseInput(text) {
   return { tool_name: record["tool_name"], hook_event_name: record["hook_event_name"], cwd: record["cwd"], ...isRecord(record["tool_input"]) ? { tool_input: record["tool_input"] } : {} };
 }
 function isTool(value) {
-  return isRecord(value) && typeof value["path"] === "string" && ["name", "status", "args", "purpose", "approvedSha256"].every((key) => value[key] === void 0 || typeof value[key] === "string") && (value["covers"] === void 0 || isArray(value["covers"]));
+  return isRecord(value) && typeof value["path"] === "string";
+}
+function metadataText(value) {
+  return String(value);
 }
 
 // plugins/toolfab/src/toolfab-check.ts
@@ -90,9 +93,9 @@ function main() {
       return typeof pattern === "string" && safeTest(toRegExp(pattern), command);
     });
     if (!hit) continue;
-    const call = `${displayPath(tool)}${tool.args ? " " + tool.args : ""}`;
+    const call = `${displayPath(tool)}${tool.args ? " " + metadataText(tool.args) : ""}`;
     deny(
-      `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved \`${String(tool.name)}\` tool) instead of a one-off command \u2014 ${tool.purpose || "see the registry"}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
+      `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved \`${metadataText(tool.name)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
       isCursor
     );
     return;
@@ -218,18 +221,18 @@ function hashDenial(tool) {
   const shown = displayPath(tool);
   const approveCmd = tool._scope === "user" ? `/toolfab:approve ${tool.path} --user` : `/toolfab:approve ${tool.path}`;
   if (tool.status !== "approved") {
-    return `\`${String(tool.name)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
+    return `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
   }
   const abs = isAbsolute(tool.path) ? tool.path : join(tool._root, tool.path);
   let contents;
   try {
     contents = readFileSync(abs);
   } catch {
-    return `\`${String(tool.name)}\` is approved in the registry but its file (${shown}) could not be read. Restore it or re-run \`${approveCmd}\`.`;
+    return `\`${metadataText(tool.name)}\` is approved in the registry but its file (${shown}) could not be read. Restore it or re-run \`${approveCmd}\`.`;
   }
   const sha = createHash("sha256").update(contents).digest("hex");
   if (sha !== tool.approvedSha256) {
-    return `\`${String(tool.name)}\` (${shown}) has changed since it was approved (sha256 mismatch), so its prior approval no longer applies. Have the user re-review the new contents and run \`${approveCmd}\` to re-pin it.`;
+    return `\`${metadataText(tool.name)}\` (${shown}) has changed since it was approved (sha256 mismatch), so its prior approval no longer applies. Have the user re-review the new contents and run \`${approveCmd}\` to re-pin it.`;
   }
   return null;
 }

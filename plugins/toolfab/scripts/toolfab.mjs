@@ -48,18 +48,15 @@ function readRegistry(path) {
   const parsed = readJsonOrNull(path);
   if (!isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools = parsed["tools"];
-  if (!tools.every(isToolEntry)) return null;
+  if (!tools.every(isPlainObject)) return null;
   return { ...parsed, tools };
 }
-function isToolEntry(value) {
-  if (!isPlainObject(value)) return false;
-  for (const key of ["name", "path", "purpose", "args", "scope", "status", "approvedSha256", "permissionRule"]) {
-    if (value[key] !== void 0 && typeof value[key] !== "string") return false;
-  }
-  const covers = value["covers"];
-  if (covers !== void 0 && !Array.isArray(covers)) return false;
-  const staged = value["staged"];
-  return staged === void 0 || isPlainObject(staged) && typeof staged["path"] === "string" && ["sha256", "note", "since"].every((key) => staged[key] === void 0 || typeof staged[key] === "string");
+function readStagedDraft(value) {
+  if (!isPlainObject(value) || typeof value["path"] !== "string") return null;
+  return { ...value, path: value["path"] };
+}
+function metadataText(value) {
+  return String(value);
 }
 
 // src/lib/fsutil.ts
@@ -739,8 +736,8 @@ function runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   const entry = required(registry.tools[idx]);
-  const staged = entry.staged;
-  if (!staged || typeof staged !== "object" || typeof staged.path !== "string") {
+  const staged = readStagedDraft(entry.staged);
+  if (!staged) {
     process.stderr.write(
       `Error: registry entry "${path}" has no "staged" draft to promote. Author the draft under the staging namespace and add a "staged" field to the entry first \u2014 see skills/toolfab/references/registry-schema.md. Nothing written.
 `
@@ -799,10 +796,10 @@ function runApprove({ rawPath, commit, userScope }) {
     const reviewSurface = isRevision ? unifiedLineDiff(liveTextBefore, stagedBytes.toString("utf8")) : stagedBytes.toString("utf8");
     process.stdout.write(
       [
-        `Tool: ${entry.name ?? "(unnamed)"}`,
+        `Tool: ${metadataText(entry.name ?? "(unnamed)")}`,
         `Kind: ${isRevision ? "revision (diff against current live)" : "new tool (full text)"}`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
-        `Staged draft: ${staged.path}${staged.note ? ` \u2014 ${staged.note}` : ""}`,
+        `Staged draft: ${staged.path}${staged.note ? ` \u2014 ${metadataText(staged.note)}` : ""}`,
         `Computed sha256 (staged): ${stagedSha}`,
         `Permission rule: ${rule}`,
         `Already in settings.json: ${settingsMalformed ? "unknown (settings.json is not valid JSON \u2014 the commit run will refuse until it is fixed)" : alreadyGranted ? "yes" : "no"}`,
@@ -1254,9 +1251,9 @@ function runRevoke({ rawPath, commit, userScope }) {
 Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${entry.name ?? "(unnamed)"}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${metadataText(entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
-        `Current status: ${entry?.status ?? "(no registry entry)"}`,
+        `Current status: ${metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok ? "DRY RUN \u2014 nothing written; the commit run would fail closed until settings.json is fixed." : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow ? "Already fully retired \u2014 revoke would be a clean no-op." : "DRY RUN \u2014 nothing written; re-run without --dry-run to apply."
@@ -1330,7 +1327,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   killAfter2("revoke-live");
   if (!ruleRemoved && !statusChanged && !liveRemoved) {
     process.stdout.write(
-      entry ? `Already retired: ${entry.name ?? path} \u2014 nothing to do.
+      entry ? `Already retired: ${metadataText(entry.name ?? path)} \u2014 nothing to do.
 ` : `${noRegistryEntryNote} \u2014 no stale grant or live file either. Nothing to do.
 `
     );
@@ -1338,7 +1335,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   }
   process.stdout.write(
     [
-      entry ? `Revoked ${entry.name ?? "(unnamed)"} (${scope.displayPath(path, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
+      entry ? `Revoked ${metadataText(entry.name ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved ? `Removed rule from ${settingsFile} permissions.allow.` : `Rule already absent from ${settingsFile} (no-op).`,
       entry ? statusChanged ? `Registry entry marked status: retired.` : `Registry entry already status: retired (no-op).` : `No registry entry to update.`,
       liveRemoved ? `Live file removed.` : `Live file already absent (no-op).`
@@ -1350,17 +1347,17 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
 // src/commands/verify.ts
 import { existsSync as existsSync7 } from "node:fs";
 function verifyTool(tool, scope) {
-  const name = tool?.name ?? "(unnamed)";
+  const name = metadataText(tool?.name ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
   if (tool?.status === "retired") {
-    return { status: "retired", name, path: rawToolPath };
+    return { status: "retired", name, path: metadataText(rawToolPath) };
   }
   if (tool?.status !== "approved") {
-    return { status: "draft", name, path: rawToolPath };
+    return { status: "draft", name, path: metadataText(rawToolPath) };
   }
   const path = scope.normalize(rawToolPath);
   if (!path) {
-    return { status: "MISSING", name, path: rawToolPath };
+    return { status: "MISSING", name, path: metadataText(rawToolPath) };
   }
   const abs = scope.scriptAbs(path);
   if (!existsSync7(abs)) {
@@ -1434,16 +1431,17 @@ function buildScopeReport(label, scope) {
   }
   const registry = readRegistry(regPath);
   if (!registry) {
-    const parsed = readJsonOrNull(regPath);
-    const parseError = !isPlainObject(parsed) || !Array.isArray(parsed["tools"]);
-    return { label, regPath, parseError, absent: false, tools: [], drafts: [] };
+    return { label, regPath, parseError: true, absent: false, tools: [], drafts: [] };
   }
   const tools = registry.tools.filter((t) => Boolean(t)).map((entry) => {
     const line = verifyTool(entry, scope);
     return { entry, verify: line.status, verifiedPath: line.path };
   });
-  const drafts = registry.tools.filter((t) => Boolean(t.staged) && typeof t.staged?.path === "string").map((entry) => {
-    const staged = required(entry.staged);
+  const draftEntries = registry.tools.flatMap((entry) => {
+    const staged = readStagedDraft(entry.staged);
+    return staged ? [{ entry, staged }] : [];
+  });
+  const drafts = draftEntries.map(({ entry, staged }) => {
     const stagedRel = scope.normalizeStaged(staged.path);
     const stagedAbs = stagedRel ? scope.stagedAbs(stagedRel) : null;
     let state;
@@ -1455,12 +1453,12 @@ function buildScopeReport(label, scope) {
       const line = verifyTool(entry, scope);
       state = line.status === "OK" ? "pending" : "live-drifted-too";
     }
-    return { entry, state };
+    return { entry, staged, state };
   });
   return { label, regPath, parseError: false, absent: false, tools, drafts };
 }
 function mdEscape(value) {
-  return String(value ?? "").replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return metadataText(value ?? "").replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 function renderScope(report, shadowedNames) {
   const lines = [];
@@ -1499,7 +1497,7 @@ function renderScope(report, shadowedNames) {
     lines.push(`|---|---|---|---|`);
     for (const d of report.drafts) {
       lines.push(
-        `| ${mdEscape(d.entry.name)} | ${mdEscape(d.entry.staged?.note)} | ${mdEscape(d.entry.staged?.since)} | ${d.state} |`
+        `| ${mdEscape(d.entry.name)} | ${mdEscape(d.staged.note)} | ${mdEscape(d.staged.since)} | ${d.state} |`
       );
     }
     lines.push("");

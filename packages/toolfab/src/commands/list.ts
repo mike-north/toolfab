@@ -6,7 +6,7 @@ import { required } from '../lib/validation.js';
  * copies this verbatim into chat; nothing here is composed per-run in prose.
  */
 import { existsSync } from "node:fs";
-import { readJsonOrNull, readRegistry, isPlainObject, type Registry, type ToolEntry } from "../lib/registry.js";
+import { readRegistry, readStagedDraft, metadataText, type Registry, type ToolEntry, type StagedDraft } from "../lib/registry.js";
 import {
   projectRoot,
   registryPathFor,
@@ -34,6 +34,7 @@ interface ScopeReport {
   }[];
   drafts: {
     entry: ToolEntry;
+    staged: StagedDraft;
     state: DriftState;
   }[];
 }
@@ -49,9 +50,7 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
     // disarmed for this scope until the JSON is fixed. Surface prominently.
-    const parsed = readJsonOrNull(regPath);
-    const parseError = !isPlainObject(parsed) || !Array.isArray((parsed)["tools"]);
-    return { label, regPath, parseError, absent: false, tools: [], drafts: [] };
+    return { label, regPath, parseError: true, absent: false, tools: [], drafts: [] };
   }
 
   const tools = registry.tools
@@ -61,10 +60,11 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
       return { entry, verify: line.status, verifiedPath: line.path };
     });
 
-  const drafts = registry.tools
-    .filter((t): t is ToolEntry => Boolean(t.staged) && typeof t.staged?.path === "string")
-    .map((entry) => {
-      const staged = required(entry.staged);
+  const draftEntries = registry.tools.flatMap((entry) => {
+    const staged = readStagedDraft(entry.staged);
+    return staged ? [{ entry, staged }] : [];
+  });
+  const drafts = draftEntries.map(({ entry, staged }) => {
       // Three-way drift state (commands/list.md step 5): the pinned hash vs.
       // the live file's on-disk hash vs. the staged file's on-disk hash. The
       // staged hash is computed from disk — staged.sha256 is advisory
@@ -80,7 +80,7 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
         const line = verifyTool(entry, scope);
         state = line.status === "OK" ? "pending" : "live-drifted-too";
       }
-      return { entry, state };
+      return { entry, staged, state };
     });
 
   return { label, regPath, parseError: false, absent: false, tools, drafts };
@@ -92,8 +92,7 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
  * backtick cannot be backslash-escaped and would terminate the span (letting
  * registry-controlled text inject into the relay-markdown). */
 function mdEscape(value: unknown): string {
-  // eslint-disable-next-line @typescript-eslint/no-base-to-string -- Unknown registry metadata retains the inherited printable representation before markdown escaping.
-  return String(value ?? "")
+  return metadataText(value ?? "")
     .replace(/`/g, "'")
     .replace(/\|/g, "\\|")
     .replace(/\n/g, " ");
@@ -144,7 +143,7 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
     lines.push(`|---|---|---|---|`);
     for (const d of report.drafts) {
       lines.push(
-        `| ${mdEscape(d.entry.name)} | ${mdEscape(d.entry.staged?.note)} | ${mdEscape(d.entry.staged?.since)} | ${d.state} |`,
+        `| ${mdEscape(d.entry.name)} | ${mdEscape(d.staged.note)} | ${mdEscape(d.staged.since)} | ${d.state} |`,
       );
     }
     lines.push("");

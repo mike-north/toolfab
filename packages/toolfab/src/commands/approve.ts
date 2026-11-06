@@ -27,7 +27,7 @@ import {
   tryChflags,
 } from "../lib/fsutil.js";
 import { unifiedLineDiff } from "../lib/diff.js";
-import { readRegistry, type Registry, type ToolEntry } from "../lib/registry.js";
+import { readRegistry, readStagedDraft, metadataText, type Registry, type ToolEntry } from "../lib/registry.js";
 import { resolveScope, type Scope } from "../lib/scope.js";
 import { lintGate, renderLintReport } from "./lint.js";
 import {
@@ -162,8 +162,8 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
 
   // The entry MUST carry a staged draft — promotion always moves bytes FROM
   // staging TO live; nothing is ever authored directly at the live path.
-  const staged = entry.staged;
-  if (!staged || typeof staged !== "object" || typeof staged.path !== "string") {
+  const staged = readStagedDraft(entry.staged);
+  if (!staged) {
     process.stderr.write(
       `Error: registry entry "${path}" has no "staged" draft to promote. Author the draft under ` +
         `the staging namespace and add a "staged" field to the entry first — see ` +
@@ -241,10 +241,10 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
       : stagedBytes.toString("utf8");
     process.stdout.write(
       [
-        `Tool: ${entry.name ?? "(unnamed)"}`,
+        `Tool: ${metadataText(entry.name ?? "(unnamed)")}`,
         `Kind: ${isRevision ? "revision (diff against current live)" : "new tool (full text)"}`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
-        `Staged draft: ${staged.path}${staged.note ? ` — ${staged.note}` : ""}`,
+        `Staged draft: ${staged.path}${staged.note ? ` — ${metadataText(staged.note)}` : ""}`,
         `Computed sha256 (staged): ${stagedSha}`,
         `Permission rule: ${rule}`,
         `Already in settings.json: ${

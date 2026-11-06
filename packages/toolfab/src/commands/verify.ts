@@ -8,7 +8,7 @@
  */
 import { existsSync } from "node:fs";
 import { sha256OfFile } from "../lib/fsutil.js";
-import { readRegistry, type ToolEntry } from "../lib/registry.js";
+import { readRegistry, metadataText, type ToolEntry } from "../lib/registry.js";
 import { resolveScope, type Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
@@ -23,16 +23,16 @@ export interface VerifyLine {
 
 /** Compute one tool's live-pin verification status. Never throws. */
 export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): VerifyLine {
-  const name = tool?.name ?? "(unnamed)";
+  const name = metadataText(tool?.name ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
   // A revoked tool is reported as its own status, distinct from "draft" — it
   // was live once and no longer is, which reads very differently from "not
   // yet approved". Neither state redirects or grants anything.
   if (tool?.status === "retired") {
-    return { status: "retired", name, path: rawToolPath };
+    return { status: "retired", name, path: metadataText(rawToolPath) };
   }
   if (tool?.status !== "approved") {
-    return { status: "draft", name, path: rawToolPath };
+    return { status: "draft", name, path: metadataText(rawToolPath) };
   }
   // A registry entry's `path` is untrusted input (the registry could be
   // tampered, or hand-edited incorrectly): re-validate it with the same
@@ -41,7 +41,7 @@ export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): Ve
   // reported as MISSING and fails the run.
   const path = scope.normalize(rawToolPath);
   if (!path) {
-    return { status: "MISSING", name, path: rawToolPath };
+    return { status: "MISSING", name, path: metadataText(rawToolPath) };
   }
   const abs = scope.scriptAbs(path);
   if (!existsSync(abs)) {
