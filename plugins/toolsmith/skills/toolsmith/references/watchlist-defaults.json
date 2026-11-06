@@ -1,0 +1,37 @@
+{
+  "_comment": "Default watchlist for the toolsmith PreToolUse redirect hook. Each 'pattern' is a JavaScript RegExp (tested against the raw Bash command string). A watched command is only ever DENIED when an approved registry tool's 'covers' pattern also matches it; a watched command with no covering tool passes through to the normal permission flow. This set is overridden via .claude/toolsmith/config.json ({\"watchlist\": {\"add\": [...], \"remove\": [...]}}), layered broad->specific: these shipped defaults, then the user-scope config (~/.claude/toolsmith/config.json), then the project-scope config (<projectRoot>/.claude/toolsmith/config.json) -- 'add' unions in and 'remove' subtracts at each layer, so a project can remove a pattern the user config added, and a user config can remove one of these shipped defaults globally. 'remove' entries must match verbatim a pattern string already present at that point in the merge (a default here, or a broader layer's 'add'), not only these shipped defaults.",
+  "watchlist": [
+    {
+      "pattern": "(^|[|&;( ])gh(_\\w+)?\\s+api\\b",
+      "rationale": "gh api makes arbitrary authenticated REST calls with the CLI's full credentials — the classic broad escape hatch. Narrow read operations belong in a purpose-built, allowlistable script. Also matches wrapper binaries such as gh_dotcom (a common wrapper pinning gh to github.com) so the redirect can't be bypassed by using the wrapper's name instead of gh."
+    },
+    {
+      "pattern": "(^|[|&;( ])gh(_\\w+)?\\s+graphql\\b",
+      "rationale": "gh graphql runs arbitrary authenticated GraphQL against GitHub — same broad-power concern as gh api, including wrapper binaries such as gh_dotcom."
+    },
+    {
+      "pattern": "(^|[|&;( ])curl\\b(?!.*(localhost|127\\.0\\.0\\.1))",
+      "rationale": "curl to a non-local host is an unbounded network fetch/post. Recurring API reads should become a scoped script rather than a hand-rolled request."
+    },
+    {
+      "pattern": "(^|[|&;( ])wget\\b(?!.*(localhost|127\\.0\\.0\\.1))",
+      "rationale": "wget to a non-local host is an unbounded network fetch — same concern as curl."
+    },
+    {
+      "pattern": "(^|[|&;( ])aws\\s+",
+      "rationale": "The raw aws CLI spans every AWS service and mutation. A specific recurring query should be a bounded script, not a broadly allowlisted aws command."
+    },
+    {
+      "pattern": "(^|[|&;( ])gcloud\\s+",
+      "rationale": "The raw gcloud CLI spans all of Google Cloud. Narrow recurring operations should be scripted and scoped."
+    },
+    {
+      "pattern": "(^|[|&;( ])kubectl\\s+",
+      "rationale": "kubectl can read and mutate any cluster resource. Recurring inspections should be captured as read-only scoped scripts."
+    },
+    {
+      "pattern": "(^|[|&;( ])op\\s+(read|item|document|get)\\b",
+      "rationale": "The 1Password CLI reads secrets. Any recurring secret access should be a single, reviewed, tightly-scoped script rather than an allowlisted op command."
+    }
+  ]
+}
