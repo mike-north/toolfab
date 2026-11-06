@@ -1,0 +1,109 @@
+/** Hard-rename contract: only the new namespace participates in runtime state or installation. */
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+/** The old artifact fallback lets pre-rename tests expose semantic failures instead of module-not-found errors. */
+const root = resolve(import.meta.dirname, "..");
+const oldName = "tool" + "smith";
+const plugin = join(root, "plugins", existsSync(join(root, "plugins", "toolfab")) ? "toolfab" : oldName);
+const artifactName = existsSync(join(plugin, "scripts", "toolfab.mjs")) ? "toolfab" : oldName;
+/** Every invocation gets a disposable home and project; installed user registries are never touched. */
+const fixtures: string[] = [];
+function fixture(): { project: string; home: string } {
+  const base = mkdtempSync(join(tmpdir(), "toolfab-namespace-"));
+  fixtures.push(base);
+  const project = join(base, "project");
+  const home = join(base, "home");
+  for (const dir of [project, home]) mkdirSync(join(dir, ".claude"), { recursive: true });
+  return { project, home };
+}
+/** Run an extracted executable with explicit state roots and optional hook payload. */
+function run(file: string, args: string[], project: string, home: string, input?: string, extra: Record<string, string> = {}) {
+  return spawnSync(file, args, {
+    encoding: "utf8", ...(input === undefined ? {} : { input }),
+    env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_TOOLFAB_HOOK: "", ...extra },
+  });
+}
+/** Flatten product files to detect residual installed identifiers, including generated adapters. */
+function files(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (["node_modules", "dist"].includes(entry.name)) return [];
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? files(path) : [path];
+  });
+}
+afterEach(() => { for (const path of fixtures.splice(0)) rmSync(path, { recursive: true, force: true }); });
+
+describe("standalone hard namespace break", () => {
+  it("advertises only the new command and help namespace", () => {
+    const { project, home } = fixture();
+    const result = run(process.execPath, [join(plugin, "scripts", `${artifactName}.mjs`), "--help"], project, home);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("toolfab approve");
+    expect(result.stdout.toLowerCase()).not.toContain(oldName);
+  });
+  it.each([false, true])("does not consult an old registry (user scope: %s)", (user) => {
+    const { project, home } = fixture();
+    for (const dir of [project, home]) {
+      mkdirSync(join(dir, ".claude", oldName));
+      writeFileSync(join(dir, ".claude", oldName, "registry.json"), '{"version":1,"tools":[{"name":"OLD_SENTINEL","path":"x","status":"draft"}]}');
+    }
+    for (const dir of [project, home]) {
+      mkdirSync(join(dir, ".claude", "toolfab"));
+      writeFileSync(join(dir, ".claude", "toolfab", "registry.json"), '{"version":1,"tools":[]}');
+    }
+    const result = run(process.execPath, [join(plugin, "scripts", `${artifactName}.mjs`), user ? "verify" : "list", ...(user ? ["--user"] : [])], project, home);
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain("OLD_SENTINEL");
+    if (!user) expect(result.stdout).toContain("toolfab");
+  });
+  it("logs only in the new project namespace, leaving old bytes unchanged", () => {
+    const { project, home } = fixture();
+    mkdirSync(join(project, ".claude", oldName));
+    const oldLog = join(project, ".claude", oldName, "history.jsonl");
+    writeFileSync(oldLog, "sentinel\n");
+    const payload = JSON.stringify({ tool_name: "Bash", tool_input: { command: "echo namespace" }, tool_response: { exitCode: 0 } });
+    const result = run("bash", [join(plugin, "scripts", `${artifactName}-log.sh`)], project, home, payload);
+    expect(result.status).toBe(0);
+    expect(readFileSync(oldLog, "utf8")).toBe("sentinel\n");
+    expect(readFileSync(join(project, ".claude", "toolfab", "history.jsonl"), "utf8")).toContain("echo namespace");
+  });
+  it("never creates an old namespace when logging", () => {
+    const { project, home } = fixture();
+    run("bash", [join(plugin, "scripts", `${artifactName}-log.sh`)], project, home, JSON.stringify({ tool_name: "Bash", tool_input: { command: "true" } }));
+    expect(existsSync(join(project, ".claude", oldName))).toBe(false);
+    expect(existsSync(join(project, ".claude", "toolfab", "history.jsonl"))).toBe(true);
+  });
+  it("honors the new hook opt-out variable", () => {
+    const { project, home } = fixture();
+    run("bash", [join(plugin, "scripts", `${artifactName}-log.sh`)], project, home, JSON.stringify({ tool_name: "Bash" }), { CLAUDE_TOOLFAB_HOOK: "off" });
+    expect(existsSync(join(project, ".claude", "toolfab"))).toBe(false);
+    expect(existsSync(join(project, ".claude", oldName))).toBe(false);
+  });
+  it("ignores the old hook opt-out variable", () => {
+    const { project, home } = fixture();
+    run("bash", [join(plugin, "scripts", `${artifactName}-log.sh`)], project, home, JSON.stringify({ tool_name: "Bash" }), { [`CLAUDE_${oldName.toUpperCase()}_HOOK`]: "off" });
+    expect(existsSync(join(project, ".claude", "toolfab", "history.jsonl"))).toBe(true);
+  });
+  it("ships one new package/bin identity and no old installed identifiers", () => {
+    const manifest = JSON.parse(readFileSync(join(root, "packages", existsSync(join(root, "packages", "toolfab")) ? "toolfab" : oldName, "package.json"), "utf8")) as { name: string; bin: Record<string, string> };
+    expect(manifest.name).toBe("@mike-north/toolfab");
+    expect(manifest.bin).toEqual({ toolfab: "./dist/toolfab.mjs" });
+    for (const path of files(plugin)) {
+      expect(path.toLowerCase()).not.toContain(oldName);
+      expect(readFileSync(path, "utf8").toLowerCase(), path).not.toContain(oldName);
+    }
+  });
+  it("identifies toolprep as the future assessment owner in CLI feedback", () => {
+    const { project, home } = fixture();
+    const script = join(project, "draft.sh");
+    writeFileSync(script, "#!/bin/bash\nprintf 'ok\\n'\n");
+    const result = run(process.execPath, [join(plugin, "scripts", `${artifactName}.mjs`), "lint", script], project, home);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("toolprep");
+    expect(result.stdout).toContain("Assessment stopgap");
+  });
+});

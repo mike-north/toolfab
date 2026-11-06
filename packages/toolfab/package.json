@@ -1,0 +1,42 @@
+{
+  "name": "@mike-north/toolfab",
+  "version": "0.1.0",
+  "description": "Deterministic lifecycle CLI for toolfab purpose-built agent tools: approve (staged\u2192live promotion), verify (hash-pin integrity), lint (proposal gate), list, analyze",
+  "license": "MIT",
+  "author": "Mike North",
+  "type": "module",
+  "bin": {
+    "toolfab": "./dist/toolfab.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc -p src",
+    "prepack": "node scripts/build.mjs",
+    "test": "vitest run --root ../..",
+    "check": "pnpm typecheck"
+  },
+  "dependencies": {
+    "attest-it": "^0.10.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mike-north/toolfab.git",
+    "directory": "packages/toolfab"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,8 @@
+/** Minimal extraction lint: TypeScript stays checked; the tooling assignment owns the full policy. */
+import tseslint from "typescript-eslint";
+export default tseslint.config({
+  files: ["**/*.ts"],
+  languageOptions: { parser: tseslint.parser },
+  plugins: { "@typescript-eslint": tseslint.plugin },
+  rules: { "@typescript-eslint/no-explicit-any": "error" },
+});

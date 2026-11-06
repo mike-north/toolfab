@@ -1,0 +1,22 @@
+{
+  "name": "toolfab-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.28.10",
+  "engines": { "node": ">=24 <25" },
+  "scripts": {
+    "build": "pnpm --filter @mike-north/toolfab build",
+    "check": "pnpm typecheck && pnpm lint",
+    "typecheck": "pnpm --filter @mike-north/toolfab typecheck && tsc -p tsconfig.json",
+    "lint": "eslint packages/*/src tests packages/*/tests",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@ai-plugin-marketplace/core": "^0.8.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^9.0.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^4.0.18"
+  }
+}

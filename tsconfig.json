@@ -1,0 +1,5 @@
+{
+  "extends": "./packages/toolfab/src/tsconfig.json",
+  "compilerOptions": { "types": ["node", "vitest/globals"] },
+  "include": ["tests/**/*.ts", "packages/*/tests/**/*.ts", "vitest.config.ts", "eslint.config.ts", "plugins/*/aipm.config.ts"]
+}
