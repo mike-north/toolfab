@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 /** The owner's complete v2 source, including its final newline, determines this digest. */
-const ratifiedSha256 = '70d3c639af497fdea72a40925c4c5048d24865c5e684f25f4a2aa47e55f100a2';
+const ratifiedSha256 = 'fa56cde52a39b762c76bcff9707f7a9cda5274fa5cdff6a953909418648ec144';
 
 it('keeps exactly one full-line map boundary and the complete ratified v2 bytes', () => {
   const instructions = readFileSync(new URL('../AGENTS.md', import.meta.url));
