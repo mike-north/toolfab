@@ -9,17 +9,17 @@
 Toolfab PM · 2026-07-19 · design for issue #77
 
 > **Status**: **draft proposal**. This document specifies **toolfab's emission side** of
-> [contract](../harness-program/contracts/steering-toolfab.md) §1. The artifact it describes is
+> contract (historical source path: `../harness-program/contracts/steering-toolfab.md`) §1. The artifact it describes is
 > *read* by command-steering, so the schema is a **shared surface**: it becomes binding on steering
 > only with the steering PM's sign-off. If it proves to need contract status, it graduates into the
 > contract doc by the contract-change process (both party PMs + program lead + Mike's merge) — the
-> same path the [matcher contract](../command-steering/command-pattern-matcher.md) §4–5 reserves.
+> same path the matcher contract (historical source path: `../command-steering/command-pattern-matcher.md`) §4–5 reserves.
 > Nothing here is authored unilaterally as binding on the other party.
 
-Governing canon: [contract](../harness-program/contracts/steering-toolfab.md) §1 (registration),
+Governing canon: contract (historical source path: `../harness-program/contracts/steering-toolfab.md`) §1 (registration),
 §2 (runtime predicates), §3 (verdict payloads); the
-[matcher contract](../command-steering/command-pattern-matcher.md) (D-011 — pattern shape and
-version pinning); the [verdict payload schema](../command-steering/verdict-payload-schema.md)
+matcher contract (historical source path: `../command-steering/command-pattern-matcher.md`) (D-011 — pattern shape and
+version pinning); the verdict payload schema (historical source path: `../command-steering/verdict-payload-schema.md`)
 (which fields toolfab fills); [staged/live split](./staged-live-split.md) (when emission happens);
 attest-it admission (what the seal covers) — `./attest-it-admission.md`, landing in PR #114;
 the link resolves once that merges.

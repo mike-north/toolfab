@@ -9,12 +9,12 @@
 Mike North · 2026-07-15
 
 > **Scope note (added 2026-07-19).** This document predates toolfab's narrowing
-> ([toolfab-narrowed](../harness-program/toolfab-narrowed.md)). §"The toolfab sub-agent"
+> (toolfab-narrowed (historical source path: `../harness-program/toolfab-narrowed.md`)). §"The toolfab sub-agent"
 > (the curator remit) remains **governing toolfab canon**. §"Hooks: steer, don't block" and the
 > telemetry-triangle paragraph describe **command steering**, which has left toolfab's scope —
 > they are historical context here, and the governing home is
-> [`docs/command-steering/`](../command-steering/architecture-steer.md) and
-> [telemetry-schema](../command-steering/telemetry-schema.md). See the
+> `docs/command-steering/` (historical source path: `../command-steering/architecture-steer.md`) and
+> telemetry-schema (historical source path: `../command-steering/telemetry-schema.md`). See the
 > [canon map](./README.md).
 
 Companion docs: [Product framing and principles](./product-framing-and-principles.md), [Design patterns](./design-patterns.md), [Forge runtime spec](./runtime-spec.md), [Steering & gap-adjudication](./steering-adjudication.md), [The toolfab CLI surface](./cli-surface.md). This doc is the place to start.

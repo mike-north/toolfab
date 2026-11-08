@@ -10,7 +10,7 @@ Mike North · 2026-07-17
 
 > **Scope note (added 2026-07-19).** This document's subject matter — parameterized redirects, the
 > tier model, the adjudicator affordance — belongs wholly to **command steering** after toolfab's
-> narrowing ([toolfab-narrowed](../harness-program/toolfab-narrowed.md)). It is **not governing
+> narrowing (toolfab-narrowed (historical source path: `../harness-program/toolfab-narrowed.md`)). It is **not governing
 > toolfab canon**. It physically remains at this path because command-steering's canon references
 > it here; relocating it is the command-steering PM's call, not toolfab's. See the
 > [canon map](./README.md) §"Known structural wart".

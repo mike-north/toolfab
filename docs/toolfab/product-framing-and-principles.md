@@ -9,12 +9,12 @@
 Mike North · 2026-07-15
 
 > **Scope note (added 2026-07-19).** Predates toolfab's narrowing
-> ([toolfab-narrowed](../harness-program/toolfab-narrowed.md)). The two approvals, the two tool
+> (toolfab-narrowed (historical source path: `../harness-program/toolfab-narrowed.md`)). The two approvals, the two tool
 > archetypes, and the role-to-authority thesis remain **governing**. §"Steering principles for the
-> hooks" is **superseded** → [command-steering](../command-steering/architecture-steer.md).
+> hooks" is **superseded** → command-steering (historical source path: `../command-steering/architecture-steer.md`).
 > One correction worth flagging inline: the enforcement sentence in §"The two approvals" describes
 > the PreToolUse hook returning `permissionDecision: allow` on a valid grant. Under the ratified
-> [contract](../harness-program/contracts/steering-toolfab.md) §2, **steering never emits
+> contract (historical source path: `../harness-program/contracts/steering-toolfab.md`) §2, **steering never emits
 > `allow`** — native permission rules are the sole grantor and steering only subtracts. See the
 > [canon map](./README.md).
 
