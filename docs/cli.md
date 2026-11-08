@@ -1,6 +1,6 @@
 # toolfab CLI
 
-This package exposes the `toolfab` executable only. It exports no programmatic library. Internal modules and hook executables are implementation details. The checked API Extractor report is intentionally empty; API Documenter generates the accompanying API index.
+This package exposes the `toolfab` executable only. It exports no programmatic library. Internal modules and hook executables are implementation details. API Extractor tracks internal source-module signatures for review; API Documenter generates their analysis pages. These reports do not make modules supported package exports.
 
 The extracted local promotion, hash pins, shell assessment stopgap and invocation hooks are inherited debt. They do not implement the founding toolbox PR/merge/commit-pin/revert lifecycle. Future assessment belongs to toolprep.
 

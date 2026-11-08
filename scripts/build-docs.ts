@@ -16,7 +16,7 @@ function pages(root: string, directory = root): Map<string, string> {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) for (const [name, contents] of pages(root, path)) result.set(name, contents);
-    else result.set(relative(root, path), readFileSync(path, 'utf8').replaceAll('\r\n', '\n').trimEnd() + '\n');
+    else result.set(relative(root, path), readFileSync(path, 'utf8').replaceAll('\r\n', '\n').replace(/[ \t]+$/gm, '').trimEnd() + '\n');
   }
   return result;
 }
@@ -27,7 +27,7 @@ try {
   run(process.execPath, ['scripts/check-api.ts']);
   run(process.execPath, [fileURLToPath(new URL('./bin/api-documenter', import.meta.resolve('@microsoft/api-documenter/package.json'))), 'markdown', '-i', 'packages/toolfab/temp', '-o', temporary]);
   const help = ['', 'approve', 'revoke', 'verify', 'lint', 'list', 'analyze'].map(verb => run(process.execPath, ['plugins/toolfab/scripts/toolfab.mjs', ...(verb ? [verb] : []), '--help'])).join('\n');
-  const cli = '# toolfab CLI\n\nThis package exposes the `toolfab` executable only. It exports no programmatic library. Internal modules and hook executables are implementation details. The checked API Extractor report is intentionally empty; API Documenter generates the accompanying API index.\n\nThe extracted local promotion, hash pins, shell assessment stopgap and invocation hooks are inherited debt. They do not implement the founding toolbox PR/merge/commit-pin/revert lifecycle. Future assessment belongs to toolprep.\n\n```text\n' + help.trimEnd() + '\n```\n';
+  const cli = '# toolfab CLI\n\nThis package exposes the `toolfab` executable only. It exports no programmatic library. Internal modules and hook executables are implementation details. API Extractor tracks internal source-module signatures for review; API Documenter generates their analysis pages. These reports do not make modules supported package exports.\n\nThe extracted local promotion, hash pins, shell assessment stopgap and invocation hooks are inherited debt. They do not implement the founding toolbox PR/merge/commit-pin/revert lifecycle. Future assessment belongs to toolprep.\n\n```text\n' + help.trimEnd() + '\n```\n';
   const expected = pages(temporary);
   if (process.argv.includes('--check')) {
     const actual = pages('docs/api');

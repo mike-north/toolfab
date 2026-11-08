@@ -1,3 +1,4 @@
+/** Source-module exports are inputs to reviewed internal analysis; the package exposes only its CLI. */
 import { isRecord, isArray } from './validation.js';
 import { errorMessage } from './validation.js';
 /**
@@ -44,12 +45,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
-/** The inherited gate identity couples setup, verification and human-facing admission instructions. @internal */
+/** The inherited gate identity couples setup, verification and human-facing admission instructions. @internal*/
 export const ADMISSION_GATE_ID = "toolfab-admission";
-/** The inherited suite name selects the admission checks scaffolded for attest-it. @internal */
+/** The inherited suite name selects the admission checks scaffolded for attest-it. @internal*/
 export const ADMISSION_SUITE_NAME = "toolfab-admission";
 
-/** Admission configuration belongs to the selected project rather than a global mutable registry. @internal */
+/** Admission configuration belongs to the selected project rather than a global mutable registry. @internal*/
 export function attestItConfigPath(root: string): string {
   return join(root, ".attest-it", "config.yaml");
 }
@@ -57,12 +58,13 @@ export function attestItConfigPath(root: string): string {
 /** Toolfab's own signer-fingerprint pin (canon §Trust boundaries item 2).
  * Deliberately NOT under `.claude/toolfab/` (the sealed surface) — an
  * agent that edits the sealed surface must not be able to move the anchor
- * that surface is checked against. */
+ * that surface is checked against.
+ * @internal*/
 export function signerPinPath(root: string): string {
   return join(root, ".attest-it", "toolfab-admission-signer.json");
 }
 
-/** A local human signer identity pins a slug and Ed25519 public key for inherited admission verification. @internal */
+/** A local human signer identity pins a slug and Ed25519 public key for inherited admission verification. @internal*/
 export interface SignerPin {
   /** Team member slug pinned at `approve --setup` time. */
   slug: string;
@@ -72,7 +74,7 @@ export interface SignerPin {
   pinnedAt: string;
 }
 
-/** Missing or malformed signer metadata grants no admission authority. @internal */
+/** Missing or malformed signer metadata grants no admission authority. @internal*/
 export function readSignerPin(root: string): SignerPin | null {
   const path = signerPinPath(root);
   if (!existsSync(path)) return null;
@@ -87,7 +89,7 @@ export function readSignerPin(root: string): SignerPin | null {
   }
 }
 
-/** Persist the explicitly selected signer identity; this is a local trust anchor, not hardware attestation. @internal */
+/** Persist the explicitly selected signer identity; this is a local trust anchor, not hardware attestation. @internal*/
 export function writeSignerPin(root: string, pin: SignerPin): void {
   const path = signerPinPath(root);
   mkdirSync(dirname(path), { recursive: true });
@@ -102,8 +104,9 @@ export function writeSignerPin(root: string, pin: SignerPin): void {
  * approve-setup.ts's `upsertYamlBlock`); any structural surprise (comments,
  * flow-style mappings, re-ordered keys) fails safe by returning null, which
  * callers treat as "does not match the pin" — refuse, never silently trust.
+ * @internal
  */
-function extractTeamPublicKey(yamlText: string, slug: string): string | null {
+export function extractTeamPublicKey(yamlText: string, slug: string): string | null {
   const teamMatch = /^team:\s*$/m.exec(yamlText);
   if (!teamMatch) return null;
   const afterTeam = yamlText.slice(teamMatch.index + teamMatch[0].length);
@@ -131,7 +134,8 @@ function extractTeamPublicKey(yamlText: string, slug: string): string | null {
  * exactly as it did before this feature (today's pin-only ceremony) — this
  * is the "lazy migration" posture the canon's rollout section describes,
  * the same posture the 0555+uchg protection migration used.
- */
+
+ * @internal*/
 export function isAdmissionConfigured(root: string): boolean {
   const configPath = attestItConfigPath(root);
   if (!existsSync(configPath)) return false;
@@ -148,7 +152,7 @@ export function isAdmissionConfigured(root: string): boolean {
   );
 }
 
-/** Admission loading distinguishes an unused gate, a usable configuration and a refusal that callers must report. @internal */
+/** Admission loading distinguishes an unused gate, a usable configuration and a refusal that callers must report. @internal*/
 export type AdmissionLoadResult = { ok: true; pin: SignerPin } | { ok: false; reason: string };
 
 /**
@@ -157,7 +161,8 @@ export type AdmissionLoadResult = { ok: true; pin: SignerPin } | { ok: false; re
  * Callers must have already confirmed `isAdmissionConfigured()` — this
  * function still re-validates defensively (a concurrent edit between the
  * two calls).
- */
+
+ * @internal*/
 export function loadAdmissionState(root: string): AdmissionLoadResult {
   if (!isAdmissionConfigured(root)) {
     return {
@@ -194,7 +199,8 @@ const CLEAN_TREE_PATHSPECS = [".claude/toolfab", ".attest-it/config.yaml", ".att
  * in-place (both uncommitted, so VERIFY's pin check would see them agreeing
  * with each other and pass) — an AC1/AC5 bypass. Both files must now be
  * clean/committed too before SEAL/VERIFY runs at all.
- */
+
+ * @internal*/
 export function checkCleanTree(root: string): { ok: true } | { ok: false; reason: string } {
   const result = spawnSync("git", ["status", "--porcelain", "--", ...CLEAN_TREE_PATHSPECS], {
     cwd: root,
@@ -219,7 +225,7 @@ export function checkCleanTree(root: string): { ok: true } | { ok: false; reason
   return { ok: true };
 }
 
-/** Signed admission evidence binds a gate fingerprint to the signer and its recorded signing time. */
+/** Signed admission evidence binds a gate fingerprint to the signer and its recorded signing time. @internal */
 interface AttestItSeal {
   gateId: string;
   fingerprint: string;
@@ -236,18 +242,18 @@ interface AttestItGateVerifyResult {
   message?: string;
 }
 
-/** A successful inherited admission check supplies the verified fingerprint and matching signer seal. */
+/** A successful inherited admission check supplies the verified fingerprint and matching signer seal. @internal */
 interface SealCheckOk {
   ok: true;
   fingerprint: string;
   seal: AttestItSeal;
 }
-/** Admission refusal carries a concrete reason and never authorizes promotion. */
+/** Admission refusal carries a concrete reason and never authorizes promotion. @internal */
 interface SealCheckFail {
   ok: false;
   reason: string;
 }
-/** Promotion must branch on admission success before consuming signed evidence. @internal */
+/** Promotion must branch on admission success before consuming signed evidence. @internal*/
 export type SealCheckResult = SealCheckOk | SealCheckFail;
 
 /**
@@ -256,7 +262,8 @@ export type SealCheckResult = SealCheckOk | SealCheckFail;
  * PLUS the signer-fingerprint pin — the interim self-enrollment guard
  * (canon §Trust boundaries item 2, and AC1). Every failure mode returns a
  * distinct, legible reason (AC6); nothing here mutates any state.
- */
+
+ * @internal*/
 export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResult {
   let spawned;
   try {
@@ -359,7 +366,7 @@ export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResu
  */
 const PRESENCE_BACKED_KEY_TYPES: ReadonlySet<string> = new Set(["1password", "yubikey"]);
 
-/** Recognize inherited provider labels for setup; labels alone do not prove physical hardware presence. @internal */
+/** Recognize inherited provider labels for setup; labels alone do not prove physical hardware presence. @internal*/
 export function isPresenceBackedKeyType(type: string): boolean {
   return PRESENCE_BACKED_KEY_TYPES.has(type);
 }

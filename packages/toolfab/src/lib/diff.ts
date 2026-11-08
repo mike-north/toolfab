@@ -1,11 +1,13 @@
 import { required } from './validation.js';
 /**
- * Minimal unified-style line diff (old -> new), no external dependency.
+ * Minimal unified-style line diff (old to new), no external dependency.
  * Standard LCS-based diff; scripts are expected to be small (single-purpose
  * tools per the authoring checklist), so the O(n*m) table is fine. Used for
  * the promotion review surface (docs/toolfab/staged-live-split.md
  * §Promotion, step 2): a revision is reviewed as a diff against live, so what
  * is reviewed is exactly what is placed.
+
+ * @internal
  */
 export function unifiedLineDiff(oldText: string, newText: string): string {
   const a = oldText.split("\n");

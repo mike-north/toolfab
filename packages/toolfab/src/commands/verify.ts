@@ -21,7 +21,9 @@ export interface VerifyLine {
   path: string;
 }
 
-/** Compute one tool's live-pin verification status. Never throws. */
+/** Compute one tool's live-pin verification status. Never throws.
+ * @internal
+ */
 export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): VerifyLine {
   const name = metadataText(tool?.name ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
@@ -100,7 +102,7 @@ export function runVerify({ rawPath, userScope }: VerifyOptions): number {
     }
   }
 
-  const tools = filterPath ? registry.tools.filter((t) => t.path === filterPath) : registry.tools;
+  const tools = filterPath ? registry.tools.filter((t) => t?.path === filterPath) : registry.tools;
   if (filterPath && tools.length === 0) {
     process.stderr.write(`Error: no registry entry found with path "${filterPath}".\n`);
     return 1;

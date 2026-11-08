@@ -82,7 +82,7 @@ function maybeCorruptRegistryForTest(regPath: string): void {
 function migrateProtection(registry: Registry, scope: Scope): string[] {
   const notes: string[] = [];
   for (const tool of registry.tools) {
-    if (tool.status !== "approved" || typeof tool.path !== "string") continue;
+    if (tool?.status !== "approved" || typeof tool.path !== "string") continue;
     const normalized = scope.normalize(tool.path);
     if (!normalized) continue;
     const abs = scope.scriptAbs(normalized);
@@ -149,7 +149,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
     return 1;
   }
 
-  const idx = registry.tools.findIndex((t) => t.path === path);
+  const idx = registry.tools.findIndex((t) => t?.path === path);
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and ` +
@@ -482,7 +482,7 @@ export function runApprove({ rawPath, commit, userScope }: ApproveOptions): numb
       `in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
     registryAfterRule = { ...registry, tools: toolsWithPin };
   }
-  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t.path === path);
+  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t?.path === path);
   const finalTools = registryAfterRule.tools.slice();
   if (idxAfterRule !== -1) {
     const { staged: _staged, ...withoutStaged } = required(registryAfterRule.tools[idxAfterRule]);

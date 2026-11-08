@@ -9,9 +9,9 @@ import { errorMessage } from '../lib/validation.js';
  * implement the future evaluator or claim coverage of the pending rule pack.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 
-/** A stopgap shell finding carries the local rule identity and author-facing explanation. */
+/** A stopgap shell finding carries the local rule identity and author-facing explanation. @internal */
 interface LintFinding {
   rule: string;
   message: string;
@@ -76,6 +76,8 @@ function shellcheckAvailable(): boolean {
  * messages. Deterministic given the same bytes and the same installed
  * toolchain; machine-dependent checks that cannot run are reported in
  * `skipped`, never silently omitted.
+
+ * @internal
  */
 export function lintGate(bytes: Buffer, displayPath: string): LintResult {
   const errors: LintFinding[] = [];
@@ -113,10 +115,11 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
 
   // Syntax: `bash -n` parses without executing. A draft that cannot parse can
   // never be promoted (errors block); bash being unavailable is a skip.
+  // Availability is a snapshot; failed spawns can return null output after a successful probe.
   if (bashAvailable()) {
-    const r = spawnSync("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
+    const r: SpawnSyncReturns<Buffer | null> = spawnSync("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
     if (r.status !== 0) {
-      const stderr = r.stderr.toString().trim().replace(/^bash: line /gm, "line ");
+      const stderr = (r.stderr?.toString() ?? "").trim().replace(/^bash: line /gm, "line ");
       errors.push({
         rule: "bash-syntax",
         message: `bash -n rejected the script${stderr ? `: ${stderr}` : ""}.`,
@@ -130,12 +133,12 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
   // approve); the full report at default severity is the agent's iteration
   // loop, surfaced as warnings. Absence is a skip, not a failure.
   if (shellcheckAvailable()) {
-    const err = spawnSync("shellcheck", ["--severity=error", "--shell=bash", "--format=gcc", "-"], {
+    const err: SpawnSyncReturns<Buffer | null> = spawnSync("shellcheck", ["--severity=error", "--shell=bash", "--format=gcc", "-"], {
       input: bytes,
       stdio: ["pipe", "pipe", "ignore"],
     });
     if (err.status !== 0) {
-      const lines = err.stdout.toString().trim().split("\n").filter(Boolean);
+      const lines = (err.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
       for (const line of lines) {
         errors.push({ rule: "shellcheck", message: line.replace(/^-:/, "") });
       }
@@ -143,12 +146,12 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
         errors.push({ rule: "shellcheck", message: `shellcheck --severity=error failed (exit ${String(err.status)}).` });
       }
     }
-    const warn = spawnSync("shellcheck", ["--severity=warning", "--shell=bash", "--format=gcc", "-"], {
+    const warn: SpawnSyncReturns<Buffer | null> = spawnSync("shellcheck", ["--severity=warning", "--shell=bash", "--format=gcc", "-"], {
       input: bytes,
       stdio: ["pipe", "pipe", "ignore"],
     });
     if (warn.status !== 0) {
-      const lines = warn.stdout.toString().trim().split("\n").filter(Boolean);
+      const lines = (warn.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
       const errorSet = new Set(errors.map((e) => e.message));
       for (const line of lines) {
         const msg = line.replace(/^-:/, "");
@@ -183,7 +186,9 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
   return { errors, warnings, pending: [...PENDING_FORGE_RULES], skipped };
 }
 
-/** Render a lint result as deterministic, relay-friendly text. */
+/** Render a lint result as deterministic, relay-friendly text.
+ * @internal
+ */
 export function renderLintReport(result: LintResult): string {
   const lines: string[] = [];
   for (const e of result.errors) lines.push(`error   ${e.rule}: ${e.message}`);
@@ -202,6 +207,8 @@ export interface LintOptions {
  * Exit 0 when the gate passes (warnings allowed), 1 on errors or an unreadable
  * file. Warnings are advisory; the identical error set is what `approve`
  * enforces fail-closed.
+
+ * @internal
  */
 export function runLint({ file }: LintOptions): number {
   if (!existsSync(file)) {

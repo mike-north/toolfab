@@ -9,6 +9,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -347,4 +348,50 @@ await test('a used suppression with a semantic explanation passes lint', async (
 function accepts(value: any): boolean { return typeof value === 'string'; }
 console.log(accepts('example'));
 `), []);
+});
+
+await test('internal source analysis records real modules without a package import facade', async () => {
+  await fixture(async (root) => {
+    for (const path of ['packages/toolfab/src', 'packages/toolfab/tsconfig.api.json', 'packages/toolfab/api-extractor.json', 'packages/toolfab/package.json', 'packages/toolfab/api-report', 'api-extractor-base.json', 'scripts/check-api.ts', 'package.json']) {
+      await mkdir(dirname(join(root, path)), {recursive: true});
+      await cp(path, join(root, path), {recursive: true});
+    }
+    await cp('node_modules', join(root, 'node_modules'), {recursive: true});
+    await cp('packages/toolfab/node_modules', join(root, 'packages/toolfab/node_modules'), {recursive: true});
+    const invoke = (local = false) => spawnSync(process.execPath, ['scripts/check-api.ts', ...(local ? ['--local'] : [])], {cwd: root, encoding: 'utf8'});
+    const initial = invoke();
+    assert.equal(initial.status, 0, initial.stdout + initial.stderr);
+    const reportPath = join(root, 'packages/toolfab/api-report/toolfab.api.md');
+    const report = await readFile(reportPath, 'utf8');
+    const missingSymbols = ['runApprove', 'runList', 'lintGate', 'unifiedLineDiff', 'readRegistry', 'required', 'defaultWatchlistPath', 'extractTeamPublicKey', 'normalizeCommand', 'normalizePath', 'normalizeStagedProjectPath', 'normalizeUserPath', 'normalizeUserScopedPath', 'normalizeUserStagedPath', 'redactSecrets', 'settingsPathFor', 'userSettingsPath'].filter(symbol => !report.includes(symbol));
+    assert.deepEqual(missingSymbols, [], 'all original internal helper signatures must be reviewable');
+    for (const symbol of ['LintFinding', 'SealCheckOk', 'SealCheckFail']) assert.match(report, new RegExp(`interface ${symbol} \x7b`), symbol);
+    const manifest: unknown = JSON.parse(await readFile(join(root, 'packages/toolfab/package.json'), 'utf8'));
+    assert.ok(isRecord(manifest));
+    assert.deepEqual(manifest['exports'], {});
+    assert.equal(manifest['main'], undefined);
+    assert.equal(manifest['types'], undefined);
+    const sourcePath = join(root, 'packages/toolfab/src/commands/lint.ts');
+    const source = await readFile(sourcePath, 'utf8');
+    assert.ok(source.includes('export interface LintOptions {'));
+    await writeFile(sourcePath, source.replace('export interface LintOptions {', 'export interface LintOptions {\n  analysisOnly?: boolean;'));
+    const changed = invoke();
+    assert.notEqual(changed.status, 0, 'an internal signature change must fail the real report check');
+    assert.match(changed.stdout + changed.stderr, /API report|api-report|signature/i);
+    assert.equal(await readFile(reportPath, 'utf8'), report, 'checking must not rewrite the reviewed report');
+    const accepted = invoke(true);
+    assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+    assert.match(await readFile(reportPath, 'utf8'), /analysisOnly/);
+    const documenter = spawnSync(process.execPath, [fileURLToPath(new URL('./bin/api-documenter', import.meta.resolve('@microsoft/api-documenter/package.json'))), 'markdown', '-i', 'packages/toolfab/temp', '-o', 'generated-docs'], {cwd: root, encoding: 'utf8'});
+    assert.equal(documenter.status, 0, documenter.stdout + documenter.stderr);
+    assert.match(await readFile(join(root, 'generated-docs/toolfab.runlist.md'), 'utf8'), /runList/);
+  });
+});
+
+
+await test('reviewed internal analysis pages have no trailing whitespace', async () => {
+  for (const name of await readdir('docs/api')) {
+    const page = await readFile(join('docs/api', name), 'utf8');
+    assert.doesNotMatch(page, /[ \t]+$/m, name);
+  }
 });

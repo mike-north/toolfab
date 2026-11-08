@@ -218,3 +218,11 @@ bash scripts/bench.sh [iterations]   # default 50 timed runs per case
 ## License
 
 ISC
+
+## API documentation
+
+This plugin exposes agent-facing manifests, skills, hooks and commands, with no
+importable TypeScript API. It is exempt from API Extractor and API Documenter.
+The separate [CLI package](../../packages/toolfab/README.md) tracks its internal
+source modules in an analysis report and generated documentation; it has no public
+library entrypoint.

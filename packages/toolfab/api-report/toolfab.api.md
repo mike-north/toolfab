@@ -4,6 +4,411 @@
 
 ```ts
 
-// (No @packageDocumentation comment for this package)
+// @internal
+export const ADMISSION_GATE_ID = "toolfab-admission";
+
+// @internal
+export const ADMISSION_SUITE_NAME = "toolfab-admission";
+
+// @internal
+export type AdmissionLoadResult = {
+    ok: true;
+    pin: SignerPin;
+} | {
+    ok: false;
+    reason: string;
+};
+
+// @internal
+export interface ApproveOptions {
+    // (undocumented)
+    commit: boolean;
+    // (undocumented)
+    rawPath: string;
+    // (undocumented)
+    userScope: boolean;
+}
+
+// @internal
+export interface ApproveSetupOptions {
+    // (undocumented)
+    root: string;
+}
+
+// @internal
+export function atomicWrite(path: string, content: string | Buffer): void;
+
+// @internal
+export function attestItConfigPath(root: string): string;
+
+// @internal
+interface AttestItSeal {
+    // (undocumented)
+    fingerprint: string;
+    // (undocumented)
+    gateId: string;
+    // (undocumented)
+    sealedBy: string;
+    // (undocumented)
+    signature: string;
+    // (undocumented)
+    timestamp: string;
+}
+
+// @internal
+export function checkCleanTree(root: string): {
+    ok: true;
+} | {
+    ok: false;
+    reason: string;
+};
+
+// @internal
+export function chflagsAvailable(): boolean;
+
+// @internal
+export type ChflagsResult = {
+    ok: true;
+} | {
+    ok: false;
+    reason: string;
+};
+
+// @internal
+export function defaultWatchlistPath(): string | null;
+
+// @internal
+export function effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[];
+
+// @internal
+export function errorMessage(value: unknown): string;
+
+// @internal
+export function extractTeamPublicKey(yamlText: string, slug: string): string | null;
+
+// @internal
+export function isAdmissionConfigured(root: string): boolean;
+
+// @internal
+export function isArray(value: unknown): value is unknown[];
+
+// @internal
+export function isPlainObject(value: unknown): value is Record<string, unknown>;
+
+// @internal
+export function isPresenceBackedKeyType(type: string): boolean;
+
+// @internal
+export function isRecord(value: unknown): value is Record<string, unknown>;
+
+// @internal
+interface LintFinding {
+    // (undocumented)
+    message: string;
+    // (undocumented)
+    rule: string;
+}
+
+// @internal
+export function lintGate(bytes: Buffer, displayPath: string): LintResult;
+
+// @internal
+export interface LintOptions {
+    // (undocumented)
+    file: string;
+}
+
+// @internal
+export interface LintResult {
+    // Warning: (ae-forgotten-export) The symbol "LintFinding" needs to be exported by the entry point analysis.d.ts
+    //
+    // (undocumented)
+    errors: LintFinding[];
+    pending: string[];
+    skipped: LintFinding[];
+    // (undocumented)
+    warnings: LintFinding[];
+}
+
+// @internal
+export function loadAdmissionState(root: string): AdmissionLoadResult;
+
+// @internal
+export function metadataText(value: unknown): string;
+
+// @internal
+export function normalizeCommand(command: string): string;
+
+// @internal
+export function normalizePath(rawPath: unknown): string | null;
+
+// @internal
+export function normalizeStagedProjectPath(rawPath: unknown): string | null;
+
+// @internal
+export function normalizeUserPath(rawPath: unknown): string | null;
+
+// @internal
+export function normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null;
+
+// @internal
+export function normalizeUserStagedPath(rawPath: unknown): string | null;
+
+// @internal
+export function projectRoot(): string;
+
+// @internal
+export function readJsonOrNull(path: string): unknown;
+
+// @internal
+export function readRegistry(path: string): Registry | null;
+
+// @internal
+export function readSettingsStrict(path: string): SettingsRead;
+
+// @internal
+export function readSignerPin(root: string): SignerPin | null;
+
+// @internal
+export function readStagedDraft(value: unknown): StagedDraft | null;
+
+// @internal
+export function redactSecrets(text: string): string;
+
+// @internal
+export interface Registry {
+    // (undocumented)
+    [key: string]: unknown;
+    tools: (ToolEntry | null)[];
+    // (undocumented)
+    version?: unknown;
+}
+
+// @internal
+export function registryPathFor(root: string): string;
+
+// @internal
+export function renderLintReport(result: LintResult): string;
+
+// @internal
+export function required<T>(value: T): NonNullable<T>;
+
+// @internal
+export function resolveHome(): string | null;
+
+// @internal
+export function resolveScope(userScope: boolean): ScopeResolution;
+
+// @internal
+export interface RevokeOptions {
+    // (undocumented)
+    commit: boolean;
+    // (undocumented)
+    rawPath: string;
+    // (undocumented)
+    userScope: boolean;
+}
+
+// @internal
+export function runAnalyze(): number;
+
+// @internal
+export function runApprove(input: ApproveOptions): number;
+
+// @internal
+export function runApproveSetup(input: ApproveSetupOptions): Promise<number>;
+
+// @internal
+export function runLint(input: LintOptions): number;
+
+// @internal
+export function runList(): number;
+
+// @internal
+export function runRevoke(input: RevokeOptions): number;
+
+// @internal
+export function runVerify(input: VerifyOptions): number;
+
+// @internal
+export function safeTest(re: RegExp | null, s: string): boolean;
+
+// @internal
+export function sameFile(a: string, b: string): boolean;
+
+// @internal
+export interface Scope {
+    // (undocumented)
+    displayPath: (path: string, scriptAbs: string) => string;
+    // (undocumented)
+    invalidPathMessage: (rawPath: string) => string;
+    // (undocumented)
+    invalidStagedPathMessage: (rawPath: string) => string;
+    // (undocumented)
+    kind: "project" | "user";
+    // (undocumented)
+    normalize: (rawPath: unknown) => string | null;
+    // (undocumented)
+    normalizeStaged: (rawPath: unknown) => string | null;
+    // (undocumented)
+    regPath: string;
+    root: string;
+    // (undocumented)
+    ruleFor: (path: string, scriptAbs: string) => string;
+    // (undocumented)
+    scriptAbs: (path: string) => string;
+    // (undocumented)
+    settingsFile: string;
+    // (undocumented)
+    stagedAbs: (stagedPath: string) => string;
+}
+
+// @internal
+export type ScopeResolution = {
+    ok: true;
+    scope: Scope;
+} | {
+    ok: false;
+    error: string;
+};
+
+// @internal
+interface SealCheckFail {
+    // (undocumented)
+    ok: false;
+    // (undocumented)
+    reason: string;
+}
+
+// @internal
+interface SealCheckOk {
+    // (undocumented)
+    fingerprint: string;
+    // (undocumented)
+    ok: true;
+    // Warning: (ae-forgotten-export) The symbol "AttestItSeal" needs to be exported by the entry point analysis.d.ts
+    //
+    // (undocumented)
+    seal: AttestItSeal;
+}
+
+// Warning: (ae-forgotten-export) The symbol "SealCheckOk" needs to be exported by the entry point analysis.d.ts
+// Warning: (ae-forgotten-export) The symbol "SealCheckFail" needs to be exported by the entry point analysis.d.ts
+//
+// @internal
+export type SealCheckResult = SealCheckOk | SealCheckFail;
+
+// @internal
+export function settingsPathFor(root: string): string;
+
+// @internal
+export type SettingsRead = {
+    ok: true;
+    value: Record<string, unknown>;
+} | {
+    ok: false;
+    reason: string;
+};
+
+// @internal
+export function sha256OfBytes(bytes: Buffer | string): string;
+
+// @internal
+export function sha256OfFile(absPath: string): string;
+
+// @internal
+export interface SignerPin {
+    pinnedAt: string;
+    publicKey: string;
+    slug: string;
+}
+
+// @internal
+export function signerPinPath(root: string): string;
+
+// @internal
+export interface StagedDraft {
+    // (undocumented)
+    note?: unknown;
+    // (undocumented)
+    path: string;
+    // (undocumented)
+    sha256?: unknown;
+    // (undocumented)
+    since?: unknown;
+}
+
+// @internal
+export function toJsonFile(obj: unknown): string;
+
+// @internal
+export interface ToolEntry {
+    // (undocumented)
+    [key: string]: unknown;
+    // (undocumented)
+    approvedSha256?: unknown;
+    // (undocumented)
+    args?: unknown;
+    covers?: unknown;
+    // (undocumented)
+    name?: unknown;
+    // (undocumented)
+    path?: unknown;
+    // (undocumented)
+    permissionRule?: unknown;
+    // (undocumented)
+    purpose?: unknown;
+    // (undocumented)
+    scope?: unknown;
+    // (undocumented)
+    staged?: unknown;
+    // (undocumented)
+    status?: unknown;
+}
+
+// @internal
+export function toRegExp(pattern: string, flags?: string): RegExp | null;
+
+// @internal
+export function tryChflags(flag: "uchg" | "nouchg", absPath: string): ChflagsResult;
+
+// @internal
+export function unifiedLineDiff(oldText: string, newText: string): string;
+
+// @internal
+export function userRegistryPath(home: string): string;
+
+// @internal
+export function userSettingsPath(home: string): string;
+
+// @internal
+export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResult;
+
+// @internal
+export interface VerifyLine {
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    path: string;
+    // (undocumented)
+    status: VerifyStatus;
+}
+
+// @internal
+export interface VerifyOptions {
+    // (undocumented)
+    rawPath?: string | undefined;
+    // (undocumented)
+    userScope: boolean;
+}
+
+// @internal
+export type VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
+
+// @internal
+export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): VerifyLine;
+
+// @internal
+export function writeSignerPin(root: string, pin: SignerPin): void;
 
 ```

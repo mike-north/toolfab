@@ -42,3 +42,13 @@ The PreToolUse hook hot path (`toolfab-gate.sh` → `toolfab-check.mjs`) is
 deliberately **not** part of this package — it stays a thin shell prefilter +
 lean node brain inside the plugin so every Bash call in every project pays
 near-zero overhead (see the latency notes in `toolfab-gate.sh`).
+
+## API analysis
+
+This package distributes a CLI only, with no public import entrypoint. Existing
+source modules are tracked as internal analysis surfaces in the [analysis report](api-report/toolfab.api.md)
+and [generated pages](../../docs/api/toolfab.md). These reports do not make modules
+supported package exports. Run `pnpm build:docs` from the repository root after an
+intentional signature change, first accepting the report with
+`node scripts/check-api.ts --local`. Commit both the report and generated pages.
+`pnpm check:api` verifies them without rewriting the reviewed baselines.

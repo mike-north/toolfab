@@ -1,3 +1,4 @@
+/** Source-module exports are inputs to reviewed internal analysis; the package exposes only its CLI. */
 import { required } from '../lib/validation.js';
 /**
  * `toolfab analyze` — the deterministic half of the mining split
@@ -44,8 +45,10 @@ interface Cluster {
 }
 
 /** Redact obvious secret material before anything is emitted. Belt-and-
- * suspenders on top of normalization (which already masks values). */
-function redactSecrets(text: string): string {
+ * suspenders on top of normalization (which already masks values).
+ * @internal
+ */
+export function redactSecrets(text: string): string {
   return text
     .replace(
       // Environment-style assignments whose variable name smells like a
@@ -69,8 +72,9 @@ function redactSecrets(text: string): string {
  * volatile values (numbers, hashes, quoted strings, flag values, long
  * paths/URLs) so "the same broad operation repeated with only small argument
  * changes" lands in one cluster.
+ * @internal
  */
-function normalizeCommand(command: string): string {
+export function normalizeCommand(command: string): string {
   let s = command.replace(/\s+/g, " ").trim();
   // Quoted strings first, so their contents can't leak into later masks.
   s = s.replace(/"(?:[^"\\]|\\.)*"/g, '"…"').replace(/'[^']*'/g, "'…'");
@@ -126,7 +130,7 @@ function approvedTools(): { name: string; covers: RegExp[] }[] {
   const tools: { name: string; covers: RegExp[] }[] = [];
   for (const registry of registries) {
     for (const tool of registry?.tools ?? []) {
-      if (tool.status !== "approved") continue;
+      if (tool?.status !== "approved") continue;
       const covers = (Array.isArray(tool.covers) ? tool.covers : [])
         .map((p) => (typeof p === "string" ? toRegExp(p) : null))
         .filter((r): r is RegExp => r !== null);
@@ -139,7 +143,7 @@ function approvedTools(): { name: string; covers: RegExp[] }[] {
 /** Bound relay output to the most recurrent command shapes rather than exposing an unbounded history dump. */
 const TOP_CLUSTERS = 20;
 
-/** Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics. @internal */
+/** Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics. @internal*/
 export function runAnalyze(): number {
   const root = projectRoot();
   const historyPath = join(root, ".claude", "toolfab", "history.jsonl");
