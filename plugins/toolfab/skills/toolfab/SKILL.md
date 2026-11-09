@@ -10,7 +10,8 @@ description: >-
   the curator (and the no-subagent fallback) follows, the registry/approval lifecycle,
   and discovering tools already approved for this project. Triggers on gh api pipelines,
   "just this once" broad commands, recurring jq-over-API wrangling, and permission-prompt
-  fatigue.
+  fatigue. Also the entry point when invoked bare, as /toolfab with no arguments, to
+  forge a narrow tool for a described need.
 ---
 
 # toolfab
@@ -59,6 +60,26 @@ the user can read once, approve, and never be asked about again. The script
    If your harness cannot dispatch agents (e.g. Codex), perform the
    curator's procedure yourself, in its order: safer existing alternatives
    first, then both registries, then the rubric, then a staging draft.
+
+## When invoked with no arguments
+
+Bare `/toolfab` (also `/toolfab:toolfab`) is a forge entry point when no
+command is pending. Establish the capability need from the conversation; if
+none is evident, ask the user to describe it. If there is no need to forge,
+give one visible reply, for example: "Nothing to forge: describe a capability
+you need, or run `/toolfab:analyze` to find candidates." Never end silently.
+
+For a described need, check both project and user registries as in
+"Before running a watched command". If an approved tool covers it, return its name
+and exact invocation. Otherwise dispatch `tool-curator` with a capability brief
+using that section's flow. The curator may identify an existing narrow
+mechanism; if curation is warranted it authors in staging only. If dispatch is
+unavailable, follow the no-subagent fallback in that section. The human reviews
+and promotes via `/toolfab:approve`; agents never promote or write live paths.
+
+The rubric and authoring standard remain in `references/authoring-checklist.md`
+and "Forging a tool" below. To discover candidates, `/toolfab:analyze` returns
+redacted results; use the redacting reader to inspect entries, never the raw log.
 
 ## Choosing project vs. user (global) scope
 
