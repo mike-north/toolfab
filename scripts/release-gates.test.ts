@@ -807,3 +807,175 @@ await test('G2 inspects real inferred and explicit plans for private dependents'
     assert.match(check(root, 'versions', true), /Projected version for dependent.*1\.0\.0/);
   });
 });
+
+/** Plugin release fixtures use the actual config, stamp and gate entrypoints. */
+await test('plugin content needs an advanced version and consistent consumed manifests', async () => {
+  await fixture('0.8.0', undefined, async root => {
+    await mkdir(join(root, 'plugins/toolfab/skills'), { recursive: true });
+    await writeFile(join(root, 'plugins/toolfab/aipm.config.ts'), await readFile('plugins/toolfab/aipm.config.ts'));
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.0"}\n');
+    await writeFile(join(root, 'plugins/toolfab/skills/guide.md'), 'Original guidance.\n');
+    await mkdir(join(root, 'plugins/toolfab/dist'), {recursive: true});
+    await mkdir(join(root, 'plugins/toolfab/skills/scratch'), {recursive: true});
+    await writeFile(join(root, 'plugins/toolfab/dist/runtime.js'), 'tracked runtime\n');
+    await writeFile(join(root, 'plugins/toolfab/skills/scratch/SKILL.md'), 'tracked nested skill\n');
+    for (const target of ['.claude-plugin', '.codex-plugin', '.cursor-plugin', '.plugin']) {
+      await mkdir(join(root, 'plugins/toolfab', target));
+      await writeFile(join(root, 'plugins/toolfab', target, 'plugin.json'), '{"name":"toolfab","version":"0.9.0"}\n');
+    }
+    const stamp = (): void => {
+      const result = spawnSync(process.execPath, [resolve('scripts/build-plugin-version.ts')], {cwd: root, encoding: 'utf8'});
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    };
+    git(root, ['add', '-f', 'plugins/toolfab/dist/runtime.js', 'plugins/toolfab/skills/scratch/SKILL.md']);
+    stamp();
+    const workspace: unknown = JSON.parse(await readFile('package.json', 'utf8'));
+    assert.ok(isRecord(workspace) && isRecord(workspace['scripts']));
+    const sourceScripts = workspace['scripts'];
+    const scripts: Record<string, string> = {};
+    for (const name of ['check:release', 'check:changesets', 'check:versions', 'check:plugin-version']) {
+      const command = sourceScripts[name];
+      assert.ok(typeof command === 'string');
+      scripts[name] = command.replace('node scripts/check-release.ts', `node ${gate}`);
+    }
+    await writeFile(join(root, 'package.json'), JSON.stringify({name: 'fixture', version: '0.0.0', private: true, scripts}));
+    await mkdir(join(root, 'node_modules'));
+    await writeFile(join(root, '.gitignore'), 'node_modules/\ndist/\n');
+    const wiredCheck = (fails: boolean): string => {
+      const result = spawnSync('pnpm', ['check:release'], {cwd: root, encoding: 'utf8'});
+      assert.ifError(result.error);
+      const output = result.stdout + result.stderr;
+      assert.equal(result.status === 0, !fails, output);
+      return output;
+    };
+    git(root, ['add', '.']);
+    git(root, ['add', '-f', 'plugins/toolfab/dist/runtime.js', 'plugins/toolfab/skills/scratch/SKILL.md']);
+    git(root, ['commit', '-m', 'Plugin baseline']);
+    const pluginBaseline = git(root, ['rev-parse', 'HEAD']).trim();
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    git(root, ['checkout', '-b', 'feature']);
+    wiredCheck(false);
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.8.9"}\n');
+    stamp();
+    assert.match(wiredCheck(true), /plugin.*version/i);
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.1-beta.1"}\n');
+    assert.match(wiredCheck(true), /stable 0\.x\.y/i);
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.0"}\n');
+    stamp();
+    wiredCheck(false);
+    const shallow = join(root, 'checkout');
+    git(root, ['clone', '--depth=1', '--no-local', `file://${root}`, shallow]);
+    git(shallow, ['checkout', '--detach']);
+    assert.match(check(shallow, 'plugin', true), /complete Git history/i);
+    await rm(shallow, {recursive: true, force: true});
+    await writeFile(join(root, 'plugins/toolfab/dist/runtime.js'), 'changed tracked runtime\n');
+    assert.match(wiredCheck(true), /plugin.*version|digest/i);
+    await writeFile(join(root, 'plugins/toolfab/dist/runtime.js'), 'tracked runtime\n');
+    await rm(join(root, 'plugins/toolfab/skills/scratch/SKILL.md'));
+    assert.match(wiredCheck(true), /plugin.*version|digest/i);
+    await writeFile(join(root, 'plugins/toolfab/skills/scratch/SKILL.md'), 'tracked nested skill\n');
+    wiredCheck(false);
+    await writeFile(join(root, 'plugins/toolfab/skills/guide.md'), 'Changed guidance.\n');
+    assert.match(wiredCheck(true), /plugin.*version|digest/i);
+    assert.match(check(root, 'plugin', true), /plugin.*version|digest/i);
+    stamp();
+    assert.match(check(root, 'plugin', true), /plugin.*version|digest/i);
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.1"}\n');
+    stamp();
+    check(root, 'plugin', false);
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'First candidate']);
+    await writeFile(join(root, 'plugins/toolfab/skills/guide.md'), 'Revised unreleased guidance.\n');
+    stamp();
+    wiredCheck(false);
+    const configPath = join(root, 'plugins/toolfab/aipm.config.ts');
+    const actualConfig = await readFile(configPath, 'utf8');
+    assert.match(actualConfig, /version: identity\.version/);
+    await writeFile(configPath, actualConfig.replace('version: identity.version', "version: '0.9.0'"));
+    stamp();
+    assert.match(wiredCheck(true), /resolved config version/i);
+    await writeFile(configPath, actualConfig);
+    stamp();
+    await writeFile(join(root, 'plugins/toolfab/.plugin/plugin.json'), '{"name":"toolfab","version":"0.9.0"}\n');
+    assert.match(wiredCheck(true), /manifest|version/i);
+    stamp();
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Revise plugin candidate']);
+    git(root, ['checkout', 'main']);
+    git(root, ['merge', '--no-ff', 'feature', '-m', 'Accept plugin release']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    check(root, 'plugin', false);
+    const accepted = git(root, ['rev-parse', 'HEAD']).trim();
+    git(root, ['checkout', '-b', 'stale-feature', pluginBaseline]);
+    git(root, ['update-ref', 'refs/heads/main', pluginBaseline]);
+    assert.match(wiredCheck(true), /baseline|history/i);
+    git(root, ['update-ref', 'refs/heads/main', accepted]);
+    git(root, ['checkout', 'main']);
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.8.99"}\n');
+    stamp();
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Downgrade plugin on main']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    assert.match(wiredCheck(true), /plugin.*version/i);
+    git(root, ['reset', '--hard', accepted]);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    await writeFile(join(root, '.changeset/plugin-lifecycle.md'), '---\n"example": patch\n---\nVersion the package.\n');
+    changeset(root, ['version']);
+    wiredCheck(false);
+    await writeFile(join(root, 'plugins/toolfab/skills/guide.md'), 'Unversioned on main.\n');
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Unversioned plugin content']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    assert.match(check(root, 'plugin', true), /plugin.*version|digest/i);
+    stamp();
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Restamp without a version advance']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    assert.match(check(root, 'plugin', true), /plugin.*version|digest/i);
+  });
+});
+
+/** A real build must not hide an unversioned source and generated-output change. */
+await test('release pipeline rejects plugin changes after a real build', async () => {
+  await mkdir('.tmp', {recursive: true});
+  const root = await mkdtemp(resolve('.tmp/plugin-build-'));
+  try {
+    const archive = join(root, 'source.tar');
+    git(process.cwd(), ['archive', '--output', archive, 'HEAD']);
+    const extracted = spawnSync('tar', ['-xf', archive, '-C', root], {encoding: 'utf8'});
+    assert.equal(extracted.status, 0, extracted.stderr);
+    await rm(archive);
+    for (const file of [
+      'package.json', 'scripts/check-release.ts', 'scripts/plugin-version.ts',
+      'scripts/build-plugin-version.ts', 'plugins/toolfab/aipm.config.ts',
+      'plugins/toolfab/version.json',
+      ...['.claude-plugin', '.codex-plugin', '.cursor-plugin', '.plugin'].map(target => `plugins/toolfab/${target}/plugin.json`),
+    ]) {
+      await writeFile(join(root, file), await readFile(file));
+    }
+    git(root, ['init', '-b', 'main']);
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Plugin build baseline']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    const run = (command: string, args: readonly string[], succeeds: boolean): string => {
+      const result = spawnSync(command, args, {cwd: root, encoding: 'utf8'});
+      assert.ifError(result.error);
+      const output = result.stdout + result.stderr;
+      assert.equal(result.status === 0, succeeds, output);
+      return output;
+    };
+    run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], true);
+    run('pnpm', ['build'], true);
+    run('pnpm', ['check:release'], true);
+    const hook = join(root, 'plugins/toolfab/scripts/toolfab-history.mjs');
+    const before = await readFile(hook);
+    run('pnpm', ['build'], true);
+    assert.deepEqual(await readFile(hook), before);
+    await writeFile(join(root, 'plugins/toolfab/src/toolfab-history.ts'), `${await readFile(join(root, 'plugins/toolfab/src/toolfab-history.ts'), 'utf8')}\nconsole.error('fixture');\n`);
+    run('pnpm', ['build'], true);
+    assert.notDeepEqual(await readFile(hook), before);
+    assert.match(run('pnpm', ['check:release'], false), /plugin.*version|digest/i);
+  } finally {
+    await rm(root, {recursive: true, force: true});
+  }
+});

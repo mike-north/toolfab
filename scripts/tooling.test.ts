@@ -307,6 +307,15 @@ await test("pnpm check rejects an implicit any in its maintained test helper", a
     await cp("node_modules", join(root, "node_modules"), { recursive: true });
     // Workspace links are relative to each package, so relocate their link trees too.
     await cp('packages/toolfab/node_modules', join(root, 'packages/toolfab/node_modules'), {recursive: true});
+    // The release check needs an independent mainline matching the copied tree.
+    for (const args of [
+      ['init', '-b', 'main'],
+      ['add', '.'],
+      ['-c', 'user.name=Mike North', '-c', 'user.email=michael.l.north@gmail.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'Fixture baseline'],
+    ]) {
+      const result = spawnSync('git', args, {cwd: root, encoding: 'utf8'});
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    }
     const path = join(root, "scripts/tooling.test.ts");
     const source = await readFile(path, "utf8");
     const typed =
