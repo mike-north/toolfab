@@ -16,13 +16,15 @@ const fixtures: string[] = [];
 /**
  * Keep both filename and declared name reserved: host precedence is uncertain,
  * so an override must not hide a collision under either naming convention.
- * This reads the simple scalar name forms used by this plugin, not general YAML.
+ * This reads simple scalar name forms, not general YAML: a whitespace-separated
+ * trailing comment is outside the name, while a hash inside quotes or without
+ * separating whitespace is part of the name.
  */
 function commandNames(file: string, text: string): string[] {
   const filename = basename(file, extname(file));
   if (extname(file) !== ".md") { return [filename]; }
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1] ?? "";
-  const declared = /^name:[ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^'"\r\n]+?))[ \t]*\r?$/m.exec(frontmatter);
+  const declared = /^name:[ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^'"\r\n]+?))(?:[ \t]+#[^\r\n]*)?[ \t]*\r?$/m.exec(frontmatter);
   const name = declared?.[1] ?? declared?.[2] ?? declared?.[3];
   return name === undefined ? [filename] : [filename, name.replace(/^toolfab:/, "")];
 }
@@ -82,6 +84,9 @@ describe("bare /toolfab inventory", () => {
     ["forge.md", "---\nname: toolfab:toolfab\n---\n"],
     ["forge.md", '---\nname: "toolfab:toolfab"\n---\n'],
     ["forge.md", "---\nname: 'toolfab:toolfab'\n---\n"],
+    ["forge.md", "---\nname: toolfab:toolfab # collision\n---\n"],
+    ["forge.md", '---\nname: "toolfab:toolfab" # collision\n---\n'],
+    ["forge.md", "---\nname: 'toolfab:toolfab' # collision\n---\n"],
   ])("rejects competing inventory entry %s (%s)", (file, text) => {
     const plugin = inventoryWithCommand(file, text);
     expect(() => { assertNoCommandSkillCollisions(plugin); }).toThrow(`commands/${file} collides with skill toolfab`);
@@ -89,6 +94,9 @@ describe("bare /toolfab inventory", () => {
 
   it.each([
     ["forge.md", '---\nname: "toolfab:forge"\n---\n'],
+    ["forge.md", '---\nname: "toolfab:toolfab # literal" # comment\n---\n'],
+    ["forge.md", "---\nname: 'toolfab:toolfab # literal' # comment\n---\n"],
+    ["forge.md", "---\nname: toolfab:toolfab#literal\n---\n"],
     ["forge.md", "---\ndescription: No declared name\n---\n"],
     ["forge.md", "No frontmatter\nname: toolfab:toolfab\n"],
     ["forge.toml", 'description = "No name override"\n'],
