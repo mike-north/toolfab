@@ -1,0 +1,126 @@
+/** Session discovery exposes inherited registry status without modifying either scope. */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { isArray, isRecord, parseRecord } from '../plugins/toolfab/src/input.ts';
+
+const executable = resolve('plugins/toolfab/scripts/toolfab-inventory.mjs');
+const roots: string[] = [];
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'inventory-')); roots.push(root);
+  const project = join(root, 'project'); const home = join(root, 'home');
+  mkdirSync(project); mkdirSync(home);
+  return { project, home };
+}
+function registry(root: string, content: string) {
+  const dir = join(root, '.claude', 'toolfab'); mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'registry.json'); writeFileSync(path, content); return path;
+}
+function run(project: string, home: string) {
+  return spawnSync(process.execPath, [executable], { input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: project }), encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project } });
+}
+const entry = (name: string, status = 'approved') => ({ name, status, path: `tools/${name}`, purpose: `Purpose ${name}`, args: '--help' });
+describe('SessionStart registry inventory', () => {
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it('is silent without state', () => { const { project, home } = fixture(); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
+  it('lists approved entries from both scopes and shadows before filtering status', () => {
+    const { project, home } = fixture();
+    const p = registry(project, JSON.stringify({ tools: [entry('project'), entry('shadow', 'draft'), entry('retired', 'retired')] }));
+    const u = registry(home, JSON.stringify({ tools: [entry('user'), entry('shadow')] }));
+    const before = [readFileSync(p, 'utf8'), readFileSync(u, 'utf8')]; const result = run(project, home);
+    expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain('user'); expect(result.stdout).toContain('Purpose project'); expect(result.stdout).toContain('--help'); expect(result.stdout).not.toContain('shadow'); expect(result.stdout).not.toContain('retired');
+    expect([readFileSync(p, 'utf8'), readFileSync(u, 'utf8')]).toEqual(before);
+  });
+  it.each(['{', '{}', '{"tools":[42]}'])('warns once for invalid registry %s without failing', (content) => {
+    const { project, home } = fixture(); const path = registry(project, content); const result = run(project, home);
+    expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain(path); expect(result.stdout.match(/warning/gi)).toHaveLength(1);
+  });
+  it('preserves usable entries when optional display metadata is malformed', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [{ ...entry('usable'), args: 42 }] })); const result = run(project, home); expect(result.stdout).toContain('usable'); expect(result.stdout).not.toMatch(/warning/i); });
+  it('accepts inherited null slots silently', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [null] })); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
+  it('preserves the registry filename in a long warning path', () => { const { project, home } = fixture(); const deep = join(project, ...Array.from({ length: 8 }, () => 'a'.repeat(80))); mkdirSync(deep, { recursive: true }); registry(deep, '{'); const result = run(deep, home); expect(result.stdout).toContain('registry.json'); expect(result.stdout).toContain('project'); });
+  it('ignores explicitly different events', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('example')] })); const result = spawnSync(process.execPath, [executable], { input: JSON.stringify({ cwd: project, hook_event_name: 'PreToolUse' }), encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project } }); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
+  it('reports one warning for an unreadable registry path', () => { const { project, home } = fixture(); const path = join(project, '.claude', 'toolfab', 'registry.json'); mkdirSync(path, { recursive: true }); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toContain(path); expect(result.stdout.match(/warning/gi)).toHaveLength(1); });
+  it('treats a shared project and home registry as user scope once', () => { const { home } = fixture(); registry(home, JSON.stringify({ tools: [entry('shared')] })); const result = run(home, home); expect(result.stdout.match(/shared/g)).toHaveLength(2); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
+  it('recognizes two hard links to the same registry as one user scope', () => { const { project, home } = fixture(); const user = registry(home, JSON.stringify({ tools: [entry('shared')] })); const dir = join(project, '.claude', 'toolfab'); mkdirSync(dir, { recursive: true }); linkSync(user, join(dir, 'registry.json')); const result = run(project, home); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
+  it('keeps the first duplicate name deterministically', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('same', 'draft'), entry('same')] })); expect(run(project, home).stdout).toBe(''); });
+  it('bounds output and prevents metadata from adding lines', () => {
+    const { project, home } = fixture(); registry(project, JSON.stringify({ tools: Array.from({ length: 200 }, (_, i) => ({ ...entry(`n${String(i)}`), purpose: 'bad\nline\u001b[31m\u202e' + 'x'.repeat(200) })) }));
+    const result = run(project, home); expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(8192); expect(result.stdout).toMatch(/truncat/i); expect(result.stdout).not.toContain('\u001b'); expect(result.stdout).not.toContain('\u202e'); expect(result.stdout).not.toContain('\nline');
+  });
+});
+
+describe('generated host wiring', () => {
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it.each(['claude', 'codex', 'cursor'])('%s delivers bounded session context through its generated command', (host) => {
+    const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('example')] }));
+    const plugin = resolve('plugins/toolfab');
+    const manifest: unknown = JSON.parse(readFileSync(join(plugin, 'hooks', `${host}.json`), 'utf8'));
+    expect(manifest).toHaveProperty(host === 'cursor' ? 'hooks.sessionStart' : 'hooks.SessionStart');
+    if (!isRecord(manifest) || !isRecord(manifest['hooks'])) throw new Error('invalid manifest');
+    const event = manifest['hooks'][host === 'cursor' ? 'sessionStart' : 'SessionStart'];
+    if (!isArray(event) || !isRecord(event[0])) throw new Error('invalid event');
+    const handlers = event[0]['hooks'];
+    const handler = host === 'cursor' ? event[0] : isArray(handlers) ? handlers[0] : undefined;
+    if (!isRecord(handler) || typeof handler['command'] !== 'string') throw new Error('invalid command');
+    const command = handler['command'];
+    const result = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project, hook_event_name: host === 'cursor' ? 'sessionStart' : 'SessionStart' }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(result.status).toBe(0); expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(8192);
+    const value = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    if (typeof value !== 'string') throw new Error('missing context');
+    const context = value;
+    expect(context).toContain('example'); expect(context).toContain('Purpose example');
+    registry(home, '{'); registry(project, '{');
+    const warnings = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(warnings.status).toBe(0); expect(Buffer.byteLength(warnings.stdout)).toBeLessThanOrEqual(8192);
+    const warningValue = host === 'cursor' ? parseRecord(warnings.stdout)['additional_context'] : warnings.stdout;
+    if (typeof warningValue !== 'string') throw new Error('missing warnings');
+    expect(warningValue.match(/warning/gi)).toHaveLength(2); expect(warningValue).toContain(project); expect(warningValue).toContain(home);
+    registry(project, JSON.stringify({ tools: Array.from({ length: 250 }, (_, i) => ({ ...entry(`n${String(i)}`), purpose: '\"'.repeat(300) })) }));
+    const capped = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(capped.status).toBe(0); expect(Buffer.byteLength(capped.stdout)).toBeLessThanOrEqual(8192);
+    const cappedValue = host === 'cursor' ? parseRecord(capped.stdout)['additional_context'] : capped.stdout;
+    if (typeof cappedValue !== 'string') throw new Error('missing bounded context');
+    expect(cappedValue).toMatch(/truncat/i); expect(cappedValue).toContain('Warning: user registry');
+  });
+});
+
+/** Each host supplies its own plugin root; no unrelated host variables may hide a wiring defect. */
+function hostEnvironment(host: string, plugin: string, project: string, home: string): NodeJS.ProcessEnv {
+  const common: NodeJS.ProcessEnv = { PATH: process.env['PATH'], HOME: home };
+  if (host === 'cursor') return { ...common, CURSOR_PLUGIN_ROOT: plugin, CURSOR_PROJECT_DIR: project };
+  if (host === 'codex') return { ...common, PLUGIN_ROOT: plugin };
+  return { ...common, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: project };
+}
+
+/** Resolve the actual installed command from the generated host manifest. */
+function sessionCommand(host: string, plugin: string): string {
+  const manifest = parseRecord(readFileSync(join(plugin, 'hooks', `${host}.json`), 'utf8'));
+  const hooks = manifest['hooks'];
+  if (!isRecord(hooks)) throw new Error('invalid manifest hooks');
+  const event = hooks[host === 'cursor' ? 'sessionStart' : 'SessionStart'];
+  if (!isArray(event) || !isRecord(event[0])) throw new Error('invalid session event');
+  const handlers = event[0]['hooks'];
+  const handler = host === 'cursor' ? event[0] : isArray(handlers) ? handlers[0] : undefined;
+  if (!isRecord(handler) || typeof handler['command'] !== 'string') throw new Error('invalid session command');
+  return handler['command'];
+}
+
+describe('host installation paths', () => {
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it.each(['claude', 'codex', 'cursor'])('%s delivers project inventory from an installation path with spaces', (host) => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [entry('installed-tool')] }));
+    const plugin = join(home, 'plugin install with spaces');
+    symlinkSync(resolve('plugins/toolfab'), plugin, 'dir');
+    const payload = host === 'cursor'
+      ? { hook_event_name: 'sessionStart', workspace_roots: [project], conversation_id: 'test', generation_id: 'test', model: 'test', cursor_version: 'test', user_email: null, transcript_path: null }
+      : { hook_event_name: 'SessionStart', cwd: project, source: 'startup', session_id: 'test', transcript_path: '' };
+    const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { cwd: plugin, input: JSON.stringify(payload), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(result.status, result.stderr).toBe(0);
+    const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    expect(context).toContain('installed-tool');
+    expect(context).toContain('[project]');
+  });
+});

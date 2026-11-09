@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -945,13 +946,13 @@ await test('release pipeline rejects plugin changes after a real build', async (
     const extracted = spawnSync('tar', ['-xf', archive, '-C', root], {encoding: 'utf8'});
     assert.equal(extracted.status, 0, extracted.stderr);
     await rm(archive);
-    for (const file of [
-      'package.json', 'scripts/check-release.ts', 'scripts/plugin-version.ts',
-      'scripts/build-plugin-version.ts', 'plugins/toolfab/aipm.config.ts',
-      'plugins/toolfab/version.json',
-      ...['.claude-plugin', '.codex-plugin', '.cursor-plugin', '.plugin'].map(target => `plugins/toolfab/${target}/plugin.json`),
-    ]) {
-      await writeFile(join(root, file), await readFile(file));
+    // The archived HEAD may predate the candidate; overlay its complete plugin payload
+    // and build entrypoints so the stamped digest and generated outputs share one baseline.
+    await rm(join(root, 'plugins/toolfab'), { recursive: true, force: true });
+    const pluginFiles = git(process.cwd(), ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'plugins/toolfab']).split('\0').filter(Boolean);
+    for (const file of new Set([...pluginFiles, 'package.json', 'scripts/check-release.ts', 'scripts/plugin-version.ts', 'scripts/build-plugin-version.ts', 'scripts/build-hooks.ts', 'scripts/build-session-hooks.ts'])) {
+      await mkdir(dirname(join(root, file)), { recursive: true });
+      await copyFile(file, join(root, file));
     }
     git(root, ['init', '-b', 'main']);
     git(root, ['add', '.']);

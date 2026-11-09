@@ -26,7 +26,7 @@ the user can read once, approve, and never be asked about again. The script
 
 ## Before running a watched command
 
-1. **Check what already exists.** Read `.claude/toolfab/registry.json`
+1. **Check the SessionStart inventory first.** It is the primary discovery channel and lists inherited approved registry status, not verified pins or host permissions. Output is capped at 8192 bytes including host framing and warnings; Names, purposes and argument summaries are limited to 120, 240 and 160 characters respectively; warning paths longer than 500 characters retain their beginning and end. Whole entries that exceed the remaining budget are omitted in registry order with a truncation notice. Read `.claude/toolfab/registry.json`
    (project) and `~/.claude/toolfab/registry.json` (user/global). If an
    approved tool in either covers what you need, use it — that is why it
    exists. (The PreToolUse hook will block a watched command and name the
