@@ -22,6 +22,10 @@ import { lintGate } from '../src/commands/lint.js';
 import { tryChflags } from '../src/lib/fsutil.js';
 
 describe('spawn failures after availability probes', () => {
+  it('refuses a Node draft when the syntax checker cannot start', () => {
+    const result = lintGate(Buffer.from('#!/usr/bin/env node\nconsole.log(1);\n'), 'draft');
+    expect(result.errors.map(error => error.rule)).toContain('node-syntax');
+  });
   it('reports proposal diagnostics when bash and shellcheck return null output', () => {
     const result = lintGate(Buffer.from('#!/bin/bash\necho value\n'), 'draft.sh');
     expect(result.errors.map(error => error.rule)).toEqual(expect.arrayContaining(['bash-syntax', 'shellcheck']));

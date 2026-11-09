@@ -144,16 +144,18 @@ Prints one line per registry tool, prefixed with its status:
 Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
 `;
 
-/** Proposal help labels shell checking as a temporary assessment stopgap owned by future toolprep. */
+/** Proposal help explains the bounded syntax stopgap and its assessment boundary. */
 const LINT_HELP = `toolfab lint — the proposal gate for staged drafts
 
 Usage:
   toolfab lint <file>
 
 Assessment stopgap; future assessment belongs to toolprep.
-Runs the same gate \`toolfab approve\` enforces fail-closed: bash syntax
-(bash -n), shellcheck error-severity findings (when installed), and draft
-sanity (non-empty, text). Warnings (shebang, shellcheck warnings,
+Runs the same gate \`toolfab approve\` enforces: Node module-grammar syntax
+or Bash syntax (bash -n) and shellcheck errors (when installed), plus draft
+sanity (non-empty, text). Node syntax checking does not establish runtime
+module format; CommonJS-only top-level return is rejected. Unsupported
+interpreter shebangs are errors. Warnings (missing shebang, shellcheck warnings,
 interactivity, secret-bearing flags) don't block; errors do. The forge rule
 pack (docs/toolfab/lint-rule-concepts.md) awaits toolprep assessment and is
 reported as such — never silently implied to have run.

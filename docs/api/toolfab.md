@@ -692,7 +692,7 @@ Signed admission evidence binds a gate fingerprint to the signer and its recorde
 
 </td><td>
 
-A stopgap shell finding carries the local rule identity and author-facing explanation.
+A stopgap finding carries the local rule identity and author-facing explanation.
 
 
 </td></tr>

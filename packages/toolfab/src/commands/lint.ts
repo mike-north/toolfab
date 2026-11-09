@@ -1,7 +1,7 @@
 import { errorMessage } from '../lib/validation.js';
 /**
- * Extracted proposal-check stopgap: bash -n, optional shellcheck, and inherited
- * text heuristics provide limited feedback until toolprep supplies assessment.
+ * Proposal-check stopgap: interpreter-specific syntax checks and inherited text
+ * heuristics provide limited feedback until toolprep supplies assessment.
  * Toolprep owns future semantic reach policy, findings and readiness; language
  * analysis belongs to eslint-sh and the TypeScript ESLint ecosystem.
  * Toolfab owns the submission rule over deterministic error-level findings:
@@ -11,7 +11,7 @@ import { errorMessage } from '../lib/validation.js';
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 
-/** A stopgap shell finding carries the local rule identity and author-facing explanation. @internal */
+/** A stopgap finding carries the local rule identity and author-facing explanation. @internal */
 interface LintFinding {
   rule: string;
   message: string;
@@ -94,75 +94,100 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
   if (bytes.includes(0)) {
     errors.push({
       rule: "text-script",
-      message: `${displayPath} contains NUL bytes — forged tools are text shell scripts, not binaries.`,
+      message: `${displayPath} contains NUL bytes — forged tools are text scripts, not binaries.`,
     });
     return { errors, warnings, pending: [...PENDING_FORGE_RULES], skipped };
   }
 
-  // Shebang: forged tools are bash (design-patterns.md §Language choice).
-  const firstLine = text.split("\n", 1)[0] ?? "";
+  // Only unambiguous interpreter names without options are dispatched. A missing
+  // shebang retains the historical Bash fallback and its advisory warning.
+  const firstLine = (text.split("\n", 1)[0] ?? "").replace(/\r$/, "");
+  let interpreter: "bash" | "node" | "unsupported" = "unsupported";
   if (!firstLine.startsWith("#!")) {
+    interpreter = "bash";
     warnings.push({
       rule: "shebang",
-      message: `missing shebang — forged tools should start with "#!/bin/bash" (or "#!/usr/bin/env bash").`,
+      message: `missing shebang — forged tools should declare their interpreter.`,
     });
-  } else if (!/\b(bash|sh)\b/.test(firstLine)) {
-    warnings.push({
-      rule: "shebang",
-      message: `shebang "${firstLine}" is not a bash/sh interpreter — forged tools are shell scripts.`,
-    });
+  } else {
+    const direct = /^#![ \t]*\/(?:[^\s/]+\/)*(bash|node)[ \t]*$/.exec(firstLine);
+    const env = /^#![ \t]*\/usr\/bin\/env[ \t]+(bash|node)[ \t]*$/.exec(firstLine);
+    const name = direct?.[1] ?? env?.[1];
+    if (name === "bash" || name === "node") {
+      interpreter = name;
+    } else {
+      errors.push({ rule: "shebang", message: `unsupported interpreter shebang "${firstLine}".` });
+    }
   }
 
-  // Syntax: `bash -n` parses without executing. A draft that cannot parse can
-  // never be promoted (errors block); bash being unavailable is a skip.
-  // Availability is a snapshot; failed spawns can return null output after a successful probe.
-  if (bashAvailable()) {
-    const r: SpawnSyncReturns<Buffer | null> = spawnSync("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
-    if (r.status !== 0) {
-      const stderr = (r.stderr?.toString() ?? "").trim().replace(/^bash: line /gm, "line ");
-      errors.push({
-        rule: "bash-syntax",
-        message: `bash -n rejected the script${stderr ? `: ${stderr}` : ""}.`,
+  // A single module grammar admits ESM and ordinary CommonJS syntax without
+  // guessing a file's runtime package context. CommonJS-only top-level return
+  // is deliberately refused; this parse check cannot establish runtime format.
+  // stdin is the captured buffer, never a later read of displayPath.
+  if (interpreter === "node") {
+    const result: SpawnSyncReturns<Buffer | null> = spawnSync(process.execPath, ["--check", "--input-type=module"], {
+      input: bytes,
+      stdio: ["pipe", "ignore", "pipe"],
+    });
+    if (result.status !== 0) {
+      const stderr = (result.stderr?.toString() ?? "").trim();
+      errors.push({ rule: "node-syntax", message: `node --check rejected the script or could not run${stderr ? `: ${stderr}` : "."}` });
+    }
+  }
+
+  if (interpreter === "bash") {
+    // Syntax: `bash -n` parses without executing. A draft that cannot parse can
+    // never be promoted (errors block); bash being unavailable is a skip.
+    // Availability is a snapshot; failed spawns can return null output after a successful probe.
+    if (bashAvailable()) {
+      const r: SpawnSyncReturns<Buffer | null> = spawnSync("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
+      if (r.status !== 0) {
+        const stderr = (r.stderr?.toString() ?? "").trim().replace(/^bash: line /gm, "line ");
+        errors.push({
+          rule: "bash-syntax",
+          message: `bash -n rejected the script${stderr ? `: ${stderr}` : ""}.`,
+        });
+      }
+    } else {
+      skipped.push({ rule: "bash-syntax", message: "bash is not available on this machine; syntax check skipped." });
+    }
+
+    // shellcheck: error-severity findings block (same gate in lint and
+    // approve); the full report at default severity is the agent's iteration
+    // loop, surfaced as warnings. Absence is a skip, not a failure.
+    if (shellcheckAvailable()) {
+      const err: SpawnSyncReturns<Buffer | null> = spawnSync("shellcheck", ["--severity=error", "--shell=bash", "--format=gcc", "-"], {
+        input: bytes,
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+      if (err.status !== 0) {
+        const lines = (err.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
+        for (const line of lines) {
+          errors.push({ rule: "shellcheck", message: line.replace(/^-:/, "") });
+        }
+        if (lines.length === 0) {
+          errors.push({ rule: "shellcheck", message: `shellcheck --severity=error failed (exit ${String(err.status)}).` });
+        }
+      }
+      const warn: SpawnSyncReturns<Buffer | null> = spawnSync("shellcheck", ["--severity=warning", "--shell=bash", "--format=gcc", "-"], {
+        input: bytes,
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+      if (warn.status !== 0) {
+        const lines = (warn.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
+        const errorSet = new Set(errors.map((e) => e.message));
+        for (const line of lines) {
+          const msg = line.replace(/^-:/, "");
+          if (!errorSet.has(msg)) warnings.push({ rule: "shellcheck", message: msg });
+        }
+      }
+    } else {
+      skipped.push({
+        rule: "shellcheck",
+        message: "shellcheck is not installed; static analysis skipped (brew install shellcheck).",
       });
     }
-  } else {
-    skipped.push({ rule: "bash-syntax", message: "bash is not available on this machine; syntax check skipped." });
-  }
 
-  // shellcheck: error-severity findings block (same gate in lint and
-  // approve); the full report at default severity is the agent's iteration
-  // loop, surfaced as warnings. Absence is a skip, not a failure.
-  if (shellcheckAvailable()) {
-    const err: SpawnSyncReturns<Buffer | null> = spawnSync("shellcheck", ["--severity=error", "--shell=bash", "--format=gcc", "-"], {
-      input: bytes,
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    if (err.status !== 0) {
-      const lines = (err.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
-      for (const line of lines) {
-        errors.push({ rule: "shellcheck", message: line.replace(/^-:/, "") });
-      }
-      if (lines.length === 0) {
-        errors.push({ rule: "shellcheck", message: `shellcheck --severity=error failed (exit ${String(err.status)}).` });
-      }
-    }
-    const warn: SpawnSyncReturns<Buffer | null> = spawnSync("shellcheck", ["--severity=warning", "--shell=bash", "--format=gcc", "-"], {
-      input: bytes,
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    if (warn.status !== 0) {
-      const lines = (warn.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
-      const errorSet = new Set(errors.map((e) => e.message));
-      for (const line of lines) {
-        const msg = line.replace(/^-:/, "");
-        if (!errorSet.has(msg)) warnings.push({ rule: "shellcheck", message: msg });
-      }
-    }
-  } else {
-    skipped.push({
-      rule: "shellcheck",
-      message: "shellcheck is not installed; static analysis skipped (brew install shellcheck).",
-    });
   }
 
   // Interactivity, entirely rejected (design-patterns.md §Rejections): a
@@ -226,7 +251,7 @@ export function runLint({ file }: LintOptions): number {
   const report = renderLintReport(result);
   if (report) process.stdout.write(report);
   process.stdout.write(
-    `Assessment stopgap: bash -n and optional shellcheck; future assessment belongs to toolprep.\n` +
+    `Assessment stopgap: Node module syntax or bash -n and optional shellcheck; future assessment belongs to toolprep.\n` +
     `pending (forge rule pack, awaiting toolprep): ${result.pending.join(", ")}\n` +
       (result.errors.length
         ? `FAIL: ${String(result.errors.length)} error(s) — fix in staging and re-run.\n`
