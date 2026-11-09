@@ -374,65 +374,83 @@ function lintGate(bytes, displayPath) {
   if (bytes.includes(0)) {
     errors.push({
       rule: "text-script",
-      message: `${displayPath} contains NUL bytes \u2014 forged tools are text shell scripts, not binaries.`
+      message: `${displayPath} contains NUL bytes \u2014 forged tools are text scripts, not binaries.`
     });
     return { errors, warnings, pending: [...PENDING_FORGE_RULES], skipped };
   }
-  const firstLine = text.split("\n", 1)[0] ?? "";
+  const firstLine = (text.split("\n", 1)[0] ?? "").replace(/\r$/, "");
+  let interpreter = "unsupported";
   if (!firstLine.startsWith("#!")) {
+    interpreter = "bash";
     warnings.push({
       rule: "shebang",
-      message: `missing shebang \u2014 forged tools should start with "#!/bin/bash" (or "#!/usr/bin/env bash").`
+      message: `missing shebang \u2014 forged tools should declare their interpreter.`
     });
-  } else if (!/\b(bash|sh)\b/.test(firstLine)) {
-    warnings.push({
-      rule: "shebang",
-      message: `shebang "${firstLine}" is not a bash/sh interpreter \u2014 forged tools are shell scripts.`
-    });
+  } else {
+    const direct = /^#![ \t]*\/(?:[^\s/]+\/)*(bash|node)[ \t]*$/.exec(firstLine);
+    const env = /^#![ \t]*\/usr\/bin\/env[ \t]+(bash|node)[ \t]*$/.exec(firstLine);
+    const name = direct?.[1] ?? env?.[1];
+    if (name === "bash" || name === "node") {
+      interpreter = name;
+    } else {
+      errors.push({ rule: "shebang", message: `unsupported interpreter shebang "${firstLine}".` });
+    }
   }
-  if (bashAvailable()) {
-    const r = spawnSync2("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
-    if (r.status !== 0) {
-      const stderr = (r.stderr?.toString() ?? "").trim().replace(/^bash: line /gm, "line ");
-      errors.push({
-        rule: "bash-syntax",
-        message: `bash -n rejected the script${stderr ? `: ${stderr}` : ""}.`
+  if (interpreter === "node") {
+    const result = spawnSync2(process.execPath, ["--check", "--input-type=module"], {
+      input: bytes,
+      stdio: ["pipe", "ignore", "pipe"]
+    });
+    if (result.status !== 0) {
+      const stderr = (result.stderr?.toString() ?? "").trim();
+      errors.push({ rule: "node-syntax", message: `node --check rejected the script or could not run${stderr ? `: ${stderr}` : "."}` });
+    }
+  }
+  if (interpreter === "bash") {
+    if (bashAvailable()) {
+      const r = spawnSync2("bash", ["-n"], { input: bytes, stdio: ["pipe", "ignore", "pipe"] });
+      if (r.status !== 0) {
+        const stderr = (r.stderr?.toString() ?? "").trim().replace(/^bash: line /gm, "line ");
+        errors.push({
+          rule: "bash-syntax",
+          message: `bash -n rejected the script${stderr ? `: ${stderr}` : ""}.`
+        });
+      }
+    } else {
+      skipped.push({ rule: "bash-syntax", message: "bash is not available on this machine; syntax check skipped." });
+    }
+    if (shellcheckAvailable()) {
+      const err = spawnSync2("shellcheck", ["--severity=error", "--shell=bash", "--format=gcc", "-"], {
+        input: bytes,
+        stdio: ["pipe", "pipe", "ignore"]
+      });
+      if (err.status !== 0) {
+        const lines = (err.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
+        for (const line of lines) {
+          errors.push({ rule: "shellcheck", message: line.replace(/^-:/, "") });
+        }
+        if (lines.length === 0) {
+          errors.push({ rule: "shellcheck", message: `shellcheck --severity=error failed (exit ${String(err.status)}).` });
+        }
+      }
+      const warn = spawnSync2("shellcheck", ["--severity=warning", "--shell=bash", "--format=gcc", "-"], {
+        input: bytes,
+        stdio: ["pipe", "pipe", "ignore"]
+      });
+      if (warn.status !== 0) {
+        const lines = (warn.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
+        const errorSet = new Set(errors.map((e) => e.message));
+        for (const line of lines) {
+          const msg = line.replace(/^-:/, "");
+          if (!errorSet.has(msg)) warnings.push({ rule: "shellcheck", message: msg });
+        }
+      }
+    } else {
+      skipped.push({
+        rule: "shellcheck",
+        message: "shellcheck is not installed; static analysis skipped (brew install shellcheck)."
       });
     }
-  } else {
-    skipped.push({ rule: "bash-syntax", message: "bash is not available on this machine; syntax check skipped." });
-  }
-  if (shellcheckAvailable()) {
-    const err = spawnSync2("shellcheck", ["--severity=error", "--shell=bash", "--format=gcc", "-"], {
-      input: bytes,
-      stdio: ["pipe", "pipe", "ignore"]
-    });
-    if (err.status !== 0) {
-      const lines = (err.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
-      for (const line of lines) {
-        errors.push({ rule: "shellcheck", message: line.replace(/^-:/, "") });
-      }
-      if (lines.length === 0) {
-        errors.push({ rule: "shellcheck", message: `shellcheck --severity=error failed (exit ${String(err.status)}).` });
-      }
-    }
-    const warn = spawnSync2("shellcheck", ["--severity=warning", "--shell=bash", "--format=gcc", "-"], {
-      input: bytes,
-      stdio: ["pipe", "pipe", "ignore"]
-    });
-    if (warn.status !== 0) {
-      const lines = (warn.stdout?.toString() ?? "").trim().split("\n").filter(Boolean);
-      const errorSet = new Set(errors.map((e) => e.message));
-      for (const line of lines) {
-        const msg = line.replace(/^-:/, "");
-        if (!errorSet.has(msg)) warnings.push({ rule: "shellcheck", message: msg });
-      }
-    }
-  } else {
-    skipped.push({
-      rule: "shellcheck",
-      message: "shellcheck is not installed; static analysis skipped (brew install shellcheck)."
-    });
   }
   if (/^\s*read\s+(-[a-zA-Z]*p|.*\s-p\s)/m.test(text) || /\bselect\s+\w+\s+in\b/.test(text)) {
     warnings.push({
@@ -473,7 +491,7 @@ function runLint({ file }) {
   const report = renderLintReport(result);
   if (report) process.stdout.write(report);
   process.stdout.write(
-    `Assessment stopgap: bash -n and optional shellcheck; future assessment belongs to toolprep.
+    `Assessment stopgap: Node module syntax or bash -n and optional shellcheck; future assessment belongs to toolprep.
 pending (forge rule pack, awaiting toolprep): ${result.pending.join(", ")}
 ` + (result.errors.length ? `FAIL: ${String(result.errors.length)} error(s) \u2014 fix in staging and re-run.
 ` : `PASS${result.warnings.length ? ` with ${String(result.warnings.length)} warning(s)` : ""}.
@@ -1960,9 +1978,11 @@ Usage:
   toolfab lint <file>
 
 Assessment stopgap; future assessment belongs to toolprep.
-Runs the same gate \`toolfab approve\` enforces fail-closed: bash syntax
-(bash -n), shellcheck error-severity findings (when installed), and draft
-sanity (non-empty, text). Warnings (shebang, shellcheck warnings,
+Runs the same gate \`toolfab approve\` enforces: Node module-grammar syntax
+or Bash syntax (bash -n) and shellcheck errors (when installed), plus draft
+sanity (non-empty, text). Node syntax checking does not establish runtime
+module format; CommonJS-only top-level return is rejected. Unsupported
+interpreter shebangs are errors. Warnings (missing shebang, shellcheck warnings,
 interactivity, secret-bearing flags) don't block; errors do. The forge rule
 pack (docs/toolfab/lint-rule-concepts.md) awaits toolprep assessment and is
 reported as such \u2014 never silently implied to have run.

@@ -4,7 +4,7 @@
 
 ## LintFinding interface
 
-A stopgap shell finding carries the local rule identity and author-facing explanation.
+A stopgap finding carries the local rule identity and author-facing explanation.
 
 **Signature:**
 
