@@ -100,6 +100,23 @@ For the rationale and implementation details, see [concept](docs/concept.md) and
   approved via `--user`, invoked by its fully-expanded absolute path. A
   project tool shadows a same-named user tool.
 
+## SessionStart inventory
+
+SessionStart supplies a primary discovery inventory of inherited approved registry
+status. It does not verify pins or host permissions. If the inventory says it was
+truncated, inspect the project and user registries for the remaining entries.
+Project names shadow matching user names; entries appear in project registry order,
+then unshadowed user registry order, with duplicate names omitted.
+
+The 8192-byte output cap includes warnings and, for Cursor, JSON framing and
+escaping. Displayed fields are cleaned to one line and limited to names: 120 code points,
+purposes: 240 code points, and argument summaries: 160 code points. Warning paths
+are first cleaned and limited to 100000 code points; paths longer than 500 code points
+retain the first 240 code points and last 257 code points, separated by `...`.
+Warnings precede entries. Before adding each entry, the inventory reserves room for
+the truncation marker; if the entry and marker would exceed the cap, that entry and
+all remaining entries are omitted whole and the marker is appended.
+
 ## What it ships
 
 - **A skill** (`toolfab`) — when to dispatch the `tool-curator` agent
