@@ -153,6 +153,22 @@ describe("inherited plugin documentation", () => {
     expect(content).not.toMatch(/(?<!product-)principles\.md/i);
     expect(content.toLowerCase()).not.toContain(oldName);
   });
+  it.each([
+    ["project", "Purpose-built project scripts live", "Under `~/.claude/toolfab/`", false],
+    ["user", "Global scripts are approved", "## Escape hatch", true],
+  ])("describes the %s approval handoff", (_scope, start, end, user) => {
+    const readme = readFileSync(join(plugin, "README.md"), "utf8");
+    const startIndex = readme.indexOf(start);
+    const endIndex = readme.indexOf(end, startIndex);
+    expect(startIndex).toBeGreaterThanOrEqual(0);
+    expect(endIndex).toBeGreaterThan(startIndex);
+    const passage = readme.slice(startIndex, endIndex).replace(/\s+/g, " ");
+    expect(passage).toMatch(/\/toolfab:approve/);
+    expect(passage).toMatch(/only[^.]*--dry-run/i);
+    expect(passage).toMatch(/expanded[^.]*committing command[^.]*human[^.]*own terminal/i);
+    expect(passage).toMatch(user ? /approve[^`]*--user[^`]*--dry-run/ : /approve[^`]*<path>[^`]*--dry-run/);
+    expect(passage).toMatch(user ? /approve[^`]*--user`/ : /approve[^`]*<path>`/);
+  });
   it("links both documents from the README and skill references", () => {
     for (const path of [join(plugin, "README.md"), join(plugin, "skills/toolfab/SKILL.md")]) {
       const content = readFileSync(path, "utf8");

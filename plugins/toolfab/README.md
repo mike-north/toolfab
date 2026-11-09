@@ -143,10 +143,12 @@ Under `<project>/.claude/toolfab/` (see
 - `config.json` — optional watchlist overrides (`add`/`remove` patterns).
 - `history.jsonl` — the Bash log (generated, gitignored automatically).
 
-Purpose-built project scripts live at `scripts/agent-tools/<name>` and are
-approved via `/toolfab:approve`, which runs the bare
-`scripts/toolfab.mjs approve <path>` command (add `--dry-run` to preview
-first) to pin their sha256 and add `Bash(<path>:*)` to `.claude/settings.json`.
+Purpose-built project scripts live at `scripts/agent-tools/<name>`. The
+`/toolfab:approve` command runs only the `--dry-run` preview, using
+`<absolute-plugin-root>/scripts/toolfab.mjs approve <path> --dry-run`. It gives
+the expanded committing command to the human to run in their own terminal:
+`<absolute-plugin-root>/scripts/toolfab.mjs approve <path>`. That committing
+run pins the sha256 and adds `Bash(<path>:*)` to `.claude/settings.json`.
 
 Under `~/.claude/toolfab/` (same registry schema):
 
@@ -157,9 +159,12 @@ Under `~/.claude/toolfab/` (same registry schema):
   `skills/toolfab/references/registry-schema.md`).
 - `tools/<name>` — the global scripts themselves.
 
-Global scripts are approved via `/toolfab:approve <name>` (which runs
-`scripts/toolfab.mjs approve --user`, or `--user --dry-run` to preview) to
-pin their sha256 and add `Bash(<absolute-path>:*)` to `~/.claude/settings.json`.
+Global scripts are approved via `/toolfab:approve <name>`, which runs only the `--dry-run`
+preview, using `<absolute-plugin-root>/scripts/toolfab.mjs approve <name> --user --dry-run`.
+It gives the expanded committing command to the human to run in their own terminal:
+`<absolute-plugin-root>/scripts/toolfab.mjs approve <name> --user`. That
+committing run pins the sha256 and adds `Bash(<absolute-path>:*)` to
+`~/.claude/settings.json`.
 
 ## Escape hatch & posture
 
