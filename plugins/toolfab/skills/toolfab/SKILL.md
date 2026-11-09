@@ -175,6 +175,9 @@ pinned hash.
 
 ## References
 
+- [Concept](../../docs/concept.md) — the inherited approach to narrow tools.
+- [Architecture](../../docs/architecture.md) — the extracted lifecycle, hooks, and limits.
+
 - `references/authoring-checklist.md` — the rubric and the script authoring standard.
 - `references/registry-schema.md` — `registry.json` (including the staging namespace and `staged` fields), `config.json`, `history.jsonl` schemas, and the recommended harness deny-rule set.
 - `references/watchlist-defaults.json` — shipped watched-command patterns and rationale.
