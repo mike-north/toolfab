@@ -232,6 +232,31 @@ async function checkPlugin(root: string): Promise<void> {
       throw new Error(`Plugin version ${identity.version} precedes accepted version ${previous['version']} at ${commit}`);
     }
   }
+  // The first governed record can itself be main's tip. Preserve the legacy
+  // host boundary from its first-parent predecessor, while letting a later
+  // corrected version repair an already-accepted initial record.
+  const firstRecord = history ? history.split('\n').at(-1) : undefined;
+  if (firstRecord !== undefined) {
+    const [, parent] = git(root, 'rev-list', '--first-parent', '--parents', '-n', '1', firstRecord).split(' ');
+    const legacyPath = 'plugins/toolfab/.plugin/plugin.json';
+    let hasLegacy = parent !== undefined;
+    if (parent !== undefined) {
+      try {
+        git(root, 'cat-file', '-e', `${parent}:${legacyPath}`);
+      } catch {
+        hasLegacy = false;
+      }
+    }
+    if (hasLegacy && parent !== undefined) {
+      const legacy: unknown = JSON.parse(git(root, 'show', `${parent}:${legacyPath}`));
+      if (!isRecord(legacy) || typeof legacy['version'] !== 'string') {
+        throw new Error('Invalid legacy plugin baseline version');
+      }
+      if (!newerPluginVersion(identity.version, legacy['version'])) {
+        throw new Error(`Plugin content change requires a version newer than ${legacy['version']}`);
+      }
+    }
+  }
   let hasRecord = true;
   try {
     git(root, 'cat-file', '-e', `${baseline}:${record}`);

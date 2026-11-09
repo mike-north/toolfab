@@ -979,3 +979,96 @@ await test('release pipeline rejects plugin changes after a real build', async (
     await rm(root, {recursive: true, force: true});
   }
 });
+
+/** The first governed mainline release must advance the preceding legacy host version. */
+await test('first plugin record on main advances the legacy host version and permits a later repair', async () => {
+  await mkdir('.tmp', {recursive: true});
+  const root = await mkdtemp(resolve('.tmp/plugin-first-main-'));
+  try {
+    git(process.cwd(), ['clone', '--shared', '--no-checkout', process.cwd(), root]);
+    git(root, ['checkout', '-B', 'main', '98a0c32b07f9cfcca542be96721ffbb1d93287c1']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    for (const file of ['package.json', 'scripts/check-release.ts', 'scripts/plugin-version.ts', 'scripts/build-plugin-version.ts', 'plugins/toolfab/aipm.config.ts']) {
+      await writeFile(join(root, file), await readFile(file));
+    }
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.0"}\n');
+    const skill = join(root, 'plugins/toolfab/skills/toolfab/SKILL.md');
+    await writeFile(skill, `${await readFile(skill, 'utf8')}\nA changed shipped skill.\n`);
+    const run = (command: string, args: readonly string[]): {status: number | null; output: string} => {
+      const result = spawnSync(command, args, {cwd: root, encoding: 'utf8'});
+      assert.ifError(result.error);
+      return {status: result.status, output: result.stdout + result.stderr};
+    };
+    const install = run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts', '--offline']);
+    assert.equal(install.status, 0, install.output);
+    const stamp = (): void => {
+      const result = run('node', ['scripts/build-plugin-version.ts']);
+      assert.equal(result.status, 0, result.output);
+    };
+    stamp();
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Introduce unchanged plugin version']);
+    const candidate = git(root, ['rev-parse', 'HEAD']).trim();
+    git(root, ['checkout', '--detach', candidate]);
+    git(root, ['update-ref', 'refs/heads/main', '98a0c32b07f9cfcca542be96721ffbb1d93287c1']);
+    const predecessor = run('pnpm', ['check:release']);
+    assert.notEqual(predecessor.status, 0, predecessor.output);
+    assert.match(predecessor.output, /version newer than 0\.9\.0/i);
+    git(root, ['update-ref', 'refs/heads/main', candidate]);
+    git(root, ['update-ref', 'refs/remotes/origin/main', candidate]);
+    const directMain = run('pnpm', ['check:release']);
+    assert.notEqual(directMain.status, 0, directMain.output);
+    assert.match(directMain.output, /version newer than 0\.9\.0/i);
+    git(root, ['checkout', 'main']);
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.1"}\n');
+    stamp();
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Advance plugin version']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    const repaired = run('pnpm', ['check:release']);
+    assert.equal(repaired.status, 0, repaired.output);
+  } finally {
+    await rm(root, {recursive: true, force: true});
+  }
+});
+
+/** A new plugin without any preceding host manifest has no legacy version to advance. */
+await test('first plugin record without a legacy host manifest is valid on main', async () => {
+  await fixture('0.8.0', undefined, async root => {
+    await mkdir(join(root, 'plugins/toolfab'), {recursive: true});
+    await writeFile(join(root, 'plugins/toolfab/aipm.config.ts'), await readFile('plugins/toolfab/aipm.config.ts'));
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.0"}\n');
+    for (const target of ['.claude-plugin', '.codex-plugin', '.cursor-plugin', '.plugin']) {
+      await mkdir(join(root, 'plugins/toolfab', target));
+      await writeFile(join(root, 'plugins/toolfab', target, 'plugin.json'), '{"name":"toolfab","version":"0.9.0"}\n');
+    }
+    const stamped = spawnSync(process.execPath, [resolve('scripts/build-plugin-version.ts')], {cwd: root, encoding: 'utf8'});
+    assert.equal(stamped.status, 0, stamped.stdout + stamped.stderr);
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Introduce new plugin']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    check(root, 'plugin', false);
+  });
+});
+
+/** An initial record that advances the legacy version is valid on main. */
+await test('first plugin record on main accepts an advanced version', async () => {
+  await fixture('0.8.0', undefined, async root => {
+    await mkdir(join(root, 'plugins/toolfab/.plugin'), {recursive: true});
+    await writeFile(join(root, 'plugins/toolfab/.plugin/plugin.json'), '{"name":"toolfab","version":"0.9.0"}\n');
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Legacy plugin']);
+    await writeFile(join(root, 'plugins/toolfab/aipm.config.ts'), await readFile('plugins/toolfab/aipm.config.ts'));
+    await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.1"}\n');
+    for (const target of ['.claude-plugin', '.codex-plugin', '.cursor-plugin']) {
+      await mkdir(join(root, 'plugins/toolfab', target));
+      await writeFile(join(root, 'plugins/toolfab', target, 'plugin.json'), '{"name":"toolfab","version":"0.9.0"}\n');
+    }
+    const stamped = spawnSync(process.execPath, [resolve('scripts/build-plugin-version.ts')], {cwd: root, encoding: 'utf8'});
+    assert.equal(stamped.status, 0, stamped.stdout + stamped.stderr);
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'Govern plugin version']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    check(root, 'plugin', false);
+  });
+});
