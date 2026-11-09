@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab-inventory.mjs"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/toolfab-inventory.mjs\""
           }
         ]
       }

@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${PLUGIN_ROOT}/scripts/toolfab-inventory.mjs"
+            "command": "\"${PLUGIN_ROOT}/scripts/toolfab-inventory.mjs\""
           }
         ]
       }

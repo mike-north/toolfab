@@ -22,7 +22,7 @@ node plugins/toolfab/scripts/toolfab.mjs --help
 
 The committed plugin CLI and hook executables must match fresh builds; the test
 suite checks byte identity. Generated host adapters are preserved from extraction;
-the build regenerates TypeScript CLI/hooks, not host manifests or adapters.
+the build regenerates TypeScript CLI/hooks and the SessionStart manifest contributions; other host adapter definitions remain preserved.
 
 Read [the extraction boundary](docs/toolfab/README.md) before using the inherited
 design documents. Local promotion/hash pins and invocation hooks remain

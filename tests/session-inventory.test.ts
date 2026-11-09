@@ -1,6 +1,6 @@
 /** Session discovery exposes inherited registry status without modifying either scope. */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, linkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -65,23 +65,62 @@ describe('generated host wiring', () => {
     const handler = host === 'cursor' ? event[0] : isArray(handlers) ? handlers[0] : undefined;
     if (!isRecord(handler) || typeof handler['command'] !== 'string') throw new Error('invalid command');
     const command = handler['command'];
-    const result = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project, hook_event_name: host === 'cursor' ? 'sessionStart' : 'SessionStart' }), encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: plugin, PLUGIN_ROOT: plugin } });
+    const result = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project, hook_event_name: host === 'cursor' ? 'sessionStart' : 'SessionStart' }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
     expect(result.status).toBe(0); expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(8192);
     const value = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
     if (typeof value !== 'string') throw new Error('missing context');
     const context = value;
     expect(context).toContain('example'); expect(context).toContain('Purpose example');
     registry(home, '{'); registry(project, '{');
-    const warnings = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: plugin, PLUGIN_ROOT: plugin } });
+    const warnings = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
     expect(warnings.status).toBe(0); expect(Buffer.byteLength(warnings.stdout)).toBeLessThanOrEqual(8192);
     const warningValue = host === 'cursor' ? parseRecord(warnings.stdout)['additional_context'] : warnings.stdout;
     if (typeof warningValue !== 'string') throw new Error('missing warnings');
     expect(warningValue.match(/warning/gi)).toHaveLength(2); expect(warningValue).toContain(project); expect(warningValue).toContain(home);
     registry(project, JSON.stringify({ tools: Array.from({ length: 250 }, (_, i) => ({ ...entry(`n${String(i)}`), purpose: '\"'.repeat(300) })) }));
-    const capped = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: plugin, PLUGIN_ROOT: plugin } });
+    const capped = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
     expect(capped.status).toBe(0); expect(Buffer.byteLength(capped.stdout)).toBeLessThanOrEqual(8192);
     const cappedValue = host === 'cursor' ? parseRecord(capped.stdout)['additional_context'] : capped.stdout;
     if (typeof cappedValue !== 'string') throw new Error('missing bounded context');
     expect(cappedValue).toMatch(/truncat/i); expect(cappedValue).toContain('Warning: user registry');
+  });
+});
+
+/** Each host supplies its own plugin root; no unrelated host variables may hide a wiring defect. */
+function hostEnvironment(host: string, plugin: string, project: string, home: string): NodeJS.ProcessEnv {
+  const common: NodeJS.ProcessEnv = { PATH: process.env['PATH'], HOME: home };
+  if (host === 'cursor') return { ...common, CURSOR_PLUGIN_ROOT: plugin, CURSOR_PROJECT_DIR: project };
+  if (host === 'codex') return { ...common, PLUGIN_ROOT: plugin };
+  return { ...common, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: project };
+}
+
+/** Resolve the actual installed command from the generated host manifest. */
+function sessionCommand(host: string, plugin: string): string {
+  const manifest = parseRecord(readFileSync(join(plugin, 'hooks', `${host}.json`), 'utf8'));
+  const hooks = manifest['hooks'];
+  if (!isRecord(hooks)) throw new Error('invalid manifest hooks');
+  const event = hooks[host === 'cursor' ? 'sessionStart' : 'SessionStart'];
+  if (!isArray(event) || !isRecord(event[0])) throw new Error('invalid session event');
+  const handlers = event[0]['hooks'];
+  const handler = host === 'cursor' ? event[0] : isArray(handlers) ? handlers[0] : undefined;
+  if (!isRecord(handler) || typeof handler['command'] !== 'string') throw new Error('invalid session command');
+  return handler['command'];
+}
+
+describe('host installation paths', () => {
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it.each(['claude', 'codex', 'cursor'])('%s delivers project inventory from an installation path with spaces', (host) => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [entry('installed-tool')] }));
+    const plugin = join(home, 'plugin install with spaces');
+    symlinkSync(resolve('plugins/toolfab'), plugin, 'dir');
+    const payload = host === 'cursor'
+      ? { hook_event_name: 'sessionStart', workspace_roots: [project], conversation_id: 'test', generation_id: 'test', model: 'test', cursor_version: 'test', user_email: null, transcript_path: null }
+      : { hook_event_name: 'SessionStart', cwd: project, source: 'startup', session_id: 'test', transcript_path: '' };
+    const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { cwd: plugin, input: JSON.stringify(payload), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(result.status, result.stderr).toBe(0);
+    const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    expect(context).toContain('installed-tool');
+    expect(context).toContain('[project]');
   });
 });

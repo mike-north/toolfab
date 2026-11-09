@@ -26,7 +26,7 @@
     ],
     "sessionStart": [
       {
-        "command": "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab-inventory.mjs --cursor"
+        "command": "\"${CURSOR_PLUGIN_ROOT}/scripts/toolfab-inventory.mjs\" --cursor"
       }
     ]
   }
