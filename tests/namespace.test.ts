@@ -1,7 +1,7 @@
 import { record as recordJson } from './json.js';
 /** Hard-rename contract: only the new namespace participates in runtime state or installation. */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -106,5 +106,78 @@ describe("standalone hard namespace break", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("toolprep");
     expect(result.stdout).toContain("Assessment stopgap");
+  });
+});
+
+/** Documents that describe the extracted plugin rather than the target product. */
+const inheritedDocs = ["README.md", "docs/concept.md", "docs/architecture.md"];
+
+/** Check inline local Markdown links; directories are valid targets unless an anchor is supplied. */
+function brokenLinks(source: string, markdown: string): string[] {
+  const broken: string[] = [];
+  for (const match of markdown.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+    const destination = match[1];
+    if (!destination || /^(?:[a-z]+:|\/\/)/i.test(destination)) { continue; }
+    const [name = "", anchor] = destination.split("#");
+    const target = name ? resolve(source, "..", decodeURIComponent(name)) : source;
+    if (!existsSync(target)) { broken.push(destination); continue; }
+    if (anchor) {
+      const stat = statSync(target);
+      if (!stat.isFile()) { broken.push(destination); continue; }
+      const headings = [...readFileSync(target, "utf8").matchAll(/^#{1,6}\s+(.+)$/gm)]
+        .map((heading) => (heading[1] ?? "").toLowerCase().replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-"));
+      if (!headings.includes(decodeURIComponent(anchor))) broken.push(destination);
+    }
+  }
+  return broken;
+}
+
+describe("inherited plugin documentation", () => {
+  it("detects a missing relative destination and anchor", () => {
+    const { project } = fixture();
+    const source = join(project, "example.md");
+    writeFileSync(source, "# Present\n");
+    expect(brokenLinks(source, "[missing](missing.md) [anchor](#absent) [present](#present)"))
+      .toEqual(["missing.md", "#absent"]);
+  });
+  it.each(inheritedDocs)("labels and links %s", (name) => {
+    const path = join(plugin, name);
+    expect(existsSync(path), name).toBe(true);
+    if (!existsSync(path)) { return; }
+    const content = readFileSync(path, "utf8");
+    expect(brokenLinks(path, content)).toEqual([]);
+    expect(content).toMatch(/inherited.behavior/i);
+    for (const text of ["product-principles.md", "integration-guide.md", "AGENTS.md#ecosystem-map", "invocation hooks", "watchlist", "covers", "staged/live", "attest-it", "extraction debt"]) {
+      expect(content.toLowerCase()).toContain(text.toLowerCase());
+    }
+    expect(content).not.toMatch(/(?<!product-)principles\.md/i);
+    expect(content.toLowerCase()).not.toContain(oldName);
+  });
+  it.each([
+    ["project", "Purpose-built project scripts live", "Under `~/.claude/toolfab/`", false],
+    ["user", "Global scripts are approved", "## Escape hatch", true],
+  ])("describes the %s approval handoff", (_scope, start, end, user) => {
+    const readme = readFileSync(join(plugin, "README.md"), "utf8");
+    const startIndex = readme.indexOf(start);
+    const endIndex = readme.indexOf(end, startIndex);
+    expect(startIndex).toBeGreaterThanOrEqual(0);
+    expect(endIndex).toBeGreaterThan(startIndex);
+    const passage = readme.slice(startIndex, endIndex).replace(/\s+/g, " ");
+    expect(passage).toMatch(/\/toolfab:approve/);
+    expect(passage).toMatch(/only[^.]*--dry-run/i);
+    expect(passage).toMatch(/expanded[^.]*committing command[^.]*human[^.]*own terminal/i);
+    expect(passage).toMatch(user ? /approve[^`]*--user[^`]*--dry-run/ : /approve[^`]*<path>[^`]*--dry-run/);
+    expect(passage).toMatch(user ? /approve[^`]*--user`/ : /approve[^`]*<path>`/);
+  });
+  it("links both documents from the README and skill references", () => {
+    for (const path of [join(plugin, "README.md"), join(plugin, "skills/toolfab/SKILL.md")]) {
+      const content = readFileSync(path, "utf8");
+      for (const name of ["concept.md", "architecture.md"]) {
+        const links = content.split("\n").filter((line) => line.includes(name)).join("\n");
+        expect(links).toMatch(new RegExp(`\\]\\([^)]*${name.replace(".", "\\.")}\\)`));
+        expect(brokenLinks(path, links)).toEqual([]);
+      }
+    }
+    expect(existsSync(join(plugin, "docs/principles.md"))).toBe(false);
   });
 });

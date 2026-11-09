@@ -1,7 +1,8 @@
-> **Extraction status:** inherited local lifecycle and hooks remain. The founding
-> PR/merge/commit-pin/revert lifecycle is not implemented. Future assessment is
-> toolprep's responsibility; bash -n/shellcheck are a stopgap. Invocation matching
-> belongs to command-steering. See [extraction boundaries](../../docs/toolfab/README.md).
+> **Inherited behavior:** This document describes the extracted predecessor implementation as it
+> ships today. Invocation hooks, watchlist/`covers` matching, staged/live promotion, and attest-it
+> are extraction debt, not governing principles. The [product principles](../../docs/product-principles.md)
+> and [integration guide](../../docs/integration-guide.md) describe direction and await personal
+> review; the [ecosystem map](../../AGENTS.md#ecosystem-map) governs ownership.
 
 # toolfab
 
@@ -9,8 +10,8 @@ Guides an agent to **forge narrow, single-purpose, user-approvable scripts**
 instead of hand-assembling broad escape-hatch commands (`gh api`, `gh graphql`,
 raw `curl`/`wget`, `aws`, `gcloud`, `kubectl`, `op read`). Granting an agent one
 of those broadly is uncomfortable; granting it a tiny script that does exactly
-one bounded thing is easy — the user proofreads it once and allowlists it
-forever. The script *is* the safe, narrow slice of the dangerous command.
+one bounded thing is easy — the user can review it and allowlist it for reuse. Its actual scope depends
+on its implementation.
 
 This is the general-purpose companion to `github-fleet-tools` (which ships
 pre-built GitHub tools): toolfab is the machinery for building your own,
@@ -34,8 +35,8 @@ install the plugin, modify user registries, or publish a package.
 
 1. **An agent reaches for a broad command.** Nothing covers it yet, so the
    PreToolUse hook lets it pass through untouched to the normal permission
-   prompt — watched-but-uncovered commands are never blocked, they just cost
-   a manual approval like always:
+   flow. A watched command without a covering tool is not redirected by
+   this matching rule:
 
    ```bash
    $ gh api repos/mike-north/ai-plugins/pulls/7/comments | jq '.[] | {user: .user.login, body}'
@@ -56,29 +57,16 @@ install the plugin, modify user registries, or publish a package.
    `no-tool-needed` verdict is just as valid an outcome — the curator never
    promotes either way; only a `curated` verdict produces a staging draft.)
 
-4. **The user runs `/toolfab:approve scripts/agent-tools/gh-pr-comments`.**
-   It previews first, read-only, via `toolfab.mjs approve --dry-run`:
+4. **The user reviews the draft.** `/toolfab:approve` first runs the CLI
+   with `--dry-run`, showing the full staged text for a new tool or a diff
+   against live for a revision, along with the proposed grant and staged hash.
+   The committing invocation rereads the staged draft: an earlier preview
+   does not bind later changes. After reviewing the current draft and grant,
+   the human can run the committing command in their own terminal. It places
+   the bytes, hashes the placed file, updates the registry, and grants the
+   path. Mode `0555` and the BSD immutable flag where available add protection.
 
-   ```
-   Tool: gh-pr-comments
-   Path: scripts/agent-tools/gh-pr-comments
-   Computed sha256: ebac191573528f9afbe83bab2bb5c13ca0102d0089044d5865c7fcdc0af188bb
-   Permission rule: Bash(scripts/agent-tools/gh-pr-comments:*)
-   Already in settings.json: no
-
-   DRY RUN — nothing written; re-run without --dry-run to apply.
-   ```
-
-   Once the user has read the script and confirms, the bare command writes:
-
-   ```
-   Pinned scripts/agent-tools/gh-pr-comments: status=approved, approvedSha256=ebac191573528f9afbe83bab2bb5c13ca0102d0089044d5865c7fcdc0af188bb
-   permissionRule set to: Bash(scripts/agent-tools/gh-pr-comments:*)
-   Added rule to .claude/settings.json permissions.allow.
-   chmod +x applied to scripts/agent-tools/gh-pr-comments.
-   ```
-
-5. **From then on it runs with no prompt.** And the raw command is now
+5. **The grant can allow subsequent invocations without a prompt.** And the raw command is now
    *covered*: the PreToolUse hook denies it and redirects to the tool instead:
 
    ```
@@ -88,14 +76,17 @@ install the plugin, modify user registries, or publish a package.
    If it genuinely does not fit, tell the user why and ask them to run the raw command.
    ```
 
-6. **Any edit trips the sha256 pin.** The next invocation of the edited
-   script is denied until it's re-approved:
+6. **A changed script no longer matches its sha256 pin.** When the hook runs
+   and recognizes the invocation, it can deny the changed script until re-approval:
 
    ```
    `gh-pr-comments` (scripts/agent-tools/gh-pr-comments) has changed since it was approved (sha256 mismatch),
    so its prior approval no longer applies. Have the user re-review the new contents and run
    `/toolfab:approve scripts/agent-tools/gh-pr-comments` to re-pin it.
    ```
+
+For the rationale and implementation details, see [concept](docs/concept.md) and
+[architecture](docs/architecture.md).
 
 ## Two scopes
 
@@ -120,26 +111,27 @@ install the plugin, modify user registries, or publish a package.
   with an existing approved tool, a native CLI porcelain command, or a
   curated staging draft (extend/refactor/forge, or a report-only retirement
   proposal). It never promotes to live — `/toolfab:approve` stays human.
-- **A PreToolUse hook** — on a watched Bash command it **redirects** to an
+- **A Bash PreToolUse hook** — on a watched Bash command it **redirects** to an
   already-approved tool (project or user scope) when one `covers` the command,
-  and **hard-blocks** any registered tool that is unapproved or whose contents
-  changed since approval (sha256-pinned). Watched-but-uncovered commands pass
+  and checks recognized invocations of registered tools for approval and hash drift. Watched-but-uncovered commands pass
   through untouched. Watchlist and `covers` patterns account for wrapper
   binaries too — e.g. `gh(_\w+)?\s+api\b` also matches `gh_dotcom api`, a
-  common wrapper that pins `gh` to github.com, so a redirect can't be
-  bypassed by invoking through the wrapper's name instead (note the doubled
+  common wrapper that pins `gh` to github.com (note the doubled
   backslashes once this lives in JSON: `"gh(_\\w+)?\\s+api\\b"`). See
   `skills/toolfab/references/registry-schema.md`.
+- **A write/read PreToolUse hook** — inspects live-tool writes, targeted
+  settings self-grants, and raw history reads. Its scope is the supported host
+  tool calls, not every way a file can be accessed.
 - **A PostToolUse hook** — logs Bash usage to a bounded, gitignored
   `history.jsonl` (project-scoped) so usage can be mined for tools worth
   building.
-- **Commands** — `/toolfab:analyze` (mine history → propose tool candidates),
-  `/toolfab:approve <path>` (proofread-then-allowlist handshake for either
-  scope), and `/toolfab:list` (registry status + hash-drift check, both
-  scopes). Both `approve` and `list` delegate their privileged, mechanical
-  steps — hashing, pinning the registry entry, and granting the permission
-  rule — to the deterministic `scripts/toolfab.mjs` CLI (`toolfab approve`) rather than
-  doing them freehand.
+- **Commands** — `/toolfab:analyze`, `/toolfab:approve`, and `/toolfab:list`
+  guide the agent through mining, review, and inventory. The CLI has six verbs:
+  `approve` previews or promotes, `revoke` previews or retires, `verify` checks
+  pins, `lint` checks a draft with the inherited shell stopgap, `list` reports
+  inventory and drift, and `analyze` mines project history. Human-run `revoke`
+  removes the grant before retiring the entry and removing the live file. Both
+  approve and revoke provide a `--dry-run` preview.
 
 ## Files it uses
 
@@ -151,10 +143,12 @@ Under `<project>/.claude/toolfab/` (see
 - `config.json` — optional watchlist overrides (`add`/`remove` patterns).
 - `history.jsonl` — the Bash log (generated, gitignored automatically).
 
-Purpose-built project scripts live at `scripts/agent-tools/<name>` and are
-approved via `/toolfab:approve`, which runs the bare
-`scripts/toolfab.mjs approve <path>` command (add `--dry-run` to preview
-first) to pin their sha256 and add `Bash(<path>:*)` to `.claude/settings.json`.
+Purpose-built project scripts live at `scripts/agent-tools/<name>`. The
+`/toolfab:approve` command runs only the `--dry-run` preview, using
+`<absolute-plugin-root>/scripts/toolfab.mjs approve <path> --dry-run`. It gives
+the expanded committing command to the human to run in their own terminal:
+`<absolute-plugin-root>/scripts/toolfab.mjs approve <path>`. That committing
+run pins the sha256 and adds `Bash(<path>:*)` to `.claude/settings.json`.
 
 Under `~/.claude/toolfab/` (same registry schema):
 
@@ -165,13 +159,16 @@ Under `~/.claude/toolfab/` (same registry schema):
   `skills/toolfab/references/registry-schema.md`).
 - `tools/<name>` — the global scripts themselves.
 
-Global scripts are approved via `/toolfab:approve <name>` (which runs
-`scripts/toolfab.mjs approve --user`, or `--user --dry-run` to preview) to
-pin their sha256 and add `Bash(<absolute-path>:*)` to `~/.claude/settings.json`.
+Global scripts are approved via `/toolfab:approve <name>`, which runs only the `--dry-run`
+preview, using `<absolute-plugin-root>/scripts/toolfab.mjs approve <name> --user --dry-run`.
+It gives the expanded committing command to the human to run in their own terminal:
+`<absolute-plugin-root>/scripts/toolfab.mjs approve <name> --user`. That
+committing run pins the sha256 and adds `Bash(<absolute-path>:*)` to
+`~/.claude/settings.json`.
 
 ## Escape hatch & posture
 
-Set `CLAUDE_TOOLFAB_HOOK=off` to disable both hooks. The hooks **fail open**
+Set `CLAUDE_TOOLFAB_HOOK=off` to disable all three hooks. The hooks **fail open**
 on any internal error — the permission system, not this plugin, is the security
 boundary; this is a guidance and redirection layer.
 
@@ -200,7 +197,7 @@ all (`tests/toolfab-hooks.test.ts` for the hook trio,
 exercises the real hook wiring end to end:
 
 ```bash
-bash scripts/smoke.sh
+bash plugins/toolfab/scripts/smoke.sh
 ```
 
 The CLI itself is `@mike-north/toolfab` (`packages/toolfab/`); the copy at
@@ -212,7 +209,7 @@ machine-dependent; run it locally when evaluating a change to
 `toolfab-gate.sh` or the payload-adapter adoption question for it, see #38):
 
 ```bash
-bash scripts/bench.sh [iterations]   # default 50 timed runs per case
+bash plugins/toolfab/scripts/bench.sh [iterations]   # default 50 timed runs per case
 ```
 
 ## License
