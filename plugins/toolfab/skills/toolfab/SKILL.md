@@ -28,7 +28,8 @@ the user can read once, approve, and never be asked about again. The script
 
 1. **Check the SessionStart inventory first.** It is the primary discovery channel.
    It shows inherited approval status only; pins and host permissions are not verified.
-   If it says it was truncated, read `.claude/toolfab/registry.json` (project)
+   If there is no inventory in context or it says it was truncated, read
+   `.claude/toolfab/registry.json` (project)
    and `~/.claude/toolfab/registry.json` (user/global). If an
    approved tool in either covers what you need, use it — that is why it
    exists. (The PreToolUse hook will block a watched command and name the
