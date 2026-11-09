@@ -77,3 +77,12 @@ Node 24. See [npm trusted publishing documentation](https://docs.npmjs.com/trust
 workspace dependency ranges, before the final release gates. The lock-only refresh
 explicitly permits a lock update and does not execute package lifecycle scripts;
 the next CI install still uses the frozen lockfile.
+
+The installed hook bundles and SessionStart manifest contributions are generated
+by `pnpm build`. The inherited non-SessionStart hook definitions originate in
+`plugins/toolfab/hooks/claude.yaml` and the marketplace generator; the local
+`scripts/build-session-hooks.ts` supplies SessionStart wiring because the
+installed marketplace generator does not accept that event. Run the local build
+after regenerating marketplace hooks. The inventory is bounded to 8192 output
+bytes including warnings and host framing, and reports inherited registry status
+without checking pins or host permissions.

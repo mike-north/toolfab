@@ -3,9 +3,12 @@ import { build } from 'esbuild';
 import { chmodSync } from 'node:fs';
 
 /** Each executable remains independent so marketplace installs need no dependencies. */
-const hooks = ['toolfab-check', 'toolfab-write-check', 'toolfab-history'];
+const hooks = ['toolfab-check', 'toolfab-write-check', 'toolfab-history', 'toolfab-inventory'];
 for (const hook of hooks) {
   const outfile = `plugins/toolfab/scripts/${hook}.mjs`;
   await build({ entryPoints: [`plugins/toolfab/src/${hook}.ts`], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node24', banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
   chmodSync(outfile, 0o755);
 }
+
+// Host event contribution is applied after bundling so installed commands always have a source.
+await import('./build-session-hooks.ts');

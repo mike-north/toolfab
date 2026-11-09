@@ -23,6 +23,11 @@
         "type": "command",
         "matcher": "Shell"
       }
+    ],
+    "sessionStart": [
+      {
+        "command": "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab-inventory.mjs --cursor"
+      }
     ]
   }
 }
