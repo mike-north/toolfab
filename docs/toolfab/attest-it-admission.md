@@ -6,7 +6,7 @@
 
 # attest-it as the admission gate
 
-Toolfab PM · 2026-07-19 · design for issue #76 · amended 2026-07-21 (#133, Mike's approval-channel ruling)
+2026-07-19 · design for issue #76 · amended 2026-07-21 (#133, approval-channel requirement)
 
 Governing canon: Toolfab, narrowed (historical source path: `../harness-program/toolfab-narrowed.md`) (admission
 seals); attest-it as substrate (historical source path: `../harness-program/attest-it-substrate.md`) (the role, the
@@ -23,7 +23,7 @@ authority and never the intermediary: agents literally cannot produce the human'
 rather than being constitutionally discouraged from writing a pin.
 
 **Presence is a per-signature requirement, not a property the backend happens to have**
-(Mike's ruling, 2026-07-21, #133). The identity stack lists 1Password / Keychain / YubiKey,
+(approval-channel requirement, 2026-07-21, #133). The identity stack lists 1Password / Keychain / YubiKey,
 but those backends differ exactly where it matters: a vault-resident key that signs from an
 already-unlocked session — no per-signature interaction — is completable by an agent driving a
 pty, and the "non-interactive invocation fails fast" check (AC3) does not catch an agent that
@@ -35,7 +35,7 @@ records this property and refuses an identity that cannot demonstrate it (see §
 criteria, AC3a).
 
 **The agent is never the intermediary between the human's approval and toolfab** (same
-ruling). Agents may *facilitate* — open an independent terminal, kick off the review flow,
+requirement). Agents may *facilitate* — open an independent terminal, kick off the review flow,
 poll for the resulting seal — but the review→approval→signature moment happens in the human's
 own terminal, never inside an agent-controlled TTY. The mechanics are in §Promotion
 integration; the principle is that the only thing crossing back from the human to toolfab is
@@ -107,7 +107,7 @@ no API change requested). Consequences for this design, none of them blocking:
   adopting a newer one; a release that adds `--base` lets promotion's step 4 upgrade from
   "plain verify + signer pin" to base-anchored verification with no other change.
 
-## Scope split: project now, user gated on a ruling
+## Scope split: project now, user gated on a decision
 
 attest-it seals **committed content in a clean git tree** — it is git-shaped by design.
 
@@ -127,7 +127,7 @@ attest-it seals **committed content in a clean git tree** — it is git-shaped b
 
 ## Promotion integration (staged/live step 3, filled in)
 
-Two hosting modes, because *whose terminal runs the seal* is the crux of Mike's ruling:
+Two hosting modes, because *whose terminal runs the seal* is the crux of that requirement:
 
 - **Human-driven** (a person runs `approve` at their own terminal): steps 1–6 run inline; the
   attest-it prompt at step 3 is already in the human's TTY, so the presence moment is native.

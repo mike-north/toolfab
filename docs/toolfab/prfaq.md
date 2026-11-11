@@ -6,7 +6,7 @@
 
 # Toolfab PRFAQ
 
-Mike North · 2026-07-15 · Draft for internal review
+2026-07-15 · Draft
 
 > **Scope note (added 2026-07-19).** Predates toolfab's narrowing
 > (toolfab-narrowed (historical source path: `../harness-program/toolfab-narrowed.md`)). Answers about forging, signing,
@@ -30,7 +30,7 @@ Meanwhile, Toolfab's hooks steer without blocking. When an agent reaches for a r
 
 Forged tools ship with a small SDK — agent detection, timeout enforcement, token-efficient TOON output with JSON for composition, a help formatter, dependency declarations that double as a machine-installable manifest — and every proposal must pass a static-analysis gate before it's even eligible for signing, so your review time is spent on the one question machines can't answer: *do I want an agent to have this capability?*
 
-"The first two days, the forge runs hot," said Mike North, Toolfab's creator. "After that it goes quiet — the toolbox covers your real workflows, your agents stop asking, and the only things still hitting the approval prompt are the genuine one-offs. Which is exactly where human judgment belongs."
+"The first two days, the forge runs hot," said Toolfab's creator. "After that it goes quiet — the toolbox covers your real workflows, your agents stop asking, and the only things still hitting the approval prompt are the genuine one-offs. Which is exactly where human judgment belongs."
 
 Toolfab is designed for a single power user and their fleet of agents. It integrates with Claude Code hooks and permissions today, stores signing keys and grants via vaultkeeper (YubiKey, 1Password, macOS Keychain, Bitwarden), and syncs cleanly with dotfile managers so a new machine bootstraps the entire signed toolbox with one preflight check.
 

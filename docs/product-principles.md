@@ -6,8 +6,8 @@ authorized work with a suitable existing capability, or gives the human a small,
 understandable proposal when a new capability is needed.
 
 These principles and the [integration guide](integration-guide.md) describe the
-founding target. They await Mike's personal review; their presence does not imply
-his acceptance. The [ecosystem map](../AGENTS.md#ecosystem-map) is authoritative
+founding target. They are drafts awaiting maintainer review; their presence does not
+imply acceptance. The [ecosystem map](../AGENTS.md#ecosystem-map) is authoritative
 for ownership. The extracted implementation is available for local examination,
 but it does not yet implement this complete journey.
 
@@ -97,8 +97,8 @@ imports. [Historical design references](toolfab/README.md) preserve earlier idea
 without overriding the map or these target distinctions.
 
 Package publication is separate from approving a tool in a toolbox. Releases
-stay 0.x until Mike removes that gate. Publication is owner-dispatched on main
-and remains unverified here. Private GitHub source supports npm OIDC
+stay 0.x until the release check is removed. Publication is dispatched manually
+from main and remains unverified here. Private GitHub source supports npm OIDC
 authentication but not npm provenance generation; preserved Git history,
 attest-it evidence and npm publication are separate evidence paths. See the
 [repository setup and release notes](../README.md).

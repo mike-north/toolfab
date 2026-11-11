@@ -6,8 +6,8 @@ journey for the agent author, the human reviewer and the operator of the agent's
 host. Read the [product principles](product-principles.md) first; the
 [ecosystem map](../AGENTS.md#ecosystem-map) governs ownership.
 
-This is the founding target, pending Mike's personal review, not a statement of
-implemented features or owner acceptance. Examples below illustrate proposed
+This is the founding target, a draft not yet accepted as a design, and not a
+statement of implemented features. Examples below illustrate proposed
 feedback and review surfaces; they are not captured product output or settled
 schemas. No new toolfab command syntax is specified. Open decisions and missing
 host evidence are collected in [Not yet settled](#not-yet-settled).
@@ -40,8 +40,8 @@ presence proof claimed. The [extraction boundary](toolfab/README.md) explains th
 gaps and frames the older design documents.
 
 There is no verified published npm/install route in this guide. Package release
-is separate from tool approval: it is owner-dispatched on main, stays 0.x until
-Mike removes the gate, and remains unpublished here. This private GitHub source
+is separate from tool approval: it is dispatched manually from main, stays 0.x until
+the release check is removed, and remains unpublished here. This private GitHub source
 can use npm OIDC authentication but cannot generate npm provenance attestations.
 Preserved Git history and attest-it evidence do not establish npm publication.
 See [repository release setup](../README.md).
@@ -305,7 +305,7 @@ host configuration or infer that removing a package revokes tools everywhere.
   upgrade/exit procedures and continuing curation through history candidates.
 
 These are requirements implied by the target journey, not a delivery checklist
-already completed. Implementation scope follows Mike's review of these documents.
+already completed. Implementation scope follows maintainer review of these documents.
 
 ## Not yet settled
 
@@ -321,6 +321,6 @@ already completed. Implementation scope follows Mike's review of these documents
 | R8 — Revocation and retirement | Accept revert propagation, active/offline host behavior, dependent-tool handling, grant/registration cleanup and retained audit history. Demonstrate interruption recovery and withdrawal on each claimed surface. |
 | H1 — Live host evidence | Record host/version/scope and observe installation, grants, model-visible discovery, approved use, failure, upgrade and withdrawal on each claimed CLI, desktop or IDE surface. Local tests and synthetic signing evidence do not settle this. |
 
-Mike personally reviews the principles and complete journey. Independent review
+The principles and complete journey await maintainer review. Independent review
 and local documentation checks can inform that review; neither substitutes for
-his decision or authorizes feature work, merge or publication.
+it or authorizes feature work, merge or publication.

@@ -92,7 +92,7 @@ describe("toolfab analyze", () => {
     expect(r.stdout).not.toContain("xoxb-12345678");
   });
 
-  it("masks secret-valued environment assignments (Codex P1: unquoted env secrets leaked into relay output)", () => {
+  it("masks secret-valued environment assignments (unquoted env secrets leaked into relay output)", () => {
     const proj = newProj();
     const cmd = "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY aws s3 ls";
     writeHistory(proj, [historyLine(cmd), historyLine(cmd), historyLine(cmd)]);
@@ -102,7 +102,7 @@ describe("toolfab analyze", () => {
     expect(r.stdout).toContain("AWS_SECRET_ACCESS_KEY=<redacted>");
   });
 
-  it("classifies against the bundled shipped defaults when no plugin dir is reachable (Codex P2: npm install had an empty watchlist)", () => {
+  it("classifies against the bundled shipped defaults when no plugin dir is reachable (npm install had an empty watchlist)", () => {
     // Copy the bundle out of the repo entirely and run it with
     // CLAUDE_PLUGIN_ROOT unset — the argv-relative plugin lookup fails, so
     // only the build-time-bundled defaults can classify `gh api` as watched.

@@ -7,8 +7,8 @@ historical context; those source trees were deliberately not imported. Unavailab
 are retained as code-formatted paths rather than broken navigation links.
 
 Start with today's [product principles](../product-principles.md) and
-[complete user/agent journey](../integration-guide.md), pending Mike's personal
-review. The [ecosystem map](../../AGENTS.md#ecosystem-map) governs ownership.
+[complete user/agent journey](../integration-guide.md), both drafts pending
+maintainer review. The [ecosystem map](../../AGENTS.md#ecosystem-map) governs ownership.
 For available behavior, use the generated [CLI reference](../cli.md); generated
 [internal analysis pages](../api/index.md) do not establish supported imports.
 

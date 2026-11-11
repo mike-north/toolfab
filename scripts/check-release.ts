@@ -1,5 +1,5 @@
 /**
- * The owner alone decides when package contracts are stable. These fail-closed
+ * Package contracts stay in the 0.x series until they are declared stable. These fail-closed
  * checks reserve the 1.x boundary and deliberately expose no bypass mechanism.
  * They do not publish, tag, or change tracked release metadata.
  */
@@ -16,7 +16,7 @@ import { manifests, pluginDigest, readIdentity } from "./plugin-version.ts";
 
 /** A shared diagnostic makes policy failures actionable in CI and local runs. */
 const policy =
-  "This project stays in the 0.x series until the owner declares the shape stable. There is no override flag.";
+  "This project stays in the 0.x series until the package contracts are declared stable. There is no override flag.";
 
 /** Generated dependencies, caches, and isolated test fixtures are not sources. */
 const excluded = new Set([
@@ -101,7 +101,7 @@ function assertZeroVersion(version: unknown, source: string): void {
 /**
  * G2 reserves the version boundary for every package, including the private root.
  * Privacy controls publication eligibility; it never exempts a package from the
- * owner's stability policy. The Changesets plan independently guards next versions.
+ * project's stability policy. The Changesets plan independently guards next versions.
  */
 async function checkVersions(root: string): Promise<void> {
   for await (const path of files(root, root)) {

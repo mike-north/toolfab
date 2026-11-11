@@ -6,13 +6,13 @@
 
 # Toolfab v2: parameterized steering and gap-adjudication
 
-Mike North · 2026-07-17
+2026-07-17
 
 > **Scope note (added 2026-07-19).** This document's subject matter — parameterized redirects, the
 > tier model, the adjudicator affordance — belongs wholly to **command steering** after toolfab's
 > narrowing (toolfab-narrowed (historical source path: `../harness-program/toolfab-narrowed.md`)). It is **not governing
 > toolfab canon**. It physically remains at this path because command-steering's canon references
-> it here; relocating it is the command-steering PM's call, not toolfab's. See the
+> it here; relocating it is the command-steering maintainers' call, not toolfab's. See the
 > [canon map](./README.md) §"Known structural wart".
 
 Companion docs: [Architecture steer](./architecture-steer.md), [Product framing and principles](./product-framing-and-principles.md), [Design patterns](./design-patterns.md), [The toolfab CLI surface](./cli-surface.md). This is a v2 design extension of the steering behavior those docs already describe.
@@ -140,7 +140,7 @@ a benign outcome: a wrong "substitute" verdict costs the agent one wasted turn r
 model making this call would be indefensible if it could auto-allow a raw command — it's fine
 precisely because its worst case is a nudge, not a decision.
 
-**Async, coder-grade (Sonnet-class) evolution dispatch.** On a `gap` verdict, teaching the tool about
+**Async, coder-grade evolution dispatch.** On a `gap` verdict, teaching the tool about
 the missing capability is its own **async, one-off dispatch** — a stronger model proposes the
 modification to the signed tool as a real engineering task, the same way any tool modification
 happens: file-editing against the existing script, then the CLI's `lint` gate, then human-gated

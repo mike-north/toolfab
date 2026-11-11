@@ -6,7 +6,7 @@
 
 # The toolfab CLI surface
 
-Mike North · 2026-07-17
+2026-07-17
 
 Companion docs: [Architecture steer](./architecture-steer.md), [Product framing and principles](./product-framing-and-principles.md), [Design patterns](./design-patterns.md), [Steering & gap-adjudication](./steering-adjudication.md). This is a v2 design extension: today, toolfab's user-facing surface is three interactive slash commands (`/toolfab:analyze`, `/toolfab:approve`, `/toolfab:list`); this doc specifies the CLI backbone those commands become thin wrappers over.
 

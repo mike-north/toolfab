@@ -6,7 +6,7 @@
 
 # Toolfab design patterns for forged tools
 
-Mike North · 2026-07-15
+2026-07-15
 
 This is the baseline ruleset the curator enforces when forging or refactoring tools, and the reference the proposal gate's lint rules mechanize (see [lint rule concepts](./lint-rule-concepts.md)). Users may supplement these patterns with their own; the curator treats user-supplied patterns as additive unless they conflict, in which case the user's win.
 

@@ -6,7 +6,7 @@
 
 # Toolfab lint rule concepts
 
-Mike North · 2026-07-15 · Status: concepts, pending eslint-sh
+2026-07-15 · Status: concepts, pending eslint-sh
 
 These are the Toolfab-specific rules that make up the **forge rule pack** — the opinionated layer of the proposal gate. They are written as *concepts*, not implementations: **eslint-sh, the standalone shell-linting project these rules will run on, is not built yet.** Until it exists, these concepts serve as its steel threads — each rule is a concrete, end-to-end demand on the framework (AST shapes it must expose, config it must plumb, fix capabilities it must support) that keeps eslint-sh's design honest against a real consumer.
 
