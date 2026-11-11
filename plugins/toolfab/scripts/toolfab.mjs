@@ -1863,7 +1863,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/main.ts
-var VERSION = true ? "0.1.0" : "0.0.0";
+var VERSION = true ? "0.1.1" : "0.0.0";
 var HELP = `toolfab ${VERSION} \u2014 purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
