@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@11.28.10",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=24"
   },
   "scripts": {
     "build": "pnpm --filter @mike-north/toolfab build && node scripts/build-hooks.ts",

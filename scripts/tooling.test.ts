@@ -404,3 +404,53 @@ await test('reviewed internal analysis pages have no trailing whitespace', async
     assert.doesNotMatch(page, /[ \t]+$/m, name);
   }
 });
+
+/** Read a tool-owned JSON manifest's string-valued record without trusting its shape. */
+async function manifestSection(path: string, key: string): Promise<Record<string, unknown>> {
+  const manifest: unknown = JSON.parse(await readFile(path, 'utf8'));
+  assert.ok(isRecord(manifest), path);
+  const section = manifest[key];
+  assert.ok(isRecord(section), `${path} must define ${key}`);
+  return section;
+}
+
+await test('engines.node requires Node 24 or later with no upper bound, and .nvmrc satisfies the floor', async () => {
+  for (const path of ['package.json', 'packages/toolfab/package.json']) {
+    const engines = await manifestSection(path, 'engines');
+    assert.equal(engines['node'], '>=24', `${path}: an upper bound would reject newer Node releases`);
+  }
+  const nvmrc = /^v?(\d+)(\.\d+){0,2}$/.exec((await readFile('.nvmrc', 'utf8')).trim());
+  assert.ok(nvmrc?.[1], '.nvmrc must name a Node version');
+  assert.ok(Number(nvmrc[1]) >= 24, '.nvmrc must satisfy the engines floor');
+});
+
+await test('pnpm check runs the API report and documentation drift checks, and CI runs pnpm check', async () => {
+  const scripts = await manifestSection('package.json', 'scripts');
+  const check = scripts['check'];
+  assert.equal(typeof check, 'string');
+  assert.match(String(check), /check:\(?[^']*\bapi\b/, 'check must select check:api');
+  assert.equal(scripts['check:api'], 'pnpm check:api-report && pnpm check:docs');
+  assert.equal(scripts['check:api-report'], 'node scripts/check-api.ts');
+  assert.equal(scripts['check:docs'], 'node scripts/build-docs.ts --check');
+  const workflow = await readFile('.github/workflows/ci.yml', 'utf8');
+  assert.match(workflow, /^ {2}validate:/m);
+  assert.match(workflow, /^ {6}- run: pnpm check$/m);
+});
+
+await test('a drifted docs/api page fails the documentation check', async () => {
+  await fixture(async (root) => {
+    for (const path of ['packages/toolfab', 'plugins/toolfab', 'docs', 'scripts/build-docs.ts', 'scripts/check-api.ts', 'api-extractor-base.json', 'package.json']) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await cp(path, join(root, path), { recursive: true });
+    }
+    await cp('node_modules', join(root, 'node_modules'), { recursive: true });
+    const invoke = () => spawnSync(process.execPath, ['scripts/build-docs.ts', '--check'], { cwd: root, encoding: 'utf8' });
+    const clean = invoke();
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    const page = join(root, 'docs/api/index.md');
+    await writeFile(page, (await readFile(page, 'utf8')) + '\nStale API documentation\n');
+    const drifted = invoke();
+    assert.notEqual(drifted.status, 0, 'a hand-edited API page must fail the check');
+    assert.match(drifted.stdout + drifted.stderr, /Documentation drift/);
+  });
+});

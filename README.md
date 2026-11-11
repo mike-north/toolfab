@@ -10,7 +10,7 @@ ownership. Releases stay in the 0.x series until the owner removes the check.
 
 
 The extracted CLI and plugin are in `packages/toolfab` and `plugins/toolfab`.
-Use Node 24 and the pinned pnpm version:
+Use Node.js 24 or later and the pinned pnpm version:
 
 ```sh
 pnpm install --frozen-lockfile
