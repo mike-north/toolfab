@@ -22,7 +22,7 @@ host evidence are collected in [Not yet settled](#not-yet-settled).
 | Founding lifecycle | Toolbox scaffold, shell and TypeScript feedback, toolbox PR/merge approval, registry commit pins, toolprep readiness/drift and revert revocation are target contracts, not delivered by local promotion. |
 | Host acceptance | Local checks do not prove live hook delivery, hardware presence, unattended permissions or installation on each agent surface. |
 
-For local examination of this repository, use Node 24 and its pinned pnpm version:
+For local examination of this repository, use Node.js 24 or later and its pinned pnpm version:
 
 ```sh
 pnpm install --frozen-lockfile

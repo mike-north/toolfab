@@ -20,7 +20,7 @@ per project or globally for yourself, as the need arises.
 ## Install
 
 The standalone source lives at `mike-north/toolfab`. For local development,
-use Node 24 and pnpm from the repository root:
+use Node.js 24 or later and pnpm from the repository root:
 
 ```bash
 pnpm install --frozen-lockfile
