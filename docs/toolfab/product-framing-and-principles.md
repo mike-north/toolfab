@@ -6,7 +6,7 @@
 
 # Toolfab: product framing and principles
 
-Mike North · 2026-07-15
+2026-07-15
 
 > **Scope note (added 2026-07-19).** Predates toolfab's narrowing
 > (toolfab-narrowed (historical source path: `../harness-program/toolfab-narrowed.md`)). The two approvals, the two tool
@@ -59,11 +59,11 @@ Enforcement lives in the PreToolUse hook: verify signature against pinned hash, 
 
 The two product stories to keep in view, because together they are the pitch:
 
-> *Fable 5 agents of type `code-reviewer` have use of `gh-merge`, which merges only if all review threads are resolved, a Copilot review is in place, all CI checks pass (required and non-required), api-extractor reports no public API surface change, and the commit history is free of agent-attribution footers.*
+> *Agents of type `code-reviewer` have use of `gh-merge`, which merges only if all review threads are resolved, a Copilot review is in place, all CI checks pass (required and non-required), api-extractor reports no public API surface change, and the commit history is free of agent-attribution footers.*
 
 > *Agents of type `product_manager` can use `gh-product-sign-off` to explicitly flip the "Product approval" GitHub check to pass.*
 
-One shows autonomy earned through verification; the other shows authority delegated through narrowing. Model gating ("Fable 5 agents") is achieved transitively: the agent-type definition pins its model, so trusting the role trusts the model. The toolbox is thereby a **role-to-authority map** — organizational design expressed as signed scripts.
+One shows autonomy earned through verification; the other shows authority delegated through narrowing. Model gating ("agents on a given model") is achieved transitively: the agent-type definition pins its model, so trusting the role trusts the model. The toolbox is thereby a **role-to-authority map** — organizational design expressed as signed scripts.
 
 ## Steering principles for the hooks
 

@@ -47,6 +47,6 @@ await test('publication refuses non-main or non-dispatch execution even with an 
   for (const overrides of [{GITHUB_REF: 'refs/heads/feature'}, {GITHUB_EVENT_NAME: 'push'}]) {
     const result=spawnSync(process.execPath, [resolve('scripts/publish.ts'), 'absent.json'], {encoding: 'utf8', env: {...process.env, GITHUB_ACTIONS: 'true', GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.invalid', ...overrides}});
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /owner-dispatched main workflow/);
+    assert.match(result.stderr, /manually dispatched main workflow/);
   }
 });

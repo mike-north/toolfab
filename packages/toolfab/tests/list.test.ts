@@ -127,7 +127,7 @@ describe("toolfab list", () => {
     expect(r.stdout).toContain("| new |");
   });
 
-  it("neutralizes backticks in registry fields so inline-code cells can't be broken (Copilot review: mdEscape did not escape backticks)", () => {
+  it("neutralizes backticks in registry fields so inline-code cells can't be broken (mdEscape did not escape backticks)", () => {
     const proj = newProj();
     const home = newHome();
     const sha = writeLive(proj, "gh-x", "#!/bin/bash\necho x\n");

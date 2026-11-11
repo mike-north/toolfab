@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Owner-only manual setup guide. It performs no remote writes or publication.
-# GitHub/npm UI setup keeps account and environment approval under the owner's control.
+# Manual setup guide for repository administrators. It performs no remote writes or publication.
+# GitHub/npm UI setup keeps account and environment approval with the repository administrators.
 set -euo pipefail
 OWNER="mike-north"
 REPO="toolfab"
@@ -8,9 +8,9 @@ PACKAGE="@mike-north/toolfab"
 WORKFLOW="release.yml"
 ENVIRONMENT="npm"
 cat <<GUIDE
-Owner setup for $OWNER/$REPO ($PACKAGE):
+Setup for $OWNER/$REPO ($PACKAGE):
 1. Create GitHub environment '$ENVIRONMENT', restrict deployment branches to main,
-   and configure the owner's required approval before enabling releases.
+   and configure the required approval before enabling releases.
 2. If the npm package does not exist, bootstrap its first 0.x publication manually.
 3. At https://www.npmjs.com/package/$PACKAGE/access add a GitHub Actions trusted publisher:
    owner=$OWNER repository=$REPO workflow=$WORKFLOW environment=$ENVIRONMENT

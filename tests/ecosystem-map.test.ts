@@ -1,10 +1,10 @@
-/** Protect the owner-ratified map as exact repository bytes, without external source or history access. */
+/** Protect the ratified map as exact repository bytes, without external source or history access. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { expect, it } from 'vitest';
 
-/** The owner's complete v2 source, including its final newline, determines this digest. */
+/** The complete v2 source, including its final newline, determines this digest. */
 const ratifiedSha256 = 'fa56cde52a39b762c76bcff9707f7a9cda5274fa5cdff6a953909418648ec144';
 
 it('keeps exactly one full-line map boundary and the complete ratified v2 bytes', () => {

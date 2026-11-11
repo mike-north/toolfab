@@ -1,11 +1,11 @@
-/** Owner-dispatched publication consumes Changesets' registry-aware plan and delegates OIDC to native npm. */
+/** Manually dispatched publication consumes Changesets' registry-aware plan and delegates OIDC to native npm. */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isRecord, isArray } from '../packages/toolfab/src/lib/validation.ts';
 
 try {
   if (process.env['GITHUB_ACTIONS'] !== 'true' || process.env['GITHUB_EVENT_NAME'] !== 'workflow_dispatch' || process.env['GITHUB_REF'] !== 'refs/heads/main' || !process.env['ACTIONS_ID_TOKEN_REQUEST_URL']) {
-    throw new Error('Publication requires the owner-dispatched main workflow and its OIDC environment');
+    throw new Error('Publication requires the manually dispatched main workflow and its OIDC environment');
   }
   const path = process.argv[2];
   if (!path || process.argv.length !== 3) throw new Error('Expected the Changesets publish plan path');

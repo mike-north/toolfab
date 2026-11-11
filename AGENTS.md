@@ -212,15 +212,24 @@ with a tool in toolfab's sense.
 
 ## Founding toolfab facts
 
-See [the fenced ecosystem map](#ecosystem-map) for layer responsibilities. Hard rename from toolsmith with NO alias, including home registry and user commands; Mike owns chezmoi dotfiles hook and agents leave it untouched. First usable version supports shell AND TypeScript. Feedback is the project's own check command. Existing bash -n/shellcheck gate is temporary implementation debt; see the fenced map for ownership. Existing extraction behavior is inherited debt, not implementation proof of target contracts. No compatibility shims before first usable version. All releases stay 0.x until owner removes gate.
+See [the fenced ecosystem map](#ecosystem-map) for layer responsibilities.
+
+- toolfab is a hard rename of toolsmith, with no alias. This covers the home registry and the user
+  commands: nothing keeps answering to the old name.
+- The first usable version supports shell and TypeScript.
+- Feedback to an author is the project's own check command.
+- The existing `bash -n` and shellcheck gate is temporary implementation debt; the fenced map says
+  who owns assessment.
+- Existing extraction behavior is inherited debt, not implementation proof of target contracts.
+- There are no compatibility shims before the first usable version.
+- All releases stay 0.x until the release check is removed. The check has no override.
 
 ## Engineering and delivery constraints
 
 - Write tests FIRST from specifications or intended outcomes; record actual red-before-green evidence in work records. Do not derive expectations from implementation output.
 - Preserve durable semantic intent throughout modules, constants, types, functions and classes: what values mean, why an abstraction exists, its responsibilities, boundaries and invariants. Keep comments useful as implementation details evolve. Update comments when contracts change. Let types express structure; avoid narrating declarations or implementation steps. Temporary progress and completion notes belong in work records. Consider composition or a new abstraction when a change substantially expands existing responsibilities.
 - All maintained software is strict TypeScript; generated distributable JavaScript has source provenance. No explicit or implicit any, or unsafe operations. Every lint suppression needs a substantive explanation and unused suppressions fail checks.
-- New commits author Mike North <michael.l.north@gmail.com>. Plain outcome-focused commit messages, no AI attribution or internal milestone names.
-- All packages stay 0.x until Mike removes the release gate; no override or compatibility shims before the first usable version.
-- GitHub writes are allowed only under mike-north, never through raw API writes. No merge or publication without owner authorization. Keep work in the assigned worktree and branch. Never write ai-plugins or Mike's chezmoi hook.
-- GitHub Copilot reviews on Mike's pull requests are always authorized, including private repositories.
-- Enable Remote Control for every managed Claude session with /remote-control and verify it is active; preserve the conversation on supported interactive resume.
+- Commits are authored as Mike North <michael.l.north@gmail.com>, with plain outcome-focused messages. Commit messages carry no AI attribution and no internal milestone names.
+- Releases are not merged or published without maintainer authorization.
+- GitHub writes go only to repositories under mike-north and never through raw API writes.
+- The dotfiles hook managed by chezmoi and the ai-plugins repository are not edited from this repository.
