@@ -15,7 +15,7 @@ Setup for $OWNER/$REPO ($PACKAGE):
    main commit (pnpm install --frozen-lockfile && pnpm build, then npm publish --access
    public from packages/toolfab), authenticated as a maintainer with two-factor enabled.
 3. Register the trusted publisher (requires npm >= 11.5.1 and two-factor authentication):
-   npm trust github $PACKAGE --repo $OWNER/$REPO --file $WORKFLOW --env $ENVIRONMENT
+   npm trust github $PACKAGE --repo $OWNER/$REPO --file $WORKFLOW --env $ENVIRONMENT --allow-publish
    The npm package settings page offers the same fields: owner=$OWNER repository=$REPO
    workflow=$WORKFLOW environment=$ENVIRONMENT.
 4. Require two-factor authentication and disallow publishing tokens in the npm package settings.

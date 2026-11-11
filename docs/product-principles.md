@@ -97,8 +97,8 @@ imports. [Historical design references](toolfab/README.md) preserve earlier idea
 without overriding the map or these target distinctions.
 
 Package publication is separate from approving a tool in a toolbox. Releases
-stay 0.x until the release check is removed. Publication is dispatched manually
-from main and remains unverified here. Private GitHub source supports npm OIDC
+stay 0.x until the release check is removed. Publication follows a
+Version Packages pull request merged to main and remains unverified here. Private GitHub source supports npm OIDC
 authentication but not npm provenance generation; preserved Git history,
 attest-it evidence and npm publication are separate evidence paths. See the
 [repository setup and release notes](../README.md).

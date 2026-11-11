@@ -40,7 +40,7 @@ presence proof claimed. The [extraction boundary](toolfab/README.md) explains th
 gaps and frames the older design documents.
 
 There is no verified published npm/install route in this guide. Package release
-is separate from tool approval: it is dispatched manually from main, stays 0.x until
+is separate from tool approval: it follows a Version Packages pull request merged to main, stays 0.x until
 the release check is removed, and remains unpublished here. This private GitHub source
 can use npm OIDC authentication but cannot generate npm provenance attestations.
 Preserved Git history and attest-it evidence do not establish npm publication.
