@@ -454,3 +454,36 @@ await test('a drifted docs/api page fails the documentation check', async () => 
     assert.match(drifted.stdout + drifted.stderr, /Documentation drift/);
   });
 });
+
+/**
+ * Workspace packages that the API check deliberately does not cover, each with its reason.
+ * Empty today: scripts/check-api.ts names its packages explicitly, so a new package is
+ * unchecked until it is wired in or exempted here.
+ */
+const apiCheckExemptions: Readonly<Record<string, string>> = {};
+
+/** Directories under packages/ whose API report is not produced by scripts/check-api.ts. */
+async function packagesWithoutApiCheck(root: string): Promise<string[]> {
+  const checker = await readFile(join(root, 'scripts/check-api.ts'), 'utf8');
+  const entries = await readdir(join(root, 'packages'), { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isDirectory() && existsSync(join(root, 'packages', entry.name, 'package.json')))
+    .map((entry) => entry.name)
+    .filter((name) => !(name in apiCheckExemptions) && !checker.includes(`packages/${name}/api-extractor.json`));
+}
+
+await test('every workspace package is covered by the API check or explicitly exempt', async () => {
+  assert.deepEqual(await packagesWithoutApiCheck('.'), [], 'wire the package into scripts/check-api.ts or list it in apiCheckExemptions with a reason');
+});
+
+await test('a workspace package missing from the API check is reported', async () => {
+  await fixture(async (root) => {
+    await mkdir(join(root, 'scripts'));
+    await mkdir(join(root, 'packages/toolfab'), { recursive: true });
+    await mkdir(join(root, 'packages/added'), { recursive: true });
+    await cp('scripts/check-api.ts', join(root, 'scripts/check-api.ts'));
+    await cp('packages/toolfab/package.json', join(root, 'packages/toolfab/package.json'));
+    await writeFile(join(root, 'packages/added/package.json'), JSON.stringify({ name: 'added', version: '0.0.0' }));
+    assert.deepEqual(await packagesWithoutApiCheck(root), ['added']);
+  });
+});
