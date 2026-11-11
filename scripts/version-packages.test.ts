@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
@@ -10,30 +10,33 @@ import { test } from 'node:test';
 const manifest: unknown = JSON.parse(readFileSync('package.json', 'utf8'));
 assert.ok(typeof manifest === 'object' && manifest !== null && 'scripts' in manifest);
 const scripts: unknown = manifest.scripts;
-assert.ok(typeof scripts === 'object' && scripts !== null && 'version:packages' in scripts);
-const versionScript: unknown = scripts['version:packages'];
+assert.ok(typeof scripts === 'object' && scripts !== null && 'version-packages' in scripts);
+const versionScript: unknown = scripts['version-packages'];
 assert.equal(typeof versionScript, 'string');
 
-/** No external packages are needed: real pnpm links two local fixture packages and records their exact dependency. */
+/** The fixture stubs `build` and `version:plugin` (the plugin tree is covered by the release-gate tests). No external packages are needed: real pnpm links two local fixture packages and records their exact dependency. */
 function command(root: string, args: string[]): SpawnSyncReturns<string> {
   return spawnSync('pnpm', args, {cwd: root, encoding: 'utf8', env: {...process.env, CI: 'true', PATH: `${resolve('node_modules/.bin')}${delimiter}${process.env['PATH'] ?? ''}`}});
 }
 
-await test('real version:packages leaves exact workspace dependency metadata valid for frozen install', () => {
+await test('real version-packages leaves exact workspace dependency metadata valid for frozen install', () => {
   mkdirSync('.tmp', {recursive: true});
   const root=mkdtempSync(resolve('.tmp/version-packages-'));
   try {
     mkdirSync(join(root, '.changeset'));
     for (const name of ['producer', 'consumer']) mkdirSync(join(root, 'packages', name), {recursive: true});
     writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n');
-    writeFileSync(join(root, 'package.json'), JSON.stringify({name: 'version-fixture', version: '0.0.0', private: true, packageManager: 'pnpm@11.28.10', scripts: {'version:packages': versionScript, 'check:release': `node ${JSON.stringify(resolve('scripts/check-release.ts'))} changesets && node ${JSON.stringify(resolve('scripts/check-release.ts'))} versions`}}));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({name: 'version-fixture', version: '0.0.0', private: true, packageManager: 'pnpm@11.28.10', scripts: {'version-packages': versionScript, build: 'node -e 0', 'build:docs': 'node -e 0', 'version:plugin': 'node -e 0 --', 'check:release': `node ${JSON.stringify(resolve('scripts/check-release.ts'))} changesets && node ${JSON.stringify(resolve('scripts/check-release.ts'))} versions`}}));
     writeFileSync(join(root, 'packages/producer/package.json'), JSON.stringify({name: 'producer', version: '0.1.0'}));
     writeFileSync(join(root, 'packages/consumer/package.json'), JSON.stringify({name: 'consumer', version: '0.1.0', dependencies: {producer: 'workspace:0.1.0'}}));
-    copyFileSync('.changeset/config.json', join(root, '.changeset/config.json'));
+    // The GitHub changelog generator needs a token and network; only the changelog writer differs from the real config.
+    const config: unknown = JSON.parse(readFileSync('.changeset/config.json', 'utf8'));
+    assert.ok(typeof config === 'object' && config !== null);
+    writeFileSync(join(root, '.changeset/config.json'), JSON.stringify({...config, changelog: '@changesets/cli/changelog'}));
     writeFileSync(join(root, '.changeset/bump.md'), '---\n"producer": patch\n---\nUpdate the producer behavior.\n');
     const initial=command(root, ['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts', '--offline']);
     assert.equal(initial.status, 0, initial.stdout + initial.stderr);
-    const versioned=command(root, ['version:packages']);
+    const versioned=command(root, ['version-packages']);
     assert.equal(versioned.status, 0, versioned.stdout + versioned.stderr);
     const producer: unknown=JSON.parse(readFileSync(join(root, 'packages/producer/package.json'), 'utf8'));
     const consumer: unknown=JSON.parse(readFileSync(join(root, 'packages/consumer/package.json'), 'utf8'));

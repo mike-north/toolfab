@@ -14,7 +14,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Extractor, ExtractorConfig } from "@microsoft/api-extractor";
 import { ESLint } from "eslint";
 import type { Linter } from "eslint";
@@ -361,7 +361,7 @@ console.log(accepts('example'));
 
 await test('internal source analysis records real modules without a package import facade', async () => {
   await fixture(async (root) => {
-    for (const path of ['packages/toolfab/src', 'packages/toolfab/tsconfig.api.json', 'packages/toolfab/api-extractor.json', 'packages/toolfab/package.json', 'packages/toolfab/api-report', 'api-extractor-base.json', 'scripts/check-api.ts', 'package.json']) {
+    for (const path of ['packages/toolfab/src', 'packages/toolfab/tsconfig.api.json', 'packages/toolfab/api-extractor.json', 'packages/toolfab/package.json', 'packages/toolfab/api-report', 'api-extractor-base.json', 'scripts/check-api.ts', 'scripts/api-packages.ts', 'package.json']) {
       await mkdir(dirname(join(root, path)), {recursive: true});
       await cp(path, join(root, path), {recursive: true});
     }
@@ -403,4 +403,90 @@ await test('reviewed internal analysis pages have no trailing whitespace', async
     const page = await readFile(join('docs/api', name), 'utf8');
     assert.doesNotMatch(page, /[ \t]+$/m, name);
   }
+});
+
+/** Read a tool-owned JSON manifest's string-valued record without trusting its shape. */
+async function manifestSection(path: string, key: string): Promise<Record<string, unknown>> {
+  const manifest: unknown = JSON.parse(await readFile(path, 'utf8'));
+  assert.ok(isRecord(manifest), path);
+  const section = manifest[key];
+  assert.ok(isRecord(section), `${path} must define ${key}`);
+  return section;
+}
+
+await test('engines.node requires Node 24 or later with no upper bound, and .nvmrc satisfies the floor', async () => {
+  for (const path of ['package.json', 'packages/toolfab/package.json']) {
+    const engines = await manifestSection(path, 'engines');
+    assert.equal(engines['node'], '>=24', `${path}: an upper bound would reject newer Node releases`);
+  }
+  const nvmrc = /^v?(\d+)(\.\d+){0,2}$/.exec((await readFile('.nvmrc', 'utf8')).trim());
+  assert.ok(nvmrc?.[1], '.nvmrc must name a Node version');
+  assert.ok(Number(nvmrc[1]) >= 24, '.nvmrc must satisfy the engines floor');
+});
+
+await test('pnpm check runs the API report and documentation drift checks, and CI runs pnpm check', async () => {
+  const scripts = await manifestSection('package.json', 'scripts');
+  const check = scripts['check'];
+  assert.equal(typeof check, 'string');
+  assert.ok(String(check).includes("'/^check:(types|lint-ts|release|knip|syncpack|api)$/'"), 'check must select exactly the type, lint, release, knip, syncpack and api groups');
+  assert.equal(scripts['check:api'], 'pnpm check:api-report && pnpm check:docs');
+  assert.equal(scripts['check:api-report'], 'node scripts/check-api.ts');
+  assert.equal(scripts['check:docs'], 'node scripts/build-docs.ts --check');
+  const workflow = await readFile('.github/workflows/ci.yml', 'utf8');
+  assert.match(workflow, /^ {2}validate:/m);
+  assert.match(workflow, /^ {6}- run: pnpm check$/m);
+});
+
+await test('a drifted docs/api page fails the documentation check', async () => {
+  await fixture(async (root) => {
+    for (const path of ['packages/toolfab', 'plugins/toolfab', 'docs', 'scripts/build-docs.ts', 'scripts/check-api.ts', 'scripts/api-packages.ts', 'api-extractor-base.json', 'package.json']) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await cp(path, join(root, path), { recursive: true });
+    }
+    await cp('node_modules', join(root, 'node_modules'), { recursive: true });
+    const invoke = () => spawnSync(process.execPath, ['scripts/build-docs.ts', '--check'], { cwd: root, encoding: 'utf8' });
+    const clean = invoke();
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    const page = join(root, 'docs/api/index.md');
+    await writeFile(page, (await readFile(page, 'utf8')) + '\nStale API documentation\n');
+    const drifted = invoke();
+    assert.notEqual(drifted.status, 0, 'a hand-edited API page must fail the check');
+    assert.match(drifted.stdout + drifted.stderr, /Documentation drift/);
+  });
+});
+
+/**
+ * Workspace packages that the API check deliberately does not cover, each with its reason.
+ * Empty today: a new package is unchecked until it joins apiCheckedPackages or is exempted here.
+ */
+const apiCheckExemptions: Readonly<Record<string, string>> = {};
+
+/** Directories under packages/ that are neither in the list scripts/check-api.ts iterates nor exempt. */
+async function packagesWithoutApiCheck(root: string): Promise<string[]> {
+  const module: unknown = await import(pathToFileURL(join(root, 'scripts/api-packages.ts')).href);
+  assert.ok(isRecord(module) && Array.isArray(module['apiCheckedPackages']), 'scripts/api-packages.ts must export apiCheckedPackages');
+  const checked = new Set<unknown>(module['apiCheckedPackages']);
+  const entries = await readdir(join(root, 'packages'), { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isDirectory() && existsSync(join(root, 'packages', entry.name, 'package.json')))
+    .map((entry) => entry.name)
+    .filter((name) => !(name in apiCheckExemptions) && !checked.has(name));
+}
+
+await test('every workspace package is covered by the API check or explicitly exempt', async () => {
+  assert.deepEqual(await packagesWithoutApiCheck('.'), [], 'add the package to apiCheckedPackages or list it in apiCheckExemptions with a reason');
+  const checker = await readFile('scripts/check-api.ts', 'utf8');
+  assert.match(checker, /for \(const name of apiCheckedPackages\)/, 'check-api.ts must iterate the list the guard reads');
+});
+
+await test('a workspace package missing from the API check is reported, even if a comment mentions it', async () => {
+  await fixture(async (root) => {
+    await mkdir(join(root, 'scripts'));
+    await mkdir(join(root, 'packages/toolfab'), { recursive: true });
+    await mkdir(join(root, 'packages/added'), { recursive: true });
+    await writeFile(join(root, 'scripts/api-packages.ts'), "// packages/added/api-extractor.json is mentioned here only\nexport const apiCheckedPackages: readonly string[] = ['toolfab'];\n");
+    await writeFile(join(root, 'packages/toolfab/package.json'), '{}');
+    await writeFile(join(root, 'packages/added/package.json'), JSON.stringify({ name: 'added', version: '0.0.0' }));
+    assert.deepEqual(await packagesWithoutApiCheck(root), ['added']);
+  });
 });

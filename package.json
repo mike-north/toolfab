@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@11.28.10",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=24"
   },
   "scripts": {
     "build": "pnpm --filter @mike-north/toolfab build && node scripts/build-hooks.ts",
@@ -29,7 +29,8 @@
     "test:release-gates": "node --test scripts/release-gates.test.ts",
     "test:tooling": "node --test scripts/tooling.test.ts",
     "test:distribution": "node --test scripts/distribution.test.ts",
-    "version:packages": "pnpm check:release && changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts && pnpm check:release",
+    "version-packages": "pnpm check:release && changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts && pnpm build && pnpm build:docs && pnpm version:plugin --advance && pnpm check:release",
+    "release": "pnpm build && pnpm check && pnpm test && pnpm check:release && git diff --exit-code && changeset publish",
     "test:publishing": "node --test scripts/publishing.test.ts",
     "check:api": "pnpm check:api-report && pnpm check:docs",
     "test:versioning": "node --test scripts/version-packages.test.ts"
@@ -42,6 +43,7 @@
     "typescript-eslint": "8.72.1",
     "vitest": "^4.0.18",
     "@changesets/assemble-release-plan": "7.0.0",
+    "@changesets/changelog-github": "0.7.0",
     "@changesets/cli": "3.0.3",
     "@changesets/config": "4.0.1",
     "@changesets/pre": "3.0.0",
@@ -53,6 +55,7 @@
     "jiti": "2.7.0",
     "knip": "6.44.1",
     "syncpack": "15.3.3",
+    "yaml": "2.8.3",
     "esbuild": "^0.25.0"
   },
   "version": "0.0.0"

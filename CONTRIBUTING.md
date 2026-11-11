@@ -16,8 +16,8 @@ to that repository; see the ecosystem map in [AGENTS.md](AGENTS.md).
 
 ## Set up
 
-You need Node.js 24 (see `.nvmrc`) and pnpm. Run `corepack enable` and the version pinned in
-`packageManager` is used.
+You need Node.js 24 or later (CI uses the version in `.nvmrc`) and pnpm. Run `corepack enable` and
+the version pinned in `packageManager` is used.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -104,32 +104,40 @@ analysis entry exists only in generated declarations.
 
 ### Releases
 
-CI validates every pushed branch and pull request. Publishing is a separate `release.yml`
-workflow that a maintainer dispatches on `main`, in the GitHub `npm` environment. It reruns the
-validation, asks Changesets for a registry-aware publication plan so that already-published
-versions are skipped, and hands only the planned releases to native npm with OIDC authentication.
-Merging to `main` never publishes. Changesets' `access` setting and the package's `publishConfig`
-both use public access for the scoped CLI package.
+CI validates every pushed branch and pull request. Releases run from `release.yml` on every push
+to `main`, in three jobs. Pending changesets produce a "Version Packages" pull request; merging it
+publishes the unpublished public packages to npm, pushes one git tag per package and creates a
+GitHub Release for each. While no changeset is pending and every public version is already on npm,
+the workflow does nothing.
 
-- Use `pnpm exec changeset` for release notes and `pnpm version:packages` to apply versions
-  locally. The Changesets packages are pinned together, and every current and projected version,
-  including private packages, must stay 0.x.
-- `version:packages` refreshes the pnpm lockfile after Changesets rewrites exact workspace
-  dependency ranges and before the final release gates. The refresh explicitly permits a lockfile
-  update and runs no package lifecycle scripts; the next CI install still uses the frozen lockfile.
-- Local validation never plans live publication or runs the publisher, except in offline tests
-  with fake package-manager transports.
+Only the publishing job runs in the GitHub `npm` environment and receives the OIDC token. It runs
+`pnpm release`: build, check, test, the 0.x gates, a clean-tree check, then `changeset publish`.
+The Version Packages pull request comes from `pnpm version-packages`, which versions, refreshes the
+lockfile, rebuilds the plugin's bundled CLI and the generated docs, and advances the plugin version
+so the plugin gate passes. Changesets' `access` setting and the package's `publishConfig` both use
+public access for the scoped CLI package.
+
+- Use `pnpm exec changeset` for release notes. `pnpm version-packages` runs the versioning steps
+  locally and needs a `GITHUB_TOKEN` for the changelog generator.
+- The Changesets packages are pinned together, and every current and projected version, including
+  private packages, must stay 0.x.
+- The lockfile refresh in `pnpm version-packages` runs after Changesets rewrites exact workspace
+  dependency ranges; it permits a lockfile update and runs no package lifecycle scripts. The next
+  CI install still uses the frozen lockfile.
 
 ### npm trusted publishing
 
-The `npm` environment needs a restriction to `main` and a required approval. The first npm version
-may need to be published manually, and the exact trusted publisher (owner, repository,
-`release.yml`, `npm` environment) must be registered on the package. `scripts/setup-trusted-publishing.sh`
-prints these steps without making any remote change. No long-lived registry secret is used. OIDC
-publication is unverified until a dispatched run on `main` succeeds.
+Registering the trusted publisher takes the exact repository, workflow file (`release.yml`) and
+environment (`npm`); renaming the file or the environment breaks publication.
+`scripts/setup-trusted-publishing.sh` prints the steps without making any remote change: create the
+`npm` environment restricted to `main`; publish the first version by hand, because npm only attaches
+a trusted publisher to a package that already exists; then register the publisher with
+`npm trust github @mike-north/toolfab --repo mike-north/toolfab --file release.yml --env npm --allow-publish`.
+No long-lived registry secret is used. OIDC publication is unverified until a workflow run on `main`
+publishes.
 
 This GitHub repository is private. npm trusted publishing authenticates through OIDC, but npm
 provenance generation is not supported for private repositories, even when the npm package is
 public, so the workflow requests no npm attestation. Trusted publishing requires npm 11.5.1 or
-later and Node.js 22.14 or later; the workspace uses Node.js 24. See the
+later and Node.js 22.14 or later; the workspace uses Node.js 24 or later. See the
 [npm trusted publishing documentation](https://docs.npmjs.com/trusted-publishers/).

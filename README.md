@@ -81,7 +81,7 @@ the plugin directory. A marketplace install is not available yet.
 
 ## Build and check
 
-You need Node.js 24 and pnpm; `corepack enable` selects the pinned pnpm version.
+You need Node.js 24 or later and pnpm; `corepack enable` selects the pinned pnpm version.
 
 ```sh
 pnpm install --frozen-lockfile

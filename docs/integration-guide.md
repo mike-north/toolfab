@@ -22,7 +22,7 @@ host evidence are collected in [Not yet settled](#not-yet-settled).
 | Founding lifecycle | Toolbox scaffold, shell and TypeScript feedback, toolbox PR/merge approval, registry commit pins, toolprep readiness/drift and revert revocation are target contracts, not delivered by local promotion. |
 | Host acceptance | Local checks do not prove live hook delivery, hardware presence, unattended permissions or installation on each agent surface. |
 
-For local examination of this repository, use Node 24 and its pinned pnpm version:
+For local examination of this repository, use Node.js 24 or later and its pinned pnpm version:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -40,7 +40,7 @@ presence proof claimed. The [extraction boundary](toolfab/README.md) explains th
 gaps and frames the older design documents.
 
 There is no verified published npm/install route in this guide. Package release
-is separate from tool approval: it is dispatched manually from main, stays 0.x until
+is separate from tool approval: it follows a Version Packages pull request merged to main, stays 0.x until
 the release check is removed, and remains unpublished here. This private GitHub source
 can use npm OIDC authentication but cannot generate npm provenance attestations.
 Preserved Git history and attest-it evidence do not establish npm publication.

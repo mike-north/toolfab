@@ -23,6 +23,13 @@ export async function readIdentity(root: string): Promise<{version: string; dige
   return {version: value.version, digest};
 }
 
+/** The next patch release of a stable 0.x.y plugin version. */
+export function nextPatchVersion(version: string): string {
+  const match = /^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
+  if (match?.[1] === undefined || match[2] === undefined) throw new Error('Plugin version must be a stable 0.x.y version');
+  return `0.${match[1]}.${String(Number(match[2]) + 1)}`;
+}
+
 /** Preserve all manifest bytes other than the one top-level version value. */
 export function replaceManifestVersion(text: string, version: string, path: string): string {
   const parsed: unknown = JSON.parse(text);
