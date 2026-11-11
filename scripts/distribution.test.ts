@@ -34,12 +34,12 @@ await test('validation covers feature pushes while release is main-only with env
   assert.doesNotMatch(release, new RegExp('NPM' + '_TOKEN'));
   assert.match(release, /pnpm release/);
   const setup = readFileSync('scripts/setup-trusted-publishing.sh', 'utf8');
-  assert.match(setup, /@mike-north\/toolfab/);
+  assert.match(setup, /PACKAGE="toolfab"/);
   assert.match(setup, /REPO="toolfab"/);
   // npm requires at least one permission flag, so the printed command must carry --allow-publish.
   const guide = spawnSync('bash', ['scripts/setup-trusted-publishing.sh'], { encoding: 'utf8' });
   assert.equal(guide.status, 0, guide.stderr);
-  assert.ok(guide.stdout.includes('npm trust github @mike-north/toolfab --repo mike-north/toolfab --file release.yml --env npm --allow-publish'), guide.stdout);
+  assert.ok(guide.stdout.includes('npm trust github toolfab --repo mike-north/toolfab --file release.yml --env npm --allow-publish'), guide.stdout);
   assert.doesNotMatch(setup, /gh.*api -X|GH api -X/);
   const manifest: unknown = JSON.parse(readFileSync('package.json', 'utf8'));
   assert.ok(typeof manifest === 'object' && manifest !== null && 'scripts' in manifest && typeof manifest.scripts === 'object' && manifest.scripts !== null && 'release' in manifest.scripts);

@@ -91,8 +91,8 @@ describe("standalone hard namespace break", () => {
   });
   it("ships one new package/bin identity and no old installed identifiers", () => {
     const manifest = recordJson(readFileSync(join(root, "packages", existsSync(join(root, "packages", "toolfab")) ? "toolfab" : oldName, "package.json"), "utf8"));
-    expect(manifest['name']).toBe("@mike-north/toolfab");
-    expect(manifest['bin']).toEqual({ toolfab: "./dist/toolfab.mjs" });
+    expect(manifest['name']).toBe("toolfab");
+    expect(manifest['bin']).toEqual({ toolfab: "dist/toolfab.mjs" });
     for (const path of files(plugin)) {
       expect(path.toLowerCase()).not.toContain(oldName);
       expect(readFileSync(path, "utf8").toLowerCase(), path).not.toContain(oldName);

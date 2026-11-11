@@ -217,9 +217,9 @@ exercises the real hook wiring end to end:
 bash plugins/toolfab/scripts/smoke.sh
 ```
 
-The CLI itself is `@mike-north/toolfab` (`packages/toolfab/`); the copy at
+The CLI itself is `toolfab` (`packages/toolfab/`); the copy at
 `scripts/toolfab.mjs` is its committed build — edit the TypeScript source and
-run `pnpm --filter @mike-north/toolfab build`, never the bundle directly.
+run `pnpm --filter toolfab build`, never the bundle directly.
 
 Benchmark the PreToolUse hot path (not wired into CI — perf numbers are
 machine-dependent; run it locally when evaluating a change to

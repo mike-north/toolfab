@@ -1085,7 +1085,7 @@ async function runApproveSetup({ root }) {
     attestIt = await import("attest-it");
   } catch (err) {
     process.stderr.write(
-      `Error: could not load the \`attest-it\` library (${errorMessage(err)}). This installation of toolfab cannot resolve it from node_modules. Either run \`toolfab approve --setup\` from an npm-installed @mike-north/toolfab (which declares attest-it as a dependency), or hand-author .attest-it/config.yaml per docs/toolfab/attest-it-admission.md and plugins/toolfab/skills/toolfab/references/registry-schema.md. Nothing written.
+      `Error: could not load the \`attest-it\` library (${errorMessage(err)}). This installation of toolfab cannot resolve it from node_modules. Either run \`toolfab approve --setup\` from an npm-installed toolfab (which declares attest-it as a dependency), or hand-author .attest-it/config.yaml per docs/toolfab/attest-it-admission.md and plugins/toolfab/skills/toolfab/references/registry-schema.md. Nothing written.
 `
     );
     return 1;

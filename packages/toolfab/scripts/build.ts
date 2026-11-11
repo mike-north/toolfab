@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the @mike-north/toolfab CLI. One esbuild bundle, two consumers:
+ * Build the toolfab CLI. One esbuild bundle, two consumers:
  *
  *   1. dist/toolfab.mjs           — the npm package's `toolfab` bin
  *                                     (gitignored; built by prepack).

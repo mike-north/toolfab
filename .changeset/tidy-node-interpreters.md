@@ -1,5 +1,5 @@
 ---
-"@mike-north/toolfab": patch
+"toolfab": patch
 ---
 
 Check proposed Node scripts with Node syntax parsing and reject unsupported interpreters before approval.
