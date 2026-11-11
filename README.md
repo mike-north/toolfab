@@ -11,7 +11,10 @@ Instead of granting an agent a broad escape hatch such as `gh api`, raw `curl`, 
 once and approve it, and from then on the agent can use it without further prompts.
 
 toolfab does only that. It does not assess tools or decide whether they are ready for unattended
-use: assessment and readiness come from toolprep, which toolfab calls for results at proposal time.
+use: assessment and readiness come from toolprep. The design has toolfab call toolprep for results
+and a readiness record at proposal time and again to learn that an approved tool has drifted. What
+toolfab owns is the submission rules over those results; for example, a proposal with error-level
+deterministic results cannot be submitted.
 Parsing and analyzing shell belong to sh-ast and sh-analysis, and matching or steering commands as
 an agent runs them belongs to command-steering. The [ecosystem map](AGENTS.md#ecosystem-map) states
 which layer owns what.
@@ -23,6 +26,10 @@ the 0.x series. What exists today is the implementation extracted from an earlie
 target design is only partly built.
 
 **Works today**
+
+This is the inherited behavior of the extracted implementation: local promotion, hash pins and
+invocation hooks. It is not the target design, which replaces local promotion with pull request
+approval.
 
 - Staging a drafted tool, previewing it with `--dry-run`, and a human-run promotion that pins the
   script's SHA-256 in a registry and adds a permission grant.
@@ -76,8 +83,10 @@ agent that drafts tools from a capability brief, the `/toolfab:analyze`, `/toolf
 `/toolfab:list` commands, and the hooks described above. Its README walks through one loop from a
 broad command to an approved tool.
 
-It targets Claude Code, Codex and Cursor. Each host has its own manifest and hook configuration in
-the plugin directory. A marketplace install is not available yet.
+It targets Claude Code, Codex and Cursor, each with its own manifest and hook configuration in the
+plugin directory. The Claude Code and Cursor manifests include the skill, the commands, the
+`tool-curator` agent and the hooks. The Codex manifest includes the skill, the commands and the
+hooks, but no agent. A marketplace install is not available yet.
 
 ## Build and check
 
