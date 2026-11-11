@@ -8,7 +8,7 @@ import { record as recordJson } from '../../../tests/json.js';
  * artifact can never silently drift from the TypeScript source.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CLI, REPO_ROOT, cleanupTmpDirs, makeTmpDir } from "./helpers.js";
@@ -25,6 +25,20 @@ describe("committed plugin bundle", () => {
     const fresh = readFileSync(freshPath, "utf8");
     const committed = readFileSync(CLI, "utf8");
     expect(committed).toBe(fresh);
+  });
+
+  // The committed plugin copy is tracked as mode 100755 and the Version Packages commit rewrites it;
+  // a build that left it non-executable would turn that commit into a mode change.
+  it("leaves the rebuilt bundle executable (0o755), even over an existing non-executable file", () => {
+    const tmp = makeTmpDir("toolfab-dist-mode-");
+    const outPath = join(tmp, "toolfab.mjs");
+    writeFileSync(outPath, "stale\n");
+    chmodSync(outPath, 0o644);
+    execFileSync(process.execPath, [join(REPO_ROOT, "packages", "toolfab", "scripts", "build.ts"), "--out", outPath], {
+      stdio: "pipe",
+    });
+    expect(statSync(outPath).mode & 0o777).toBe(0o755);
+    expect(statSync(CLI).mode & 0o777).toBe(0o755);
   });
 
   it("reports the package.json version for --version (never a hand-typed literal)", () => {
