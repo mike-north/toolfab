@@ -141,9 +141,9 @@ await test('release scripts: versioning rebuilds and advances the plugin between
   assert.equal(devDependencies['@changesets/changelog-github'], '0.7.0');
 });
 
-await test('changeset configuration publishes the scoped package publicly with GitHub-linked changelogs', () => {
+await test('changeset configuration publishes the package publicly with GitHub-linked changelogs', () => {
   const config = record(JSON.parse(readFileSync('.changeset/config.json', 'utf8')));
-  // @mike-north/toolfab is scoped, and npm publishes scoped packages privately unless told otherwise.
+  // Explicit public access keeps release behavior identical to the sibling repositories.
   assert.equal(config['access'], 'public');
   assert.deepEqual(config['changelog'], ['@changesets/changelog-github', { repo: 'mike-north/toolfab' }]);
   const cli = record(JSON.parse(readFileSync('packages/toolfab/package.json', 'utf8')));
@@ -164,7 +164,7 @@ async function fixture(run: (root: string, env: NodeJS.ProcessEnv) => Promise<vo
     mkdirSync(join(root, 'packages/toolfab'), { recursive: true });
     writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n');
     writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fixture', version: '0.0.0', private: true, packageManager: 'pnpm@11.28.10' }));
-    writeFileSync(join(root, 'packages/toolfab/package.json'), JSON.stringify({ name: '@mike-north/toolfab', version: '0.1.0', publishConfig: { access: 'public' } }));
+    writeFileSync(join(root, 'packages/toolfab/package.json'), JSON.stringify({ name: 'toolfab', version: '0.1.0', publishConfig: { access: 'public' } }));
     writeFileSync(join(root, '.changeset/config.json'), readFileSync('.changeset/config.json'));
     writeFileSync(join(bin, 'pnpm'), `#!${process.execPath}\nif (process.argv[2] === '--version') console.log('11.28.10'); else if (process.argv[2] === 'info') console.log(JSON.stringify({versions: JSON.parse(process.env.FIXTURE_VERSIONS), 'dist-tags': {latest: '0.1.0'}})); else { require('node:fs').appendFileSync(process.env.FIXTURE_CALLS, JSON.stringify(['pnpm', ...process.argv.slice(2)])+'\\n'); process.exit(99); }\n`);
     writeFileSync(join(bin, 'npm'), `#!${process.execPath}\nrequire('node:fs').appendFileSync(process.env.FIXTURE_CALLS, JSON.stringify(['npm', ...process.argv.slice(2)])+'\\n');\n`);
@@ -199,7 +199,7 @@ await test('mode selection: a pending changeset versions, an unpublished version
     // Nothing pending and 0.1.0 not on npm (the first publication): publish.
     assert.equal(await selectMode(root, env, []), 'publish');
     // A pending changeset takes precedence over an unpublished version: open the version pull request.
-    writeFileSync(join(root, '.changeset/pending.md'), '---\n"@mike-north/toolfab": patch\n---\nChange the CLI.\n');
+    writeFileSync(join(root, '.changeset/pending.md'), '---\n"toolfab": patch\n---\nChange the CLI.\n');
     assert.equal(await selectMode(root, env, []), 'version');
     assert.equal(await selectMode(root, env, ['0.1.0']), 'version');
     // An empty changeset releases nothing, so no mode is selected.

@@ -79,7 +79,7 @@ describe("npm artifact with stale pre-rename dist output", () => {
       expect(readFileSync(join(unpacked, entry), "utf8").toLowerCase()).not.toContain(retiredName);
     }
     const manifest = recordJson(readFileSync(join(unpacked, "package", "package.json"), "utf8"));
-    expect(manifest['name']).toBe("@mike-north/toolfab");
+    expect(manifest['name']).toBe("toolfab");
     expect(manifest['bin']).toEqual({ toolfab: "./dist/toolfab.mjs" });
   });
 

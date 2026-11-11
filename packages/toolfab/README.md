@@ -3,7 +3,7 @@
 > toolprep's responsibility; bash -n/shellcheck are a stopgap. Invocation matching
 > belongs to command-steering. See [extraction boundaries](../../docs/toolfab/README.md).
 
-# @mike-north/toolfab
+# toolfab
 
 Deterministic lifecycle CLI for [toolfab](https://github.com/mike-north/toolfab/tree/main/plugins/toolfab)
 purpose-built agent tools — the CLI backbone specified by
@@ -24,7 +24,7 @@ in their own terminal after reading the `--dry-run` review surface.
 
 ## Two distribution shapes, one bundle
 
-- **npm**: `npm i -g @mike-north/toolfab` → the `toolfab` bin
+- **npm**: `npm i -g toolfab` → the `toolfab` bin
   (`dist/toolfab.mjs`, built on `prepack`).
 - **plugin**: the identical bundle is committed at
   `plugins/toolfab/scripts/toolfab.mjs` so a marketplace install of the
@@ -35,7 +35,7 @@ in their own terminal after reading the `--dry-run` review surface.
 After editing `src/`, run:
 
 ```bash
-pnpm --filter @mike-north/toolfab build
+pnpm --filter toolfab build
 ```
 
 The PreToolUse hook hot path (`toolfab-gate.sh` → `toolfab-check.mjs`) is

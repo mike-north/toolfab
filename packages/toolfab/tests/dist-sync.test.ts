@@ -4,7 +4,7 @@ import { record as recordJson } from '../../../tests/json.js';
  * (plugins/toolfab/scripts/toolfab.mjs) so marketplace installs need no
  * build step. This test rebuilds the bundle from src/ into a temp file and
  * requires byte-identity with the committed copy — a source edit without
- * `pnpm --filter @mike-north/toolfab build` fails here, so the committed
+ * `pnpm --filter toolfab build` fails here, so the committed
  * artifact can never silently drift from the TypeScript source.
  */
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,7 @@ import { CLI, REPO_ROOT, cleanupTmpDirs, makeTmpDir } from "./helpers.js";
 afterAll(cleanupTmpDirs);
 
 describe("committed plugin bundle", () => {
-  it("is byte-identical to a fresh build from src/ (run `pnpm --filter @mike-north/toolfab build` if this fails)", () => {
+  it("is byte-identical to a fresh build from src/ (run `pnpm --filter toolfab build` if this fails)", () => {
     const tmp = makeTmpDir("toolfab-dist-sync-");
     const freshPath = join(tmp, "toolfab.mjs");
     execFileSync(process.execPath, [join(REPO_ROOT, "packages", "toolfab", "scripts", "build.ts"), "--out", freshPath], {

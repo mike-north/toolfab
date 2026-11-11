@@ -23,7 +23,7 @@ interface WatchlistConfigLayer {
 
 /** The shipped watchlist defaults, injected at build time from the plugin's
  * watchlist-defaults.json (see packages/toolfab/scripts/build.ts). This is
- * the fallback that keeps a bare npm install (`npm i -g @mike-north/toolfab`,
+ * the fallback that keeps a bare npm install (`npm i -g toolfab`,
  * no plugin directory anywhere nearby) working with the real shipped
  * defaults instead of silently starting from an empty watchlist. */
 declare const __TOOLFAB_WATCHLIST_DEFAULTS__: string;

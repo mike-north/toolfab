@@ -27,7 +27,7 @@ afterAll(cleanupTmpDirs);
 const HAS_ATTEST_IT = attestItAvailableInTests();
 const maybeDescribe = HAS_ATTEST_IT ? describe : describe.skip;
 
-// CI runs `pnpm test` without ever having run `pnpm --filter @mike-north/toolfab
+// CI runs `pnpm test` without ever having run `pnpm --filter toolfab
 // build` first, so packages/toolfab/dist/toolfab.mjs (gitignored, not
 // produced by the repo-level `aipm build`) does not exist yet — build it here
 // so this suite is self-sufficient. See ensureDistCliBuilt's doc comment.
