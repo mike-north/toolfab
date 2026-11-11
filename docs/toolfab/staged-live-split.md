@@ -6,7 +6,7 @@
 
 # The staged/live split: killing the re-sign lockout
 
-Toolfab PM · 2026-07-19 · design for issue #75
+2026-07-19 · design for issue #75
 
 Governing canon: Toolfab, narrowed (historical source path: `../harness-program/toolfab-narrowed.md`) §"What's new:
 the staged/live split"; steering ↔ toolfab contract (historical source path: `../harness-program/contracts/steering-toolfab.md`)

@@ -6,7 +6,7 @@
 
 # Toolfab forge runtime spec
 
-Mike North · 2026-07-15 · Status: draft specification
+2026-07-15 · Status: draft specification
 
 The **forge runtime** (working name; "SDK" informally) is the signed, versioned bundle of shared shell helpers that every forged tool sources. It exists so that reviewed logic lives once, tools stay thin (guards over trusted primitives), and the signing surface per tool stays small. This doc specifies the runtime's components, their contracts, and the lifecycle rules that keep the trust story intact.
 

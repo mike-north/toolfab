@@ -707,7 +707,7 @@ describe("$HOME-rooted session (issue #36): approve without/with --user", () => 
   });
 });
 
-describe("dry-run preview with malformed settings.json (Copilot review: 'Already in settings.json: no' misled the reviewer)", () => {
+describe("dry-run preview with malformed settings.json ('Already in settings.json: no' misled the reviewer)", () => {
   const proj = newProj();
   const home = newHome();
   writeStaged(proj, "gh-x", "#!/bin/bash\necho v1\n");

@@ -1,4 +1,4 @@
-/** Distribution contracts protect installed hooks and the owner-only publication boundary. */
+/** Distribution contracts protect installed hooks and the manually dispatched publication boundary. */
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -41,7 +41,7 @@ await test('validation covers feature pushes while release is main-only with env
   assert.doesNotMatch(setup, /gh.*api -X|GH api -X/);
 });
 
-await test('publication requires owner dispatch on main and skips already-published versions through Changesets', () => {
+await test('publication requires manual dispatch on main and skips already-published versions through Changesets', () => {
   const release = readFileSync('.github/workflows/release.yml', 'utf8');
   assert.match(release, /workflow_dispatch:/);
   assert.doesNotMatch(release, /\n  push:/);
@@ -54,7 +54,7 @@ await test('publication requires owner dispatch on main and skips already-publis
 await test('native publisher refuses local execution before reading a plan or starting npm', () => {
   const result = spawnSync(process.execPath, ['scripts/publish.ts', 'does-not-exist.json'], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', GITHUB_EVENT_NAME: '', GITHUB_REF: '' } });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /owner-dispatched main workflow/);
+  assert.match(result.stderr, /manually dispatched main workflow/);
   assert.doesNotMatch(result.stderr, /ENOENT/);
 });
 

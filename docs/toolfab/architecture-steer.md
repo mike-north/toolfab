@@ -6,7 +6,7 @@
 
 # Toolfab: forged tools and the path to safe agent autonomy
 
-Mike North · 2026-07-15
+2026-07-15
 
 > **Scope note (added 2026-07-19).** This document predates toolfab's narrowing
 > (toolfab-narrowed (historical source path: `../harness-program/toolfab-narrowed.md`)). §"The toolfab sub-agent"
@@ -69,7 +69,7 @@ Forging is inline, not batch. When the main agent decides a tool is worth buildi
 
 The curator's remit is the *toolbox*, not just new tools: given a problem statement and the current catalog, it may modify an existing tool (the real case that forced this framing: a repo where emoji reactions on review comments carry meaning, and the existing comment-fetching tool's GraphQL query and jq filter didn't include them), refactor overlapping tools, adjust detection patterns, or create something new. Agents tolerate an evolving tool surface far better than deterministic callers do — they read `--help`, adapt to new fields, self-correct from legible errors — so we don't carry a versioning regime for tool contracts. (Auditability is a real topic; it is not *this* problem. The user squinting at `gh api` approvals never had it either.)
 
-**Mike North's high-conviction hypothesis**: tool-building is front-loaded. The first 48 hours forge heavily; as coverage accumulates, the curator goes quiet, and the toolbox converges on the fat head of recurring operations while the long tail of exotic one-offs (flipping a branch-protection rule, once) stays on the per-invocation approval path, where it belongs.
+**Design hypothesis**: tool-building is front-loaded. The first 48 hours forge heavily; as coverage accumulates, the curator goes quiet, and the toolbox converges on the fat head of recurring operations while the long tail of exotic one-offs (flipping a branch-protection rule, once) stays on the per-invocation approval path, where it belongs.
 
 ## Discovery
 

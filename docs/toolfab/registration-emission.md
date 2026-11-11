@@ -6,13 +6,13 @@
 
 # Registration emission: the toolfab → steering artifact
 
-Toolfab PM · 2026-07-19 · design for issue #77
+2026-07-19 · design for issue #77
 
 > **Status**: **draft proposal**. This document specifies **toolfab's emission side** of
 > contract (historical source path: `../harness-program/contracts/steering-toolfab.md`) §1. The artifact it describes is
 > *read* by command-steering, so the schema is a **shared surface**: it becomes binding on steering
-> only with the steering PM's sign-off. If it proves to need contract status, it graduates into the
-> contract doc by the contract-change process (both party PMs + program lead + Mike's merge) — the
+> only with command-steering maintainers' sign-off. If it proves to need contract status, it graduates into the
+> contract doc by the contract-change process (both repositories' maintainers agree and the change is merged) — the
 > same path the matcher contract (historical source path: `../command-steering/command-pattern-matcher.md`) §4–5 reserves.
 > Nothing here is authored unilaterally as binding on the other party.
 
@@ -188,7 +188,7 @@ Steering reads the same file either way — which is the point of choosing (b).
 - **Implementation**: gated on **#74** (engine extraction) so we don't build against a moving reader,
   and it should land with or immediately after it. The `covers` object migration is the one piece
   that could ship earlier (it's back-compatible and toolfab-local).
-- **Steering PM sign-off** required before this binds steering (status note above).
+- **Command-steering maintainers' sign-off** required before this binds steering (status note above).
 
 ## Non-goals
 
