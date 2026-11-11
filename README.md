@@ -21,7 +21,7 @@ which layer owns what.
 
 ## Status
 
-toolfab is pre-release. `@mike-north/toolfab` has not been published to npm, and releases stay in
+toolfab is pre-release. `toolfab` has not been published to npm, and releases stay in
 the 0.x series. What exists today is the implementation extracted from an earlier plugin, and the
 target design is only partly built.
 

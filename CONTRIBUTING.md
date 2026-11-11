@@ -115,7 +115,7 @@ Only the publishing job runs in the GitHub `npm` environment and receives the OI
 The Version Packages pull request comes from `pnpm version-packages`, which versions, refreshes the
 lockfile, rebuilds the plugin's bundled CLI and the generated docs, and advances the plugin version
 so the plugin gate passes. Changesets' `access` setting and the package's `publishConfig` both use
-public access for the scoped CLI package.
+public access, as in the sibling repositories.
 
 - Use `pnpm exec changeset` for release notes. `pnpm version-packages` runs the versioning steps
   locally and needs a `GITHUB_TOKEN` for the changelog generator.
@@ -127,12 +127,11 @@ public access for the scoped CLI package.
 
 ### npm trusted publishing
 
-Registering the trusted publisher takes the exact repository, workflow file (`release.yml`) and
-environment (`npm`); renaming the file or the environment breaks publication.
+Trusted publishing is configured for the `toolfab` package with the exact repository, workflow file
+(`release.yml`) and environment (`npm`); renaming the file or the environment breaks publication.
 `scripts/setup-trusted-publishing.sh` prints the steps without making any remote change: create the
-`npm` environment restricted to `main`; publish the first version by hand, because npm only attaches
-a trusted publisher to a package that already exists; then register the publisher with
-`npm trust github @mike-north/toolfab --repo mike-north/toolfab --file release.yml --env npm --allow-publish`.
+`npm` environment restricted to `main`, then register the publisher with
+`npm trust github toolfab --repo mike-north/toolfab --file release.yml --env npm --allow-publish`.
 No long-lived registry secret is used. OIDC publication is unverified until a workflow run on `main`
 publishes.
 
