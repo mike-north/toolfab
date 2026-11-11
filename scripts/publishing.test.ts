@@ -87,6 +87,7 @@ await test('the Changesets sub-actions share one full-SHA pin (v2.1.2) and are c
     script: 'pnpm version-packages',
     'commit-message': 'Version Packages',
     'pr-title': 'Version Packages',
+    'push-with-git-cli': true,
   });
   assert.deepEqual(record(publish['with']), {
     'github-token': '${{ secrets.GITHUB_TOKEN }}',
@@ -94,6 +95,18 @@ await test('the Changesets sub-actions share one full-SHA pin (v2.1.2) and are c
     'create-github-releases': true,
     'push-git-tags': true,
   });
+});
+
+await test('version commits include the executable plugin CLI, so the version step pushes with the git CLI', () => {
+  // The version script rebuilds the CLI bundle shipped in the plugin, so every version commit rewrites it.
+  const rewritten = 'plugins/toolfab/scripts/toolfab.mjs';
+  const listing = spawnSync('git', ['ls-files', '-s', rewritten], { encoding: 'utf8' });
+  assert.equal(listing.status, 0);
+  // The changesets/action GitHub API commit path rejects executable files ("Unexpected executable file").
+  assert.match(listing.stdout, /^100755 /, `${rewritten} is tracked as executable`);
+  assert.equal(record(actionStep(record(jobs['version']), 'version')['with'])['push-with-git-cli'], true);
+  // Tags carry no file modes, so the publish step may keep creating them through the API.
+  assert.equal(record(actionStep(record(jobs['publish']), 'publish')['with'])['push-with-git-cli'], undefined);
 });
 
 await test('every job installs frozen, runs the 0.x gates before its action, and keeps complete history for the plugin gate', () => {

@@ -57,7 +57,7 @@ jobs:
     if: github.repository == 'mike-north/toolfab' && needs.select-mode.outputs.mode == 'version'
     runs-on: ubuntu-latest
     permissions:
-      # The version commit is written through the API and the pull request is opened or updated.
+      # The version commit is pushed with the git CLI and the pull request is opened or updated.
       contents: write
       pull-requests: write
     steps:
@@ -81,6 +81,9 @@ jobs:
           script: pnpm version-packages
           commit-message: Version Packages
           pr-title: Version Packages
+          # The version commit rewrites the executable plugin CLI (plugins/toolfab/scripts/toolfab.mjs),
+          # and the GitHub API commit path cannot write executable files.
+          push-with-git-cli: true
   # Publishes to npm, then pushes tags and creates GitHub Releases. The only job with OIDC.
   publish:
     needs: select-mode
