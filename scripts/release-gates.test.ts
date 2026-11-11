@@ -23,7 +23,15 @@ const policy =
 /** Fixtures invoke the same release gate entrypoint as CI, independently of their own working directory. */
 const gate = resolve("scripts/check-release.ts");
 /** Fixture workspaces inherit the real Changesets policy rather than a reduced test-only configuration. */
-const config = await readFile(".changeset/config.json", "utf8");
+/**
+ * Gate fixtures exercise version planning, not changelog rendering. The repository changelog
+ * generator queries GitHub and needs a token, so fixtures use the built-in generator.
+ */
+const baseConfig: unknown = JSON.parse(await readFile(".changeset/config.json", "utf8"));
+const config = JSON.stringify({
+  ...(isRecord(baseConfig) ? baseConfig : {}),
+  changelog: "@changesets/cli/changelog",
+});
 
 /** Isolate fixture writes inside this worktree and remove them even on failure. */
 async function fixture(
@@ -117,6 +125,59 @@ function check(root: string, mode: string, fails: boolean): string {
   }
   return output;
 }
+
+/**
+ * The repository states its private-package handling instead of inheriting the Changesets
+ * default: private packages are neither versioned nor tagged. The root package is private and
+ * outside the workspace globs, and the plugin carries its own version record, so no private
+ * package takes part in a release plan. Release fixtures copy this configuration.
+ */
+await test("changeset config pins private packages to neither versioned nor tagged", () => {
+  assert.ok(isRecord(baseConfig));
+  assert.deepEqual(baseConfig["privatePackages"], { version: false, tag: false });
+  // The scoped CLI package must publish publicly.
+  assert.equal(baseConfig["access"], "public");
+});
+
+/** The release flow advances the plugin version only when its content no longer matches the record. */
+await test("plugin --advance moves to the next patch version exactly when the plugin tree changed", async () => {
+  await fixture("0.8.0", undefined, async (root) => {
+    const hosts = [".claude-plugin", ".codex-plugin", ".cursor-plugin", ".plugin"];
+    await mkdir(join(root, "plugins/toolfab/skills"), { recursive: true });
+    await writeFile(join(root, "plugins/toolfab/version.json"), '{"version":"0.9.0"}\n');
+    await writeFile(join(root, "plugins/toolfab/skills/guide.md"), "Original guidance.\n");
+    for (const host of hosts) {
+      await mkdir(join(root, "plugins/toolfab", host));
+      await writeFile(join(root, "plugins/toolfab", host, "plugin.json"), '{"name":"toolfab","version":"0.9.0"}\n');
+    }
+    const stamp = (...args: string[]): string => {
+      const result = spawnSync(process.execPath, [resolve("scripts/build-plugin-version.ts"), ...args], { cwd: root, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return result.stdout;
+    };
+    const versions = async (): Promise<string[]> => {
+      const found = [JSON.parse(await readFile(join(root, "plugins/toolfab/version.json"), "utf8")) as unknown];
+      for (const host of hosts) found.push(JSON.parse(await readFile(join(root, "plugins/toolfab", host, "plugin.json"), "utf8")) as unknown);
+      return found.map((value) => (isRecord(value) ? String(value["version"]) : "invalid"));
+    };
+    git(root, ["add", "."]);
+    stamp();
+    // Unchanged content keeps its identity, however often the flow runs.
+    stamp("--advance");
+    assert.deepEqual(await versions(), Array(5).fill("0.9.0"));
+    // Changed content gets the next patch version, in the record and in every host manifest.
+    await writeFile(join(root, "plugins/toolfab/skills/guide.md"), "Changed guidance.\n");
+    stamp("--advance");
+    assert.deepEqual(await versions(), Array(5).fill("0.9.1"));
+    // The advanced identity is stable until the content changes again.
+    stamp("--advance");
+    assert.deepEqual(await versions(), Array(5).fill("0.9.1"));
+    // Unknown arguments are refused rather than ignored.
+    const refused = spawnSync(process.execPath, [resolve("scripts/build-plugin-version.ts"), "--bump"], { cwd: root, encoding: "utf8" });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /Usage/);
+  });
+});
 
 await test("G1 rejects a major changeset", async () => {
   await fixture("0.2.0", "major", (root) => {

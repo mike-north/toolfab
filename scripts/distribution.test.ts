@@ -1,4 +1,4 @@
-/** Distribution contracts protect installed hooks and the manually dispatched publication boundary. */
+/** Distribution contracts protect installed hooks and the main-only, OIDC-only publication boundary. */
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -28,34 +28,19 @@ await test('validation covers feature pushes while release is main-only with env
   assert.doesNotMatch(ci, /branches:\s*\[main\]/);
   for (const command of ['install --frozen-lockfile', 'pnpm build', 'pnpm check', 'pnpm test']) assert.ok(ci.includes(command), command);
   const release = readFileSync('.github/workflows/release.yml', 'utf8');
-  assert.doesNotMatch(release, /\n  push:/);
+  assert.match(release, /branches: \[main\]/);
   assert.match(release, /id-token: write/);
   assert.match(release, /environment: npm/);
-  assert.match(release, /refs\/heads\/main/);
   assert.doesNotMatch(release, new RegExp('NPM' + '_TOKEN'));
-  assert.match(release, /pnpm check/);
-  assert.match(release, /pnpm test/);
+  assert.match(release, /pnpm release/);
   const setup = readFileSync('scripts/setup-trusted-publishing.sh', 'utf8');
   assert.match(setup, /@mike-north\/toolfab/);
   assert.match(setup, /REPO="toolfab"/);
+  assert.match(setup, /npm trust github/);
   assert.doesNotMatch(setup, /gh.*api -X|GH api -X/);
-});
-
-await test('publication requires manual dispatch on main and skips already-published versions through Changesets', () => {
-  const release = readFileSync('.github/workflows/release.yml', 'utf8');
-  assert.match(release, /workflow_dispatch:/);
-  assert.doesNotMatch(release, /\n  push:/);
-  assert.match(release, /github.ref == 'refs\/heads\/main'/);
-  assert.match(release, /pnpm exec changeset publish-plan/);
-  assert.match(release, /node scripts\/publish.ts/);
-  assert.doesNotMatch(release, /run: npm publish/);
-});
-
-await test('native publisher refuses local execution before reading a plan or starting npm', () => {
-  const result = spawnSync(process.execPath, ['scripts/publish.ts', 'does-not-exist.json'], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', GITHUB_EVENT_NAME: '', GITHUB_REF: '' } });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /manually dispatched main workflow/);
-  assert.doesNotMatch(result.stderr, /ENOENT/);
+  const manifest: unknown = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.ok(typeof manifest === 'object' && manifest !== null && 'scripts' in manifest && typeof manifest.scripts === 'object' && manifest.scripts !== null && 'release' in manifest.scripts);
+  assert.match(String(manifest.scripts.release), /pnpm check && pnpm test/);
 });
 
 await test('generated API pages use canonical LF text', () => {

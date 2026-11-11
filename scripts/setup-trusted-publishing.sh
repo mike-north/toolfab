@@ -9,13 +9,18 @@ WORKFLOW="release.yml"
 ENVIRONMENT="npm"
 cat <<GUIDE
 Setup for $OWNER/$REPO ($PACKAGE):
-1. Create GitHub environment '$ENVIRONMENT', restrict deployment branches to main,
-   and configure the required approval before enabling releases.
-2. If the npm package does not exist, bootstrap its first 0.x publication manually.
-3. At https://www.npmjs.com/package/$PACKAGE/access add a GitHub Actions trusted publisher:
-   owner=$OWNER repository=$REPO workflow=$WORKFLOW environment=$ENVIRONMENT
-4. Require two-factor authentication and disallow publishing tokens in npm settings.
-5. Review .github/workflows/$WORKFLOW before enabling main releases. A successful
-   main run is the only end-to-end proof of OIDC publication.
+1. Create GitHub environment '$ENVIRONMENT' and restrict deployment branches to main.
+2. npm can only attach a trusted publisher to a package that already exists. Until the
+   package has a first version, publish it once by hand from a clean build of the exact
+   main commit (pnpm install --frozen-lockfile && pnpm build, then npm publish --access
+   public from packages/toolfab), authenticated as a maintainer with two-factor enabled.
+3. Register the trusted publisher (requires npm >= 11.5.1 and two-factor authentication):
+   npm trust github $PACKAGE --repo $OWNER/$REPO --file $WORKFLOW --env $ENVIRONMENT
+   The npm package settings page offers the same fields: owner=$OWNER repository=$REPO
+   workflow=$WORKFLOW environment=$ENVIRONMENT.
+4. Require two-factor authentication and disallow publishing tokens in the npm package settings.
+5. Merge the Version Packages pull request the release workflow opens; the workflow then
+   publishes any version that is not yet on npm, pushes a tag and creates a GitHub Release.
+   A successful workflow run on main is the only end-to-end proof of OIDC publication.
 No long-lived registry secret is required. This script never publishes or changes accounts.
 GUIDE
