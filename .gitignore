@@ -6,6 +6,3 @@ node_modules/
 .tmp/
 **/dist/
 **/temp/
-
-# Claude Code local configuration (auto-added)
-.claude/*.local.*

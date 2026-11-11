@@ -34,7 +34,7 @@ await test('validation covers feature pushes while release is main-only with env
   assert.doesNotMatch(release, new RegExp('NPM' + '_TOKEN'));
   assert.match(release, /pnpm release/);
   const setup = readFileSync('scripts/setup-trusted-publishing.sh', 'utf8');
-  assert.match(setup, /toolfab/);
+  assert.match(setup, /PACKAGE="toolfab"/);
   assert.match(setup, /REPO="toolfab"/);
   // npm requires at least one permission flag, so the printed command must carry --allow-publish.
   const guide = spawnSync('bash', ['scripts/setup-trusted-publishing.sh'], { encoding: 'utf8' });
