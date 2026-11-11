@@ -61,5 +61,75 @@ rejects major changesets and any version outside 0.x, and it has no override.
 
 ## Maintainer notes
 
-Details of the generated hooks, the knip allowlist, the API report and the release workflow are
-documented in the [README](README.md) today. They will move here.
+### What the checks cover
+
+`pnpm check` runs strict type-aware lint, type checks over all maintained source, hooks, scripts,
+tests and helpers, the API report and generated documentation drift checks, syncpack, knip, and
+both 0.x release gates. `pnpm test` also exercises invalid programs, real Changesets planning, and
+packed and generated distribution. `scratch` and `.tmp` are disposable evidence, never maintained
+inputs.
+
+### Generated plugin artifacts
+
+The committed plugin CLI (`plugins/toolfab/scripts/toolfab.mjs`) and hook executables must match
+fresh builds; the test suite checks byte identity. Hook JavaScript is generated from
+`plugins/toolfab/src`. Shell wrappers and host adapter paths are installed contracts and stay as
+they are.
+
+- The non-SessionStart hook definitions originate in `plugins/toolfab/hooks/claude.yaml` and the
+  marketplace generator, which `pnpm build` does not rerun. They are preserved from extraction.
+- `scripts/build-session-hooks.ts` supplies the SessionStart wiring for all three hosts, because
+  the installed marketplace generator does not accept that event. `pnpm build` runs it after
+  bundling the hooks; run the local build again after regenerating marketplace hooks.
+- The SessionStart inventory is bounded to 8192 output bytes including warnings and host framing.
+  It reports inherited registry status without checking pins or host permissions.
+
+### knip
+
+knip treats the command and library modules of the CLI as analysis entrypoints, because the
+generator consumes their exports; its unused-file and dependency checks remain enabled. The
+`shellcheck`, `chflags` and `shasum` binaries in its `ignoreBinaries` list are optional external
+commands that the CLI calls, not missing npm dependencies.
+
+### API report and generated documentation
+
+The CLI package exports no library. API Extractor tracks the signatures of its internal source
+modules in `packages/toolfab/api-report`, and API Documenter generates the pages under
+[`docs/api`](docs/api/index.md). These reports do not make any module a supported export; the
+analysis entry exists only in generated declarations.
+
+- `pnpm check:api-report` verifies the reviewed report; `node scripts/check-api.ts --local`
+  updates it.
+- `pnpm build:docs` regenerates the documentation, and `pnpm check:docs` verifies it.
+
+### Releases
+
+CI validates every pushed branch and pull request. Publishing is a separate `release.yml`
+workflow that a maintainer dispatches on `main`, in the GitHub `npm` environment. It reruns the
+validation, asks Changesets for a registry-aware publication plan so that already-published
+versions are skipped, and hands only the planned releases to native npm with OIDC authentication.
+Merging to `main` never publishes. Changesets' `access` setting and the package's `publishConfig`
+both use public access for the scoped CLI package.
+
+- Use `pnpm exec changeset` for release notes and `pnpm version:packages` to apply versions
+  locally. The Changesets packages are pinned together, and every current and projected version,
+  including private packages, must stay 0.x.
+- `version:packages` refreshes the pnpm lockfile after Changesets rewrites exact workspace
+  dependency ranges and before the final release gates. The refresh explicitly permits a lockfile
+  update and runs no package lifecycle scripts; the next CI install still uses the frozen lockfile.
+- Local validation never plans live publication or runs the publisher, except in offline tests
+  with fake package-manager transports.
+
+### npm trusted publishing
+
+The `npm` environment needs a restriction to `main` and a required approval. The first npm version
+may need to be published manually, and the exact trusted publisher (owner, repository,
+`release.yml`, `npm` environment) must be registered on the package. `scripts/setup-trusted-publishing.sh`
+prints these steps without making any remote change. No long-lived registry secret is used. OIDC
+publication is unverified until a dispatched run on `main` succeeds.
+
+This GitHub repository is private. npm trusted publishing authenticates through OIDC, but npm
+provenance generation is not supported for private repositories, even when the npm package is
+public, so the workflow requests no npm attestation. Trusted publishing requires npm 11.5.1 or
+later and Node.js 22.14 or later; the workspace uses Node.js 24. See the
+[npm trusted publishing documentation](https://docs.npmjs.com/trusted-publishers/).

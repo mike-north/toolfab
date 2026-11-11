@@ -68,7 +68,7 @@ await test('generated API pages use canonical LF text', () => {
 
 await test('private-repository release documentation separates OIDC authentication from unsupported attestations', () => {
   const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
-  const readme = readFileSync('README.md', 'utf8');
+  const readme = readFileSync('CONTRIBUTING.md', 'utf8');
   assert.doesNotMatch(workflow, /supplies provenance|generates? (?:provenance|attestations)/i);
   assert.doesNotMatch(readme, /OIDC and provenance/);
   assert.match(readme, /https:\/\/docs\.npmjs\.com\/trusted-publishers\//);
