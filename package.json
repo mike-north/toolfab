@@ -29,7 +29,7 @@
     "test:release-gates": "node --test scripts/release-gates.test.ts",
     "test:tooling": "node --test scripts/tooling.test.ts",
     "test:distribution": "node --test scripts/distribution.test.ts",
-    "version-packages": "pnpm check:release && changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts && pnpm build && pnpm version:plugin --advance && pnpm check:release",
+    "version-packages": "pnpm check:release && changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts && pnpm build && pnpm build:docs && pnpm version:plugin --advance && pnpm check:release",
     "release": "pnpm build && pnpm check && pnpm test && pnpm check:release && git diff --exit-code && changeset publish",
     "test:publishing": "node --test scripts/publishing.test.ts",
     "check:api": "pnpm check:api-report && pnpm check:docs",

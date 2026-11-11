@@ -9,8 +9,9 @@
 # selected: no pull request is opened and nothing is published.
 #
 # The Version Packages pull request also carries the plugin release identity: after versioning,
-# the build refreshes the CLI bundle shipped inside the plugin and the plugin version advances, so
-# the plugin gate passes on the pull request and again before publishing.
+# the build refreshes the CLI bundle shipped inside the plugin and the generated CLI docs, and the
+# plugin version advances, so the plugin gate and the documentation check pass on the pull request
+# and the plugin gate passes again before publishing.
 #
 # The three jobs use the sub-actions of changesets/action at one pinned commit (v2.1.2). The action
 # learns what was published from the NDJSON file named by CHANGESETS_OUTPUT, which Changesets CLI 3

@@ -26,7 +26,7 @@ await test('real version-packages leaves exact workspace dependency metadata val
     mkdirSync(join(root, '.changeset'));
     for (const name of ['producer', 'consumer']) mkdirSync(join(root, 'packages', name), {recursive: true});
     writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n');
-    writeFileSync(join(root, 'package.json'), JSON.stringify({name: 'version-fixture', version: '0.0.0', private: true, packageManager: 'pnpm@11.28.10', scripts: {'version-packages': versionScript, build: 'node -e 0', 'version:plugin': 'node -e 0 --', 'check:release': `node ${JSON.stringify(resolve('scripts/check-release.ts'))} changesets && node ${JSON.stringify(resolve('scripts/check-release.ts'))} versions`}}));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({name: 'version-fixture', version: '0.0.0', private: true, packageManager: 'pnpm@11.28.10', scripts: {'version-packages': versionScript, build: 'node -e 0', 'build:docs': 'node -e 0', 'version:plugin': 'node -e 0 --', 'check:release': `node ${JSON.stringify(resolve('scripts/check-release.ts'))} changesets && node ${JSON.stringify(resolve('scripts/check-release.ts'))} versions`}}));
     writeFileSync(join(root, 'packages/producer/package.json'), JSON.stringify({name: 'producer', version: '0.1.0'}));
     writeFileSync(join(root, 'packages/consumer/package.json'), JSON.stringify({name: 'consumer', version: '0.1.0', dependencies: {producer: 'workspace:0.1.0'}}));
     // The GitHub changelog generator needs a token and network; only the changelog writer differs from the real config.

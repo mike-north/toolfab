@@ -60,7 +60,7 @@ a GitHub Release for each. Only the publishing job runs in the GitHub `npm` envi
 receives the OIDC token; it runs `pnpm release` (build, check, test, the 0.x gates, a clean-tree
 check, then `changeset publish`). The Version Packages pull request is produced by
 `pnpm version-packages`, which versions, refreshes the lockfile, rebuilds the plugin's bundled
-CLI and advances the plugin version so the plugin gate passes. Changesets access and package
+CLI and the generated docs, and advances the plugin version so the plugin gate passes. Changesets access and package
 publishConfig both intentionally use public access for the scoped CLI package.
 Registering the trusted publisher takes the exact repository, workflow file and environment;
 `scripts/setup-trusted-publishing.sh` prints the steps, including the one-time first publication

@@ -120,7 +120,7 @@ await test('every job installs frozen, runs the 0.x gates before its action, and
 await test('release scripts: versioning rebuilds and advances the plugin between the 0.x gates; release gates then publishes through changeset publish', () => {
   const manifest = record(JSON.parse(readFileSync('package.json', 'utf8')));
   const scripts = record(manifest['scripts']);
-  assert.equal(scripts['version-packages'], 'pnpm check:release && changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts && pnpm build && pnpm version:plugin --advance && pnpm check:release');
+  assert.equal(scripts['version-packages'], 'pnpm check:release && changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts && pnpm build && pnpm build:docs && pnpm version:plugin --advance && pnpm check:release');
   assert.equal(scripts['release'], 'pnpm build && pnpm check && pnpm test && pnpm check:release && git diff --exit-code && changeset publish');
   for (const retired of ['version:packages', 'release:plan', 'release:publish']) assert.equal(scripts[retired], undefined, `${retired} is retired`);
   const devDependencies = record(manifest['devDependencies']);
