@@ -14,7 +14,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Extractor, ExtractorConfig } from "@microsoft/api-extractor";
 import { ESLint } from "eslint";
 import type { Linter } from "eslint";
@@ -361,7 +361,7 @@ console.log(accepts('example'));
 
 await test('internal source analysis records real modules without a package import facade', async () => {
   await fixture(async (root) => {
-    for (const path of ['packages/toolfab/src', 'packages/toolfab/tsconfig.api.json', 'packages/toolfab/api-extractor.json', 'packages/toolfab/package.json', 'packages/toolfab/api-report', 'api-extractor-base.json', 'scripts/check-api.ts', 'package.json']) {
+    for (const path of ['packages/toolfab/src', 'packages/toolfab/tsconfig.api.json', 'packages/toolfab/api-extractor.json', 'packages/toolfab/package.json', 'packages/toolfab/api-report', 'api-extractor-base.json', 'scripts/check-api.ts', 'scripts/api-packages.ts', 'package.json']) {
       await mkdir(dirname(join(root, path)), {recursive: true});
       await cp(path, join(root, path), {recursive: true});
     }
@@ -428,7 +428,7 @@ await test('pnpm check runs the API report and documentation drift checks, and C
   const scripts = await manifestSection('package.json', 'scripts');
   const check = scripts['check'];
   assert.equal(typeof check, 'string');
-  assert.match(String(check), /check:\(?[^']*\bapi\b/, 'check must select check:api');
+  assert.ok(String(check).includes("'/^check:(types|lint-ts|release|knip|syncpack|api)$/'"), 'check must select exactly the type, lint, release, knip, syncpack and api groups');
   assert.equal(scripts['check:api'], 'pnpm check:api-report && pnpm check:docs');
   assert.equal(scripts['check:api-report'], 'node scripts/check-api.ts');
   assert.equal(scripts['check:docs'], 'node scripts/build-docs.ts --check');
@@ -439,7 +439,7 @@ await test('pnpm check runs the API report and documentation drift checks, and C
 
 await test('a drifted docs/api page fails the documentation check', async () => {
   await fixture(async (root) => {
-    for (const path of ['packages/toolfab', 'plugins/toolfab', 'docs', 'scripts/build-docs.ts', 'scripts/check-api.ts', 'api-extractor-base.json', 'package.json']) {
+    for (const path of ['packages/toolfab', 'plugins/toolfab', 'docs', 'scripts/build-docs.ts', 'scripts/check-api.ts', 'scripts/api-packages.ts', 'api-extractor-base.json', 'package.json']) {
       await mkdir(dirname(join(root, path)), { recursive: true });
       await cp(path, join(root, path), { recursive: true });
     }
@@ -457,32 +457,35 @@ await test('a drifted docs/api page fails the documentation check', async () => 
 
 /**
  * Workspace packages that the API check deliberately does not cover, each with its reason.
- * Empty today: scripts/check-api.ts names its packages explicitly, so a new package is
- * unchecked until it is wired in or exempted here.
+ * Empty today: a new package is unchecked until it joins apiCheckedPackages or is exempted here.
  */
 const apiCheckExemptions: Readonly<Record<string, string>> = {};
 
-/** Directories under packages/ whose API report is not produced by scripts/check-api.ts. */
+/** Directories under packages/ that are neither in the list scripts/check-api.ts iterates nor exempt. */
 async function packagesWithoutApiCheck(root: string): Promise<string[]> {
-  const checker = await readFile(join(root, 'scripts/check-api.ts'), 'utf8');
+  const module: unknown = await import(pathToFileURL(join(root, 'scripts/api-packages.ts')).href);
+  assert.ok(isRecord(module) && Array.isArray(module['apiCheckedPackages']), 'scripts/api-packages.ts must export apiCheckedPackages');
+  const checked = new Set<unknown>(module['apiCheckedPackages']);
   const entries = await readdir(join(root, 'packages'), { withFileTypes: true });
   return entries
     .filter((entry) => entry.isDirectory() && existsSync(join(root, 'packages', entry.name, 'package.json')))
     .map((entry) => entry.name)
-    .filter((name) => !(name in apiCheckExemptions) && !checker.includes(`packages/${name}/api-extractor.json`));
+    .filter((name) => !(name in apiCheckExemptions) && !checked.has(name));
 }
 
 await test('every workspace package is covered by the API check or explicitly exempt', async () => {
-  assert.deepEqual(await packagesWithoutApiCheck('.'), [], 'wire the package into scripts/check-api.ts or list it in apiCheckExemptions with a reason');
+  assert.deepEqual(await packagesWithoutApiCheck('.'), [], 'add the package to apiCheckedPackages or list it in apiCheckExemptions with a reason');
+  const checker = await readFile('scripts/check-api.ts', 'utf8');
+  assert.match(checker, /for \(const name of apiCheckedPackages\)/, 'check-api.ts must iterate the list the guard reads');
 });
 
-await test('a workspace package missing from the API check is reported', async () => {
+await test('a workspace package missing from the API check is reported, even if a comment mentions it', async () => {
   await fixture(async (root) => {
     await mkdir(join(root, 'scripts'));
     await mkdir(join(root, 'packages/toolfab'), { recursive: true });
     await mkdir(join(root, 'packages/added'), { recursive: true });
-    await cp('scripts/check-api.ts', join(root, 'scripts/check-api.ts'));
-    await cp('packages/toolfab/package.json', join(root, 'packages/toolfab/package.json'));
+    await writeFile(join(root, 'scripts/api-packages.ts'), "// packages/added/api-extractor.json is mentioned here only\nexport const apiCheckedPackages: readonly string[] = ['toolfab'];\n");
+    await writeFile(join(root, 'packages/toolfab/package.json'), '{}');
     await writeFile(join(root, 'packages/added/package.json'), JSON.stringify({ name: 'added', version: '0.0.0' }));
     assert.deepEqual(await packagesWithoutApiCheck(root), ['added']);
   });

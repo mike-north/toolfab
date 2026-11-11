@@ -16,8 +16,8 @@ to that repository; see the ecosystem map in [AGENTS.md](AGENTS.md).
 
 ## Set up
 
-You need Node.js 24 or later (CI uses the version in `.nvmrc`) and pnpm. Run `corepack enable` and the version pinned in
-`packageManager` is used.
+You need Node.js 24 or later (CI uses the version in `.nvmrc`) and pnpm. Run `corepack enable` and
+the version pinned in `packageManager` is used.
 
 ```sh
 pnpm install --frozen-lockfile
