@@ -6,7 +6,7 @@
   "author": "Mike North",
   "type": "module",
   "bin": {
-    "toolfab": "./dist/toolfab.mjs"
+    "toolfab": "dist/toolfab.mjs"
   },
   "files": [
     "dist",

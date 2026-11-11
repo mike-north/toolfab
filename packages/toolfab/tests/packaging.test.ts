@@ -80,7 +80,7 @@ describe("npm artifact with stale pre-rename dist output", () => {
     }
     const manifest = recordJson(readFileSync(join(unpacked, "package", "package.json"), "utf8"));
     expect(manifest['name']).toBe("toolfab");
-    expect(manifest['bin']).toEqual({ toolfab: "./dist/toolfab.mjs" });
+    expect(manifest['bin']).toEqual({ toolfab: "dist/toolfab.mjs" });
   });
 
   it("removes stale output during prepack instead of leaving an old local executable", () => {

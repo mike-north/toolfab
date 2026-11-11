@@ -24,7 +24,7 @@
     "check:lint": "pnpm check:lint-ts",
     "typecheck": "pnpm check:types",
     "lint": "pnpm check:lint-ts",
-    "test": "pnpm test:product && pnpm test:release-gates && pnpm test:tooling && pnpm test:distribution && pnpm test:publishing && pnpm test:versioning",
+    "test": "pnpm test:product && pnpm test:release-gates && pnpm test:tooling && pnpm test:distribution && pnpm test:publishing && pnpm test:pack-install && pnpm test:versioning",
     "test:product": "vitest run",
     "test:release-gates": "node --test scripts/release-gates.test.ts",
     "test:tooling": "node --test scripts/tooling.test.ts",
@@ -32,6 +32,7 @@
     "version-packages": "pnpm check:release && changeset version && pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts && pnpm build && pnpm build:docs && pnpm version:plugin --advance && pnpm check:release",
     "release": "pnpm build && pnpm check && pnpm test && pnpm check:release && git diff --exit-code && changeset publish",
     "test:publishing": "node --test scripts/publishing.test.ts",
+    "test:pack-install": "node --test scripts/pack-install.test.ts",
     "check:api": "pnpm check:api-report && pnpm check:docs",
     "test:versioning": "node --test scripts/version-packages.test.ts"
   },
