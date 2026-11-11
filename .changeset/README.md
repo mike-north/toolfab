@@ -6,5 +6,5 @@ plan and changelogs (`pnpm version-packages` runs the same steps locally and nee
 `GITHUB_TOKEN` for the changelog generator). Both release gates keep every package in the 0.x
 series. Empty changesets are valid for changes that do not affect a published package.
 
-Publication is the release workflow's job on main, separate from CI validation. See the root
-README for trusted-publisher setup.
+Publication is the release workflow's job on main, separate from CI validation. See
+[CONTRIBUTING.md](../CONTRIBUTING.md) for trusted-publisher setup.
