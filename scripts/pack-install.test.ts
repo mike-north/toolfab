@@ -20,6 +20,10 @@ const source: unknown = JSON.parse(readFileSync(join(packageDirectory, 'package.
 assert.ok(typeof source === 'object' && source !== null && 'version' in source && typeof source.version === 'string');
 const version = source.version;
 
+/** The strict SemVer 2.0.0 grammar (https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string). */
+const canonicalSemver =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
+
 /** Run a command and fail with its combined output when it exits non-zero. */
 function run(command: string, args: readonly string[], cwd: string): { stdout: string; stderr: string } {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
@@ -40,6 +44,8 @@ assert.ok(existsSync(join(packageDirectory, 'dist/toolfab.mjs')), 'run `pnpm bui
  * on which versions exist on npm. The prerelease needs an explicit non-default `--tag`.
  */
 await test('npm publish accepts the package manifest without correcting it, whether or not the current version is published', () => {
+  // The copy overrides `version`, which would hide npm cleaning a malformed real one (e.g. "v0.1.1").
+  assert.match(version, canonicalSemver, `packages/toolfab/package.json version "${version}" is not canonical SemVer; npm would rewrite it when publishing`);
   const root = mkdtempSync(join(tmpdir(), 'toolfab-publish-check-'));
   try {
     const copy = join(root, 'package');
