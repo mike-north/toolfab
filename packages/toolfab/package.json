@@ -1,6 +1,6 @@
 {
   "name": "toolfab",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Deterministic lifecycle CLI for toolfab purpose-built agent tools: approve (staged\u2192live promotion), verify (hash-pin integrity), lint (proposal gate), list, analyze",
   "license": "MIT",
   "author": "Mike North",

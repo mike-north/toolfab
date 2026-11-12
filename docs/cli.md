@@ -5,7 +5,7 @@ This package exposes the `toolfab` executable only. It exports no programmatic l
 The extracted local promotion, hash pins, shell assessment stopgap and invocation hooks are inherited debt. They do not implement the founding toolbox PR/merge/commit-pin/revert lifecycle. Future assessment belongs to toolprep.
 
 ```text
-toolfab 0.1.0 — purpose-built-tool lifecycle for the toolfab plugin
+toolfab 0.1.1 — purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
