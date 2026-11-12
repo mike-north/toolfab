@@ -1,0 +1,20 @@
+{
+  "name": "toolfab",
+  "interface": {
+    "displayName": "toolfab"
+  },
+  "plugins": [
+    {
+      "name": "toolfab",
+      "source": {
+        "source": "local",
+        "path": "./plugins/toolfab"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
