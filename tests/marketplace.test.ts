@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { record } from "./json.js";
+import { isArray } from "../packages/toolfab/src/lib/validation.js";
 
 const root = resolve(import.meta.dirname, "..");
 const pluginDir = "plugins/toolfab";
@@ -22,8 +23,8 @@ function readJson(path: string): Record<string, unknown> {
 }
 function entries(path: string): Record<string, unknown>[] {
   const plugins = readJson(path)["plugins"];
-  expect(Array.isArray(plugins)).toBe(true);
-  return (plugins as unknown[]).map((entry) => record(JSON.stringify(entry)));
+  if (!isArray(plugins)) throw new Error(`${path} has no plugins array`);
+  return plugins.map((entry) => record(JSON.stringify(entry)));
 }
 
 /** Marketplace files per host, with the plugin manifest each host reads from the plugin directory. */

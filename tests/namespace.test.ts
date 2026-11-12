@@ -36,6 +36,12 @@ function files(dir: string): string[] {
     return entry.isDirectory() ? files(path) : [path];
   });
 }
+/**
+ * The shipped plugin must not carry the old name, with one exception: the absolute link to the
+ * one-time migration guide, whose file name necessarily contains it. Only that exact URL is exempt.
+ */
+const migrationGuideUrl = "https://github.com/mike-north/toolfab/blob/main/docs/migrating-from-" + oldName + ".md";
+function withoutMigrationGuideLink(text: string): string { return text.replaceAll(migrationGuideUrl, ""); }
 afterEach(() => { for (const path of fixtures.splice(0)) rmSync(path, { recursive: true, force: true }); });
 
 describe("standalone hard namespace break", () => {
@@ -95,7 +101,7 @@ describe("standalone hard namespace break", () => {
     expect(manifest['bin']).toEqual({ toolfab: "dist/toolfab.mjs" });
     for (const path of files(plugin)) {
       expect(path.toLowerCase()).not.toContain(oldName);
-      expect(readFileSync(path, "utf8").toLowerCase(), path).not.toContain(oldName);
+      expect(withoutMigrationGuideLink(readFileSync(path, "utf8")).toLowerCase(), path).not.toContain(oldName);
     }
   });
   it("identifies toolprep as the future assessment owner in CLI feedback", () => {
@@ -151,7 +157,7 @@ describe("inherited plugin documentation", () => {
       expect(content.toLowerCase()).toContain(text.toLowerCase());
     }
     expect(content).not.toMatch(/(?<!product-)principles\.md/i);
-    expect(content.toLowerCase()).not.toContain(oldName);
+    expect(withoutMigrationGuideLink(content).toLowerCase()).not.toContain(oldName);
   });
   it.each([
     ["project", "Purpose-built project scripts live", "Under `~/.claude/toolfab/`", false],
