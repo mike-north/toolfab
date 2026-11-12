@@ -5,7 +5,8 @@
  *
  * @see https://code.claude.com/docs/en/plugin-marketplaces
  * @see https://code.claude.com/docs/en/plugins/host-marketplace.md#release-a-new-version
- *   (a version set in both plugin.json and the marketplace entry is a mismatch hazard; plugin.json wins)
+ *   (Claude Code uses plugin.json's version when an entry sets one too, and `claude plugin validate`
+ *   reports the mismatch)
  * @see https://developers.openai.com/codex/plugins/build (Codex marketplace: `.agents/plugins/marketplace.json`)
  * @see https://cursor.com/docs/plugins (Cursor marketplace: `.cursor-plugin/marketplace.json`)
  */

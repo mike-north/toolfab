@@ -77,12 +77,17 @@ new_registry="$(jq --arg o "$old_prefix" --arg n "$new_prefix" '
 # Build in a temporary directory, then rename it into place.
 tmp="$(mktemp -d "$HOME/.claude/.toolfab-migrate.XXXXXX")"
 mkdir "$tmp/tools" "$tmp/staging"
-cp -p "$old"/tools/* "$tmp/tools/"
+if compgen -G "$old/tools/*" >/dev/null; then cp -p "$old"/tools/* "$tmp/tools/"; fi
 if compgen -G "$old/staging/*" >/dev/null; then cp -p "$old"/staging/* "$tmp/staging/"; fi
 if [ -f "$old/config.json" ]; then cp -p "$old/config.json" "$tmp/config.json"; fi
 printf '%s\n' "$new_registry" > "$tmp/registry.json"
 mv "$tmp" "$new"
 ```
+
+If the script fails after creating its temporary directory, remove the leftover
+`~/.claude/.toolfab-migrate.*` directory before running it again. If flagged (`uchg`) tools were
+already copied into it, run `chflags -R nouchg` on it first (macOS), because it cannot be removed
+otherwise. The script never writes to the old directory, so nothing else needs undoing.
 
 - **Check:**
   - `toolfab verify --user` exits 0 with every previously approved tool `OK` (drafts are reported as
