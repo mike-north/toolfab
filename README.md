@@ -86,7 +86,32 @@ broad command to an approved tool.
 It targets Claude Code, Codex and Cursor, each with its own manifest and hook configuration in the
 plugin directory. The Claude Code and Cursor manifests include the skill, the commands, the
 `tool-curator` agent and the hooks. The Codex manifest includes the skill, the commands and the
-hooks, but no agent. A marketplace install is not available yet.
+hooks, but no agent.
+
+## Install the plugin
+
+The repository is its own plugin marketplace, named `toolfab`, listing the one plugin `toolfab`.
+
+**Claude Code**
+
+```text
+/plugin marketplace add mike-north/toolfab
+/plugin install toolfab@toolfab
+```
+
+**Codex**
+
+```sh
+codex plugin marketplace add mike-north/toolfab
+codex plugin add toolfab@toolfab
+```
+
+**Cursor** reads `.cursor-plugin/marketplace.json` from the same repository. Add the repository as a
+plugin marketplace with `agent plugin marketplace add <git URL of this repository>`, then install
+`toolfab` from it.
+
+The plugin version comes from the plugin's own manifest; the marketplace entries carry no version.
+If you are moving from the Toolsmith plugin, follow [Migrating from Toolsmith](docs/migrating-from-toolsmith.md).
 
 ## Build and check
 
@@ -104,6 +129,7 @@ pnpm test
 - [CLI reference](docs/cli.md)
 - [Product principles](docs/product-principles.md)
 - [User and agent journey](docs/integration-guide.md)
+- [Migrating from Toolsmith](docs/migrating-from-toolsmith.md)
 - [Extracted design references](docs/toolfab/README.md)
 - [Plugin README](plugins/toolfab/README.md)
 - [Contributing](CONTRIBUTING.md), including notes for maintainers

@@ -19,7 +19,28 @@ per project or globally for yourself, as the need arises.
 
 ## Install
 
-The standalone source lives at `mike-north/toolfab`. For local development,
+Install the plugin from the `toolfab` marketplace in `mike-north/toolfab`.
+
+In Claude Code:
+
+```text
+/plugin marketplace add mike-north/toolfab
+/plugin install toolfab@toolfab
+```
+
+In Codex:
+
+```sh
+codex plugin marketplace add mike-north/toolfab
+codex plugin add toolfab@toolfab
+```
+
+Cursor installs from the same marketplace; see the
+[repository README](https://github.com/mike-north/toolfab#install-the-plugin). If you are moving
+from the previous plugin, follow the
+[migration guide](https://github.com/mike-north/toolfab/blob/main/docs/migrating-from-toolsmith.md).
+
+For local development of this plugin,
 use Node.js 24 or later and pnpm from the repository root:
 
 ```bash
@@ -28,8 +49,8 @@ pnpm build
 node plugins/toolfab/scripts/toolfab.mjs --help
 ```
 
-Host manifests and hooks live in `plugins/toolfab/`. This extraction does not
-install the plugin, modify user registries, or publish a package.
+Host manifests and hooks live in `plugins/toolfab/`. Building and testing locally does not
+install the plugin or modify user registries.
 
 ## Quick start: one loop, start to finish
 
