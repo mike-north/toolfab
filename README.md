@@ -1,137 +1,223 @@
 # toolfab
 
-toolfab manages the lifecycle of tools that agents propose for their own use: how a need is
-identified, how a tool is drafted and staged, how a human reviews and approves it, and how the
-registry records what was approved. It also carries the agent guidance around that lifecycle, the
-skills and instructions by which an agent notices a need, authors a narrow tool and curates its
-toolbox.
+[![npm](https://img.shields.io/npm/v/toolfab)](https://www.npmjs.com/package/toolfab)
 
-Instead of granting an agent a broad escape hatch such as `gh api`, raw `curl`, `aws` or
-`kubectl`, you let it propose a small script that does one bounded thing. You review that script
-once and approve it, and from then on the agent can use it without further prompts.
+Give your coding agent small, single-purpose scripts that you review once, instead of broad
+commands that you have to approve every time.
 
-toolfab does only that. It does not assess tools or decide whether they are ready for unattended
-use: assessment and readiness come from toolprep. The design has toolfab call toolprep for results
-and a readiness record at proposal time and again to learn that an approved tool has drifted. What
-toolfab owns is the submission rules over those results; for example, a proposal with error-level
-deterministic results cannot be submitted.
-Parsing and analyzing shell belong to sh-ast and sh-analysis, and matching or steering commands as
-an agent runs them belongs to command-steering. The [ecosystem map](AGENTS.md#ecosystem-map) states
-which layer owns what.
+Agents often need something narrow, such as "read the review comments on PR 42", but reach for a
+broad command to do it: `gh api`, raw `curl`, `aws`, `kubectl`. You don't want to allowlist those
+wholesale, so every use costs you a permission prompt. With toolfab the agent proposes a short
+script that does exactly that one thing. You read it, approve it in your terminal, and from then
+on the agent runs it without asking. If the script changes after you approve it, toolfab blocks it
+until you look again.
 
-## Status
+toolfab works with **Claude Code**, **Codex** and **Cursor**. It is early software in the 0.x
+series; see [Status](#status).
 
-toolfab is pre-release: no release has been published to npm yet (a placeholder version exists under the name), and releases stay in
-the 0.x series. What exists today is the implementation extracted from an earlier plugin, and the
-target design is only partly built.
+## How it works
 
-**Works today**
+1. **Your agent needs something narrow** and would otherwise run a broad command.
+2. **It drafts a tool**: a small script in `.claude/toolfab/staging/`, plus an entry in
+   `.claude/toolfab/registry.json` describing what the tool does and what it is limited to.
+   Drafts are inert: nothing runs them and nothing grants them.
+3. **You review and approve it** in your own terminal. `toolfab approve --dry-run` shows you the
+   exact script and the permission it will get; `toolfab approve` installs it at
+   `scripts/agent-tools/<name>`, pins its SHA-256 and adds one allowlist rule for it.
+   Agents are not allowed to run this step.
+4. **The agent uses it** without prompts. Each new session starts with a list of approved tools,
+   and if the agent reaches for the broad command anyway, toolfab points it at the tool.
+5. **If the approved script changes**, its hash no longer matches and toolfab blocks it until
+   you approve the new version.
 
-This is the inherited behavior of the extracted implementation: local promotion, hash pins and
-invocation hooks. It is not the target design, which replaces local promotion with pull request
-approval.
+## Install
 
-- Staging a drafted tool, previewing it with `--dry-run`, and a human-run promotion that pins the
-  script's SHA-256 in a registry and adds a permission grant.
-- Verification of those pins, revocation, and registry inventory with drift reporting.
-- Mining a project's logged command history for tools worth building.
-- A draft check that is a stopgap: `bash -n`, optional shellcheck and text heuristics for shell, and
-  syntax parsing for Node scripts.
-- Hooks that redirect watched commands to a tool that already covers them, deny a tool whose
-  contents changed since approval, and list approved tools when a session starts.
+You need Node.js 24 or later.
 
-**Target design, not yet built**
+**1. Install the agent plugin**, which gives your agent the toolfab skill, the slash commands and
+the hooks.
 
-- Approval as the merge of a pull request on a toolbox repository, registry pins as commits, and
-  revocation as a revert.
-- Scaffolding of shell and TypeScript toolbox projects.
-- Assessment and readiness records from toolprep, replacing the stopgap check.
-- Registering steering rules with command-steering instead of the plugin's own regex matching.
-
-The [product principles](docs/product-principles.md) and the
-[user and agent journey](docs/integration-guide.md) describe the target and are drafts under
-maintainer review. [Extracted design references](docs/toolfab/README.md) explains how to read the
-inherited design documents, which are historical.
-
-## The CLI
-
-The `toolfab` command carries the deterministic steps of the lifecycle:
-
-```text
-toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live
-toolfab revoke <path> [--user] [--dry-run]    Retire a live tool
-toolfab verify [<path>] [--user]              Check live pins
-toolfab lint <file>                           Check a staged draft
-toolfab list                                  Show the registry and drift, in both scopes
-toolfab analyze                               Mine command history for candidates
-```
-
-Committing an approval or a revocation is a human act, run in your own terminal after reading the
-`--dry-run` output. Agents may only preview, verify, lint, list and analyze. The package is
-CLI-only and exports no library; see the [CLI reference](docs/cli.md).
-
-Until the package is published, run the committed build from a checkout:
-
-```sh
-node plugins/toolfab/scripts/toolfab.mjs --help
-```
-
-## The agent plugin
-
-[`plugins/toolfab`](plugins/toolfab/README.md) is the agent-facing side: a skill, a `tool-curator`
-agent that drafts tools from a capability brief, the `/toolfab:analyze`, `/toolfab:approve` and
-`/toolfab:list` commands, and the hooks described above. Its README walks through one loop from a
-broad command to an approved tool.
-
-It targets Claude Code, Codex and Cursor, each with its own manifest and hook configuration in the
-plugin directory. The Claude Code and Cursor manifests include the skill, the commands, the
-`tool-curator` agent and the hooks. The Codex manifest includes the skill, the commands and the
-hooks, but no agent.
-
-## Install the plugin
-
-The repository is its own plugin marketplace, named `toolfab`, listing the one plugin `toolfab`.
-
-**Claude Code**
+Claude Code:
 
 ```text
 /plugin marketplace add mike-north/toolfab
 /plugin install toolfab@toolfab
 ```
 
-**Codex**
+Codex:
 
 ```sh
 codex plugin marketplace add mike-north/toolfab
 codex plugin add toolfab@toolfab
 ```
 
-**Cursor** reads `.cursor-plugin/marketplace.json` from the same repository. Add the repository as a
-plugin marketplace with `agent plugin marketplace add <git URL of this repository>`, then install
-`toolfab` from it.
+Cursor: add this repository as a plugin marketplace with
+`agent plugin marketplace add https://github.com/mike-north/toolfab`, then install `toolfab`
+from it.
 
-The plugin version comes from the plugin's own manifest; the marketplace entries carry no version.
-If you are moving from the Toolsmith plugin, follow [Migrating from Toolsmith](docs/migrating-from-toolsmith.md).
-
-## Build and check
-
-You need Node.js 24 or later and pnpm; `corepack enable` selects the pinned pnpm version.
+**2. Use the CLI for the human steps.** The plugin carries its own copy of the CLI, but the
+easiest way to run it yourself is from npm. It is the same program:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm build
-pnpm check
-pnpm test
+npx toolfab --help
 ```
+
+Run it from the root of your project: toolfab looks for `.claude/toolfab/` in the current
+directory. You can also install it with `npm install --global toolfab` or as a dev dependency.
+
+There is nothing else to set up. toolfab creates `.claude/toolfab/` the first time a tool is
+drafted.
+
+## Your first tool
+
+Say your agent keeps reading pull request review comments with `gh api`. In your agent session,
+run `/toolfab` and describe the need ("read the review comments on a PR in this repo"), or let the
+agent bring it up when it hits the broad command. The agent drafts the tool and tells you what to
+run next.
+
+You'll then have two new files:
+
+- `.claude/toolfab/staging/pr-comments`: the draft script.
+- `.claude/toolfab/registry.json`: a `draft` entry for it, like this one.
+
+```json
+{
+  "version": 1,
+  "tools": [
+    {
+      "name": "pr-comments",
+      "path": "scripts/agent-tools/pr-comments",
+      "purpose": "Read the review comments on one pull request in acme/widgets",
+      "args": "<pr-number>",
+      "scope": "repo:acme/widgets (read-only)",
+      "covers": ["gh(_\\w+)?\\s+api\\b.*repos/acme/widgets/pulls/\\d+/comments"],
+      "status": "draft",
+      "staged": { "path": ".claude/toolfab/staging/pr-comments" }
+    }
+  ]
+}
+```
+
+Review it and approve it, from the project root, in your own terminal:
+
+```sh
+npx toolfab lint .claude/toolfab/staging/pr-comments           # basic checks on the draft
+npx toolfab approve scripts/agent-tools/pr-comments --dry-run  # read exactly what will be installed
+npx toolfab approve scripts/agent-tools/pr-comments            # install, pin and allowlist it
+npx toolfab verify                                             # OK  pr-comments ...
+```
+
+Note that `approve` takes the tool's **live path** (the `path` in the registry), not the staging
+path. Approving:
+
+- writes the script to `scripts/agent-tools/pr-comments`, read-only;
+- records its SHA-256 in the registry and marks it `approved`;
+- adds `Bash(scripts/agent-tools/pr-comments:*)` to `.claude/settings.json`.
+
+Commit `scripts/agent-tools/`, `.claude/toolfab/registry.json` and `.claude/settings.json` so the
+tool and its approval travel with the repository and show up in code review.
+
+From the next session on, the agent sees `pr-comments` in its list of approved tools and runs
+`scripts/agent-tools/pr-comments 42` without a prompt.
+
+To change a tool later, the agent drafts a new version in staging and you approve it the same way;
+`--dry-run` then shows a diff. To remove one, run `npx toolfab revoke scripts/agent-tools/<name>`.
+
+## Pointing the agent at a tool
+
+The `covers` patterns in a registry entry are regular expressions for the broad commands the
+tool replaces. When the agent runs a command that matches both a **watched** pattern and an
+approved tool's `covers`, toolfab stops the command and tells the agent which tool to use.
+
+`covers` only has an effect on watched commands. The default watchlist covers `gh api`,
+`gh graphql`, `curl` and `wget` to non-local hosts, `aws`, `gcloud`, `kubectl` and `op read`. To
+watch something else, such as `gh pr list`, add it in `.claude/toolfab/config.json`:
+
+```json
+{ "watchlist": { "add": ["(^|[|&;( ])gh\\s+pr\\s+list\\b"] } }
+```
+
+Patterns are JSON strings, so every regex backslash is doubled. Leave `args` empty (`""`) for a
+tool that takes no arguments.
+
+## Project tools and personal tools
+
+| | Project tool | Personal tool |
+|---|---|---|
+| Script | `scripts/agent-tools/<name>` | `~/.claude/toolfab/tools/<name>` |
+| Registry | `.claude/toolfab/registry.json` | `~/.claude/toolfab/registry.json` |
+| Allowlist rule | `.claude/settings.json` | `~/.claude/settings.json` |
+| Committed to git | Yes | No |
+| Approve with | `npx toolfab approve scripts/agent-tools/<name>` | `npx toolfab approve <name> --user` |
+
+Use a project tool when it is specific to the repository. Use a personal tool for a helper you
+want in every project.
+
+## Commands
+
+The CLI, run by you:
+
+| Command | What it does |
+|---|---|
+| `toolfab approve <path> --dry-run` | Show what approving would install, and the permission it would grant |
+| `toolfab approve <path>` | Install a staged draft, pin its hash and allowlist it (human only) |
+| `toolfab revoke <path> [--dry-run]` | Remove the allowlist rule and the script, keeping the registry history (human only) |
+| `toolfab verify [<path>]` | Check that approved scripts still match their pinned hashes |
+| `toolfab lint <file>` | Basic checks on a draft: syntax, `shellcheck` when installed, missing shebang |
+| `toolfab list` | Show project and personal tools, their status and any drift |
+| `toolfab analyze` | Suggest tools worth building from the agent's logged command history |
+
+Add `--user` to `approve`, `revoke` and `verify` for personal tools. See the
+[CLI reference](docs/cli.md).
+
+In your agent session: `/toolfab` drafts a tool for a need you describe, `/toolfab:approve`
+previews an approval and gives you the command to run, `/toolfab:list` shows the inventory and
+`/toolfab:analyze` suggests candidates. The [plugin README](plugins/toolfab/README.md) describes
+the skill, the `tool-curator` agent and the hooks.
+
+To turn the hooks off for a session, set `CLAUDE_TOOLFAB_HOOK=off`. The hooks guide the agent;
+your agent host's permission system is still what enforces access.
+
+## Linting shell scripts against a policy
+
+`toolfab lint` is a basic check, not a policy. To enforce rules such as "scripts may only run
+these commands", "network calls go through our wrapper" or "no secrets on the command line", use
+[eslint-sh](https://github.com/mike-north/eslint-sh), which lints shell scripts with ESLint. Its
+`agent-authored` preset is designed for scripts that agents write and people review, and its
+[policy recipe](https://github.com/mike-north/eslint-sh/blob/main/packages/eslint-plugin/docs/policy-recipe.md)
+maps common policy statements to configuration.
+
+## Status
+
+toolfab is in the 0.x series, and its interfaces can change between minor versions.
+
+What works today is described above: drafting in staging, approval in your terminal with hash
+pins and an allowlist rule, verification, revocation, redirects from watched commands, and
+history mining.
+
+Planned:
+
+- Approval as the merge of a pull request on a toolbox repository, instead of a local command.
+- Scaffolded toolbox projects for shell and TypeScript tools.
+- Reach assessment of drafts (what a tool executes, reads, writes and reaches over the network)
+  from [toolprep](https://github.com/mike-north/toolprep), replacing today's basic `lint`.
+
+The plugin and the CLI are versioned separately: the plugin is 0.9.x and the npm CLI is 0.1.x. The
+plugin carries the CLI build it was released with.
 
 ## Documentation
 
 - [CLI reference](docs/cli.md)
-- [Product principles](docs/product-principles.md)
-- [User and agent journey](docs/integration-guide.md)
+- [Plugin README](plugins/toolfab/README.md): the skill, agent, commands and hooks
 - [Migrating from Toolsmith](docs/migrating-from-toolsmith.md)
-- [Extracted design references](docs/toolfab/README.md)
-- [Plugin README](plugins/toolfab/README.md)
-- [Contributing](CONTRIBUTING.md), including notes for maintainers
+- [Product principles](docs/product-principles.md) and [user and agent journey](docs/integration-guide.md):
+  where toolfab is heading (drafts)
+- [Contributing](CONTRIBUTING.md), including how to build from source
 - [Security policy](SECURITY.md)
-- [License](LICENSE)
+
+toolfab is one part of a small set of projects for agent-written tools; the
+[ecosystem map](AGENTS.md#ecosystem-map) describes how they fit together.
+
+## License
+
+[MIT](LICENSE)

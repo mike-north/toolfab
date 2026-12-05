@@ -16,7 +16,7 @@ project tool **shadows** a same-named user tool.
 ## The staged/live split
 
 Every tool's on-disk bytes exist in one of three states — see
-[`docs/toolfab/staged-live-split.md`](../../../../../docs/toolfab/staged-live-split.md)
+[`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md)
 for the full design (write-denial mechanism and its honest limits, the
 promotion apply manifest, rollout):
 
@@ -52,7 +52,7 @@ order from promotion, so the capability is always gone before the artifact:
 2. **De-register by marking the registry entry `status: "retired"`.**
    Steering only ever treats a `status: "approved"` entry as registered (per
    the [steering ↔ toolfab
-   contract](../../../../../docs/harness-program/contracts/steering-toolfab.md)
+   contract]
    §1) — there is no separate registration artifact today, so flipping
    `status` away from `"approved"` to `"retired"` *is* the de-registration:
    one write, not two.
@@ -70,7 +70,7 @@ about it.
 **Retired entries are kept, not deleted.** Revoke keeps the entry (with its
 `approvedSha256` and `permissionRule` intact) so a tool's history stays
 auditable — matching
-[`docs/toolfab/attest-it-admission.md`](../../../../../docs/toolfab/attest-it-admission.md)
+[`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md)
 §"Promotion integration": "Revocation stays human-gated through the same
 ceremony; a revoked tool's seal is not deleted... the registry state and
 live placement are what change." Only its live placement and standing grant
@@ -143,7 +143,7 @@ Field reference:
 | `purpose` | One sentence: what the tool does. Shown to the agent in redirect messages. |
 | `args` | Human-readable argument summary (e.g. `<pr-number>`), shown in the suggested call. |
 | `scope` | What the tool is bounded to (repo/org/read-only). Documentation for the reviewer. |
-| `covers` | Array of matcher-contract entries tested against the raw Bash command. Each entry is either an object `{pattern, matcherVersion}` (`pattern` a JavaScript RegExp string; `matcherVersion` syntactic semver) or, for back-compat, a bare RegExp string — read as `{pattern: <string>, matcherVersion: "1.0.0"}` (the extraction baseline). Only `.pattern` is tested against the command today; see [`registration-emission.md`](../../../../../docs/toolfab/registration-emission.md) for the object shape and the bare-string migration rule. If a **watched** command matches any of an **approved** tool's `covers`, the hook denies it and points here. |
+| `covers` | Array of matcher-contract entries tested against the raw Bash command. Each entry is either an object `{pattern, matcherVersion}` (`pattern` a JavaScript RegExp string; `matcherVersion` syntactic semver) or, for back-compat, a bare RegExp string — read as `{pattern: <string>, matcherVersion: "1.0.0"}` (the extraction baseline). Only `.pattern` is tested against the command today; see [`registration-emission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/registration-emission.md) for the object shape and the bare-string migration rule. If a **watched** command matches any of an **approved** tool's `covers`, the hook denies it and points here. |
 | `status` | `draft` (registered, not yet approved), `approved`, or `retired` (revoked via `toolfab revoke <path>` — see "Revoke: demotion/retirement" above and the design doc's Rollout/Demotion notes). Only `approved` tools redirect; invoking a `draft`/`retired`/unapproved tool is denied. |
 | `approvedSha256` | sha256 of the **live** script's bytes, recomputed from the bytes actually placed at promotion time (never trusted from `staged.sha256`) and pinned by `/toolfab:approve`. The hook denies execution if the on-disk live file no longer matches. |
 | `permissionRule` | The exact allowlist rule added to the scope's `settings.json` at promotion — see the shared-contract table for the exact form per scope. |
@@ -171,8 +171,8 @@ the entry is written `"gh(_\\w+)?\\s+api\\b"`.
 
 ## The attest-it admission gate (project scope only)
 
-Per [`docs/toolfab/attest-it-admission.md`](../../../../../docs/toolfab/attest-it-admission.md)
-(issue #76) and [D-018](../../../../../docs/harness-program/DECISIONS.md): once a project has run
+Per [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md)
+(issue #76) and [D-018]: once a project has run
 `toolfab approve --setup`, every project-scope promotion additionally requires a valid,
 presence-backed [`attest-it`](https://www.npmjs.com/package/attest-it) seal before the apply
 manifest runs — a cryptographic human signature over the staged draft's bytes AND its registry

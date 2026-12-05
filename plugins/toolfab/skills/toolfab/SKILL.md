@@ -128,12 +128,61 @@ to steering — iterate there freely. The tool's eventual live location
 (`scripts/agent-tools/<name>` / `~/.claude/toolfab/tools/<name>`) is where
 `/toolfab:approve` will place it; you never write there directly.
 
+A minimal draft entry for a new project tool (add it to the `tools` array of
+`.claude/toolfab/registry.json`, creating the file as
+`{"version": 1, "tools": []}` if it does not exist yet):
+
+```json
+{
+  "name": "pr-comments",
+  "path": "scripts/agent-tools/pr-comments",
+  "purpose": "Read the review comments on one pull request in acme/widgets",
+  "args": "<pr-number>",
+  "scope": "repo:acme/widgets (read-only)",
+  "covers": ["gh(_\\w+)?\\s+api\\b.*repos/acme/widgets/pulls/\\d+/comments"],
+  "status": "draft",
+  "staged": { "path": ".claude/toolfab/staging/pr-comments", "note": "new tool", "since": "2026-01-01T00:00:00Z" }
+}
+```
+
+`path` is the live location, `staged.path` the draft. Use `"args": ""` for a
+tool that takes no arguments. `covers` patterns only take effect for commands
+on the watchlist (`references/watchlist-defaults.json`: `gh api`,
+`gh graphql`, `curl`, `wget`, `aws`, `gcloud`, `kubectl`, `op read`); to
+redirect another command, such as `gh pr list`, the project adds a pattern to
+`.claude/toolfab/config.json` under `watchlist.add`
+(`references/registry-schema.md`).
+
+## Handing a draft to your operator
+
+Before you ask for approval, run these from the project root and fix anything
+they report. `toolfab` here is `npx toolfab`, or
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab.mjs"` with the plugin root expanded
+to an absolute path.
+
+1. `toolfab lint .claude/toolfab/staging/<name>`: must print `PASS.`
+2. `toolfab approve scripts/agent-tools/<name> --dry-run`: must end with
+   `DRY RUN — nothing written`, and shows exactly what will be installed.
+3. `toolfab list`: the tool appears as a pending draft.
+
+Never run `toolfab approve` without `--dry-run`; the hook denies it, and it is
+the operator's decision. Then send the operator a short message with: what the
+tool does and what it is limited to, the draft's path, and the exact commands
+to run in their own terminal from the project root:
+
+```sh
+npx toolfab approve scripts/agent-tools/<name> --dry-run   # read it first
+npx toolfab approve scripts/agent-tools/<name>             # then approve
+```
+
+For a personal tool use `npx toolfab approve <name> --user` instead.
+
 ## The staged/live split and the approval lifecycle
 
 Every tool exists in one of three states — staged (draft, inert, agent-
 writable), live (registered, `0555` + immutable-flagged, agent-unwritable),
 or retired. See
-[`docs/toolfab/staged-live-split.md`](../../../../docs/toolfab/staged-live-split.md)
+[`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md)
 for the full design, including the write-denial mechanism's honest limits.
 
 `draft` (staged) → user proofreads the exact staged contents →
@@ -199,10 +248,10 @@ pinned hash.
 
 ## References
 
-- [Concept](../../docs/concept.md) — the inherited approach to narrow tools.
-- [Architecture](../../docs/architecture.md) — the extracted lifecycle, hooks, and limits.
+- [Concept](https://github.com/mike-north/toolfab/blob/main/docs/concept.md) — the inherited approach to narrow tools.
+- [Architecture](https://github.com/mike-north/toolfab/blob/main/docs/architecture.md) — the extracted lifecycle, hooks, and limits.
 
 - `references/authoring-checklist.md` — the rubric and the script authoring standard.
 - `references/registry-schema.md` — `registry.json` (including the staging namespace and `staged` fields), `config.json`, `history.jsonl` schemas, and the recommended harness deny-rule set.
 - `references/watchlist-defaults.json` — shipped watched-command patterns and rationale.
-- `docs/toolfab/staged-live-split.md` — the staged/live split design: write-denial mechanism and its honest limits, the promotion apply manifest, rollout.
+- [`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md) — the staged/live split design: write-denial mechanism and its honest limits, the promotion apply manifest, rollout.

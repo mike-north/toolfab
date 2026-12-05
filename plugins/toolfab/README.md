@@ -1,9 +1,3 @@
-> **Inherited behavior:** This document describes the extracted predecessor implementation as it
-> ships today. Invocation hooks, watchlist/`covers` matching, staged/live promotion, and attest-it
-> are extraction debt, not governing principles. The [product principles](../../docs/product-principles.md)
-> and [integration guide](../../docs/integration-guide.md) describe direction and are drafts pending
-> maintainer review; the [ecosystem map](../../AGENTS.md#ecosystem-map) governs ownership.
-
 # toolfab
 
 Guides an agent to **forge narrow, single-purpose, user-approvable scripts**
@@ -13,9 +7,9 @@ of those broadly is uncomfortable; granting it a tiny script that does exactly
 one bounded thing is easy — the user can review it and allowlist it for reuse. Its actual scope depends
 on its implementation.
 
-This is the general-purpose companion to `github-fleet-tools` (which ships
-pre-built GitHub tools): toolfab is the machinery for building your own,
-per project or globally for yourself, as the need arises.
+Build tools per project, or once for yourself across all your projects. The
+[project README](https://github.com/mike-north/toolfab#readme) is the best
+place to start; this page describes what the plugin adds to your agent.
 
 ## Install
 
@@ -36,21 +30,24 @@ codex plugin add toolfab@toolfab
 ```
 
 Cursor installs from the same marketplace; see the
-[repository README](https://github.com/mike-north/toolfab#install-the-plugin). If you are moving
+[repository README](https://github.com/mike-north/toolfab#install). If you are moving
 from the previous plugin, follow the
 [migration guide](https://github.com/mike-north/toolfab/blob/main/docs/migrating-from-toolsmith.md).
 
-For local development of this plugin,
-use Node.js 24 or later and pnpm from the repository root:
+### Running the CLI yourself
 
-```bash
-pnpm install --frozen-lockfile
-pnpm build
-node plugins/toolfab/scripts/toolfab.mjs --help
+The approval step is yours to run, in your own terminal, from the root of your project:
+
+```sh
+npx toolfab approve scripts/agent-tools/<name> --dry-run   # read what will be installed
+npx toolfab approve scripts/agent-tools/<name>             # install, pin and allowlist it
 ```
 
-Host manifests and hooks live in `plugins/toolfab/`. Building and testing locally does not
-install the plugin or modify user registries.
+`npx toolfab` runs the [npm package](https://www.npmjs.com/package/toolfab), which is the same
+CLI the plugin carries at `scripts/toolfab.mjs`. Inside the agent session,
+`/toolfab:approve` prints the exact command for you, using the plugin's own copy
+(`<absolute-plugin-root>/scripts/toolfab.mjs`, where `<absolute-plugin-root>` is the directory
+your agent host installed the plugin into). Either works.
 
 ## Quick start: one loop, start to finish
 
@@ -108,6 +105,18 @@ install the plugin or modify user registries.
 
 For the rationale and implementation details, see [concept](docs/concept.md) and
 [architecture](docs/architecture.md).
+
+## Building from source
+
+To work on the plugin itself, use Node.js 24 or later and pnpm from the repository root:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build
+node plugins/toolfab/scripts/toolfab.mjs --help
+```
+
+Building and testing locally does not install the plugin or modify user registries.
 
 ## Two scopes
 
@@ -219,9 +228,19 @@ those generated adapters; the standalone build currently rebuilds the CLI only.
 
 ## Where this is heading
 
+This page describes the inherited behavior that ships today. Invocation hooks, watchlist and
+`covers` matching, staged/live promotion and attest-it are extraction debt that later versions
+replace, not governing principles. The
+[product principles](https://github.com/mike-north/toolfab/blob/main/docs/product-principles.md)
+and [integration guide](https://github.com/mike-north/toolfab/blob/main/docs/integration-guide.md)
+describe the direction and are drafts; the
+[ecosystem map](https://github.com/mike-north/toolfab/blob/main/AGENTS.md#ecosystem-map) says
+which project owns what.
+
+
 This README describes inherited local promotion and hash pins. Optional project
 attest-it admission is present; real presence guarantees still need the manual
-test. The [extracted design references](../../docs/toolfab/README.md) are
+test. The [extracted design references](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/README.md) are
 historical and do not govern the founding toolbox-project model. PR/merge
 approval, registry commit pins, revert revocation, shell and TypeScript toolbox
 scaffolding, toolprep assessment and external command-steering registration
@@ -258,6 +277,6 @@ ISC
 
 This plugin exposes agent-facing manifests, skills, hooks and commands, with no
 importable TypeScript API. It is exempt from API Extractor and API Documenter.
-The separate [CLI package](../../packages/toolfab/README.md) tracks its internal
+The separate [CLI package](https://github.com/mike-north/toolfab/blob/main/packages/toolfab/README.md) tracks its internal
 source modules in an analysis report and generated documentation; it has no public
 library entrypoint.
