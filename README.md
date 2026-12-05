@@ -34,7 +34,8 @@ network wrappers, no secrets on the command line), see
 
 ## Install
 
-You need Node.js 24 or later; earlier versions are not tested.
+You need Node.js 24 or later. (The CLI may run on Node 22, but only 24 and later are tested and
+supported.)
 
 **1. Install the agent plugin**, which gives your agent the toolfab skill, the slash commands and
 the hooks.
@@ -58,7 +59,7 @@ Cursor: add this repository as a plugin marketplace with
 from it.
 
 Check that it worked: in a new agent session, `/toolfab:list` answers with your (empty) list of
-tools.
+tools. In Claude Code you can also run `claude plugin list` in a terminal.
 
 **2. Use the CLI for the human steps.** The plugin carries its own copy of the CLI, but the
 easiest way to run it yourself is from npm. It is the same program (the CLI is versioned 0.1.x;
@@ -71,17 +72,17 @@ npx toolfab --help
 Run it from the root of your project: toolfab looks for `.claude/toolfab/` in the current
 directory. You can also install it with `npm install --global toolfab` or as a dev dependency.
 
-There is nothing else to set up. toolfab creates `.claude/toolfab/` the first time a tool is
-drafted.
+There is nothing else to set up. The agent creates `.claude/toolfab/` when it drafts the first
+tool.
 
 ## Your first tool
 
-Say your agent keeps reading pull request review comments with `gh api`. In your agent session,
-run `/toolfab` and describe the need ("read the review comments on a PR in this repo"), or let the
-agent bring it up when it hits the broad command. The agent drafts the tool and tells you what to
-run next.
+Say your agent keeps reading pull request review comments with `gh api`. Here is the whole loop.
+Run every command from the root of your project.
 
-You'll then have two new files:
+**1. The agent drafts the tool.** In your agent session, run `/toolfab` and describe the need
+("read the review comments on a PR in this repo"), or let the agent bring it up when it hits the
+broad command. The agent writes two files and tells you what to run next:
 
 - `.claude/toolfab/staging/pr-comments`: the draft script.
 - `.claude/toolfab/registry.json`: a `draft` entry for it, like this one.
@@ -108,41 +109,59 @@ You'll then have two new files:
 }
 ```
 
-If the tool replaces a command that is not watched by default, such as `gh pr list`, add that
-command to the watchlist first; see [Pointing the agent at a tool](#pointing-the-agent-at-a-tool).
+To draft a tool by hand instead, create those two files yourself (`mkdir -p
+.claude/toolfab/staging`). `path` is where the approved tool will live; `staged.path` is the
+draft. `staged.note` and `staged.since` are optional. Use `"args": ""` for a tool that takes no
+arguments. The [plugin skill](plugins/toolfab/skills/toolfab/SKILL.md#forging-a-tool) has a
+complete example draft script.
 
-Review it and approve it, from the project root, in your own terminal:
+**2. Make sure the broad command is watched.** toolfab only redirects commands on its watchlist.
+`gh api` is watched by default, so this example needs nothing more. If your tool replaces a
+command that is not watched by default, such as `gh pr list`, add it in
+`.claude/toolfab/config.json` (see [Pointing the agent at a tool](#pointing-the-agent-at-a-tool)):
 
-```sh
-npx toolfab lint .claude/toolfab/staging/pr-comments           # basic checks on the draft
-npx toolfab approve scripts/agent-tools/pr-comments --dry-run  # read exactly what will be installed
-npx toolfab approve scripts/agent-tools/pr-comments            # install, pin and allowlist it
-npx toolfab verify                                             # OK  pr-comments ...
+```json
+{ "watchlist": { "add": ["(^|[|&;( ])gh(_\\w+)?\\s+pr\\s+list\\b"] } }
 ```
 
-`staged.note` and `staged.since` (when the draft was written) are optional. If you write a draft
-by hand, the README's example and the skill's are the same shape.
+**3. Check and review the draft**, in your own terminal:
 
-Note that `approve` takes the tool's **live path** (the `path` in the registry), not the staging
-path. Approving:
+```sh
+npx toolfab lint .claude/toolfab/staging/pr-comments           # ends with PASS
+npx toolfab approve scripts/agent-tools/pr-comments --dry-run  # shows exactly what will be installed
+```
 
-- writes the script to `scripts/agent-tools/pr-comments`, read-only;
-- records its SHA-256 in the registry and marks it `approved`;
-- adds `Bash(scripts/agent-tools/pr-comments:*)` to `.claude/settings.json`.
+`lint` ends with `PASS.`, or `PASS (shellcheck not run).` when shellcheck is not installed.
+`approve` takes the tool's **live path** (the `path` in the registry), not the staging path.
 
-Commit `scripts/agent-tools/`, `.claude/toolfab/registry.json`, `.claude/settings.json` and, if
-you have one, `.claude/toolfab/config.json`, so the tool and its approval travel with the
+**4. Approve it**, if you are happy with what the dry run showed:
+
+```sh
+npx toolfab approve scripts/agent-tools/pr-comments
+npx toolfab verify                                   # OK       pr-comments ...
+```
+
+Approving writes the script to `scripts/agent-tools/pr-comments` (read-only), records its SHA-256
+in the registry, marks it `approved`, and adds `Bash(scripts/agent-tools/pr-comments:*)` to
+`.claude/settings.json`. Agents are not allowed to run this step. Before approval, `verify` and
+`list` show the tool as `draft`.
+
+**5. Commit** `scripts/agent-tools/`, `.claude/toolfab/registry.json`, `.claude/settings.json`
+and, if you have one, `.claude/toolfab/config.json`, so the tool and its approval travel with the
 repository and show up in code review. Drafts in `.claude/toolfab/staging/` don't need to be
 committed; approving removes them.
 
-From the next session on, the agent starts with a list of approved tools like this one:
+**6. The agent uses it.** From the next session on, the agent starts with a list of approved tools
+like this one:
 
 ```text
 Toolfab inherited approved registry entries (status only; pins and permissions not verified):
 pr-comments [project] — Read the review comments on one pull request in acme/widgets; run: scripts/agent-tools/pr-comments <pr-number>
 ```
 
-and runs `scripts/agent-tools/pr-comments 42` from the project root without a prompt.
+and runs `scripts/agent-tools/pr-comments 42` from the project root without a prompt. If it
+reaches for `gh api repos/acme/widgets/pulls/42/comments` instead, toolfab stops the command and
+names the tool.
 
 To change a tool later, the agent drafts a new version in staging and you approve it the same way;
 `--dry-run` then shows a diff. To remove one, run `npx toolfab revoke scripts/agent-tools/<name>`.

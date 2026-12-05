@@ -124,7 +124,8 @@ Forging is normally the `tool-curator` agent's job, reached by dispatching it
 as above; this section is the shared reference both the curator and the
 no-subagent fallback follow.
 
-Follow `references/authoring-checklist.md`. In short: one operation, no
+Follow `references/authoring-checklist.md` (the `references/` paths in this
+skill are relative to this skill's directory, `skills/toolfab/` in the plugin). In short: one operation, no
 arbitrary-API escape hatch, scope baked in (hardcode the repo/org/method),
 validate narrow arguments, stable bare name, `--help`, fail closed.
 
@@ -196,10 +197,16 @@ both are the same program and print the same results:
 `toolfab --version` prints the CLI version (0.1.x). The plugin has its own,
 separate version (0.9.x); that difference is expected.
 
-1. `toolfab lint .claude/toolfab/staging/<name>`: must print `PASS.`
-2. `toolfab approve scripts/agent-tools/<name> --dry-run`: must end with
-   `DRY RUN — nothing written`, and shows exactly what will be installed.
+1. `toolfab lint .claude/toolfab/staging/<name>`: must end with `PASS.` or
+   `PASS (shellcheck not run).`
+2. `toolfab approve scripts/agent-tools/<name> --dry-run`: must report
+   `DRY RUN — nothing written`, and shows exactly what will be installed. Its
+   closing hint to re-run without `--dry-run` is for the operator, not you.
 3. `toolfab list`: the tool appears as a pending draft.
+4. Check that each `covers` pattern matches the broad command it replaces, for
+   example with `node -e 'console.log(new RegExp(process.argv[1]).test(process.argv[2]))' '<pattern>' '<command>'`
+   (one backslash per escape here, not the doubled JSON form), and that the
+   command is on the watchlist.
 
 Never run `toolfab approve` without `--dry-run`; the hook denies it, and it is
 the operator's decision. Then send the operator a short message with: what the
