@@ -34,7 +34,8 @@ network wrappers, no secrets on the command line), see
 
 ## Install
 
-You need Node.js 24 or later (older versions print an `EBADENGINE` warning and are not tested).
+You need Node.js 24 or later. (On Node 22, npm prints an `EBADENGINE` warning; toolfab is only
+tested on 24.)
 
 **1. Install the agent plugin**, which gives your agent the toolfab skill, the slash commands and
 the hooks.
@@ -61,7 +62,8 @@ Check that it worked: in a new agent session, `/toolfab:list` answers with your 
 tools.
 
 **2. Use the CLI for the human steps.** The plugin carries its own copy of the CLI, but the
-easiest way to run it yourself is from npm. It is the same program:
+easiest way to run it yourself is from npm. It is the same program (the CLI is versioned 0.1.x;
+the plugin has its own 0.9.x version):
 
 ```sh
 npx toolfab --help
@@ -135,8 +137,14 @@ If the tool replaces a command that is not watched by default (see
 [below](#pointing-the-agent-at-a-tool)), such as `gh pr list`, add that command to the watchlist
 now so the agent is pointed at the tool when it reaches for the command.
 
-From the next session on, the agent sees `pr-comments` in its list of approved tools and runs
-`scripts/agent-tools/pr-comments 42` without a prompt.
+From the next session on, the agent starts with a list of approved tools like this one:
+
+```text
+Toolfab inherited approved registry entries (status only; pins and permissions not verified):
+pr-comments [project] — Read the review comments on one pull request in acme/widgets; args: <pr-number>
+```
+
+and runs `scripts/agent-tools/pr-comments 42` from the project root without a prompt.
 
 To change a tool later, the agent drafts a new version in staging and you approve it the same way;
 `--dry-run` then shows a diff. To remove one, run `npx toolfab revoke scripts/agent-tools/<name>`.
@@ -152,10 +160,12 @@ approved tool's `covers`, toolfab stops the command and tells the agent which to
 watch something else, such as `gh pr list`, add it in `.claude/toolfab/config.json`:
 
 ```json
-{ "watchlist": { "add": ["(^|[|&;( ])gh\\s+pr\\s+list\\b"] } }
+{ "watchlist": { "add": ["(^|[|&;( ])gh(_\\w+)?\\s+pr\\s+list\\b"] } }
 ```
 
-Patterns are JSON strings, so every regex backslash is doubled. Leave `args` empty (`""`) for a
+and give the tool a matching `covers` pattern, such as
+`"gh(_\\w+)?\\s+pr\\s+list\\b.*acme/widgets"`. The `(_\\w+)?` part also catches wrapper
+commands such as `gh_dotcom`. Patterns are JSON strings, so every regex backslash is doubled. Leave `args` empty (`""`) for a
 tool that takes no arguments.
 
 ## Project tools and personal tools

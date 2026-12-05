@@ -36,8 +36,10 @@ the user can read once, approve, and never be asked about again. The script
    tool if one covers it, but reach for the tool first rather than getting
    redirected.) A project tool shadows a same-named user tool.
 2. **If nothing covers it, dispatch the `tool-curator` agent — don't forge
-   inline.** Do not apply the rubric, hunt for safer alternatives, or author
-   a staging draft yourself; that is the curator's job. Hand it a
+   inline.** When you can dispatch it, do not apply the rubric, hunt for
+   safer alternatives, or author a staging draft yourself; that is the
+   curator's job. (When you can't dispatch agents, see "If you cannot
+   dispatch agents" at the end of this step.) Hand it a
    **capability brief** — the capability you need, never a command design or
    tool sketch — and go back to your own work in a clean context window. If
    you're blocked right now on the result, ask the user to approve the raw
@@ -63,8 +65,9 @@ the user can read once, approve, and never be asked about again. The script
    **If you cannot dispatch agents** (for example in Codex, or when you are
    yourself a sub-agent), do the curator's job yourself, in this order:
    1. Look for a safer existing mechanism first: an approved tool in either
-      registry, or a narrow native command (for example `gh pr view --json`)
-      that is fine to allowlist. If one fits, use it and stop.
+      registry, or a narrow native command that is fine to allowlist (for
+      example `gh pr list --json number,title` for open PR titles; note that
+      `gh pr view` does not return inline review comments). If one fits, use it and stop.
    2. Apply the rubric in `references/authoring-checklist.md` to decide
       whether a new tool is warranted.
    3. Write the staging draft and its `draft` registry entry as described in
@@ -162,9 +165,18 @@ redirect another command, such as `gh pr list`, the project adds a pattern to
 ## Handing a draft to your operator
 
 Before you ask for approval, run these from the project root and fix anything
-they report. `toolfab` here is `npx toolfab`, or
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab.mjs"` with the plugin root expanded
-to an absolute path.
+they report. `toolfab` here is the toolfab CLI, which you can run two ways;
+both are the same program and print the same results:
+
+- `npx toolfab` (the npm package; needs Node.js 24 or later and network
+  access the first time), or
+- `node <plugin-root>/scripts/toolfab.mjs`, the copy inside this plugin.
+  `<plugin-root>` is the directory that contains this skill's `skills/`
+  folder; hooks and commands see it as `${CLAUDE_PLUGIN_ROOT}`, but your shell
+  may not have that variable set.
+
+`toolfab --version` prints the CLI version (0.1.x). The plugin has its own,
+separate version (0.9.x); that difference is expected.
 
 1. `toolfab lint .claude/toolfab/staging/<name>`: must print `PASS.`
 2. `toolfab approve scripts/agent-tools/<name> --dry-run`: must end with
