@@ -448,7 +448,7 @@ function lintGate(bytes, displayPath) {
     } else {
       skipped.push({
         rule: "shellcheck",
-        message: "shellcheck is not installed; static analysis skipped (brew install shellcheck)."
+        message: "shellcheck is not installed; static analysis skipped (install it with brew install shellcheck or apt install shellcheck)."
       });
     }
   }
@@ -491,8 +491,9 @@ function runLint({ file }) {
   const report = renderLintReport(result);
   if (report) process.stdout.write(report);
   process.stdout.write(
-    `Assessment stopgap: Node module syntax or bash -n and optional shellcheck; future assessment belongs to toolprep.
-pending (forge rule pack, awaiting toolprep): ${result.pending.join(", ")}
+    `Assessment stopgap: this checks syntax (bash -n, or Node module syntax), shellcheck when installed, and draft sanity.
+It does not check what the script reaches (commands, network, files, credentials); review that yourself.
+Not checked yet (planned rules, coming with toolprep): ${result.pending.join(", ")}
 ` + (result.errors.length ? `FAIL: ${String(result.errors.length)} error(s) \u2014 fix in staging and re-run.
 ` : `PASS${result.warnings.length ? ` with ${String(result.warnings.length)} warning(s)` : ""}.
 `)

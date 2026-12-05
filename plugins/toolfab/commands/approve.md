@@ -72,6 +72,9 @@ read-only preview.
    inert, and the previous live version (if any) keeps serving every
    invocation untouched.
 
+   Most projects have not set this up: skip the rest of this step unless
+   `.attest-it/` exists in the project.
+
    **If this project has run `toolfab approve --setup`** (project scope
    only — see "Setting up the attest-it admission gate" below), the commit
    run additionally SEALS and VERIFIES an
@@ -166,8 +169,10 @@ confirmation in this turn.
 
 ## Setting up the attest-it admission gate (project scope, one-time)
 
+Optional. Skip this section unless the user asks for presence-backed approvals.
+
 Per [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md)
-(issue #76) and [D-018], a project may opt into
+a project may opt into
 requiring a cryptographic, presence-backed human seal before every promotion. This is entirely
 optional and additive — a project that skips it keeps today's pin-only ceremony forever.
 

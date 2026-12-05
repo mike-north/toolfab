@@ -65,10 +65,17 @@ describe("toolfab lint", () => {
     expect(r.stdout).toContain("no-secret-flags");
   });
 
-  it("reports the forge rule pack as pending, never silently implied to run", () => {
+  it("reports the forge rule pack as not yet checked, never silently implied to run", () => {
     const r = lintFile('#!/bin/bash\necho ok\n');
-    expect(r.stdout).toContain("pending (forge rule pack, awaiting toolprep)");
-    expect(r.stdout).toContain("contract-header-present");
+    expect(r.stdout).toContain("Not checked yet (planned rules, coming with toolprep): contract-header-present");
+    expect(r.stdout).toMatch(/does not check what the script reaches/);
+    expect(r.stdout.trimEnd().split("\n").at(-1)).toBe("PASS.");
+  });
+
+  it("names installers for more than one platform when shellcheck is missing", () => {
+    const r = lintFile('#!/bin/bash\necho ok\n');
+    if (!r.stdout.includes("shellcheck is not installed")) return;
+    expect(r.stdout).toContain("apt install shellcheck");
   });
 
   it("errors on a missing file", () => {

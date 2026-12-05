@@ -60,9 +60,15 @@ the user can read once, approve, and never be asked about again. The script
    > retirement proposal). You never promote to live; `/toolfab:approve`
    > stays a human step.
 
-   If your harness cannot dispatch agents (e.g. Codex), perform the
-   curator's procedure yourself, in its order: safer existing alternatives
-   first, then both registries, then the rubric, then a staging draft.
+   **If you cannot dispatch agents** (for example in Codex, or when you are
+   yourself a sub-agent), do the curator's job yourself, in this order:
+   1. Look for a safer existing mechanism first: an approved tool in either
+      registry, or a narrow native command (for example `gh pr view --json`)
+      that is fine to allowlist. If one fits, use it and stop.
+   2. Apply the rubric in `references/authoring-checklist.md` to decide
+      whether a new tool is warranted.
+   3. Write the staging draft and its `draft` registry entry as described in
+      "Forging a tool", then follow "Handing a draft to your operator".
 
 ## When invoked with no arguments
 
@@ -176,6 +182,20 @@ npx toolfab approve scripts/agent-tools/<name>             # then approve
 ```
 
 For a personal tool use `npx toolfab approve <name> --user` instead.
+
+A message in this shape works:
+
+> I drafted `pr-comments`, a tool that reads the review comments on one pull
+> request in acme/widgets (read-only, GET only, takes a PR number). It would
+> replace `gh api repos/acme/widgets/pulls/<n>/comments`, so I won't need
+> broad `gh api` access. Draft: `.claude/toolfab/staging/pr-comments`.
+> `toolfab lint` passes. To review and approve it, run from the project root:
+> `npx toolfab approve scripts/agent-tools/pr-comments --dry-run`, then
+> `npx toolfab approve scripts/agent-tools/pr-comments`.
+
+You can smoke-test the draft before handing it over by running it with
+`bash .claude/toolfab/staging/<name>` and a stub of the command it wraps
+first on `PATH`, so that it makes no real calls.
 
 ## The staged/live split and the approval lifecycle
 

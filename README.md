@@ -13,7 +13,9 @@ on the agent runs it without asking. If the script changes after you approve it,
 until you look again.
 
 toolfab works with **Claude Code**, **Codex** and **Cursor**. It is early software in the 0.x
-series; see [Status](#status).
+series; see [Status](#status). To lint your shell scripts against a policy (allowed commands,
+network wrappers, no secrets on the command line), see
+[Linting shell scripts against a policy](#linting-shell-scripts-against-a-policy).
 
 ## How it works
 
@@ -32,7 +34,7 @@ series; see [Status](#status).
 
 ## Install
 
-You need Node.js 24 or later.
+You need Node.js 24 or later (older versions print an `EBADENGINE` warning and are not tested).
 
 **1. Install the agent plugin**, which gives your agent the toolfab skill, the slash commands and
 the hooks.
@@ -54,6 +56,9 @@ codex plugin add toolfab@toolfab
 Cursor: add this repository as a plugin marketplace with
 `agent plugin marketplace add https://github.com/mike-north/toolfab`, then install `toolfab`
 from it.
+
+Check that it worked: in a new agent session, `/toolfab:list` answers with your (empty) list of
+tools.
 
 **2. Use the CLI for the human steps.** The plugin carries its own copy of the CLI, but the
 easiest way to run it yourself is from npm. It is the same program:
@@ -92,7 +97,11 @@ You'll then have two new files:
       "scope": "repo:acme/widgets (read-only)",
       "covers": ["gh(_\\w+)?\\s+api\\b.*repos/acme/widgets/pulls/\\d+/comments"],
       "status": "draft",
-      "staged": { "path": ".claude/toolfab/staging/pr-comments" }
+      "staged": {
+        "path": ".claude/toolfab/staging/pr-comments",
+        "note": "new tool: read PR review comments",
+        "since": "2026-01-15T09:30:00Z"
+      }
     }
   ]
 }
@@ -107,6 +116,9 @@ npx toolfab approve scripts/agent-tools/pr-comments            # install, pin an
 npx toolfab verify                                             # OK  pr-comments ...
 ```
 
+`staged.note` and `staged.since` (when the draft was written) are optional. If you write a draft
+by hand, the README's example and the skill's are the same shape.
+
 Note that `approve` takes the tool's **live path** (the `path` in the registry), not the staging
 path. Approving:
 
@@ -114,8 +126,14 @@ path. Approving:
 - records its SHA-256 in the registry and marks it `approved`;
 - adds `Bash(scripts/agent-tools/pr-comments:*)` to `.claude/settings.json`.
 
-Commit `scripts/agent-tools/`, `.claude/toolfab/registry.json` and `.claude/settings.json` so the
-tool and its approval travel with the repository and show up in code review.
+Commit `scripts/agent-tools/`, `.claude/toolfab/registry.json`, `.claude/settings.json` and, if
+you have one, `.claude/toolfab/config.json`, so the tool and its approval travel with the
+repository and show up in code review. Drafts in `.claude/toolfab/staging/` don't need to be
+committed; approving removes them.
+
+If the tool replaces a command that is not watched by default (see
+[below](#pointing-the-agent-at-a-tool)), such as `gh pr list`, add that command to the watchlist
+now so the agent is pointed at the tool when it reaches for the command.
 
 From the next session on, the agent sees `pr-comments` in its list of approved tools and runs
 `scripts/agent-tools/pr-comments 42` without a prompt.

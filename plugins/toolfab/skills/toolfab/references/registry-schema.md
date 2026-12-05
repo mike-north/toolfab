@@ -171,8 +171,8 @@ the entry is written `"gh(_\\w+)?\\s+api\\b"`.
 
 ## The attest-it admission gate (project scope only)
 
-Per [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md)
-(issue #76) and [D-018]: once a project has run
+Per [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md),
+once a project has run
 `toolfab approve --setup`, every project-scope promotion additionally requires a valid,
 presence-backed [`attest-it`](https://www.npmjs.com/package/attest-it) seal before the apply
 manifest runs — a cryptographic human signature over the staged draft's bytes AND its registry
