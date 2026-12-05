@@ -34,8 +34,7 @@ network wrappers, no secrets on the command line), see
 
 ## Install
 
-You need Node.js 24 or later. (The CLI may run on Node 22, but only 24 and later are tested and
-supported.)
+You need Node.js 24 or later; that is the version toolfab is tested and supported on.
 
 **1. Install the agent plugin**, which gives your agent the toolfab skill, the slash commands and
 the hooks.
@@ -141,7 +140,8 @@ npx toolfab approve scripts/agent-tools/pr-comments
 npx toolfab verify                                   # OK       pr-comments ...
 ```
 
-Approving writes the script to `scripts/agent-tools/pr-comments` (read-only), records its SHA-256
+Approving writes the script to `scripts/agent-tools/pr-comments` (mode `0555`, plus the immutable
+flag on macOS and BSD; on Linux only the mode applies), records its SHA-256
 in the registry, marks it `approved`, and adds `Bash(scripts/agent-tools/pr-comments:*)` to
 `.claude/settings.json`. Agents are not allowed to run this step. Before approval, `verify` and
 `list` show the tool as `draft`.
@@ -149,7 +149,8 @@ in the registry, marks it `approved`, and adds `Bash(scripts/agent-tools/pr-comm
 **5. Commit** `scripts/agent-tools/`, `.claude/toolfab/registry.json`, `.claude/settings.json`
 and, if you have one, `.claude/toolfab/config.json`, so the tool and its approval travel with the
 repository and show up in code review. Drafts in `.claude/toolfab/staging/` don't need to be
-committed; approving removes them.
+committed; approving removes them. The command log the agent's history mining reads,
+`.claude/toolfab/history.jsonl`, is gitignored automatically.
 
 **6. The agent uses it.** From the next session on, the agent starts with a list of approved tools
 like this one:
@@ -162,6 +163,19 @@ pr-comments [project] — Read the review comments on one pull request in acme/w
 and runs `scripts/agent-tools/pr-comments 42` from the project root without a prompt. If it
 reaches for `gh api repos/acme/widgets/pulls/42/comments` instead, toolfab stops the command and
 names the tool.
+
+To see what the agent will see without starting a session, feed the plugin's hooks a sample
+event from the project root (`<plugin-root>` is the directory your agent host installed the
+plugin into, the one containing `scripts/` and `skills/`):
+
+```sh
+echo '{"hook_event_name":"SessionStart"}' | node <plugin-root>/scripts/toolfab-inventory.mjs
+echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"gh api repos/acme/widgets/pulls/42/comments"}}' \
+  | bash <plugin-root>/scripts/toolfab-gate.sh
+```
+
+The first prints the inventory; the second prints a `deny` decision naming the tool when the
+command is watched and covered, and nothing when it would be let through.
 
 To change a tool later, the agent drafts a new version in staging and you approve it the same way;
 `--dry-run` then shows a diff. To remove one, run `npx toolfab revoke scripts/agent-tools/<name>`.
@@ -234,10 +248,16 @@ your agent host's permission system is still what enforces access.
 
 `toolfab lint` is a basic check, not a policy. To enforce rules such as "scripts may only run
 these commands", "network calls go through our wrapper" or "no secrets on the command line", use
-[eslint-sh](https://github.com/mike-north/eslint-sh), which lints shell scripts with ESLint. Its
-`agent-authored` preset is designed for scripts that agents write and people review, and its
+[eslint-sh](https://github.com/mike-north/eslint-sh), which lints shell scripts with ESLint and
+works without toolfab:
+
+```sh
+npm install --save-dev eslint eslint-sh
+```
+
+Its `agent-authored` preset is designed for scripts that agents write and people review, and its
 [policy recipe](https://github.com/mike-north/eslint-sh/blob/main/packages/eslint-plugin/docs/policy-recipe.md)
-maps common policy statements to configuration.
+maps common policy statements to a complete configuration.
 
 ## Status
 

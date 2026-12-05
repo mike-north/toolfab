@@ -173,7 +173,9 @@ gh api --method GET --paginate "repos/acme/widgets/pulls/$1/comments" \
 The repository is fixed, the one argument is validated, the call is read-only
 and every page is returned.
 
-`path` is the live location, `staged.path` the draft. Use `"args": ""` for a
+`path` is the live location, `staged.path` the draft. `staged.since` is when
+you wrote the draft (ISO 8601, UTC). Replace `acme/widgets`, the endpoint and
+the names with the real ones for your task; don't copy the example blindly. Use `"args": ""` for a
 tool that takes no arguments. `covers` patterns only take effect for commands
 on the watchlist (`references/watchlist-defaults.json`: `gh api`,
 `gh graphql`, `curl`, `wget`, `aws`, `gcloud`, `kubectl`, `op read`); to
@@ -229,7 +231,9 @@ A message in this shape works:
 > `toolfab lint` passes. To review and approve it, run from the project root:
 > `npx toolfab approve scripts/agent-tools/pr-comments --dry-run`, then
 > `npx toolfab approve scripts/agent-tools/pr-comments`, and
-> `npx toolfab verify` to confirm. (The CLI needs Node.js 24 or later.)
+> `npx toolfab verify` to confirm, then commit `scripts/agent-tools/`,
+> `.claude/toolfab/registry.json` and `.claude/settings.json`. (The CLI needs
+> Node.js 24 or later.)
 
 If `toolfab lint` says a check was not run (for example `PASS (shellcheck not
 run).`), say so in the message. Drafts in `.claude/toolfab/staging/` don't need
