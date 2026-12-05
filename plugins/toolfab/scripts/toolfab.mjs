@@ -473,6 +473,11 @@ function renderLintReport(result) {
   for (const s of result.skipped) lines.push(`skipped ${s.rule}: ${s.message}`);
   return lines.length ? lines.join("\n") + "\n" : "";
 }
+var LINT_RULE_CONCEPTS_URL = "https://github.com/mike-north/toolfab/blob/main/docs/toolfab/lint-rule-concepts.md";
+function skippedNote(skipped) {
+  const names = [...new Set(skipped.map((finding) => finding.rule === "bash-syntax" ? "bash -n" : finding.rule))];
+  return names.length ? ` (${names.join(", ")} not run)` : "";
+}
 function runLint({ file }) {
   if (!existsSync2(file)) {
     process.stderr.write(`Error: ${file} does not exist.
@@ -493,9 +498,9 @@ function runLint({ file }) {
   process.stdout.write(
     `Assessment stopgap: this checks syntax (bash -n, or Node module syntax), shellcheck when installed, and draft sanity.
 It does not check what the script reaches (commands, network, files, credentials); review that yourself.
-Not checked yet (planned rules, coming with toolprep): ${result.pending.join(", ")}
+Not checked yet: ${String(result.pending.length)} planned rules, coming with toolprep (${LINT_RULE_CONCEPTS_URL}).
 ` + (result.errors.length ? `FAIL: ${String(result.errors.length)} error(s) \u2014 fix in staging and re-run.
-` : `PASS${result.warnings.length ? ` with ${String(result.warnings.length)} warning(s)` : ""}.
+` : `PASS${result.warnings.length ? ` with ${String(result.warnings.length)} warning(s)` : ""}${skippedNote(result.skipped)}.
 `)
   );
   return result.errors.length ? 1 : 0;

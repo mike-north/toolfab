@@ -34,8 +34,7 @@ network wrappers, no secrets on the command line), see
 
 ## Install
 
-You need Node.js 24 or later. (On Node 22, npm prints an `EBADENGINE` warning; toolfab is only
-tested on 24.)
+You need Node.js 24 or later; earlier versions are not tested.
 
 **1. Install the agent plugin**, which gives your agent the toolfab skill, the slash commands and
 the hooks.
@@ -109,6 +108,9 @@ You'll then have two new files:
 }
 ```
 
+If the tool replaces a command that is not watched by default, such as `gh pr list`, add that
+command to the watchlist first; see [Pointing the agent at a tool](#pointing-the-agent-at-a-tool).
+
 Review it and approve it, from the project root, in your own terminal:
 
 ```sh
@@ -133,15 +135,11 @@ you have one, `.claude/toolfab/config.json`, so the tool and its approval travel
 repository and show up in code review. Drafts in `.claude/toolfab/staging/` don't need to be
 committed; approving removes them.
 
-If the tool replaces a command that is not watched by default (see
-[below](#pointing-the-agent-at-a-tool)), such as `gh pr list`, add that command to the watchlist
-now so the agent is pointed at the tool when it reaches for the command.
-
 From the next session on, the agent starts with a list of approved tools like this one:
 
 ```text
 Toolfab inherited approved registry entries (status only; pins and permissions not verified):
-pr-comments [project] — Read the review comments on one pull request in acme/widgets; args: <pr-number>
+pr-comments [project] — Read the review comments on one pull request in acme/widgets; run: scripts/agent-tools/pr-comments <pr-number>
 ```
 
 and runs `scripts/agent-tools/pr-comments 42` from the project root without a prompt.
@@ -165,7 +163,14 @@ watch something else, such as `gh pr list`, add it in `.claude/toolfab/config.js
 
 and give the tool a matching `covers` pattern, such as
 `"gh(_\\w+)?\\s+pr\\s+list\\b.*acme/widgets"`. The `(_\\w+)?` part also catches wrapper
-commands such as `gh_dotcom`. Patterns are JSON strings, so every regex backslash is doubled. Leave `args` empty (`""`) for a
+commands such as `gh_dotcom`. Patterns are JSON strings, so every regex backslash is doubled.
+
+A `covers` pattern is matched against the whole command line, so write it to match the commands
+you want redirected. The pattern above only matches commands that name `acme/widgets`; a bare
+`gh pr list` run inside the repository would not be redirected. To catch both, use
+`"gh(_\\w+)?\\s+pr\\s+list\\b"`, but only if every `gh pr list` in this repository is one the
+tool can answer. A `covers` entry can be a plain string, as here, or an object
+`{"pattern": "...", "matcherVersion": "1.0.0"}`; both mean the same today. Leave `args` empty (`""`) for a
 tool that takes no arguments.
 
 ## Project tools and personal tools

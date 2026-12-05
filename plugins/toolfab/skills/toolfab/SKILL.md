@@ -154,6 +154,24 @@ A minimal draft entry for a new project tool (add it to the `tools` array of
 }
 ```
 
+A draft script in that shape:
+
+```bash
+#!/usr/bin/env bash
+# pr-comments: read the review comments on one pull request in acme/widgets.
+set -euo pipefail
+
+usage() { echo "usage: pr-comments <pr-number>" >&2; }
+if [[ "${1:-}" == "--help" ]]; then usage; exit 0; fi
+if [[ $# -ne 1 || ! "$1" =~ ^[1-9][0-9]*$ ]]; then usage; exit 2; fi
+
+gh api --method GET --paginate "repos/acme/widgets/pulls/$1/comments" \
+  --jq '.[] | {user: .user.login, path, line, body}'
+```
+
+The repository is fixed, the one argument is validated, the call is read-only
+and every page is returned.
+
 `path` is the live location, `staged.path` the draft. Use `"args": ""` for a
 tool that takes no arguments. `covers` patterns only take effect for commands
 on the watchlist (`references/watchlist-defaults.json`: `gh api`,
@@ -203,7 +221,13 @@ A message in this shape works:
 > broad `gh api` access. Draft: `.claude/toolfab/staging/pr-comments`.
 > `toolfab lint` passes. To review and approve it, run from the project root:
 > `npx toolfab approve scripts/agent-tools/pr-comments --dry-run`, then
-> `npx toolfab approve scripts/agent-tools/pr-comments`.
+> `npx toolfab approve scripts/agent-tools/pr-comments`, and
+> `npx toolfab verify` to confirm. (The CLI needs Node.js 24 or later.)
+
+If `toolfab lint` says a check was not run (for example `PASS (shellcheck not
+run).`), say so in the message. Drafts in `.claude/toolfab/staging/` don't need
+to be committed; approval removes them. Don't gitignore `.claude/toolfab/`:
+`registry.json` and `config.json` belong in the repository.
 
 You can smoke-test the draft before handing it over by running it with
 `bash .claude/toolfab/staging/<name>` and a stub of the command it wraps

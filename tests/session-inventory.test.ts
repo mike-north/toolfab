@@ -37,12 +37,22 @@ describe('SessionStart registry inventory', () => {
     const { project, home } = fixture(); const path = registry(project, content); const result = run(project, home);
     expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain(path); expect(result.stdout.match(/warning/gi)).toHaveLength(1);
   });
+  it('shows the exact command to run, with no empty argument summary', () => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [entry('with-args'), { ...entry('no-args'), args: '' }] }));
+    registry(home, JSON.stringify({ tools: [entry('mine')] }));
+    const result = run(project, home);
+    expect(result.stdout).toContain('with-args [project] — Purpose with-args; run: tools/with-args --help');
+    expect(result.stdout).toContain('no-args [project] — Purpose no-args; run: tools/no-args\n');
+    expect(result.stdout).toContain(`mine [user] — Purpose mine; run: ${join(home, '.claude', 'toolfab', 'tools', 'mine')} --help`);
+    expect(result.stdout).not.toMatch(/args: *$/m);
+  });
   it('preserves usable entries when optional display metadata is malformed', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [{ ...entry('usable'), args: 42 }] })); const result = run(project, home); expect(result.stdout).toContain('usable'); expect(result.stdout).not.toMatch(/warning/i); });
   it('accepts inherited null slots silently', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [null] })); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
   it('preserves the registry filename in a long warning path', () => { const { project, home } = fixture(); const deep = join(project, ...Array.from({ length: 8 }, () => 'a'.repeat(80))); mkdirSync(deep, { recursive: true }); registry(deep, '{'); const result = run(deep, home); expect(result.stdout).toContain('registry.json'); expect(result.stdout).toContain('project'); });
   it('ignores explicitly different events', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('example')] })); const result = spawnSync(process.execPath, [executable], { input: JSON.stringify({ cwd: project, hook_event_name: 'PreToolUse' }), encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project } }); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
   it('reports one warning for an unreadable registry path', () => { const { project, home } = fixture(); const path = join(project, '.claude', 'toolfab', 'registry.json'); mkdirSync(path, { recursive: true }); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toContain(path); expect(result.stdout.match(/warning/gi)).toHaveLength(1); });
-  it('treats a shared project and home registry as user scope once', () => { const { home } = fixture(); registry(home, JSON.stringify({ tools: [entry('shared')] })); const result = run(home, home); expect(result.stdout.match(/shared/g)).toHaveLength(2); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
+  it('treats a shared project and home registry as user scope once', () => { const { home } = fixture(); registry(home, JSON.stringify({ tools: [entry('shared')] })); const result = run(home, home); expect(result.stdout.match(/^shared \[/gm)).toHaveLength(1); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
   it('recognizes two hard links to the same registry as one user scope', () => { const { project, home } = fixture(); const user = registry(home, JSON.stringify({ tools: [entry('shared')] })); const dir = join(project, '.claude', 'toolfab'); mkdirSync(dir, { recursive: true }); linkSync(user, join(dir, 'registry.json')); const result = run(project, home); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
   it('keeps the first duplicate name deterministically', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('same', 'draft'), entry('same')] })); expect(run(project, home).stdout).toBe(''); });
   it('bounds output and prevents metadata from adding lines', () => {

@@ -1,6 +1,7 @@
 /** Supply bounded SessionStart discovery from inherited registry status, never runtime authority. */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import { readInventoryScope, sameRegistry } from './inherited-inventory.ts';
 import { parseInput } from './input.ts';
 
@@ -14,6 +15,15 @@ function clean(value: string, limit: number): string {
 function warningPath(path: string): string {
   const chars = Array.from(clean(path, 100000));
   return chars.length <= 500 ? chars.join('') : `${chars.slice(0, 240).join('')}...${chars.slice(-257).join('')}`;
+}
+/**
+ * The command an agent types: a project tool by its project-relative path, a user tool by the
+ * absolute path its allowlist rule names, followed by the argument summary when there is one.
+ */
+function invocation(entry: { path: string; args: string }, scope: string, home: string): string {
+  const path = clean(scope === 'user' ? resolve(home, '.claude', 'toolfab', entry.path) : entry.path, 500);
+  const args = clean(entry.args, 160);
+  return args.trim() ? `${path} ${args}` : path;
 }
 /** Format for the host before measuring, so JSON escaping also counts against the cap. */
 function output(text: string): string {
@@ -33,7 +43,7 @@ function main(): void {
   const names = new Set(project?.entries.map((entry) => entry.name) ?? []);
   const entries = [...(project?.entries ?? []).map((entry) => ({ entry, scope: 'project' })), ...user.entries.filter((entry) => !names.has(entry.name)).map((entry) => ({ entry, scope: 'user' }))];
   const seen = new Set<string>();
-  const lines = entries.filter(({ entry }) => { if (seen.has(entry.name)) return false; seen.add(entry.name); return entry.status === 'approved'; }).map(({ entry, scope }) => `${clean(entry.name, 120)} [${scope}] — ${clean(entry.purpose, 240)}; args: ${clean(entry.args, 160)}`);
+  const lines = entries.filter(({ entry }) => { if (seen.has(entry.name)) return false; seen.add(entry.name); return entry.status === 'approved'; }).map(({ entry, scope }) => `${clean(entry.name, 120)} [${scope}] — ${clean(entry.purpose, 240)}; run: ${invocation(entry, scope, home)}`);
   if (warnings.length === 0 && lines.length === 0) return;
   const result = [...warnings, ...(lines.length ? ['Toolfab inherited approved registry entries (status only; pins and permissions not verified):'] : [])];
   const marker = 'Inventory truncated; inspect registries for remaining entries.';

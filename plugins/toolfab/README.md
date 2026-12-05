@@ -140,7 +140,9 @@ then unshadowed user registry order, with duplicate names omitted.
 
 The 8192-byte output cap includes warnings and, for Cursor, JSON framing and
 escaping. Displayed fields are cleaned to one line and limited to names: 120 code points,
-purposes: 240 code points, and argument summaries: 160 code points. Warning paths
+purposes: 240 code points, argument summaries: 160 code points, and tool paths: 500 code points.
+Each entry ends with the command to run: the tool's path (absolute for a user tool) and its
+argument summary, if it has one. Warning paths
 are first cleaned and limited to 100000 code points; paths longer than 500 code points
 retain the first 240 code points and last 257 code points, separated by `...`.
 Warnings precede entries. Before adding each entry, the inventory reserves room for
