@@ -164,4 +164,23 @@ boolean
 
 
 </td></tr>
+<tr><td>
+
+[watch?](./toolfab.draftoptions.watch.md)
+
+
+</td><td>
+
+
+</td><td>
+
+string\[\] \| undefined
+
+
+</td><td>
+
+_(Optional)_ Patterns to add to the scope's watchlist (config.json watchlist.add); watching only narrows what passes.
+
+
+</td></tr>
 </tbody></table>

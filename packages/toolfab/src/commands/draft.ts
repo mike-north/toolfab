@@ -10,9 +10,9 @@
  * trust boundary stays `toolfab approve`, run by a human.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { atomicWrite, toJsonFile } from "../lib/fsutil.js";
-import { isPlainObject, readRegistry, type Registry, type ToolEntry } from "../lib/registry.js";
+import { isPlainObject, readJsonOrNull, readRegistry, type Registry, type ToolEntry } from "../lib/registry.js";
 import { resolveScope } from "../lib/scope.js";
 import { toRegExp } from "../lib/watchlist.js";
 
@@ -24,6 +24,8 @@ export interface DraftOptions {
   args?: string | undefined;
   scope?: string | undefined;
   covers?: string[] | undefined;
+  /** Patterns to add to the scope's watchlist (config.json watchlist.add); watching only narrows what passes. */
+  watch?: string[] | undefined;
   note?: string | undefined;
 }
 
@@ -31,7 +33,7 @@ export interface DraftOptions {
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /** The starting script states the tool's purpose and the authoring rules it must still meet. */
-function skeleton(name: string, purpose: string | undefined): string {
+function skeleton(name: string, purpose: string | undefined, args: string | undefined): string {
   return (
     `#!/usr/bin/env bash\n` +
     `# ${name}: ${purpose ?? "describe the one operation this tool performs"}\n` +
@@ -39,7 +41,7 @@ function skeleton(name: string, purpose: string | undefined): string {
     `# fixed scope, validated arguments, --help, and fail closed on anything else.\n` +
     `set -euo pipefail\n` +
     `\n` +
-    `usage() { echo "usage: ${name}" >&2; }\n` +
+    `usage() { echo '${`usage: ${name}${args ? ` ${args}` : ""}`.replaceAll("'", "'\\''")}' >&2; }\n` +
     `if [[ "\${1:-}" == "--help" ]]; then usage; exit 0; fi\n` +
     `\n` +
     `echo "${name}: not implemented yet" >&2\n` +
@@ -57,12 +59,14 @@ export function runDraft(opts: DraftOptions): number {
     );
     return 1;
   }
-  for (const pattern of opts.covers ?? []) {
-    if (!toRegExp(pattern)) {
-      process.stderr.write(
-        `Error: --covers "${pattern}" is not a valid JavaScript regular expression. Nothing written.\n`,
-      );
-      return 1;
+  for (const [flag, patterns] of [["--covers", opts.covers], ["--watch", opts.watch]] as const) {
+    for (const pattern of patterns ?? []) {
+      if (!toRegExp(pattern)) {
+        process.stderr.write(
+          `Error: ${flag} "${pattern}" is not a valid JavaScript regular expression. Nothing written.\n`,
+        );
+        return 1;
+      }
     }
   }
 
@@ -90,6 +94,21 @@ export function runDraft(opts: DraftOptions): number {
     registry = parsed;
   } else {
     registry = { version: 1, tools: [] };
+  }
+
+  // Both scopes keep config.json beside their registry: <root>/.claude/toolfab/config.json.
+  const configPath = join(scope.root, ".claude", "toolfab", "config.json");
+  let config: Record<string, unknown> | null = null;
+  if (opts.watch && opts.watch.length > 0) {
+    const raw = existsSync(configPath) ? readJsonOrNull(configPath) : {};
+    if (!isPlainObject(raw)) {
+      process.stderr.write(`Error: ${configPath} exists but does not parse as a JSON object. Fix it first; nothing written.\n`);
+      return 1;
+    }
+    const watchlist = isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
+    const add: unknown[] = Array.isArray(watchlist["add"]) ? watchlist["add"] : [];
+    const merged = [...add, ...opts.watch.filter((p) => !add.includes(p))];
+    config = { ...raw, watchlist: { ...watchlist, add: merged } };
   }
 
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
@@ -133,13 +152,14 @@ export function runDraft(opts: DraftOptions): number {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync(dirname(stagedAbs), { recursive: true });
-    const startFrom = isRevision && existsSync(liveAbs) ? readFileSync(liveAbs) : skeleton(name, opts.purpose);
+    const startFrom = isRevision && existsSync(liveAbs) ? readFileSync(liveAbs) : skeleton(name, opts.purpose, opts.args);
     writeFileSync(stagedAbs, startFrom, { flag: "wx", mode: 0o644 });
     scriptNote = isRevision
       ? `copied the live script to ${stagedPath} so you can edit it`
       : `wrote a skeleton script to ${stagedPath}`;
   }
   atomicWrite(scope.regPath, toJsonFile({ ...registry, tools }));
+  if (config) atomicWrite(configPath, toJsonFile(config));
 
   const userFlag = scope.kind === "user" ? " --user" : "";
   const approveTarget = scope.kind === "user" ? name : livePath;
@@ -147,13 +167,17 @@ export function runDraft(opts: DraftOptions): number {
   const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
+      (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.\n` : "") +
       `Nothing is live or granted until a human runs \`toolfab approve\`.\n\n` +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +
       `  2. toolfab lint ${lintTarget}\n` +
       (entryCovers.length > 0
-        ? `  3. toolfab check "<a command this tool replaces>"   # confirms the hook would redirect it\n`
-        : `  3. Add --covers "<regex>" (re-run toolfab draft ${name}${userFlag} --covers ...) if the tool replaces a command, then toolfab check "<that command>"\n`) +
+        ? `  3. toolfab check "<a command this tool replaces>"\n` +
+          `     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:\n` +
+          `     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.\n`
+        : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it\n` +
+          `     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").\n`) +
       `  4. toolfab approve ${approveTarget}${userFlag} --dry-run   # what your operator will review\n`,
   );
   return 0;

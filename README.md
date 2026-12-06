@@ -126,11 +126,12 @@ draft script.
 
 **2. Make sure the broad command is watched.** toolfab only redirects commands on its watchlist.
 `gh api` is watched by default, so this example needs nothing more. If your tool replaces a
-command that is not watched by default, such as `gh pr list`, add it in
-`.claude/toolfab/config.json` (see [Pointing the agent at a tool](#pointing-the-agent-at-a-tool)):
+command that is not watched by default, such as `gh pr list`, add a pattern for it with
+`--watch` (it goes into `.claude/toolfab/config.json`; see
+[Pointing the agent at a tool](#pointing-the-agent-at-a-tool)):
 
-```json
-{ "watchlist": { "add": ["(^|[|&;( ])gh(_\\w+)?\\s+pr\\s+list\\b"] } }
+```sh
+npx toolfab draft pr-titles --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'
 ```
 
 Check that a command the tool replaces will be redirected:
@@ -207,7 +208,9 @@ approved tool's `covers`, toolfab stops the command and tells the agent which to
 
 `covers` only has an effect on watched commands. The default watchlist covers `gh api`,
 `gh graphql`, `curl` and `wget` to non-local hosts, `aws`, `gcloud`, `kubectl` and `op read`. To
-watch something else, such as `gh pr list`, add it in `.claude/toolfab/config.json`:
+watch something else, such as `gh pr list`, run
+`npx toolfab draft <name> --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'`, or add it in
+`.claude/toolfab/config.json` yourself:
 
 ```json
 { "watchlist": { "add": ["(^|[|&;( ])gh(_\\w+)?\\s+pr\\s+list\\b"] } }

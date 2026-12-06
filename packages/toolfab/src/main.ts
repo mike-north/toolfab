@@ -174,7 +174,8 @@ const DRAFT_HELP = `toolfab draft — scaffold a staged draft and its registry e
 
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
-                [--scope "<text>"] [--covers "<regex>"]... [--note "<text>"]
+                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--note "<text>"]
 
 Creates the registry if it is missing, then adds (or updates) the entry for
 <name> with status "draft", the live path it will get on approval
@@ -187,7 +188,10 @@ revise it. An existing staged script is never overwritten.
 Re-running updates only the fields you pass. --covers may be repeated and
 replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:
-test one with \`toolfab check "<command>"\`.
+test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
+--watch "<regex>" to add a pattern to watchlist.add in the scope's
+config.json (.claude/toolfab/config.json, or ~/.claude/toolfab/config.json
+with --user). Watching a command only makes the hook stricter.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs \`toolfab approve\`.
@@ -245,9 +249,10 @@ machine.
 
 /** Parse draft's flags; a string result is the usage error to print. */
 function parseDraftArgs(rest: string[]): DraftOptions | string {
-  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--note"]);
+  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
   const values: Record<string, string> = {};
   const covers: string[] = [];
+  const watch: string[] = [];
   const names: string[] = [];
   let userScope = false;
   for (let i = 0; i < rest.length; i++) {
@@ -259,6 +264,7 @@ function parseDraftArgs(rest: string[]): DraftOptions | string {
       if (value === undefined) return `${arg} needs a value.`;
       i++;
       if (arg === "--covers") covers.push(value);
+      else if (arg === "--watch") watch.push(value);
       else values[arg] = value;
     } else if (arg.startsWith("--")) {
       return `unknown option "${arg}".`;
@@ -275,6 +281,7 @@ function parseDraftArgs(rest: string[]): DraftOptions | string {
     scope: values["--scope"],
     note: values["--note"],
     covers: covers.length > 0 ? covers : undefined,
+    watch: watch.length > 0 ? watch : undefined,
   };
 }
 

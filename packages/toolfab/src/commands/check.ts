@@ -120,9 +120,9 @@ export function runCheck(command: string): number {
     lines.push("Result: passes through to the normal permission flow (watched, but no tool covers it).");
   } else if (hits.length > 0) {
     lines.push(
-      `Result: passes through to the normal permission flow. Covers only take effect for watched commands: ` +
-        `add a pattern under watchlist.add in .claude/toolfab/config.json (or ~/.claude/toolfab/config.json) ` +
-        `to make the hook redirect it.`,
+      `Result: passes through to the normal permission flow. Covers only take effect for watched commands. ` +
+        `To make the hook redirect it, add a watchlist pattern, for example:\n` +
+        `  toolfab draft ${hits[0]?.name ?? "<name>"}${hits[0]?.scopeLabel === "user" ? " --user" : ""} --watch '${hits[0]?.pattern ?? "<regex>"}'`,
     );
   } else {
     lines.push("Result: passes through to the normal permission flow.");

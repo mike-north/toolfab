@@ -152,6 +152,8 @@ It creates the registry if needed, writes the draft entry, and puts a skeleton
 script at `.claude/toolfab/staging/pr-comments` (it never overwrites an
 existing staged script). Add `--user` for a personal tool. Re-run it with any
 flag to change that field; `--covers` may be repeated and replaces the list.
+If the command your tool replaces is not on the watchlist (for example
+`gh pr list`), add `--watch '<regex>'` too; `toolfab check` tells you.
 Pass regexes with single backslashes; the CLI does the JSON escaping. For an
 approved tool, `toolfab draft <name>` copies the live script into staging so
 you can revise it.
@@ -225,8 +227,10 @@ separate version (0.9.x); that difference is expected.
 3. `toolfab list`: the tool appears as a pending draft.
 4. `toolfab check "<a command the tool replaces>"`: must say `Watched: yes`
    and list your tool under `Covered by`, with a result saying it will
-   redirect once approved. If it says `Watched: no`, the project needs a
-   `watchlist.add` pattern in `.claude/toolfab/config.json`.
+   redirect once approved. If it says `Watched: no`, add a watchlist pattern
+   with `toolfab draft <name> --watch '<regex>'` (it writes `watchlist.add`
+   in `.claude/toolfab/config.json`) and run `check` again. Mention the new
+   watchlist pattern to the operator; it belongs in the commit.
 
 Never run `toolfab approve` without `--dry-run`; the hook denies it, and it is
 the operator's decision. Then send the operator a short message with: what the

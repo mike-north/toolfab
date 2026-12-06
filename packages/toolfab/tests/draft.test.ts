@@ -160,3 +160,40 @@ describe("toolfab draft", () => {
     expect(readFileSync(join(proj, ".claude", "toolfab", "registry.json"), "utf8")).toBe("{ not json");
   });
 });
+
+describe("toolfab draft --watch", () => {
+  it("adds watchlist patterns to the project config, keeping what is there", () => {
+    const proj = newProj();
+    writeFileSync(
+      join(proj, ".claude", "toolfab", "config.json"),
+      JSON.stringify({ other: true, watchlist: { add: ["kept"], remove: ["x"] } }),
+    );
+    const r = runCli(["draft", "pr-titles", "--covers", "gh\\s+pr\\s+list", "--watch", "gh\\s+pr\\s+list"], {
+      proj,
+      home: newHome(),
+    });
+    expect(r.status).toBe(0);
+    const config = asRecord(JSON.parse(readFileSync(join(proj, ".claude", "toolfab", "config.json"), "utf8")));
+    expect(config["other"]).toBe(true);
+    expect(asRecord(config["watchlist"])).toEqual({ add: ["kept", "gh\\s+pr\\s+list"], remove: ["x"] });
+    const check = runCli(["check", "gh pr list"], { proj, home: newHome() });
+    expect(check.stdout).toContain("Watched: yes");
+    expect(check.stdout).toContain("once approved");
+  });
+
+  it("puts the documented args in the skeleton's usage line", () => {
+    const proj = newProj();
+    runCli(["draft", "pr-comments", "--args", "<pr-number>"], { proj, home: newHome() });
+    expect(readFileSync(join(proj, ".claude", "toolfab", "staging", "pr-comments"), "utf8")).toContain(
+      "usage: pr-comments <pr-number>",
+    );
+  });
+
+  it("tells the author how to watch an unwatched command that a tool covers", () => {
+    const proj = newProj();
+    runCli(["draft", "pr-titles", "--covers", "gh\\s+pr\\s+list"], { proj, home: newHome() });
+    const r = runCli(["check", "gh pr list"], { proj, home: newHome() });
+    expect(r.stdout).toContain("Watched: no");
+    expect(r.stdout).toContain("toolfab draft pr-titles --watch 'gh\\s+pr\\s+list'");
+  });
+});

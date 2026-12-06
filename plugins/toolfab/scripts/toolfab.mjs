@@ -1877,16 +1877,16 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 
 // src/commands/draft.ts
 import { existsSync as existsSync10, mkdirSync as mkdirSync4, readFileSync as readFileSync8, writeFileSync as writeFileSync5 } from "node:fs";
-import { dirname as dirname5 } from "node:path";
+import { dirname as dirname5, join as join6 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-function skeleton(name, purpose) {
+function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
 # ${name}: ${purpose ?? "describe the one operation this tool performs"}
 # Draft written by \`toolfab draft\`. Replace the body below: one operation,
 # fixed scope, validated arguments, --help, and fail closed on anything else.
 set -euo pipefail
 
-usage() { echo "usage: ${name}" >&2; }
+usage() { echo '${`usage: ${name}${args ? ` ${args}` : ""}`.replaceAll("'", "'\\''")}' >&2; }
 if [[ "\${1:-}" == "--help" ]]; then usage; exit 0; fi
 
 echo "${name}: not implemented yet" >&2
@@ -1902,13 +1902,15 @@ function runDraft(opts) {
     );
     return 1;
   }
-  for (const pattern of opts.covers ?? []) {
-    if (!toRegExp(pattern)) {
-      process.stderr.write(
-        `Error: --covers "${pattern}" is not a valid JavaScript regular expression. Nothing written.
+  for (const [flag, patterns] of [["--covers", opts.covers], ["--watch", opts.watch]]) {
+    for (const pattern of patterns ?? []) {
+      if (!toRegExp(pattern)) {
+        process.stderr.write(
+          `Error: ${flag} "${pattern}" is not a valid JavaScript regular expression. Nothing written.
 `
-      );
-      return 1;
+        );
+        return 1;
+      }
     }
   }
   const resolution = resolveScope(opts.userScope);
@@ -1934,6 +1936,20 @@ function runDraft(opts) {
     registry = parsed;
   } else {
     registry = { version: 1, tools: [] };
+  }
+  const configPath = join6(scope.root, ".claude", "toolfab", "config.json");
+  let config = null;
+  if (opts.watch && opts.watch.length > 0) {
+    const raw = existsSync10(configPath) ? readJsonOrNull(configPath) : {};
+    if (!isPlainObject(raw)) {
+      process.stderr.write(`Error: ${configPath} exists but does not parse as a JSON object. Fix it first; nothing written.
+`);
+      return 1;
+    }
+    const watchlist = isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
+    const add = Array.isArray(watchlist["add"]) ? watchlist["add"] : [];
+    const merged = [...add, ...opts.watch.filter((p) => !add.includes(p))];
+    config = { ...raw, watchlist: { ...watchlist, add: merged } };
   }
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing = index >= 0 ? registry.tools[index] ?? null : null;
@@ -1972,24 +1988,29 @@ function runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname5(stagedAbs), { recursive: true });
-    const startFrom = isRevision && existsSync10(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose);
+    const startFrom = isRevision && existsSync10(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose, opts.args);
     writeFileSync5(stagedAbs, startFrom, { flag: "wx", mode: 420 });
     scriptNote = isRevision ? `copied the live script to ${stagedPath} so you can edit it` : `wrote a skeleton script to ${stagedPath}`;
   }
   atomicWrite(scope.regPath, toJsonFile({ ...registry, tools }));
+  if (config) atomicWrite(configPath, toJsonFile(config));
   const userFlag = scope.kind === "user" ? " --user" : "";
   const approveTarget = scope.kind === "user" ? name : livePath;
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.
-Nothing is live or granted until a human runs \`toolfab approve\`.
+` + (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.
+` : "") + `Nothing is live or granted until a human runs \`toolfab approve\`.
 
 Next:
   1. Write the script in ${lintTarget}.
   2. toolfab lint ${lintTarget}
-` + (entryCovers.length > 0 ? `  3. toolfab check "<a command this tool replaces>"   # confirms the hook would redirect it
-` : `  3. Add --covers "<regex>" (re-run toolfab draft ${name}${userFlag} --covers ...) if the tool replaces a command, then toolfab check "<that command>"
+` + (entryCovers.length > 0 ? `  3. toolfab check "<a command this tool replaces>"
+     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:
+     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.
+` : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it
+     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").
 `) + `  4. toolfab approve ${approveTarget}${userFlag} --dry-run   # what your operator will review
 `
   );
@@ -1998,7 +2019,7 @@ Next:
 
 // src/commands/check.ts
 import { existsSync as existsSync11 } from "node:fs";
-import { join as join6 } from "node:path";
+import { join as join7 } from "node:path";
 function coverPattern(entry) {
   if (typeof entry === "string") return entry;
   if (isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
@@ -2007,8 +2028,8 @@ function coverPattern(entry) {
 function runCheck(command) {
   const root = projectRoot();
   const home = resolveHome();
-  const projectConfigPath = join6(root, ".claude", "toolfab", "config.json");
-  const userConfigPath = home ? join6(home, ".claude", "toolfab", "config.json") : null;
+  const projectConfigPath = join7(root, ".claude", "toolfab", "config.json");
+  const userConfigPath = home ? join7(home, ".claude", "toolfab", "config.json") : null;
   const userLayer = userConfigPath && !sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null;
   const watchlist = effectiveWatchlist(userLayer, projectConfigPath);
   const watchedBy = watchlist.find((p) => safeTest(toRegExp(p.pattern, "m"), command));
@@ -2077,7 +2098,8 @@ function runCheck(command) {
     lines.push("Result: passes through to the normal permission flow (watched, but no tool covers it).");
   } else if (hits.length > 0) {
     lines.push(
-      `Result: passes through to the normal permission flow. Covers only take effect for watched commands: add a pattern under watchlist.add in .claude/toolfab/config.json (or ~/.claude/toolfab/config.json) to make the hook redirect it.`
+      `Result: passes through to the normal permission flow. Covers only take effect for watched commands. To make the hook redirect it, add a watchlist pattern, for example:
+  toolfab draft ${hits[0]?.name ?? "<name>"}${hits[0]?.scopeLabel === "user" ? " --user" : ""} --watch '${hits[0]?.pattern ?? "<regex>"}'`
     );
   } else {
     lines.push("Result: passes through to the normal permission flow.");
@@ -2227,7 +2249,8 @@ var DRAFT_HELP = `toolfab draft \u2014 scaffold a staged draft and its registry 
 
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
-                [--scope "<text>"] [--covers "<regex>"]... [--note "<text>"]
+                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--note "<text>"]
 
 Creates the registry if it is missing, then adds (or updates) the entry for
 <name> with status "draft", the live path it will get on approval
@@ -2240,7 +2263,10 @@ revise it. An existing staged script is never overwritten.
 Re-running updates only the fields you pass. --covers may be repeated and
 replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:
-test one with \`toolfab check "<command>"\`.
+test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
+--watch "<regex>" to add a pattern to watchlist.add in the scope's
+config.json (.claude/toolfab/config.json, or ~/.claude/toolfab/config.json
+with --user). Watching a command only makes the hook stricter.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs \`toolfab approve\`.
@@ -2290,9 +2316,10 @@ normalized and secret-redacted, and the raw log should never leave the
 machine.
 `;
 function parseDraftArgs(rest) {
-  const valued = /* @__PURE__ */ new Set(["--purpose", "--args", "--scope", "--covers", "--note"]);
+  const valued = /* @__PURE__ */ new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
   const values = {};
   const covers = [];
+  const watch = [];
   const names = [];
   let userScope = false;
   for (let i = 0; i < rest.length; i++) {
@@ -2304,6 +2331,7 @@ function parseDraftArgs(rest) {
       if (value === void 0) return `${arg} needs a value.`;
       i++;
       if (arg === "--covers") covers.push(value);
+      else if (arg === "--watch") watch.push(value);
       else values[arg] = value;
     } else if (arg.startsWith("--")) {
       return `unknown option "${arg}".`;
@@ -2319,7 +2347,8 @@ function parseDraftArgs(rest) {
     args: values["--args"],
     scope: values["--scope"],
     note: values["--note"],
-    covers: covers.length > 0 ? covers : void 0
+    covers: covers.length > 0 ? covers : void 0,
+    watch: watch.length > 0 ? watch : void 0
   };
 }
 function main() {

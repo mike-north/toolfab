@@ -36,7 +36,7 @@ describe("toolfab check", () => {
     expect(r.stdout).toContain("Watched: no");
     expect(r.stdout).toContain("pr-list");
     expect(r.stdout).toContain("draft");
-    expect(r.stdout).toContain("watchlist.add");
+    expect(r.stdout).toContain("toolfab draft pr-list --watch");
   });
 
   it("explains that a watched command covered only by a draft redirects once approved", () => {

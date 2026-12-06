@@ -93,6 +93,7 @@ export interface DraftOptions {
     scope?: string | undefined;
     // (undocumented)
     userScope: boolean;
+    watch?: string[] | undefined;
 }
 
 // @internal
