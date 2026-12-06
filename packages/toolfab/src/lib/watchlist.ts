@@ -60,8 +60,17 @@ export function defaultWatchlistPath(): string | null {
   }
 }
 
+/** Where an effective watchlist pattern came from, so a report can say which file to edit. @internal */
+export type WatchlistSource = "shipped default" | "user config" | "project config";
+
+/** One effective watchlist pattern with the layer that contributed it. @internal */
+export interface SourcedPattern {
+  pattern: string;
+  source: WatchlistSource;
+}
+
 /** Apply one config layer's `remove` (verbatim match) then union in `add`. */
-function applyWatchlistLayer(patterns: string[], config: unknown): string[] {
+function applyWatchlistLayer(patterns: SourcedPattern[], config: unknown, source: WatchlistSource): SourcedPattern[] {
   const layer = isPlainObject(config) ? (config as WatchlistConfigLayer) : {};
   const remove = new Set(
     Array.isArray(layer.watchlist?.remove) ? layer.watchlist.remove.filter((p): p is string => typeof p === "string") : [],
@@ -69,16 +78,20 @@ function applyWatchlistLayer(patterns: string[], config: unknown): string[] {
   const add = Array.isArray(layer.watchlist?.add)
     ? layer.watchlist.add.filter((p): p is string => typeof p === "string")
     : [];
-  return [...new Set([...patterns.filter((p) => !remove.has(p)), ...add])];
+  const kept = patterns.filter((p) => !remove.has(p.pattern));
+  for (const pattern of add) {
+    if (!kept.some((p) => p.pattern === pattern)) kept.push({ pattern, source });
+  }
+  return kept;
 }
 
-/** The effective watchlist pattern strings, defaults ± user ± project config.
+/** The effective watchlist with each pattern's source, defaults ± user ± project config.
  * Defaults resolution: the plugin's on-disk watchlist-defaults.json when one
  * is reachable (CLAUDE_PLUGIN_ROOT, or relative to the executable inside the
  * plugin), falling back to the copy bundled at build time — so a bare npm
  * install still classifies against the real shipped defaults.
  * @internal*/
-export function effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[] {
+export function effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string): SourcedPattern[] {
   const defaultsPath = defaultWatchlistPath();
   const defaults = (defaultsPath ? readJsonOrNull(defaultsPath) : null) ?? bundledDefaults();
   const watchlist = isPlainObject(defaults) ? defaults["watchlist"] : null;
@@ -87,13 +100,18 @@ export function effectiveWatchlistPatterns(userConfigPath: string | null, projec
         .map((e: unknown) => (isPlainObject(e) ? e["pattern"] : null))
         .filter((p): p is string => typeof p === "string")
     : [];
-  let patterns = defaultPatterns;
-  const userConfig = userConfigPath ? readJsonOrNull(userConfigPath) : null;
-  const projectConfig = readJsonOrNull(projectConfigPath);
-  for (const config of [userConfig, projectConfig]) {
-    patterns = applyWatchlistLayer(patterns, config);
-  }
+  let patterns: SourcedPattern[] = [...new Set(defaultPatterns)].map((pattern) => ({
+    pattern,
+    source: "shipped default" as const,
+  }));
+  patterns = applyWatchlistLayer(patterns, userConfigPath ? readJsonOrNull(userConfigPath) : null, "user config");
+  patterns = applyWatchlistLayer(patterns, readJsonOrNull(projectConfigPath), "project config");
   return patterns;
+}
+
+/** The effective watchlist pattern strings, defaults ± user ± project config. @internal*/
+export function effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[] {
+  return effectiveWatchlist(userConfigPath, projectConfigPath).map((p) => p.pattern);
 }
 
 /** Malformed user patterns contribute no match rather than breaking the caller's hook or report. @internal*/

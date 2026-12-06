@@ -108,11 +108,21 @@ broad command. The agent writes two files and tells you what to run next:
 }
 ```
 
-To draft a tool by hand instead, create those two files yourself (`mkdir -p
-.claude/toolfab/staging`). `path` is where the approved tool will live; `staged.path` is the
-draft. `staged.note` and `staged.since` are optional. Use `"args": ""` for a tool that takes no
-arguments. The [plugin skill](plugins/toolfab/skills/toolfab/SKILL.md#forging-a-tool) has a
-complete example draft script.
+To draft a tool yourself, let the CLI write both files and fill in the entry:
+
+```sh
+npx toolfab draft pr-comments \
+  --purpose "Read the review comments on one pull request in acme/widgets" \
+  --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
+  --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
+```
+
+It creates the registry if needed, adds the `draft` entry and writes a skeleton script to
+`.claude/toolfab/staging/pr-comments` for you to fill in; re-run it to change any field. Pass the
+`--covers` regex with single backslashes, as above: the CLI writes the JSON escaping for you.
+`path` is where the approved tool will live; `staged.path` is the draft. The
+[plugin skill](plugins/toolfab/skills/toolfab/SKILL.md#forging-a-tool) has a complete example
+draft script.
 
 **2. Make sure the broad command is watched.** toolfab only redirects commands on its watchlist.
 `gh api` is watched by default, so this example needs nothing more. If your tool replaces a
@@ -122,6 +132,15 @@ command that is not watched by default, such as `gh pr list`, add it in
 ```json
 { "watchlist": { "add": ["(^|[|&;( ])gh(_\\w+)?\\s+pr\\s+list\\b"] } }
 ```
+
+Check that a command the tool replaces will be redirected:
+
+```sh
+npx toolfab check "gh api repos/acme/widgets/pulls/42/comments"
+```
+
+It prints which watchlist pattern watches the command, which tool's `covers` match it, and the
+result. For a draft it says the command will be redirected once the tool is approved.
 
 **3. Check and review the draft**, in your own terminal:
 
@@ -229,11 +248,14 @@ The CLI, run by you:
 | `toolfab approve <path>` | Install a staged draft, pin its hash and allowlist it (human only) |
 | `toolfab revoke <path> [--dry-run]` | Remove the allowlist rule and the script, keeping the registry history (human only) |
 | `toolfab verify [<path>]` | Check that approved scripts still match their pinned hashes |
+| `toolfab draft <name> [options]` | Create or update a draft: registry entry plus a skeleton script in staging |
+| `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool |
 | `toolfab lint <file>` | Basic checks on a draft: syntax, `shellcheck` when installed, missing shebang |
 | `toolfab list` | Show project and personal tools, their status and any drift |
 | `toolfab analyze` | Suggest tools worth building from the agent's logged command history |
 
-Add `--user` to `approve`, `revoke` and `verify` for personal tools. See the
+Add `--user` to `draft`, `approve`, `revoke` and `verify` for personal tools. Agents may run
+every command here except the commit runs of `approve` and `revoke`. See the
 [CLI reference](docs/cli.md).
 
 In your agent session: `/toolfab` drafts a tool for a need you describe, `/toolfab:approve`

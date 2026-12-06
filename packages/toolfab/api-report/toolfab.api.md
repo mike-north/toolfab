@@ -78,6 +78,27 @@ export type ChflagsResult = {
 export function defaultWatchlistPath(): string | null;
 
 // @internal
+export interface DraftOptions {
+    // (undocumented)
+    args?: string | undefined;
+    // (undocumented)
+    covers?: string[] | undefined;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    note?: string | undefined;
+    // (undocumented)
+    purpose?: string | undefined;
+    // (undocumented)
+    scope?: string | undefined;
+    // (undocumented)
+    userScope: boolean;
+}
+
+// @internal
+export function effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string): SourcedPattern[];
+
+// @internal
 export function effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[];
 
 // @internal
@@ -219,6 +240,12 @@ export function runApprove(input: ApproveOptions): number;
 export function runApproveSetup(input: ApproveSetupOptions): Promise<number>;
 
 // @internal
+export function runCheck(command: string): number;
+
+// @internal
+export function runDraft(opts: DraftOptions): number;
+
+// @internal
 export function runLint(input: LintOptions): number;
 
 // @internal
@@ -327,6 +354,14 @@ export interface SignerPin {
 export function signerPinPath(root: string): string;
 
 // @internal
+export interface SourcedPattern {
+    // (undocumented)
+    pattern: string;
+    // (undocumented)
+    source: WatchlistSource;
+}
+
+// @internal
 export interface StagedDraft {
     // (undocumented)
     note?: unknown;
@@ -407,6 +442,9 @@ export type VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 
 // @internal
 export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): VerifyLine;
+
+// @internal
+export type WatchlistSource = "shipped default" | "user config" | "project config";
 
 // @internal
 export function writeSignerPin(root: string, pin: SignerPin): void;

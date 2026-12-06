@@ -1,0 +1,141 @@
+/**
+ * `toolfab check "<command>"` — explain what the PreToolUse hook's redirect
+ * step would do with a command: which effective watchlist pattern (if any)
+ * watches it, which registered tools' `covers` match it, and the outcome.
+ *
+ * Inherited matching debt: command-steering owns invocation matching. This
+ * mirrors the hook's redirect semantics (watched AND covered by an approved
+ * tool → redirect; otherwise the normal permission flow) so an author can
+ * test a covers pattern before asking for approval. It is read-only.
+ */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { isPlainObject, metadataText, readRegistry, type ToolEntry } from "../lib/registry.js";
+import {
+  projectRoot,
+  registryPathFor,
+  resolveHome,
+  resolveScope,
+  sameFile,
+  userRegistryPath,
+  type Scope,
+} from "../lib/scope.js";
+import { effectiveWatchlist, safeTest, toRegExp } from "../lib/watchlist.js";
+
+/** A covers entry is a bare pattern string or a `{pattern}` record, as the hook reads it. */
+function coverPattern(entry: unknown): string | null {
+  if (typeof entry === "string") return entry;
+  if (isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
+  return null;
+}
+
+/** One registered tool whose covers match the command. */
+interface CoverHit {
+  name: string;
+  scopeLabel: "project" | "user";
+  status: string;
+  call: string;
+  pattern: string;
+}
+
+/** Report the redirect decision for one command; returns the process exit code. @internal */
+export function runCheck(command: string): number {
+  const root = projectRoot();
+  const home = resolveHome();
+  const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
+  const userConfigPath = home ? join(home, ".claude", "toolfab", "config.json") : null;
+  // Same rule as the hook: a session rooted at $HOME reads that config once.
+  const userLayer = userConfigPath && !sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null;
+  const watchlist = effectiveWatchlist(userLayer, projectConfigPath);
+  const watchedBy = watchlist.find((p) => safeTest(toRegExp(p.pattern, "m"), command));
+
+  const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [
+    { label: "project", regPath: registryPathFor(root), userScope: false },
+  ];
+  if (home && !sameFile(registryPathFor(root), userRegistryPath(home))) {
+    scopes.push({ label: "user", regPath: userRegistryPath(home), userScope: true });
+  }
+
+  const hits: CoverHit[] = [];
+  const invalid: string[] = [];
+  for (const s of scopes) {
+    if (!existsSync(s.regPath)) continue;
+    const registry = readRegistry(s.regPath);
+    if (!registry) {
+      invalid.push(`${s.regPath} does not parse, so the hook ignores every tool in it.`);
+      continue;
+    }
+    const resolution = resolveScope(s.userScope);
+    for (const tool of registry.tools) {
+      if (!tool) continue;
+      const covers: unknown[] = Array.isArray(tool.covers) ? tool.covers : [];
+      for (const entry of covers) {
+        const pattern = coverPattern(entry);
+        if (pattern === null) continue;
+        const re = toRegExp(pattern);
+        if (!re) {
+          invalid.push(`${metadataText(tool.name)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
+          continue;
+        }
+        if (!safeTest(re, command)) continue;
+        hits.push({
+          name: metadataText(tool.name),
+          scopeLabel: s.label,
+          status: typeof tool.status === "string" ? tool.status : "unknown",
+          call: callFor(tool, resolution.ok ? resolution.scope : null),
+          pattern,
+        });
+        break;
+      }
+    }
+  }
+
+  const lines: string[] = [`Command: ${command}`, ""];
+  lines.push(
+    watchedBy
+      ? `Watched: yes, by \`${watchedBy.pattern}\` (${watchedBy.source}).`
+      : `Watched: no. No effective watchlist pattern matches, so the hook never redirects it.`,
+  );
+  if (hits.length === 0) {
+    lines.push("Covered: No tool's covers match this command.");
+  } else {
+    lines.push("Covered by:");
+    for (const h of hits) {
+      lines.push(`  - ${h.name} (${h.scopeLabel}, ${h.status}) via \`${h.pattern}\`; runs as \`${h.call}\``);
+    }
+  }
+  for (const note of invalid) lines.push(`Warning: ${note}`);
+  lines.push("");
+
+  const approved = hits.find((h) => h.status === "approved");
+  if (watchedBy && approved) {
+    lines.push(`Result: the hook would redirect this command to \`${approved.call}\` (the approved ${approved.name} tool).`);
+  } else if (watchedBy && hits.length > 0) {
+    const h = hits[0];
+    lines.push(
+      `Result: passes through to the normal permission flow today. It will redirect to \`${h?.call ?? ""}\` once approved ` +
+        `(the ${h?.name ?? ""} tool is ${h?.status ?? ""}).`,
+    );
+  } else if (watchedBy) {
+    lines.push("Result: passes through to the normal permission flow (watched, but no tool covers it).");
+  } else if (hits.length > 0) {
+    lines.push(
+      `Result: passes through to the normal permission flow. Covers only take effect for watched commands: ` +
+        `add a pattern under watchlist.add in .claude/toolfab/config.json (or ~/.claude/toolfab/config.json) ` +
+        `to make the hook redirect it.`,
+    );
+  } else {
+    lines.push("Result: passes through to the normal permission flow.");
+  }
+  process.stdout.write(lines.join("\n") + "\n");
+  return 0;
+}
+
+/** The runnable form the hook prints: the path (absolute for a user tool) plus documented args. */
+function callFor(tool: ToolEntry, scope: Scope | null): string {
+  const raw = typeof tool.path === "string" ? tool.path : "";
+  const normalized = scope ? scope.normalize(raw) : null;
+  const shown = scope && normalized ? scope.displayPath(normalized, scope.scriptAbs(normalized)) : raw;
+  const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
+  return `${shown}${args}`;
+}

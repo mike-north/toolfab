@@ -1661,26 +1661,33 @@ function defaultWatchlistPath() {
     return join4(dirname4(argv1), "..", ...rel);
   }
 }
-function applyWatchlistLayer(patterns, config) {
+function applyWatchlistLayer(patterns, config, source) {
   const layer = isPlainObject(config) ? config : {};
   const remove = new Set(
     Array.isArray(layer.watchlist?.remove) ? layer.watchlist.remove.filter((p) => typeof p === "string") : []
   );
   const add = Array.isArray(layer.watchlist?.add) ? layer.watchlist.add.filter((p) => typeof p === "string") : [];
-  return [.../* @__PURE__ */ new Set([...patterns.filter((p) => !remove.has(p)), ...add])];
+  const kept = patterns.filter((p) => !remove.has(p.pattern));
+  for (const pattern of add) {
+    if (!kept.some((p) => p.pattern === pattern)) kept.push({ pattern, source });
+  }
+  return kept;
 }
-function effectiveWatchlistPatterns(userConfigPath, projectConfigPath) {
+function effectiveWatchlist(userConfigPath, projectConfigPath) {
   const defaultsPath = defaultWatchlistPath();
   const defaults = (defaultsPath ? readJsonOrNull(defaultsPath) : null) ?? bundledDefaults();
   const watchlist = isPlainObject(defaults) ? defaults["watchlist"] : null;
   const defaultPatterns = Array.isArray(watchlist) ? watchlist.map((e) => isPlainObject(e) ? e["pattern"] : null).filter((p) => typeof p === "string") : [];
-  let patterns = defaultPatterns;
-  const userConfig = userConfigPath ? readJsonOrNull(userConfigPath) : null;
-  const projectConfig = readJsonOrNull(projectConfigPath);
-  for (const config of [userConfig, projectConfig]) {
-    patterns = applyWatchlistLayer(patterns, config);
-  }
+  let patterns = [...new Set(defaultPatterns)].map((pattern) => ({
+    pattern,
+    source: "shipped default"
+  }));
+  patterns = applyWatchlistLayer(patterns, userConfigPath ? readJsonOrNull(userConfigPath) : null, "user config");
+  patterns = applyWatchlistLayer(patterns, readJsonOrNull(projectConfigPath), "project config");
   return patterns;
+}
+function effectiveWatchlistPatterns(userConfigPath, projectConfigPath) {
+  return effectiveWatchlist(userConfigPath, projectConfigPath).map((p) => p.pattern);
 }
 function toRegExp(pattern, flags) {
   try {
@@ -1868,6 +1875,224 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
   return 0;
 }
 
+// src/commands/draft.ts
+import { existsSync as existsSync10, mkdirSync as mkdirSync4, readFileSync as readFileSync8, writeFileSync as writeFileSync5 } from "node:fs";
+import { dirname as dirname5 } from "node:path";
+var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+function skeleton(name, purpose) {
+  return `#!/usr/bin/env bash
+# ${name}: ${purpose ?? "describe the one operation this tool performs"}
+# Draft written by \`toolfab draft\`. Replace the body below: one operation,
+# fixed scope, validated arguments, --help, and fail closed on anything else.
+set -euo pipefail
+
+usage() { echo "usage: ${name}" >&2; }
+if [[ "\${1:-}" == "--help" ]]; then usage; exit 0; fi
+
+echo "${name}: not implemented yet" >&2
+exit 1
+`;
+}
+function runDraft(opts) {
+  const { name } = opts;
+  if (!NAME_RE.test(name)) {
+    process.stderr.write(
+      `Error: invalid tool name "${name}". Use lowercase letters, digits, ".", "_" or "-", starting with a letter or digit (at most 64 characters). Nothing written.
+`
+    );
+    return 1;
+  }
+  for (const pattern of opts.covers ?? []) {
+    if (!toRegExp(pattern)) {
+      process.stderr.write(
+        `Error: --covers "${pattern}" is not a valid JavaScript regular expression. Nothing written.
+`
+      );
+      return 1;
+    }
+  }
+  const resolution = resolveScope(opts.userScope);
+  if (!resolution.ok) {
+    process.stderr.write(resolution.error);
+    return 1;
+  }
+  const scope = resolution.scope;
+  const livePath = scope.kind === "user" ? `tools/${name}` : `scripts/agent-tools/${name}`;
+  const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
+  const liveAbs = scope.scriptAbs(livePath);
+  const stagedAbs = scope.stagedAbs(stagedPath);
+  let registry;
+  if (existsSync10(scope.regPath)) {
+    const parsed = readRegistry(scope.regPath);
+    if (!parsed) {
+      process.stderr.write(
+        `Error: ${scope.regPath} exists but does not parse as a toolfab registry (expected {"version": 1, "tools": [...]}). Fix it first; nothing written.
+`
+      );
+      return 1;
+    }
+    registry = parsed;
+  } else {
+    registry = { version: 1, tools: [] };
+  }
+  const index = registry.tools.findIndex((t) => t !== null && t.name === name);
+  const existing = index >= 0 ? registry.tools[index] ?? null : null;
+  if (existing && typeof existing.path === "string" && existing.path !== livePath && scope.normalize(existing.path) !== scope.normalize(livePath)) {
+    process.stderr.write(
+      `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". Edit that entry by hand or pick another name. Nothing written.
+`
+    );
+    return 1;
+  }
+  const since = (/* @__PURE__ */ new Date()).toISOString();
+  const previousStaged = existing && isPlainObject(existing.staged) ? existing.staged : {};
+  const isRevision = existing?.status === "approved";
+  const entry = {
+    ...existing ?? {},
+    name,
+    path: existing?.path ?? livePath,
+    ...opts.purpose !== void 0 ? { purpose: opts.purpose } : existing?.purpose !== void 0 ? {} : { purpose: "" },
+    ...opts.args !== void 0 ? { args: opts.args } : existing?.args !== void 0 ? {} : { args: "" },
+    ...opts.scope !== void 0 ? { scope: opts.scope } : {},
+    ...opts.covers !== void 0 ? { covers: opts.covers } : existing?.covers !== void 0 ? {} : { covers: [] },
+    status: existing?.status ?? "draft",
+    // The staged hash is advisory bookkeeping that approve never trusts; a stale one is dropped.
+    staged: {
+      ...Object.fromEntries(Object.entries(previousStaged).filter(([key]) => key !== "sha256")),
+      path: stagedPath,
+      note: opts.note ?? (typeof previousStaged["note"] === "string" ? previousStaged["note"] : isRevision ? "proposed revision" : "new tool"),
+      since
+    }
+  };
+  const tools = [...registry.tools];
+  if (index >= 0) tools[index] = entry;
+  else tools.push(entry);
+  let scriptNote;
+  if (existsSync10(stagedAbs)) {
+    scriptNote = `kept the existing staged script at ${stagedPath}`;
+  } else {
+    mkdirSync4(dirname5(stagedAbs), { recursive: true });
+    const startFrom = isRevision && existsSync10(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose);
+    writeFileSync5(stagedAbs, startFrom, { flag: "wx", mode: 420 });
+    scriptNote = isRevision ? `copied the live script to ${stagedPath} so you can edit it` : `wrote a skeleton script to ${stagedPath}`;
+  }
+  atomicWrite(scope.regPath, toJsonFile({ ...registry, tools }));
+  const userFlag = scope.kind === "user" ? " --user" : "";
+  const approveTarget = scope.kind === "user" ? name : livePath;
+  const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
+  const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
+  process.stdout.write(
+    `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.
+Nothing is live or granted until a human runs \`toolfab approve\`.
+
+Next:
+  1. Write the script in ${lintTarget}.
+  2. toolfab lint ${lintTarget}
+` + (entryCovers.length > 0 ? `  3. toolfab check "<a command this tool replaces>"   # confirms the hook would redirect it
+` : `  3. Add --covers "<regex>" (re-run toolfab draft ${name}${userFlag} --covers ...) if the tool replaces a command, then toolfab check "<that command>"
+`) + `  4. toolfab approve ${approveTarget}${userFlag} --dry-run   # what your operator will review
+`
+  );
+  return 0;
+}
+
+// src/commands/check.ts
+import { existsSync as existsSync11 } from "node:fs";
+import { join as join6 } from "node:path";
+function coverPattern(entry) {
+  if (typeof entry === "string") return entry;
+  if (isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
+  return null;
+}
+function runCheck(command) {
+  const root = projectRoot();
+  const home = resolveHome();
+  const projectConfigPath = join6(root, ".claude", "toolfab", "config.json");
+  const userConfigPath = home ? join6(home, ".claude", "toolfab", "config.json") : null;
+  const userLayer = userConfigPath && !sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null;
+  const watchlist = effectiveWatchlist(userLayer, projectConfigPath);
+  const watchedBy = watchlist.find((p) => safeTest(toRegExp(p.pattern, "m"), command));
+  const scopes = [
+    { label: "project", regPath: registryPathFor(root), userScope: false }
+  ];
+  if (home && !sameFile(registryPathFor(root), userRegistryPath(home))) {
+    scopes.push({ label: "user", regPath: userRegistryPath(home), userScope: true });
+  }
+  const hits = [];
+  const invalid = [];
+  for (const s of scopes) {
+    if (!existsSync11(s.regPath)) continue;
+    const registry = readRegistry(s.regPath);
+    if (!registry) {
+      invalid.push(`${s.regPath} does not parse, so the hook ignores every tool in it.`);
+      continue;
+    }
+    const resolution = resolveScope(s.userScope);
+    for (const tool of registry.tools) {
+      if (!tool) continue;
+      const covers = Array.isArray(tool.covers) ? tool.covers : [];
+      for (const entry of covers) {
+        const pattern = coverPattern(entry);
+        if (pattern === null) continue;
+        const re = toRegExp(pattern);
+        if (!re) {
+          invalid.push(`${metadataText(tool.name)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
+          continue;
+        }
+        if (!safeTest(re, command)) continue;
+        hits.push({
+          name: metadataText(tool.name),
+          scopeLabel: s.label,
+          status: typeof tool.status === "string" ? tool.status : "unknown",
+          call: callFor(tool, resolution.ok ? resolution.scope : null),
+          pattern
+        });
+        break;
+      }
+    }
+  }
+  const lines = [`Command: ${command}`, ""];
+  lines.push(
+    watchedBy ? `Watched: yes, by \`${watchedBy.pattern}\` (${watchedBy.source}).` : `Watched: no. No effective watchlist pattern matches, so the hook never redirects it.`
+  );
+  if (hits.length === 0) {
+    lines.push("Covered: No tool's covers match this command.");
+  } else {
+    lines.push("Covered by:");
+    for (const h of hits) {
+      lines.push(`  - ${h.name} (${h.scopeLabel}, ${h.status}) via \`${h.pattern}\`; runs as \`${h.call}\``);
+    }
+  }
+  for (const note of invalid) lines.push(`Warning: ${note}`);
+  lines.push("");
+  const approved = hits.find((h) => h.status === "approved");
+  if (watchedBy && approved) {
+    lines.push(`Result: the hook would redirect this command to \`${approved.call}\` (the approved ${approved.name} tool).`);
+  } else if (watchedBy && hits.length > 0) {
+    const h = hits[0];
+    lines.push(
+      `Result: passes through to the normal permission flow today. It will redirect to \`${h?.call ?? ""}\` once approved (the ${h?.name ?? ""} tool is ${h?.status ?? ""}).`
+    );
+  } else if (watchedBy) {
+    lines.push("Result: passes through to the normal permission flow (watched, but no tool covers it).");
+  } else if (hits.length > 0) {
+    lines.push(
+      `Result: passes through to the normal permission flow. Covers only take effect for watched commands: add a pattern under watchlist.add in .claude/toolfab/config.json (or ~/.claude/toolfab/config.json) to make the hook redirect it.`
+    );
+  } else {
+    lines.push("Result: passes through to the normal permission flow.");
+  }
+  process.stdout.write(lines.join("\n") + "\n");
+  return 0;
+}
+function callFor(tool, scope) {
+  const raw = typeof tool.path === "string" ? tool.path : "";
+  const normalized = scope ? scope.normalize(raw) : null;
+  const shown = scope && normalized ? scope.displayPath(normalized, scope.scriptAbs(normalized)) : raw;
+  const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
+  return `${shown}${args}`;
+}
+
 // src/main.ts
 var VERSION = true ? "0.1.1" : "0.0.0";
 var HELP = `toolfab ${VERSION} \u2014 purpose-built-tool lifecycle for the toolfab plugin
@@ -1876,6 +2101,8 @@ Usage:
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool \u2014 the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
+  toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
+  toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
   toolfab list                                  Registry inventory + drift, both scopes (markdown)
   toolfab analyze                               Mine .claude/toolfab/history.jsonl (markdown)
@@ -1883,8 +2110,9 @@ Usage:
 
 approve is the one trust boundary and its commit run is a HUMAN act: run it
 in your own terminal after reading the --dry-run review surface. revoke's
-commit run is the same human act, in reverse. Agents may only run --dry-run /
-verify / lint / list / analyze.
+commit run is the same human act, in reverse. Agents may run draft, check,
+lint, verify, list, analyze and the --dry-run forms; none of those grant
+anything.
 
 Run \`toolfab <verb> --help\` for verb details.
 `;
@@ -1995,6 +2223,41 @@ reported as such \u2014 never silently implied to have run.
 
 Exit 0 on pass (warnings allowed), 1 on errors.
 `;
+var DRAFT_HELP = `toolfab draft \u2014 scaffold a staged draft and its registry entry
+
+Usage:
+  toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
+                [--scope "<text>"] [--covers "<regex>"]... [--note "<text>"]
+
+Creates the registry if it is missing, then adds (or updates) the entry for
+<name> with status "draft", the live path it will get on approval
+(scripts/agent-tools/<name>, or ~/.claude/toolfab/tools/<name> with --user),
+and a "staged" field pointing at .claude/toolfab/staging/<name>
+(~/.claude/toolfab/staging/<name>). If no staged script exists it writes a
+skeleton there; for an approved tool it copies the live script so you can
+revise it. An existing staged script is never overwritten.
+
+Re-running updates only the fields you pass. --covers may be repeated and
+replaces the whole covers list; each value must be a valid JavaScript
+regular expression. Covers only redirect commands the watchlist watches:
+test one with \`toolfab check "<command>"\`.
+
+draft writes nothing live and grants nothing: the tool stays inert until a
+human runs \`toolfab approve\`.
+`;
+var CHECK_HELP = `toolfab check \u2014 explain the hook's redirect decision for one command
+
+Usage:
+  toolfab check "<command>"
+
+Prints which effective watchlist pattern watches the command (shipped
+defaults, then ~/.claude/toolfab/config.json, then the project's
+.claude/toolfab/config.json), which registered tools' covers match it (both
+scopes, any status), and the result: redirected to an approved tool, will be
+redirected once a draft is approved, or passed through to the normal
+permission flow. Read-only. Quote the command so your shell passes it as one
+argument.
+`;
 var LIST_HELP = `toolfab list \u2014 deterministic registry inventory (relay-markdown)
 
 Usage:
@@ -2026,6 +2289,39 @@ The history log can contain inline secrets; every emitted example is
 normalized and secret-redacted, and the raw log should never leave the
 machine.
 `;
+function parseDraftArgs(rest) {
+  const valued = /* @__PURE__ */ new Set(["--purpose", "--args", "--scope", "--covers", "--note"]);
+  const values = {};
+  const covers = [];
+  const names = [];
+  let userScope = false;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i] ?? "";
+    if (arg === "--user") {
+      userScope = true;
+    } else if (valued.has(arg)) {
+      const value = rest[i + 1];
+      if (value === void 0) return `${arg} needs a value.`;
+      i++;
+      if (arg === "--covers") covers.push(value);
+      else values[arg] = value;
+    } else if (arg.startsWith("--")) {
+      return `unknown option "${arg}".`;
+    } else {
+      names.push(arg);
+    }
+  }
+  if (names.length !== 1 || !names[0]) return "expected exactly one <name> argument.";
+  return {
+    name: names[0],
+    userScope,
+    purpose: values["--purpose"],
+    args: values["--args"],
+    scope: values["--scope"],
+    note: values["--note"],
+    covers: covers.length > 0 ? covers : void 0
+  };
+}
 function main() {
   const argv = process.argv.slice(2);
   if (argv.includes("--version") || argv[0] === "version") {
@@ -2036,7 +2332,7 @@ function main() {
   const verb = argv[0];
   const rest = argv.slice(1);
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
-  if (!verb || wantsHelp && !/^(approve|revoke|verify|lint|list|analyze)$/.exec(verb)) {
+  if (!verb || wantsHelp && !/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)) {
     process.stdout.write(HELP);
     process.exit(verb ? 0 : 1);
   }
@@ -2109,6 +2405,33 @@ function main() {
         process.exit(1);
       }
       process.exit(runLint({ file: rest[0] }));
+      break;
+    }
+    case "draft": {
+      if (wantsHelp) {
+        process.stdout.write(DRAFT_HELP);
+        process.exit(0);
+      }
+      const parsed = parseDraftArgs(rest);
+      if (typeof parsed === "string") {
+        process.stderr.write(`Error: ${parsed}
+
+` + DRAFT_HELP);
+        process.exit(1);
+      }
+      process.exit(runDraft(parsed));
+      break;
+    }
+    case "check": {
+      if (wantsHelp) {
+        process.stdout.write(CHECK_HELP);
+        process.exit(0);
+      }
+      if (rest.length !== 1 || !rest[0]) {
+        process.stderr.write('Error: expected exactly one quoted "<command>" argument.\n\n' + CHECK_HELP);
+        process.exit(1);
+      }
+      process.exit(runCheck(rest[0]));
       break;
     }
     case "list": {

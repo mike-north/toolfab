@@ -138,9 +138,27 @@ to steering — iterate there freely. The tool's eventual live location
 (`scripts/agent-tools/<name>` / `~/.claude/toolfab/tools/<name>`) is where
 `/toolfab:approve` will place it; you never write there directly.
 
-A minimal draft entry for a new project tool (add it to the `tools` array of
-`.claude/toolfab/registry.json`, creating the file as
-`{"version": 1, "tools": []}` if it does not exist yet):
+Start the draft with the CLI (how to run `toolfab` is under "Handing a draft
+to your operator" below):
+
+```sh
+toolfab draft pr-comments \
+  --purpose "Read the review comments on one pull request in acme/widgets" \
+  --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
+  --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
+```
+
+It creates the registry if needed, writes the draft entry, and puts a skeleton
+script at `.claude/toolfab/staging/pr-comments` (it never overwrites an
+existing staged script). Add `--user` for a personal tool. Re-run it with any
+flag to change that field; `--covers` may be repeated and replaces the list.
+Pass regexes with single backslashes; the CLI does the JSON escaping. For an
+approved tool, `toolfab draft <name>` copies the live script into staging so
+you can revise it.
+
+The entry it writes looks like this; you can also add it by hand to the
+`tools` array of `.claude/toolfab/registry.json`, creating the file as
+`{"version": 1, "tools": []}` if it does not exist yet:
 
 ```json
 {
@@ -205,10 +223,10 @@ separate version (0.9.x); that difference is expected.
    `DRY RUN — nothing written`, and shows exactly what will be installed. Its
    closing hint to re-run without `--dry-run` is for the operator, not you.
 3. `toolfab list`: the tool appears as a pending draft.
-4. Check that each `covers` pattern matches the broad command it replaces, for
-   example with `node -e 'console.log(new RegExp(process.argv[1]).test(process.argv[2]))' '<pattern>' '<command>'`
-   (one backslash per escape here, not the doubled JSON form), and that the
-   command is on the watchlist.
+4. `toolfab check "<a command the tool replaces>"`: must say `Watched: yes`
+   and list your tool under `Covered by`, with a result saying it will
+   redirect once approved. If it says `Watched: no`, the project needs a
+   `watchlist.add` pattern in `.claude/toolfab/config.json`.
 
 Never run `toolfab approve` without `--dry-run`; the hook denies it, and it is
 the operator's decision. Then send the operator a short message with: what the
