@@ -210,6 +210,17 @@ Preserve legacy JSON-to-text rendering after callers choose their existing nulli
 </td></tr>
 <tr><td>
 
+[nodeVersionWarning(version)](./toolfab.nodeversionwarning.md)
+
+
+</td><td>
+
+The warning to print for a running Node.js version, or null when it is supported.
+
+
+</td></tr>
+<tr><td>
+
 [normalizeCommand(command)](./toolfab.normalizecommand.md)
 
 
@@ -917,6 +928,17 @@ The inherited gate identity couples setup, verification and human-facing admissi
 </td><td>
 
 The inherited suite name selects the admission checks scaffolded for attest-it.
+
+
+</td></tr>
+<tr><td>
+
+[MIN\_NODE\_MAJOR](./toolfab.min_node_major.md)
+
+
+</td><td>
+
+The oldest supported major version, matching package.json `engines`<!-- -->.
 
 
 </td></tr>

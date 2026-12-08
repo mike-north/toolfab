@@ -23,6 +23,7 @@ import { runLint } from "./commands/lint.js";
 import { runDraft, type DraftOptions } from "./commands/draft.js";
 import { runCheck } from "./commands/check.js";
 import { projectRoot } from "./lib/scope.js";
+import { nodeVersionWarning } from "./lib/node-version.js";
 
 /** Injected at build time from the plugin manifest (never hand-typed — see
  * packages/toolfab/scripts/build.ts and ~/.claude/rules/no-hardcoded-versions.md). */
@@ -288,6 +289,8 @@ function parseDraftArgs(rest: string[]): DraftOptions | string {
 /** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
 function main(): void {
   const argv = process.argv.slice(2);
+  const versionWarning = nodeVersionWarning(process.versions.node);
+  if (versionWarning) process.stderr.write(versionWarning);
 
   if (argv.includes("--version") || argv[0] === "version") {
     process.stdout.write(`${VERSION}\n`);

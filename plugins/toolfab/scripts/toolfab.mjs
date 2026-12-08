@@ -2115,6 +2115,15 @@ function callFor(tool, scope) {
   return `${shown}${args}`;
 }
 
+// src/lib/node-version.ts
+var MIN_NODE_MAJOR = 24;
+function nodeVersionWarning(version) {
+  const major = Number.parseInt(version.replace(/^v/, "").split(".")[0] ?? "", 10);
+  if (!Number.isFinite(major) || major >= MIN_NODE_MAJOR) return null;
+  return `Warning: toolfab requires Node.js ${String(MIN_NODE_MAJOR)} or later; this is Node.js ${version.replace(/^v/, "")}. It may work, but it is not tested or supported. Upgrade Node.js (for example \`nvm install ${String(MIN_NODE_MAJOR)}\`).
+`;
+}
+
 // src/main.ts
 var VERSION = true ? "0.1.1" : "0.0.0";
 var HELP = `toolfab ${VERSION} \u2014 purpose-built-tool lifecycle for the toolfab plugin
@@ -2353,6 +2362,8 @@ function parseDraftArgs(rest) {
 }
 function main() {
   const argv = process.argv.slice(2);
+  const versionWarning = nodeVersionWarning(process.versions.node);
+  if (versionWarning) process.stderr.write(versionWarning);
   if (argv.includes("--version") || argv[0] === "version") {
     process.stdout.write(`${VERSION}
 `);

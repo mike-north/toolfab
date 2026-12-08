@@ -159,6 +159,12 @@ export function loadAdmissionState(root: string): AdmissionLoadResult;
 export function metadataText(value: unknown): string;
 
 // @internal
+export const MIN_NODE_MAJOR = 24;
+
+// @internal
+export function nodeVersionWarning(version: string): string | null;
+
+// @internal
 export function normalizeCommand(command: string): string;
 
 // @internal

@@ -1,0 +1,39 @@
+/**
+ * toolfab requires Node.js 24 or later. On an older Node it still runs, but
+ * warns on stderr so the requirement is visible instead of only documented.
+ */
+import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { afterAll, describe, expect, it } from "vitest";
+import { nodeVersionWarning } from "../src/lib/node-version.js";
+import { CLI, cleanupTmpDirs, newHome, newProj, runCli } from "./helpers.js";
+
+afterAll(cleanupTmpDirs);
+
+describe("Node.js version requirement", () => {
+  it("warns for Node.js older than 24, naming the running version", () => {
+    const warning = nodeVersionWarning("22.23.5");
+    expect(warning).toContain("Node.js 24 or later");
+    expect(warning).toContain("22.23.5");
+    expect(nodeVersionWarning("18.0.0")).not.toBeNull();
+  });
+
+  it("is silent on Node.js 24 and later", () => {
+    expect(nodeVersionWarning("24.0.0")).toBeNull();
+    expect(nodeVersionWarning("25.1.0")).toBeNull();
+  });
+
+  it("does not warn when the CLI runs on a supported Node", () => {
+    const r = runCli(["--version"], { proj: newProj(), home: newHome() });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe("");
+  });
+
+  const node22 = ["/opt/node22/bin/node"].find((p) => existsSync(p));
+  it.skipIf(!node22)("prints the warning on stderr and still runs on Node.js 22", () => {
+    const r = spawnSync(node22 ?? "node", [CLI, "--version"], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(r.stderr).toContain("Node.js 24 or later");
+  });
+});
