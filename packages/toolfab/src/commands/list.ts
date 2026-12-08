@@ -1,4 +1,4 @@
-import { required } from '../lib/validation.js';
+import { _required } from '../lib/validation.js';
 /**
  * `toolfab list` — deterministic inventory of the registry across both
  * scopes, plus hash-drift status and pending staged drafts, emitted as
@@ -6,17 +6,17 @@ import { required } from '../lib/validation.js';
  * copies this verbatim into chat; nothing here is composed per-run in prose.
  */
 import { existsSync } from "node:fs";
-import { readRegistry, readStagedDraft, metadataText, type Registry, type ToolEntry, type StagedDraft } from "../lib/registry.js";
+import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
-  projectRoot,
-  registryPathFor,
-  resolveHome,
-  resolveScope,
-  sameFile,
-  userRegistryPath,
-  type Scope,
+  _projectRoot,
+  _registryPathFor,
+  _resolveHome,
+  _resolveScope,
+  _sameFile,
+  _userRegistryPath,
+  type _Scope,
 } from "../lib/scope.js";
-import { verifyTool, type VerifyStatus } from "./verify.js";
+import { _verifyTool, type _VerifyStatus } from "./verify.js";
 
 /** Pending draft state compares staged bytes with the existing live artifact and its recorded pin. */
 type DriftState = "pending" | "live-drifted-too" | "staged-missing" | "new";
@@ -28,24 +28,24 @@ interface ScopeReport {
   parseError: boolean;
   absent: boolean;
   tools: {
-    entry: ToolEntry;
-    verify: VerifyStatus;
+    entry: _ToolEntry;
+    verify: _VerifyStatus;
     verifiedPath: string;
   }[];
   drafts: {
-    entry: ToolEntry;
-    staged: StagedDraft;
+    entry: _ToolEntry;
+    staged: _StagedDraft;
     state: DriftState;
   }[];
 }
 
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
-function buildScopeReport(label: string, scope: Scope): ScopeReport {
+function buildScopeReport(label: string, scope: _Scope): ScopeReport {
   const regPath = scope.regPath;
   if (!existsSync(regPath)) {
     return { label, regPath, parseError: false, absent: true, tools: [], drafts: [] };
   }
-  const registry: Registry | null = readRegistry(regPath);
+  const registry: _Registry | null = _readRegistry(regPath);
   if (!registry) {
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
@@ -54,15 +54,15 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
   }
 
   const tools = registry.tools
-    .filter((t): t is ToolEntry => Boolean(t))
+    .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
-      const line = verifyTool(entry, scope);
+      const line = _verifyTool(entry, scope);
       return { entry, verify: line.status, verifiedPath: line.path };
     });
 
   const draftEntries = registry.tools.flatMap((entry) => {
     if (entry === null) return [];
-    const staged = readStagedDraft(entry.staged);
+    const staged = _readStagedDraft(entry.staged);
     return staged ? [{ entry, staged }] : [];
   });
   const drafts = draftEntries.map(({ entry, staged }) => {
@@ -78,7 +78,7 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
       } else if (entry.status !== "approved") {
         state = "new";
       } else {
-        const line = verifyTool(entry, scope);
+        const line = _verifyTool(entry, scope);
         state = line.status === "OK" ? "pending" : "live-drifted-too";
       }
       return { entry, staged, state };
@@ -93,7 +93,7 @@ function buildScopeReport(label: string, scope: Scope): ScopeReport {
  * backtick cannot be backslash-escaped and would terminate the span (letting
  * registry-controlled text inject into the relay-markdown). */
 function mdEscape(value: unknown): string {
-  return metadataText(value ?? "")
+  return _metadataText(value ?? "")
     .replace(/`/g, "'")
     .replace(/\|/g, "\\|")
     .replace(/\n/g, " ");
@@ -172,8 +172,8 @@ function d3(drafts: ScopeReport["drafts"], state: DriftState): boolean {
 }
 
 /** Count each live entry once under its observed integrity state. */
-function countByStatus(report: ScopeReport): Record<VerifyStatus, number> {
-  const counts: Record<VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, draft: 0, retired: 0 };
+function countByStatus(report: ScopeReport): Record<_VerifyStatus, number> {
+  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
@@ -189,21 +189,22 @@ function summaryLine(label: string, report: ScopeReport): string {
 }
 
 /** Report both registries and drift while avoiding double-reporting when project root equals the user home. @internal */
-export function runList(): number {
-  const root = projectRoot();
-  const home = resolveHome();
+export function _runList(): number {
+  const root = _projectRoot();
+  const home = _resolveHome();
 
   // When the session's project root IS the home directory, the "project"
   // registry is the user registry (issue #36) — report user scope only
   // rather than double-reporting the same file under both labels.
-  const conflated = Boolean(home) && sameFile(registryPathFor(root), userRegistryPath(required(home)));
+  const conflated = Boolean(home) && _sameFile(_registryPathFor(root), _userRegistryPath(_required(home)));
 
+  // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   const reports: ScopeReport[] = [];
   if (!conflated) {
-    const projectScope = resolveScope(false);
+    const projectScope = _resolveScope(false);
     if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope));
   }
-  const userScope = resolveScope(true);
+  const userScope = _resolveScope(true);
   if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope));
 
   const projectReport = reports.find((r) => r.label === "Project");

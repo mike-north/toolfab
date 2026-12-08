@@ -1,5 +1,5 @@
 import { registry as registryJson, settings as settingsJson } from '../../../tests/json.js';
-import { required } from '../src/lib/validation.js';
+import { _required } from '../src/lib/validation.js';
 /**
  * Regression tests for `toolfab revoke` — the symmetric demotion/
  * retirement counterpart to `toolfab approve`
@@ -137,12 +137,12 @@ describe("AC2: registry entry marked retired, kept (not deleted), history intact
   });
 
   it("AC2: status is retired", () => {
-    expect(required(registryAfter.tools[0])["status"]).toBe("retired");
+    expect(_required(registryAfter.tools[0])["status"]).toBe("retired");
   });
 
   it("AC2: approvedSha256 and permissionRule survive as history", () => {
-    expect(required(registryAfter.tools[0])["approvedSha256"]).toBe(sha);
-    expect(required(registryAfter.tools[0])["permissionRule"]).toBe(RULE("mytool"));
+    expect(_required(registryAfter.tools[0])["approvedSha256"]).toBe(sha);
+    expect(_required(registryAfter.tools[0])["permissionRule"]).toBe(RULE("mytool"));
   });
 });
 
@@ -240,7 +240,7 @@ describe("AC4 (continued): revoke tears down orphaned grants/files even with no 
     expect(ruleCount(settingsPathOf(proj), RULE("orphan-b"))).toBe(0);
     // The unrelated entry is untouched.
     expect(readRegistryFile(regPathOf(proj)).tools).toHaveLength(1);
-    expect(required(readRegistryFile(regPathOf(proj)).tools[0])["name"]).toBe("other");
+    expect(_required(readRegistryFile(regPathOf(proj)).tools[0])["name"]).toBe("other");
   });
 
   it("AC4(c): no registry entry, no rule, no live file -> genuine clean no-op", () => {
@@ -274,7 +274,7 @@ describe("AC5: kill after rule removal converges to fully retired on re-run", ()
     proj,
     env: { TOOLFAB_REVOKE_KILL_AFTER: "revoke-rule" },
   });
-  const statusAfterKill = required(readRegistryFile(regPathOf(proj)).tools[0])["status"];
+  const statusAfterKill = _required(readRegistryFile(regPathOf(proj)).tools[0])["status"];
   const ruleAfterKill = ruleCount(settingsPathOf(proj), RULE("mytool"));
   const liveExistsAfterKill = existsSync(liveAbsOf(proj, "mytool"));
 
@@ -286,7 +286,7 @@ describe("AC5: kill after rule removal converges to fully retired on re-run", ()
   });
 
   const convergeOut = runCli(["revoke", "scripts/agent-tools/mytool"], { proj });
-  const registryAfterConverge = required(readRegistryFile(regPathOf(proj)).tools[0]);
+  const registryAfterConverge = _required(readRegistryFile(regPathOf(proj)).tools[0]);
 
   it("AC5: re-running after the kill converges to fully retired", () => {
     expect(convergeOut.status).toBe(0);
@@ -314,7 +314,7 @@ describe("AC5 (continued): kill after registry write converges on re-run", () =>
   // revoke run below is the very next statement in this describe body and
   // runs at collection time before any `it` callback — a lazy check inside
   // `it` would observe post-convergence state instead.
-  const statusAfterKill = required(readRegistryFile(regPathOf(proj)).tools[0])["status"];
+  const statusAfterKill = _required(readRegistryFile(regPathOf(proj)).tools[0])["status"];
   const ruleCountAfterKill = ruleCount(settingsPathOf(proj), RULE("mytool"));
   const liveExistsAfterKill = existsSync(liveAbsOf(proj, "mytool"));
 
@@ -419,7 +419,7 @@ describe("revoke leaves an unrelated pending staged draft untouched", () => {
   writeGrantedSettings(proj, RULE("mytool"));
 
   runCli(["revoke", "scripts/agent-tools/mytool"], { proj });
-  const entry = required(readRegistryFile(regPathOf(proj)).tools[0]);
+  const entry = _required(readRegistryFile(regPathOf(proj)).tools[0]);
 
   it("staged field survives revoke untouched", () => {
     expect(Object.hasOwn(entry, "staged")).toBe(true);
@@ -454,7 +454,7 @@ describe("--user scope: revoke resolves against the user registry", () => {
   it("--user: revoke removes the rule, retires the entry, and removes the live file", () => {
     expect(out.status).toBe(0);
     expect(existsSync(userLiveAbsOf(home, "mytool"))).toBe(false);
-    expect(required(readRegistryFile(userRegPathOf(home)).tools[0])["status"]).toBe("retired");
+    expect(_required(readRegistryFile(userRegPathOf(home)).tools[0])["status"]).toBe("retired");
     const settings = readSettingsFile(userSettingsPathOf(home));
     expect(settings.permissions?.allow ?? []).not.toContain(rule);
   });

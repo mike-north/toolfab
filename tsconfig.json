@@ -6,7 +6,12 @@
       "vitest/globals"
     ],
     "noImplicitAny": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@api-extractor-tools/eslint-plugin": [
+        "./types/api-extractor-tools-eslint-plugin.d.ts"
+      ]
+    }
   },
   "include": [
     "tests/**/*.ts",
@@ -16,6 +21,7 @@
     "plugins/*/aipm.config.ts",
     "scripts/**/*.ts",
     "packages/*/scripts/**/*.ts",
-    "plugins/*/src/**/*.ts"
+    "plugins/*/src/**/*.ts",
+    "types/**/*.d.ts"
   ]
 }

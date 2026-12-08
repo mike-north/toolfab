@@ -1,4 +1,4 @@
-import { errorMessage } from '../lib/validation.js';
+import { _errorMessage } from '../lib/validation.js';
 /**
  * `toolfab approve --setup` — one-time (idempotent) scaffolding of the
  * attest-it admission gate for THIS project (docs/toolfab/
@@ -19,7 +19,7 @@ import { errorMessage } from '../lib/validation.js';
  *   4. Record the signer-fingerprint pin at
  *      `.attest-it/toolfab-admission-signer.json` — the interim
  *      self-enrollment guard (canon §Trust boundaries item 2) used by
- *      `verifyAdmissionSeal` until attest-it's published CLI exposes
+ *      `_verifyAdmissionSeal` until attest-it's published CLI exposes
  *      `verify --base` (attest-it#151).
  *
  * Never widens an existing pin: re-running after a DIFFERENT identity
@@ -30,17 +30,17 @@ import { errorMessage } from '../lib/validation.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
-  ADMISSION_GATE_ID,
-  ADMISSION_SUITE_NAME,
-  attestItConfigPath,
-  isPresenceBackedKeyType,
-  readSignerPin,
-  signerPinPath,
-  writeSignerPin,
+  _ADMISSION_GATE_ID,
+  _ADMISSION_SUITE_NAME,
+  _attestItConfigPath,
+  _isPresenceBackedKeyType,
+  _readSignerPin,
+  _signerPinPath,
+  _writeSignerPin,
 } from "../lib/attestation.js";
 
 /** Admission scaffolding is rooted in the selected project; user-scope admission is not implemented. @internal */
-export interface ApproveSetupOptions {
+export interface _ApproveSetupOptions {
   root: string;
 }
 
@@ -105,7 +105,7 @@ function upsertYamlBlock(yamlText: string, key: "team" | "gates" | "suites", slu
 }
 
 /** Scaffold the inherited project admission configuration without claiming hardware presence or signing on the user's behalf. @internal */
-export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<number> {
+export async function _runApproveSetup({ root }: _ApproveSetupOptions): Promise<number> {
   let attestIt: typeof import("attest-it");
   try {
     // Dynamic + external (scripts/build.ts): this is the one place in the
@@ -114,7 +114,7 @@ export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<nu
     attestIt = await import("attest-it");
   } catch (err) {
     process.stderr.write(
-      `Error: could not load the \`attest-it\` library (${errorMessage(err)}). This installation ` +
+      `Error: could not load the \`attest-it\` library (${_errorMessage(err)}). This installation ` +
         `of toolfab cannot resolve it from node_modules. Either run \`toolfab approve --setup\` from ` +
         `an npm-installed toolfab (which declares attest-it as a dependency), or hand-author ` +
         `.attest-it/config.yaml per docs/toolfab/attest-it-admission.md and ` +
@@ -128,7 +128,7 @@ export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<nu
     local = loadLocalConfigSync();
   } catch (err) {
     process.stderr.write(
-      `Error: could not read the local attest-it identity config: ${errorMessage(err)}. Run ` +
+      `Error: could not read the local attest-it identity config: ${_errorMessage(err)}. Run ` +
         `\`attest-it identity create\` first. Nothing written.\n`,
     );
     return 1;
@@ -153,7 +153,7 @@ export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<nu
   // action. A key that signs from an unlocked session with no interaction
   // does not satisfy admission — refuse it here, at setup, rather than
   // silently accepting a weaker identity.
-  if (!isPresenceBackedKeyType(identity.privateKey.type)) {
+  if (!_isPresenceBackedKeyType(identity.privateKey.type)) {
     process.stderr.write(
       `Error: the active attest-it identity "${identity.name}" is backed by a ` +
         `"${identity.privateKey.type}" key, which does not demand a per-signature human-presence ` +
@@ -165,18 +165,18 @@ export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<nu
     return 1;
   }
 
-  const existingPin = readSignerPin(root);
+  const existingPin = _readSignerPin(root);
   if (existingPin && (existingPin.slug !== identity.name || existingPin.publicKey !== identity.publicKey)) {
     process.stderr.write(
       `Error: this project already has a signer pinned ("${existingPin.slug}"), which differs from ` +
         `the active attest-it identity ("${identity.name}"). Rotating the admission signer is a human ` +
-        `decision: remove ${signerPinPath(root)} explicitly first if this rotation is intended. ` +
+        `decision: remove ${_signerPinPath(root)} explicitly first if this rotation is intended. ` +
         `Nothing written.\n`,
     );
     return 1;
   }
 
-  const configPath = attestItConfigPath(root);
+  const configPath = _attestItConfigPath(root);
   mkdirSync(dirname(configPath), { recursive: true });
   let yamlText = existsSync(configPath) ? readFileSync(configPath, "utf8") : defaultConfigYaml();
 
@@ -198,11 +198,11 @@ export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<nu
     notes.push(`Added team member "${identity.name}" to ${configPath}.`);
   }
 
-  if (!yamlSectionHasEntry(yamlText, "gates", ADMISSION_GATE_ID)) {
+  if (!yamlSectionHasEntry(yamlText, "gates", _ADMISSION_GATE_ID)) {
     yamlText = upsertYamlBlock(
       yamlText,
       "gates",
-      ADMISSION_GATE_ID,
+      _ADMISSION_GATE_ID,
       [
         `name: Toolfab admission`,
         `description: Cryptographic admission gate for staged toolfab tools (docs/toolfab/attest-it-admission.md)`,
@@ -217,33 +217,33 @@ export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<nu
         `maxAge: 365d`,
       ].join("\n"),
     );
-    notes.push(`Added gate "${ADMISSION_GATE_ID}" to ${configPath}.`);
+    notes.push(`Added gate "${_ADMISSION_GATE_ID}" to ${configPath}.`);
   }
 
-  if (!yamlSectionHasEntry(yamlText, "suites", ADMISSION_SUITE_NAME)) {
+  if (!yamlSectionHasEntry(yamlText, "suites", _ADMISSION_SUITE_NAME)) {
     yamlText = upsertYamlBlock(
       yamlText,
       "suites",
-      ADMISSION_SUITE_NAME,
+      _ADMISSION_SUITE_NAME,
       [
-        `gate: ${ADMISSION_GATE_ID}`,
+        `gate: ${_ADMISSION_GATE_ID}`,
         `description: Re-lints every staged draft with the same proposal gate \`toolfab approve\` enforces`,
         `command: for f in .claude/toolfab/staging/*; do [ -f "$f" ] && toolfab lint "$f" || true; done`,
         `interactive: true`,
       ].join("\n"),
     );
-    notes.push(`Added suite "${ADMISSION_SUITE_NAME}" to ${configPath}.`);
+    notes.push(`Added suite "${_ADMISSION_SUITE_NAME}" to ${configPath}.`);
   }
 
   writeFileSync(configPath, yamlText.endsWith("\n") ? yamlText : yamlText + "\n", "utf8");
 
   if (!existingPin) {
-    writeSignerPin(root, {
+    _writeSignerPin(root, {
       slug: identity.name,
       publicKey: identity.publicKey,
       pinnedAt: new Date().toISOString(),
     });
-    notes.push(`Pinned signer "${identity.name}" at ${signerPinPath(root)}.`);
+    notes.push(`Pinned signer "${identity.name}" at ${_signerPinPath(root)}.`);
   }
 
   if (notes.length === 0) {
@@ -260,7 +260,7 @@ export async function runApproveSetup({ root }: ApproveSetupOptions): Promise<nu
       "Admission is now configured for this project. Every future `toolfab approve` run for a",
       "project-scope tool will require a valid attest-it seal from the pinned signer before",
       "promotion — commit the staged draft and registry entry, then run",
-      `\`attest-it run --suite ${ADMISSION_SUITE_NAME}\` yourself (in your own terminal) before approving.`,
+      `\`attest-it run --suite ${_ADMISSION_SUITE_NAME}\` yourself (in your own terminal) before approving.`,
     ].join("\n") + "\n",
   );
   return 0;

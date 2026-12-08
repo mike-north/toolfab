@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Extractor, ExtractorConfig } from "@microsoft/api-extractor";
 import { ESLint } from "eslint";
 import type { Linter } from "eslint";
+import { apiCheckedPackages } from "./api-packages.ts";
 
 /** Tool-owned JSON and ESLint's untyped config result need runtime shape checks. */
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -372,9 +373,9 @@ await test('internal source analysis records real modules without a package impo
     assert.equal(initial.status, 0, initial.stdout + initial.stderr);
     const reportPath = join(root, 'packages/toolfab/api-report/toolfab.api.md');
     const report = await readFile(reportPath, 'utf8');
-    const missingSymbols = ['runApprove', 'runList', 'lintGate', 'unifiedLineDiff', 'readRegistry', 'required', 'defaultWatchlistPath', 'extractTeamPublicKey', 'normalizeCommand', 'normalizePath', 'normalizeStagedProjectPath', 'normalizeUserPath', 'normalizeUserScopedPath', 'normalizeUserStagedPath', 'redactSecrets', 'settingsPathFor', 'userSettingsPath'].filter(symbol => !report.includes(symbol));
+    const missingSymbols = ['_runApprove', '_runList', '_lintGate', '_unifiedLineDiff', '_readRegistry', '_required', '_defaultWatchlistPath', '_extractTeamPublicKey', '_normalizeCommand', '_normalizePath', '_normalizeStagedProjectPath', '_normalizeUserPath', '_normalizeUserScopedPath', '_normalizeUserStagedPath', '_redactSecrets', '_settingsPathFor', '_userSettingsPath'].filter(symbol => !report.includes(symbol));
     assert.deepEqual(missingSymbols, [], 'all original internal helper signatures must be reviewable');
-    for (const symbol of ['LintFinding', 'SealCheckOk', 'SealCheckFail']) assert.match(report, new RegExp(`interface ${symbol} \x7b`), symbol);
+    for (const symbol of ['_LintFinding', '_SealCheckOk', '_SealCheckFail', '_AttestItSeal']) assert.match(report, new RegExp(`interface ${symbol} \x7b`), symbol);
     const manifest: unknown = JSON.parse(await readFile(join(root, 'packages/toolfab/package.json'), 'utf8'));
     assert.ok(isRecord(manifest));
     assert.deepEqual(manifest['exports'], {});
@@ -382,8 +383,8 @@ await test('internal source analysis records real modules without a package impo
     assert.equal(manifest['types'], undefined);
     const sourcePath = join(root, 'packages/toolfab/src/commands/lint.ts');
     const source = await readFile(sourcePath, 'utf8');
-    assert.ok(source.includes('export interface LintOptions {'));
-    await writeFile(sourcePath, source.replace('export interface LintOptions {', 'export interface LintOptions {\n  analysisOnly?: boolean;'));
+    assert.ok(source.includes('export interface _LintOptions {'));
+    await writeFile(sourcePath, source.replace('export interface _LintOptions {', 'export interface _LintOptions {\n  analysisOnly?: boolean;'));
     const changed = invoke();
     assert.notEqual(changed.status, 0, 'an internal signature change must fail the real report check');
     assert.match(changed.stdout + changed.stderr, /API report|api-report|signature/i);
@@ -393,10 +394,53 @@ await test('internal source analysis records real modules without a package impo
     assert.match(await readFile(reportPath, 'utf8'), /analysisOnly/);
     const documenter = spawnSync(process.execPath, [fileURLToPath(new URL('./bin/api-documenter', import.meta.resolve('@microsoft/api-documenter/package.json'))), 'markdown', '-i', 'packages/toolfab/temp', '-o', 'generated-docs'], {cwd: root, encoding: 'utf8'});
     assert.equal(documenter.status, 0, documenter.stdout + documenter.stderr);
-    assert.match(await readFile(join(root, 'generated-docs/toolfab.runlist.md'), 'utf8'), /runList/);
+    assert.match(await readFile(join(root, 'generated-docs/toolfab._runlist.md'), 'utf8'), /_runList/);
   });
 });
 
+
+await test('API Extractor treats every release-tag, underscore and forgotten-export finding as an error', async () => {
+  const base: unknown = JSON.parse(await readFile('api-extractor-base.json', 'utf8'));
+  assert.ok(isRecord(base));
+  const messages = base['messages'];
+  assert.ok(isRecord(messages));
+  const extractor = messages['extractorMessageReporting'];
+  assert.ok(isRecord(extractor));
+  for (const id of ['default', 'ae-missing-release-tag', 'ae-internal-missing-underscore', 'ae-incompatible-release-tags', 'ae-forgotten-export', 'ae-different-release-tags', 'ae-internal-mixed-release-tag', 'ae-extra-release-tag']) {
+    const entry: unknown = extractor[id];
+    assert.ok(isRecord(entry), id);
+    assert.equal(entry['logLevel'], 'error', id);
+  }
+  for (const section of ['compilerMessageReporting', 'tsdocMessageReporting']) {
+    const reporting: unknown = messages[section];
+    assert.ok(isRecord(reporting) && isRecord(reporting['default']), section);
+    assert.equal(reporting['default']['logLevel'], 'error', section);
+  }
+  for (const key of ['apiReport', 'docModel']) {
+    const section: unknown = base[key];
+    assert.ok(isRecord(section), key);
+    assert.equal(section['includeForgottenExports'], false, `${key} must not paper over forgotten exports`);
+  }
+  for (const name of apiCheckedPackages) {
+    const config: unknown = JSON.parse(await readFile(`packages/${name}/api-extractor.json`, 'utf8'));
+    assert.ok(isRecord(config));
+    assert.equal(config['messages'], undefined, `${name} must not relax the shared message levels`);
+    assert.equal(config['apiReport'], undefined, `${name} must not override the shared report settings`);
+    assert.equal(config['docModel'], undefined, `${name} must not override the shared doc model settings`);
+  }
+});
+
+await test('package sources get every API Extractor lint rule as an error', async () => {
+  const eslint = new ESLint();
+  const config: unknown = await eslint.calculateConfigForFile('packages/toolfab/src/commands/lint.ts');
+  assert.ok(isRecord(config) && isRecord(config['rules']));
+  const rules = config['rules'];
+  for (const rule of ['missing-release-tag', 'forgotten-export', 'incompatible-release-tags', 'extra-release-tag', 'public-on-private-member', 'public-on-non-exported', 'override-keyword', 'valid-enum-type']) {
+    const setting = rules[`@api-extractor-tools/${rule}`];
+    assert.ok(Array.isArray(setting), rule);
+    assert.equal(setting[0], 2, `${rule} must be an error`);
+  }
+});
 
 await test('reviewed internal analysis pages have no trailing whitespace', async () => {
   for (const name of await readdir('docs/api')) {

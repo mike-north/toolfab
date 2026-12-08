@@ -18,20 +18,20 @@ vi.mock('node:child_process', () => ({
   },
 }));
 
-import { lintGate } from '../src/commands/lint.js';
-import { tryChflags } from '../src/lib/fsutil.js';
+import { _lintGate } from '../src/commands/lint.js';
+import { _tryChflags } from '../src/lib/fsutil.js';
 
 describe('spawn failures after availability probes', () => {
   it('refuses a Node draft when the syntax checker cannot start', () => {
-    const result = lintGate(Buffer.from('#!/usr/bin/env node\nconsole.log(1);\n'), 'draft');
+    const result = _lintGate(Buffer.from('#!/usr/bin/env node\nconsole.log(1);\n'), 'draft');
     expect(result.errors.map(error => error.rule)).toContain('node-syntax');
   });
   it('reports proposal diagnostics when bash and shellcheck return null output', () => {
-    const result = lintGate(Buffer.from('#!/bin/bash\necho value\n'), 'draft.sh');
+    const result = _lintGate(Buffer.from('#!/bin/bash\necho value\n'), 'draft.sh');
     expect(result.errors.map(error => error.rule)).toEqual(expect.arrayContaining(['bash-syntax', 'shellcheck']));
     expect(result.errors.map(error => error.message).join('\n')).toContain('exit null');
   });
   it('reports immutable-file protection failure when stderr is null', () => {
-    expect(tryChflags('uchg', '/missing/tool')).toEqual({ ok: false, reason: 'chflags uchg exited with status null' });
+    expect(_tryChflags('uchg', '/missing/tool')).toEqual({ ok: false, reason: 'chflags uchg exited with status null' });
   });
 });

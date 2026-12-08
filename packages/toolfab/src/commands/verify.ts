@@ -7,16 +7,16 @@
  * working.
  */
 import { existsSync } from "node:fs";
-import { sha256OfFile } from "../lib/fsutil.js";
-import { readRegistry, metadataText, type ToolEntry } from "../lib/registry.js";
-import { resolveScope, type Scope } from "../lib/scope.js";
+import { _sha256OfFile } from "../lib/fsutil.js";
+import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _resolveScope, type _Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
-export type VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 
 /** A single observed tool result supplies both CLI output and inventory reporting. @internal */
-export interface VerifyLine {
-  status: VerifyStatus;
+export interface _VerifyLine {
+  status: _VerifyStatus;
   name: string;
   path: string;
 }
@@ -24,17 +24,17 @@ export interface VerifyLine {
 /** Compute one tool's live-pin verification status. Never throws.
  * @internal
  */
-export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): VerifyLine {
-  const name = metadataText(tool?.name ?? "(unnamed)");
+export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine {
+  const name = _metadataText(tool?.name ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
   // A revoked tool is reported as its own status, distinct from "draft" — it
   // was live once and no longer is, which reads very differently from "not
   // yet approved". Neither state redirects or grants anything.
   if (tool?.status === "retired") {
-    return { status: "retired", name, path: metadataText(rawToolPath) };
+    return { status: "retired", name, path: _metadataText(rawToolPath) };
   }
   if (tool?.status !== "approved") {
-    return { status: "draft", name, path: metadataText(rawToolPath) };
+    return { status: "draft", name, path: _metadataText(rawToolPath) };
   }
   // A registry entry's `path` is untrusted input (the registry could be
   // tampered, or hand-edited incorrectly): re-validate it with the same
@@ -43,7 +43,7 @@ export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): Ve
   // reported as MISSING and fails the run.
   const path = scope.normalize(rawToolPath);
   if (!path) {
-    return { status: "MISSING", name, path: metadataText(rawToolPath) };
+    return { status: "MISSING", name, path: _metadataText(rawToolPath) };
   }
   const abs = scope.scriptAbs(path);
   if (!existsSync(abs)) {
@@ -51,7 +51,7 @@ export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): Ve
   }
   let sha: string;
   try {
-    sha = sha256OfFile(abs);
+    sha = _sha256OfFile(abs);
   } catch {
     return { status: "MISSING", name, path };
   }
@@ -59,7 +59,7 @@ export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): Ve
 }
 
 /** Stable status columns keep integrity output legible across all lifecycle states. */
-const STATUS_PAD: Record<VerifyStatus, string> = {
+const STATUS_PAD: Record<_VerifyStatus, string> = {
   OK: "OK       ",
   DRIFTED: "DRIFTED  ",
   MISSING: "MISSING  ",
@@ -68,14 +68,14 @@ const STATUS_PAD: Record<VerifyStatus, string> = {
 };
 
 /** Verification can inspect one normalized path or the whole selected registry without mutation. @internal */
-export interface VerifyOptions {
+export interface _VerifyOptions {
   rawPath?: string | undefined;
   userScope: boolean;
 }
 
 /** Check live artifact pins and signal missing or drifted approved files with a failing exit status. @internal */
-export function runVerify({ rawPath, userScope }: VerifyOptions): number {
-  const resolution = resolveScope(userScope);
+export function _runVerify({ rawPath, userScope }: _VerifyOptions): number {
+  const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
     return 1;
@@ -87,7 +87,7 @@ export function runVerify({ rawPath, userScope }: VerifyOptions): number {
     process.stderr.write(`Error: no registry found at ${regPath}.\n`);
     return 1;
   }
-  const registry = readRegistry(regPath);
+  const registry = _readRegistry(regPath);
   if (!registry) {
     process.stderr.write(`Error: ${regPath} is not a valid registry (malformed JSON or missing "tools" array).\n`);
     return 1;
@@ -110,7 +110,7 @@ export function runVerify({ rawPath, userScope }: VerifyOptions): number {
 
   let anyBad = false;
   for (const tool of tools) {
-    const line = verifyTool(tool, scope);
+    const line = _verifyTool(tool, scope);
     if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
     process.stdout.write(`${STATUS_PAD[line.status]}${line.name}\t${line.path}\n`);
   }

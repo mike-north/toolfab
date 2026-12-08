@@ -6,14 +6,14 @@
  */
 
 /** The oldest supported major version, matching package.json `engines`. @internal */
-export const MIN_NODE_MAJOR = 24;
+export const _MIN_NODE_MAJOR = 24;
 
 /** The warning to print for a running Node.js version, or null when it is supported. @internal */
-export function nodeVersionWarning(version: string): string | null {
+export function _nodeVersionWarning(version: string): string | null {
   const major = Number.parseInt(version.replace(/^v/, "").split(".")[0] ?? "", 10);
-  if (!Number.isFinite(major) || major >= MIN_NODE_MAJOR) return null;
+  if (!Number.isFinite(major) || major >= _MIN_NODE_MAJOR) return null;
   return (
-    `Warning: toolfab requires Node.js ${String(MIN_NODE_MAJOR)} or later; this is Node.js ${version.replace(/^v/, "")}. ` +
-    `It may work, but it is not tested or supported. Upgrade Node.js (for example \`nvm install ${String(MIN_NODE_MAJOR)}\`).\n`
+    `Warning: toolfab requires Node.js ${String(_MIN_NODE_MAJOR)} or later; this is Node.js ${version.replace(/^v/, "")}. ` +
+    `It may work, but it is not tested or supported. Upgrade Node.js (for example \`nvm install ${String(_MIN_NODE_MAJOR)}\`).\n`
   );
 }

@@ -1,6 +1,6 @@
 /** Source-module exports are inputs to reviewed internal analysis; the package exposes only its CLI. */
-import { isRecord, isArray } from './validation.js';
-import { errorMessage } from './validation.js';
+import { _isRecord, _isArray } from './validation.js';
+import { _errorMessage } from './validation.js';
 /**
  * attest-it admission gate (docs/toolfab/attest-it-admission.md
  * §Promotion integration) — project scope only per D-018; user-scope
@@ -45,13 +45,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
-/** The inherited gate identity couples setup, verification and human-facing admission instructions. @internal*/
-export const ADMISSION_GATE_ID = "toolfab-admission";
-/** The inherited suite name selects the admission checks scaffolded for attest-it. @internal*/
-export const ADMISSION_SUITE_NAME = "toolfab-admission";
+/** The inherited gate identity couples setup, verification and human-facing admission instructions. @internal */
+export const _ADMISSION_GATE_ID = "toolfab-admission";
+/** The inherited suite name selects the admission checks scaffolded for attest-it. @internal */
+export const _ADMISSION_SUITE_NAME = "toolfab-admission";
 
-/** Admission configuration belongs to the selected project rather than a global mutable registry. @internal*/
-export function attestItConfigPath(root: string): string {
+/** Admission configuration belongs to the selected project rather than a global mutable registry. @internal */
+export function _attestItConfigPath(root: string): string {
   return join(root, ".attest-it", "config.yaml");
 }
 
@@ -59,13 +59,13 @@ export function attestItConfigPath(root: string): string {
  * Deliberately NOT under `.claude/toolfab/` (the sealed surface) — an
  * agent that edits the sealed surface must not be able to move the anchor
  * that surface is checked against.
- * @internal*/
-export function signerPinPath(root: string): string {
+ * @internal */
+export function _signerPinPath(root: string): string {
   return join(root, ".attest-it", "toolfab-admission-signer.json");
 }
 
-/** A local human signer identity pins a slug and Ed25519 public key for inherited admission verification. @internal*/
-export interface SignerPin {
+/** A local human signer identity pins a slug and Ed25519 public key for inherited admission verification. @internal */
+export interface _SignerPin {
   /** Team member slug pinned at `approve --setup` time. */
   slug: string;
   /** Base64 Ed25519 public key pinned at `approve --setup` time. */
@@ -74,13 +74,13 @@ export interface SignerPin {
   pinnedAt: string;
 }
 
-/** Missing or malformed signer metadata grants no admission authority. @internal*/
-export function readSignerPin(root: string): SignerPin | null {
-  const path = signerPinPath(root);
+/** Missing or malformed signer metadata grants no admission authority. @internal */
+export function _readSignerPin(root: string): _SignerPin | null {
+  const path = _signerPinPath(root);
   if (!existsSync(path)) return null;
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    if (isRecord(parsed) && typeof parsed['slug'] === 'string' && typeof parsed['publicKey'] === 'string' && typeof parsed['pinnedAt'] === 'string') {
+    if (_isRecord(parsed) && typeof parsed['slug'] === 'string' && typeof parsed['publicKey'] === 'string' && typeof parsed['pinnedAt'] === 'string') {
       return { slug: parsed['slug'], publicKey: parsed['publicKey'], pinnedAt: parsed['pinnedAt'] };
     }
     return null;
@@ -89,9 +89,9 @@ export function readSignerPin(root: string): SignerPin | null {
   }
 }
 
-/** Persist the explicitly selected signer identity; this is a local trust anchor, not hardware attestation. @internal*/
-export function writeSignerPin(root: string, pin: SignerPin): void {
-  const path = signerPinPath(root);
+/** Persist the explicitly selected signer identity; this is a local trust anchor, not hardware attestation. @internal */
+export function _writeSignerPin(root: string, pin: _SignerPin): void {
+  const path = _signerPinPath(root);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(pin, null, 2) + "\n", "utf8");
 }
@@ -106,7 +106,7 @@ export function writeSignerPin(root: string, pin: SignerPin): void {
  * callers treat as "does not match the pin" — refuse, never silently trust.
  * @internal
  */
-export function extractTeamPublicKey(yamlText: string, slug: string): string | null {
+export function _extractTeamPublicKey(yamlText: string, slug: string): string | null {
   const teamMatch = /^team:\s*$/m.exec(yamlText);
   if (!teamMatch) return null;
   const afterTeam = yamlText.slice(teamMatch.index + teamMatch[0].length);
@@ -135,11 +135,11 @@ export function extractTeamPublicKey(yamlText: string, slug: string): string | n
  * is the "lazy migration" posture the canon's rollout section describes,
  * the same posture the 0555+uchg protection migration used.
 
- * @internal*/
-export function isAdmissionConfigured(root: string): boolean {
-  const configPath = attestItConfigPath(root);
+ * @internal */
+export function _isAdmissionConfigured(root: string): boolean {
+  const configPath = _attestItConfigPath(root);
   if (!existsSync(configPath)) return false;
-  if (!existsSync(signerPinPath(root))) return false;
+  if (!existsSync(_signerPinPath(root))) return false;
   let text: string;
   try {
     text = readFileSync(configPath, "utf8");
@@ -147,13 +147,13 @@ export function isAdmissionConfigured(root: string): boolean {
     return false;
   }
   return (
-    new RegExp(`^gates:\\n(?:.*\\n)*? {2}${ADMISSION_GATE_ID}:\\s*$`, "m").test(text) &&
-    new RegExp(`^suites:\\n(?:.*\\n)*? {2}${ADMISSION_SUITE_NAME}:\\s*$`, "m").test(text)
+    new RegExp(`^gates:\\n(?:.*\\n)*? {2}${_ADMISSION_GATE_ID}:\\s*$`, "m").test(text) &&
+    new RegExp(`^suites:\\n(?:.*\\n)*? {2}${_ADMISSION_SUITE_NAME}:\\s*$`, "m").test(text)
   );
 }
 
-/** Admission loading distinguishes an unused gate, a usable configuration and a refusal that callers must report. @internal*/
-export type AdmissionLoadResult = { ok: true; pin: SignerPin } | { ok: false; reason: string };
+/** Admission loading distinguishes an unused gate, a usable configuration and a refusal that callers must report. @internal */
+export type _AdmissionLoadResult = { ok: true; pin: _SignerPin } | { ok: false; reason: string };
 
 /**
  * Load the signer pin (and confirm the gate/suite are still present),
@@ -162,17 +162,17 @@ export type AdmissionLoadResult = { ok: true; pin: SignerPin } | { ok: false; re
  * function still re-validates defensively (a concurrent edit between the
  * two calls).
 
- * @internal*/
-export function loadAdmissionState(root: string): AdmissionLoadResult {
-  if (!isAdmissionConfigured(root)) {
+ * @internal */
+export function _loadAdmissionState(root: string): _AdmissionLoadResult {
+  if (!_isAdmissionConfigured(root)) {
     return {
       ok: false,
       reason: `attest-it admission is not fully configured for this project — run \`toolfab approve --setup\``,
     };
   }
-  const pin = readSignerPin(root);
+  const pin = _readSignerPin(root);
   if (!pin) {
-    return { ok: false, reason: `no signer pin recorded at ${signerPinPath(root)} — run \`toolfab approve --setup\`` };
+    return { ok: false, reason: `no signer pin recorded at ${_signerPinPath(root)} — run \`toolfab approve --setup\`` };
   }
   return { ok: true, pin };
 }
@@ -200,8 +200,8 @@ const CLEAN_TREE_PATHSPECS = [".claude/toolfab", ".attest-it/config.yaml", ".att
  * with each other and pass) — an AC1/AC5 bypass. Both files must now be
  * clean/committed too before SEAL/VERIFY runs at all.
 
- * @internal*/
-export function checkCleanTree(root: string): { ok: true } | { ok: false; reason: string } {
+ * @internal */
+export function _checkCleanTree(root: string): { ok: true } | { ok: false; reason: string } {
   const result = spawnSync("git", ["status", "--porcelain", "--", ...CLEAN_TREE_PATHSPECS], {
     cwd: root,
     encoding: "utf8",
@@ -226,7 +226,7 @@ export function checkCleanTree(root: string): { ok: true } | { ok: false; reason
 }
 
 /** Signed admission evidence binds a gate fingerprint to the signer and its recorded signing time. @internal */
-interface AttestItSeal {
+export interface _AttestItSeal {
   gateId: string;
   fingerprint: string;
   timestamp: string;
@@ -238,23 +238,23 @@ interface AttestItSeal {
 interface AttestItGateVerifyResult {
   gateId: string;
   state: string;
-  seal?: AttestItSeal;
+  seal?: _AttestItSeal;
   message?: string;
 }
 
 /** A successful inherited admission check supplies the verified fingerprint and matching signer seal. @internal */
-interface SealCheckOk {
+export interface _SealCheckOk {
   ok: true;
   fingerprint: string;
-  seal: AttestItSeal;
+  seal: _AttestItSeal;
 }
 /** Admission refusal carries a concrete reason and never authorizes promotion. @internal */
-interface SealCheckFail {
+export interface _SealCheckFail {
   ok: false;
   reason: string;
 }
-/** Promotion must branch on admission success before consuming signed evidence. @internal*/
-export type SealCheckResult = SealCheckOk | SealCheckFail;
+/** Promotion must branch on admission success before consuming signed evidence. @internal */
+export type _SealCheckResult = _SealCheckOk | _SealCheckFail;
 
 /**
  * VERIFY (canon §Promotion integration step 4): `attest-it verify --json`
@@ -263,16 +263,16 @@ export type SealCheckResult = SealCheckOk | SealCheckFail;
  * (canon §Trust boundaries item 2, and AC1). Every failure mode returns a
  * distinct, legible reason (AC6); nothing here mutates any state.
 
- * @internal*/
-export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResult {
+ * @internal */
+export function _verifyAdmissionSeal(root: string, pin: _SignerPin): _SealCheckResult {
   let spawned;
   try {
-    spawned = spawnSync("attest-it", ["verify", ADMISSION_GATE_ID, "--json"], {
+    spawned = spawnSync("attest-it", ["verify", _ADMISSION_GATE_ID, "--json"], {
       cwd: root,
       encoding: "utf8",
     });
   } catch (err) {
-    return { ok: false, reason: `could not run attest-it: ${errorMessage(err)}` };
+    return { ok: false, reason: `could not run attest-it: ${_errorMessage(err)}` };
   }
   if (spawned.error) {
     const code = (spawned.error as NodeJS.ErrnoException).code;
@@ -284,29 +284,30 @@ export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResu
           : `could not run attest-it: ${spawned.error.message}`,
     };
   }
+  // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   let parsed: AttestItGateVerifyResult[];
   try {
     const value: unknown = JSON.parse(spawned.stdout);
-    if (!isArray(value) || !value.every(isGateResult)) throw new Error('Invalid verification result');
+    if (!_isArray(value) || !value.every(isGateResult)) throw new Error('Invalid verification result');
     parsed = value;
   } catch (err) {
     return {
       ok: false,
       reason:
-        `\`attest-it verify --json\` produced unparseable output: ${errorMessage(err)}. ` +
+        `\`attest-it verify --json\` produced unparseable output: ${_errorMessage(err)}. ` +
         `stderr: ${spawned.stderr.trim()}`,
     };
   }
-  const result = parsed.find((r) => r.gateId === ADMISSION_GATE_ID);
+  const result = parsed.find((r) => r.gateId === _ADMISSION_GATE_ID);
   if (!result) {
-    return { ok: false, reason: `attest-it verify returned no result for gate "${ADMISSION_GATE_ID}"` };
+    return { ok: false, reason: `attest-it verify returned no result for gate "${_ADMISSION_GATE_ID}"` };
   }
   if (result.state === "MISSING") {
     return {
       ok: false,
       reason:
-        `no admission seal found for gate "${ADMISSION_GATE_ID}" — a human must run ` +
-        `\`attest-it run --suite ${ADMISSION_SUITE_NAME}\` in their own terminal before promotion`,
+        `no admission seal found for gate "${_ADMISSION_GATE_ID}" — a human must run ` +
+        `\`attest-it run --suite ${_ADMISSION_SUITE_NAME}\` in their own terminal before promotion`,
     };
   }
   if (result.state !== "VALID" || !result.seal) {
@@ -333,11 +334,11 @@ export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResu
   }
   let configText: string;
   try {
-    configText = readFileSync(attestItConfigPath(root), "utf8");
+    configText = readFileSync(_attestItConfigPath(root), "utf8");
   } catch (err) {
-    return { ok: false, reason: `could not re-read attest-it config to verify the pinned signer's key: ${errorMessage(err)}` };
+    return { ok: false, reason: `could not re-read attest-it config to verify the pinned signer's key: ${_errorMessage(err)}` };
   }
-  const currentKey = extractTeamPublicKey(configText, pin.slug);
+  const currentKey = _extractTeamPublicKey(configText, pin.slug);
   if (currentKey !== pin.publicKey) {
     return {
       ok: false,
@@ -366,15 +367,15 @@ export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResu
  */
 const PRESENCE_BACKED_KEY_TYPES: ReadonlySet<string> = new Set(["1password", "yubikey"]);
 
-/** Recognize inherited provider labels for setup; labels alone do not prove physical hardware presence. @internal*/
-export function isPresenceBackedKeyType(type: string): boolean {
+/** Recognize inherited provider labels for setup; labels alone do not prove physical hardware presence. @internal */
+export function _isPresenceBackedKeyType(type: string): boolean {
   return PRESENCE_BACKED_KEY_TYPES.has(type);
 }
 
 /** Admission output is an external process boundary, including the optional signed seal. */
 function isGateResult(value: unknown): value is AttestItGateVerifyResult {
- if (!isRecord(value) || typeof value['gateId'] !== 'string' || typeof value['state'] !== 'string') return false;
+ if (!_isRecord(value) || typeof value['gateId'] !== 'string' || typeof value['state'] !== 'string') return false;
  if (value['message'] !== undefined && typeof value['message'] !== 'string') return false;
  const seal=value['seal'];
- return seal === undefined || (isRecord(seal) && ['gateId','fingerprint','timestamp','sealedBy','signature'].every(key => typeof seal[key] === 'string'));
+ return seal === undefined || (_isRecord(seal) && ['gateId','fingerprint','timestamp','sealedBy','signature'].every(key => typeof seal[key] === 'string'));
 }

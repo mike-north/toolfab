@@ -1,5 +1,5 @@
 /** Source-module exports are inputs to reviewed internal analysis; the package exposes only its CLI. */
-import { required } from '../lib/validation.js';
+import { _required } from '../lib/validation.js';
 /**
  * `toolfab analyze` — the deterministic half of the mining split
  * (docs/toolfab/cli-surface.md §Verbs): inventories this project's
@@ -21,9 +21,9 @@ import { required } from '../lib/validation.js';
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readRegistry, isPlainObject } from "../lib/registry.js";
-import { projectRoot, registryPathFor, resolveHome, sameFile, userRegistryPath } from "../lib/scope.js";
-import { effectiveWatchlistPatterns, safeTest, toRegExp } from "../lib/watchlist.js";
+import { _readRegistry, _isPlainObject } from "../lib/registry.js";
+import { _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath } from "../lib/scope.js";
+import { _effectiveWatchlistPatterns, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
 interface HistoryEntry {
@@ -48,7 +48,7 @@ interface Cluster {
  * suspenders on top of normalization (which already masks values).
  * @internal
  */
-export function redactSecrets(text: string): string {
+export function _redactSecrets(text: string): string {
   return text
     .replace(
       // Environment-style assignments whose variable name smells like a
@@ -74,7 +74,7 @@ export function redactSecrets(text: string): string {
  * changes" lands in one cluster.
  * @internal
  */
-export function normalizeCommand(command: string): string {
+export function _normalizeCommand(command: string): string {
   let s = command.replace(/\s+/g, " ").trim();
   // Quoted strings first, so their contents can't leak into later masks.
   s = s.replace(/"(?:[^"\\]|\\.)*"/g, '"…"').replace(/'[^']*'/g, "'…'");
@@ -107,7 +107,7 @@ function parseHistory(historyPath: string): HistoryEntry[] {
     } catch {
       continue; // tolerate torn/corrupt lines — the log is best-effort
     }
-    if (!isPlainObject(parsed)) continue;
+    if (!_isPlainObject(parsed)) continue;
     const command = parsed["command"];
     if (typeof command !== "string" || !command.trim()) continue;
     const ts = typeof parsed["ts"] === "string" ? parsed["ts"] : null;
@@ -119,20 +119,20 @@ function parseHistory(historyPath: string): HistoryEntry[] {
 
 /** Collect inherited coverage expressions from both scopes, respecting home-root scope conflation. */
 function approvedTools(): { name: string; covers: RegExp[] }[] {
-  const root = projectRoot();
-  const home = resolveHome();
-  const projectRegPath = registryPathFor(root);
-  const conflated = Boolean(home) && sameFile(projectRegPath, userRegistryPath(required(home)));
+  const root = _projectRoot();
+  const home = _resolveHome();
+  const projectRegPath = _registryPathFor(root);
+  const conflated = Boolean(home) && _sameFile(projectRegPath, _userRegistryPath(_required(home)));
   const registries = [
-    ...(conflated ? [] : [readRegistry(projectRegPath)]),
-    ...(home ? [readRegistry(userRegistryPath(home))] : []),
+    ...(conflated ? [] : [_readRegistry(projectRegPath)]),
+    ...(home ? [_readRegistry(_userRegistryPath(home))] : []),
   ];
   const tools: { name: string; covers: RegExp[] }[] = [];
   for (const registry of registries) {
     for (const tool of registry?.tools ?? []) {
       if (tool?.status !== "approved") continue;
       const covers = (Array.isArray(tool.covers) ? tool.covers : [])
-        .map((p) => (typeof p === "string" ? toRegExp(p) : null))
+        .map((p) => (typeof p === "string" ? _toRegExp(p) : null))
         .filter((r): r is RegExp => r !== null);
       tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", covers });
     }
@@ -144,8 +144,8 @@ function approvedTools(): { name: string; covers: RegExp[] }[] {
 const TOP_CLUSTERS = 20;
 
 /** Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics. @internal*/
-export function runAnalyze(): number {
-  const root = projectRoot();
+export function _runAnalyze(): number {
+  const root = _projectRoot();
   const historyPath = join(root, ".claude", "toolfab", "history.jsonl");
 
   if (!existsSync(historyPath)) {
@@ -163,22 +163,23 @@ export function runAnalyze(): number {
     return 0;
   }
 
-  const home = resolveHome();
-  const watchlist = effectiveWatchlistPatterns(
+  const home = _resolveHome();
+  const watchlist = _effectiveWatchlistPatterns(
     home ? join(home, ".claude", "toolfab", "config.json") : null,
     join(root, ".claude", "toolfab", "config.json"),
   )
-    .map((p) => toRegExp(p, "m"))
+    .map((p) => _toRegExp(p, "m"))
     .filter((r): r is RegExp => r !== null);
   const tools = approvedTools();
 
+  // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   const clusters = new Map<string, Cluster>();
   let watchedTotal = 0;
   for (const entry of entries) {
-    const signature = redactSecrets(normalizeCommand(entry.command));
-    const watched = watchlist.some((re) => safeTest(re, entry.command));
+    const signature = _redactSecrets(_normalizeCommand(entry.command));
+    const watched = watchlist.some((re) => _safeTest(re, entry.command));
     if (watched) watchedTotal++;
-    const coveredBy = tools.filter((t) => t.covers.some((re) => safeTest(re, entry.command))).map((t) => t.name);
+    const coveredBy = tools.filter((t) => t.covers.some((re) => _safeTest(re, entry.command))).map((t) => t.name);
     const stages = entry.command.split(/\|\||&&|[|;&\n]/).length;
     const existing = clusters.get(signature);
     if (existing) {

@@ -1,4 +1,4 @@
-import { errorMessage } from './validation.js';
+import { _errorMessage } from './validation.js';
 /**
  * Filesystem primitives shared by the toolfab CLI's write paths: sha256
  * hashing, atomic placement, strict settings.json reading, and the BSD
@@ -17,16 +17,16 @@ import {
 import { createHash } from "node:crypto";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { dirname, join } from "node:path";
-import { isPlainObject } from "./registry.js";
+import { _isPlainObject } from "./registry.js";
 
 /** Hash the exact artifact bytes used for the inherited integrity pin. @internal */
-export function sha256OfBytes(bytes: Buffer | string): string {
+export function _sha256OfBytes(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
 /** Read and hash the on-disk artifact; callers decide how missing or unreadable files affect their operation. @internal */
-export function sha256OfFile(absPath: string): string {
-  return sha256OfBytes(readFileSync(absPath));
+export function _sha256OfFile(absPath: string): string {
+  return _sha256OfBytes(readFileSync(absPath));
 }
 
 /**
@@ -36,7 +36,7 @@ export function sha256OfFile(absPath: string): string {
 
  * @internal
  */
-export function atomicWrite(path: string, content: string | Buffer): void {
+export function _atomicWrite(path: string, content: string | Buffer): void {
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true });
   const tmpDir = mkdtempSync(join(dir, ".toolfab-approve-"));
@@ -55,12 +55,12 @@ export function atomicWrite(path: string, content: string | Buffer): void {
 }
 
 /** Serialize registry/settings records consistently for atomic replacement and reviewable diffs. @internal */
-export function toJsonFile(obj: unknown): string {
+export function _toJsonFile(obj: unknown): string {
   return JSON.stringify(obj, null, 2) + "\n";
 }
 
 /** Settings failures remain distinguishable from an empty settings object so mutations can fail closed. @internal */
-export type SettingsRead =
+export type _SettingsRead =
   | { ok: true; value: Record<string, unknown> }
   | { ok: false; reason: string };
 
@@ -73,13 +73,13 @@ export type SettingsRead =
 
  * @internal
  */
-export function readSettingsStrict(path: string): SettingsRead {
+export function _readSettingsStrict(path: string): _SettingsRead {
   if (!existsSync(path)) return { ok: true, value: {} };
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
   } catch (err) {
-    return { ok: false, reason: `could not read ${path}: ${errorMessage(err)}` };
+    return { ok: false, reason: `could not read ${path}: ${_errorMessage(err)}` };
   }
   let parsed: unknown;
   try {
@@ -90,7 +90,7 @@ export function readSettingsStrict(path: string): SettingsRead {
       reason: `${path} exists but is not valid JSON; refusing to overwrite it — fix the JSON and re-run.`,
     };
   }
-  if (!isPlainObject(parsed)) {
+  if (!_isPlainObject(parsed)) {
     return {
       ok: false,
       reason: `${path} exists but its top level is not a JSON object; refusing to overwrite it — fix the JSON and re-run.`,
@@ -99,14 +99,14 @@ export function readSettingsStrict(path: string): SettingsRead {
   // `permissions` and `permissions.allow`, if present at all, must already be
   // the shape we're about to merge into (object / array respectively) — a
   // present-but-wrong-shape value must never be silently coerced away.
-  if ("permissions" in parsed && !isPlainObject(parsed["permissions"])) {
+  if ("permissions" in parsed && !_isPlainObject(parsed["permissions"])) {
     return {
       ok: false,
       reason: `${path} has a "permissions" field that is not a JSON object; refusing to overwrite it — fix the JSON and re-run.`,
     };
   }
   const permissions = parsed["permissions"];
-  if (isPlainObject(permissions) && "allow" in permissions && !Array.isArray(permissions["allow"])) {
+  if (_isPlainObject(permissions) && "allow" in permissions && !Array.isArray(permissions["allow"])) {
     return {
       ok: false,
       reason: `${path} has a "permissions.allow" field that is not a JSON array; refusing to overwrite it — fix the JSON and re-run.`,
@@ -120,28 +120,28 @@ export function readSettingsStrict(path: string): SettingsRead {
 // mode-only protection and a warning — never a hard failure, since layers 2
 // and 3 still hold without it.
 
-let _chflagsAvailable: boolean | undefined;
+let chflagsAvailableCache: boolean | undefined;
 /** Discover the optional BSD filesystem flag utility; other platforms keep the documented protection limitation. @internal */
-export function chflagsAvailable(): boolean {
-  if (_chflagsAvailable === undefined) {
+export function _chflagsAvailable(): boolean {
+  if (chflagsAvailableCache === undefined) {
     try {
       const r = spawnSync("which", ["chflags"], { stdio: "ignore" });
-      _chflagsAvailable = r.status === 0;
+      chflagsAvailableCache = r.status === 0;
     } catch {
-      _chflagsAvailable = false;
+      chflagsAvailableCache = false;
     }
   }
-  return _chflagsAvailable;
+  return chflagsAvailableCache;
 }
 
 /** Best-effort filesystem protection reports failure without claiming the platform applied immutable flags. @internal */
-export type ChflagsResult = { ok: true } | { ok: false; reason: string };
+export type _ChflagsResult = { ok: true } | { ok: false; reason: string };
 
 /** Best-effort `chflags <flag> <absPath>`. Never throws.
  * @internal
  */
-export function tryChflags(flag: "uchg" | "nouchg", absPath: string): ChflagsResult {
-  if (!chflagsAvailable()) {
+export function _tryChflags(flag: "uchg" | "nouchg", absPath: string): _ChflagsResult {
+  if (!_chflagsAvailable()) {
     return { ok: false, reason: "chflags is not available on this platform (non-macOS/BSD)" };
   }
   try {
@@ -153,6 +153,6 @@ export function tryChflags(flag: "uchg" | "nouchg", absPath: string): ChflagsRes
     }
     return { ok: true };
   } catch (err) {
-    return { ok: false, reason: errorMessage(err) };
+    return { ok: false, reason: _errorMessage(err) };
   }
 }

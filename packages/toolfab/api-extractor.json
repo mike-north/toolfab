@@ -4,20 +4,5 @@
   "compiler": {
     "tsconfigFilePath": "<projectFolder>/tsconfig.api.json"
   },
-  "projectFolder": ".",
-  "messages": {
-    "extractorMessageReporting": {
-      "ae-internal-missing-underscore": {
-        "logLevel": "none",
-        "addToApiReportFile": false
-      }
-    }
-  },
-  "docModel": {
-    "releaseTagsToTrim": [],
-    "includeForgottenExports": true
-  },
-  "apiReport": {
-    "includeForgottenExports": true
-  }
+  "projectFolder": "."
 }

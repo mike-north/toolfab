@@ -11,13 +11,13 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { atomicWrite, toJsonFile } from "../lib/fsutil.js";
-import { isPlainObject, readJsonOrNull, readRegistry, type Registry, type ToolEntry } from "../lib/registry.js";
-import { resolveScope } from "../lib/scope.js";
-import { toRegExp } from "../lib/watchlist.js";
+import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
+import { _isPlainObject, _readJsonOrNull, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _resolveScope } from "../lib/scope.js";
+import { _toRegExp } from "../lib/watchlist.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
-export interface DraftOptions {
+export interface _DraftOptions {
   name: string;
   userScope: boolean;
   purpose?: string | undefined;
@@ -50,7 +50,7 @@ function skeleton(name: string, purpose: string | undefined, args: string | unde
 }
 
 /** Create or update a draft; returns the process exit code. @internal */
-export function runDraft(opts: DraftOptions): number {
+export function _runDraft(opts: _DraftOptions): number {
   const { name } = opts;
   if (!NAME_RE.test(name)) {
     process.stderr.write(
@@ -61,7 +61,7 @@ export function runDraft(opts: DraftOptions): number {
   }
   for (const [flag, patterns] of [["--covers", opts.covers], ["--watch", opts.watch]] as const) {
     for (const pattern of patterns ?? []) {
-      if (!toRegExp(pattern)) {
+      if (!_toRegExp(pattern)) {
         process.stderr.write(
           `Error: ${flag} "${pattern}" is not a valid JavaScript regular expression. Nothing written.\n`,
         );
@@ -70,7 +70,7 @@ export function runDraft(opts: DraftOptions): number {
     }
   }
 
-  const resolution = resolveScope(opts.userScope);
+  const resolution = _resolveScope(opts.userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
     return 1;
@@ -81,9 +81,9 @@ export function runDraft(opts: DraftOptions): number {
   const liveAbs = scope.scriptAbs(livePath);
   const stagedAbs = scope.stagedAbs(stagedPath);
 
-  let registry: Registry;
+  let registry: _Registry;
   if (existsSync(scope.regPath)) {
-    const parsed = readRegistry(scope.regPath);
+    const parsed = _readRegistry(scope.regPath);
     if (!parsed) {
       process.stderr.write(
         `Error: ${scope.regPath} exists but does not parse as a toolfab registry ` +
@@ -100,19 +100,19 @@ export function runDraft(opts: DraftOptions): number {
   const configPath = join(scope.root, ".claude", "toolfab", "config.json");
   let config: Record<string, unknown> | null = null;
   if (opts.watch && opts.watch.length > 0) {
-    const raw = existsSync(configPath) ? readJsonOrNull(configPath) : {};
-    if (!isPlainObject(raw)) {
+    const raw = existsSync(configPath) ? _readJsonOrNull(configPath) : {};
+    if (!_isPlainObject(raw)) {
       process.stderr.write(`Error: ${configPath} exists but does not parse as a JSON object. Fix it first; nothing written.\n`);
       return 1;
     }
-    const watchlist = isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
+    const watchlist = _isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
     const add: unknown[] = Array.isArray(watchlist["add"]) ? watchlist["add"] : [];
     const merged = [...add, ...opts.watch.filter((p) => !add.includes(p))];
     config = { ...raw, watchlist: { ...watchlist, add: merged } };
   }
 
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
-  const existing: ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
+  const existing: _ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
   if (existing && typeof existing.path === "string" && existing.path !== livePath && scope.normalize(existing.path) !== scope.normalize(livePath)) {
     process.stderr.write(
       `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". ` +
@@ -122,9 +122,9 @@ export function runDraft(opts: DraftOptions): number {
   }
 
   const since = new Date().toISOString();
-  const previousStaged = existing && isPlainObject(existing.staged) ? existing.staged : {};
+  const previousStaged = existing && _isPlainObject(existing.staged) ? existing.staged : {};
   const isRevision = existing?.status === "approved";
-  const entry: ToolEntry = {
+  const entry: _ToolEntry = {
     ...(existing ?? {}),
     name,
     path: existing?.path ?? livePath,
@@ -158,8 +158,8 @@ export function runDraft(opts: DraftOptions): number {
       ? `copied the live script to ${stagedPath} so you can edit it`
       : `wrote a skeleton script to ${stagedPath}`;
   }
-  atomicWrite(scope.regPath, toJsonFile({ ...registry, tools }));
-  if (config) atomicWrite(configPath, toJsonFile(config));
+  _atomicWrite(scope.regPath, _toJsonFile({ ...registry, tools }));
+  if (config) _atomicWrite(configPath, _toJsonFile(config));
 
   const userFlag = scope.kind === "user" ? " --user" : "";
   const approveTarget = scope.kind === "user" ? name : livePath;

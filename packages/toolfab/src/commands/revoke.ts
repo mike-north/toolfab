@@ -1,6 +1,6 @@
-import { isRecord, isArray } from '../lib/validation.js';
-import { errorMessage } from '../lib/validation.js';
-import { required } from '../lib/validation.js';
+import { _isRecord, _isArray } from '../lib/validation.js';
+import { _errorMessage } from '../lib/validation.js';
+import { _required } from '../lib/validation.js';
 /**
  * `toolfab revoke` — the symmetric demotion/retirement counterpart to
  * `approve` (docs/toolfab/staged-live-split.md §Promotion, "Demotion/
@@ -49,9 +49,9 @@ import { required } from '../lib/validation.js';
  * preview with --dry-run.
  */
 import { existsSync, unlinkSync } from "node:fs";
-import { atomicWrite, chflagsAvailable, readSettingsStrict, toJsonFile, tryChflags } from "../lib/fsutil.js";
-import { readRegistry, metadataText, type Registry, type ToolEntry } from "../lib/registry.js";
-import { resolveScope } from "../lib/scope.js";
+import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
+import { _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _resolveScope } from "../lib/scope.js";
 
 /**
  * Test-only fault injection: exits immediately after the named apply step,
@@ -67,15 +67,15 @@ function killAfter(step: string): void {
 }
 
 /** Retirement options distinguish a read-only preview and the user/project registry being retired. @internal */
-export interface RevokeOptions {
+export interface _RevokeOptions {
   rawPath: string;
   commit: boolean;
   userScope: boolean;
 }
 
 /** Preview or apply inherited retirement, removing the permission grant before the live artifact disappears. @internal */
-export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number {
-  const resolution = resolveScope(userScope);
+export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): number {
+  const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
     return 1;
@@ -95,9 +95,9 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   // just no entry to look up or retire. Malformed IS still a hard error: we
   // cannot safely prove there is no entry for this path without parsing it,
   // and a privileged, fail-closed command must refuse to guess.
-  let registry: Registry | null = null;
+  let registry: _Registry | null = null;
   if (existsSync(regPath)) {
-    registry = readRegistry(regPath);
+    registry = _readRegistry(regPath);
     if (!registry) {
       process.stderr.write(
         `Error: ${regPath} is not a valid registry (malformed JSON or missing "tools" array). Nothing written.\n`,
@@ -107,7 +107,7 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   }
 
   const idx = registry ? registry.tools.findIndex((t) => t?.path === path) : -1;
-  const entry: ToolEntry | null = idx !== -1 ? required(required(registry).tools[idx]) : null;
+  const entry: _ToolEntry | null = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
   const noRegistryEntryNote = registry
     ? `No registry entry found for "${path}"`
     : `No registry found at ${regPath}`;
@@ -128,16 +128,16 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
     // not "no" — the commit run below fails closed on the same condition,
     // so the preview must say so plainly rather than implying it's already
     // absent.
-    const settingsPreview = readSettingsStrict(settingsFile);
+    const settingsPreview = _readSettingsStrict(settingsFile);
     let ruleGranted: boolean | null;
     if (!settingsPreview.ok) {
       ruleGranted = null;
     } else {
       const permissions =
-        isRecord(settingsPreview.value["permissions"])
+        _isRecord(settingsPreview.value["permissions"])
       ? settingsPreview.value["permissions"]
           : {};
-      const allowList = isArray(permissions["allow"]) ? (permissions["allow"]) : null;
+      const allowList = _isArray(permissions["allow"]) ? (permissions["allow"]) : null;
       ruleGranted = allowList?.includes(rule) ?? false;
     }
     const ruleLine = !settingsPreview.ok
@@ -145,9 +145,9 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
       : `Permission rule: ${rule}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${metadataText(entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${_metadataText(entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
-        `Current status: ${metadataText(entry?.status ?? "(no registry entry)")}`,
+        `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
@@ -169,23 +169,23 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   // malformed settings.json aborts the ENTIRE revoke rather than skipping
   // past it, because we cannot safely prove the rule isn't present without
   // parsing it.
-  const settingsCheck = readSettingsStrict(settingsFile);
+  const settingsCheck = _readSettingsStrict(settingsFile);
   if (!settingsCheck.ok) {
     process.stderr.write(`Error: ${settingsCheck.reason} Nothing written.\n`);
     return 1;
   }
   const settingsBefore = settingsCheck.value;
   const permissionsBefore =
-    isRecord(settingsBefore["permissions"])
+    _isRecord(settingsBefore["permissions"])
       ? settingsBefore["permissions"]
       : {};
-  const allowBefore = isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
+  const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
   const ruleRemoved = allowBefore.includes(rule);
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
-    atomicWrite(
+    _atomicWrite(
       settingsFile,
-      toJsonFile({
+      _toJsonFile({
         ...settingsBefore,
         permissions: { ...permissionsBefore, allow: allowAfter },
       }),
@@ -205,10 +205,10 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   // file to tear down in steps 1 and 3.
   const statusChanged = entry !== null && !alreadyRetired;
   if (statusChanged && registry) {
-    const retiredEntry: ToolEntry = { ...entry, status: "retired" };
+    const retiredEntry: _ToolEntry = { ...entry, status: "retired" };
     const toolsRetired = registry.tools.slice();
     toolsRetired[idx] = retiredEntry;
-    atomicWrite(regPath, toJsonFile({ ...registry, tools: toolsRetired }));
+    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsRetired }));
   }
   killAfter("revoke-registry");
 
@@ -222,8 +222,8 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   // file itself is left behind, not a live capability.
   let liveRemoved = false;
   if (liveExistsNow) {
-    if (chflagsAvailable()) {
-      const nouchgResult = tryChflags("nouchg", liveAbs);
+    if (_chflagsAvailable()) {
+      const nouchgResult = _tryChflags("nouchg", liveAbs);
       if (!nouchgResult.ok) {
         process.stderr.write(
           [
@@ -244,7 +244,7 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
     } catch (err) {
       process.stderr.write(
         [
-          `Error: could not remove the live file: ${errorMessage(err)}`,
+          `Error: could not remove the live file: ${_errorMessage(err)}`,
           `  path: ${liveAbs}`,
           `  State so far: the permission rule and registry registration are already removed —`,
           `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,
@@ -259,7 +259,7 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   if (!ruleRemoved && !statusChanged && !liveRemoved) {
     process.stdout.write(
       entry
-        ? `Already retired: ${metadataText(entry.name ?? path)} — nothing to do.\n`
+        ? `Already retired: ${_metadataText(entry.name ?? path)} — nothing to do.\n`
         : `${noRegistryEntryNote} — no stale grant or live file either. Nothing to do.\n`,
     );
     return 0;
@@ -268,7 +268,7 @@ export function runRevoke({ rawPath, commit, userScope }: RevokeOptions): number
   process.stdout.write(
     [
       entry
-        ? `Revoked ${metadataText(entry.name ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
+        ? `Revoked ${_metadataText(entry.name ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
         : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved
         ? `Removed rule from ${settingsFile} permissions.allow.`

@@ -1,7 +1,7 @@
 import { record as recordJson, registry as registryJson } from './json.js';
-import { isArray } from '../packages/toolfab/src/lib/validation.js';
+import { _isArray } from '../packages/toolfab/src/lib/validation.js';
 import assert from 'node:assert/strict';
-import { required } from '../packages/toolfab/src/lib/validation.js';
+import { _required } from '../packages/toolfab/src/lib/validation.js';
 /**
  * Regression tests for the toolfab PreToolUse/PostToolUse hooks:
  * toolfab-gate.sh + toolfab-check.mjs (the "brain") + toolfab-log.sh,
@@ -258,9 +258,9 @@ function writeUserRegistry(sha: string, status: string): void {
 /** Append a `covers` pattern to a registry's first tool entry. */
 function addCover(registryPath: string, pattern: string): void {
   const data = registryJson(readFileSync(registryPath, "utf8"));
-  const tool = required(data.tools[0]);
+  const tool = _required(data.tools[0]);
   const covers = tool['covers'];
-  assert.ok(isArray(covers));
+  assert.ok(_isArray(covers));
   covers.push(pattern);
   writeFileSync(registryPath, JSON.stringify(data));
 }
@@ -798,7 +798,7 @@ describe.skipIf(!HAS_JQ)("PostToolUse: logging + rotation", () => {
   it("logger appends a line", () => {
     post("echo hello", 0);
     const lines = readFileSync(historyPath(), "utf8").trim().split("\n");
-    const last = recordJson(required(lines[lines.length - 1]));
+    const last = recordJson(_required(lines[lines.length - 1]));
     expect(last['command']).toBe("echo hello");
   });
 
@@ -810,7 +810,7 @@ describe.skipIf(!HAS_JQ)("PostToolUse: logging + rotation", () => {
   it("logger records Cursor Shell calls (tool_name Shell, hook_event_name postToolUse)", () => {
     postCursorShell("echo cursor");
     const lines = readFileSync(historyPath(), "utf8").trim().split("\n");
-    const last = recordJson(required(lines[lines.length - 1]));
+    const last = recordJson(_required(lines[lines.length - 1]));
     expect(last['command']).toBe("echo cursor");
   });
 

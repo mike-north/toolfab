@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 /** A pending artifact is distinct from live approval; its advisory hash is never an approval pin.
  * @internal
  */
-export interface StagedDraft {
+export interface _StagedDraft {
   path: string;
   sha256?: unknown;
   note?: unknown;
@@ -17,7 +17,7 @@ export interface StagedDraft {
 }
 
 /** Registry fields remain untrusted until consumed; optional display metadata must not erase independent path/status/pin evidence. @internal */
-export interface ToolEntry {
+export interface _ToolEntry {
   name?: unknown;
   path?: unknown;
   purpose?: unknown;
@@ -33,15 +33,15 @@ export interface ToolEntry {
 }
 
 /** The tool list is required; unrelated metadata survives lifecycle writes. @internal */
-export interface Registry {
+export interface _Registry {
   version?: unknown;
   /** Empty slots are retained during lifecycle writes; consumers skip them when selecting tools. */
-  tools: (ToolEntry | null)[];
+  tools: (_ToolEntry | null)[];
   [key: string]: unknown;
 }
 
 /** Optional registry/config reads return unknown data and leave failure policy to their consumers. @internal */
-export function readJsonOrNull(path: string): unknown {
+export function _readJsonOrNull(path: string): unknown {
   try {
     return JSON.parse(readFileSync(path, "utf8")) as unknown;
   } catch {
@@ -50,7 +50,7 @@ export function readJsonOrNull(path: string): unknown {
 }
 
 /** Narrow JSON records without accepting arrays as named-field metadata. @internal */
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function _isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -63,21 +63,21 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 
  * @internal
  */
-export function readRegistry(path: string): Registry | null {
-  const parsed = readJsonOrNull(path);
-  if (!isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
+export function _readRegistry(path: string): _Registry | null {
+  const parsed = _readJsonOrNull(path);
+  if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools: unknown[] = parsed['tools'];
-  if (!tools.every((tool): tool is ToolEntry | null => tool === null || isPlainObject(tool))) return null;
+  if (!tools.every((tool): tool is _ToolEntry | null => tool === null || _isPlainObject(tool))) return null;
   return { ...parsed, tools };
 }
 
 /** Staged-path consumers establish the path they need without rejecting unrelated optional draft metadata. @internal */
-export function readStagedDraft(value: unknown): StagedDraft | null {
-  if (!isPlainObject(value) || typeof value['path'] !== 'string') return null;
+export function _readStagedDraft(value: unknown): _StagedDraft | null {
+  if (!_isPlainObject(value) || typeof value['path'] !== 'string') return null;
   return { ...value, path: value['path'] };
 }
 
 /** Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback. @internal */
-export function metadataText(value: unknown): string {
+export function _metadataText(value: unknown): string {
   return String(value);
 }
