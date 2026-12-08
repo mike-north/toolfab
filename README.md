@@ -299,21 +299,14 @@ Planned:
 - Reach assessment of drafts (what a tool executes, reads, writes and reaches over the network)
   from [toolprep](https://github.com/mike-north/toolprep), replacing today's basic `lint`.
 
-The plugin and the CLI are versioned separately: the plugin is 0.9.x and the npm CLI is 0.1.x. The
-plugin carries the CLI build it was released with.
-
 ## Documentation
 
 - [CLI reference](docs/cli.md)
 - [Plugin README](plugins/toolfab/README.md): the skill, agent, commands and hooks
 - [Migrating from Toolsmith](docs/migrating-from-toolsmith.md)
-- [Product principles](docs/product-principles.md) and [user and agent journey](docs/integration-guide.md):
-  where toolfab is heading (drafts)
-- [Contributing](CONTRIBUTING.md), including how to build from source
+- [Contributing](CONTRIBUTING.md), including how to build from source and where the design
+  documents live
 - [Security policy](SECURITY.md)
-
-toolfab is one part of a small set of projects for agent-written tools; the
-[ecosystem map](AGENTS.md#ecosystem-map) describes how they fit together.
 
 ## License
 
