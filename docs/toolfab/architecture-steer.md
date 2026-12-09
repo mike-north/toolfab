@@ -83,7 +83,7 @@ Agents are the forcing function, twice over. First: harness hooks, sub-agents, a
 
 - **github-fleet-tools** is the hand-built precedent: five compound, guarded, allowlistable CLIs designed so raw `gh api` could stay gated. Toolfab is that pattern generalized into a runtime loop.
 - **vaultkeeper** owns secrets and grant storage. Toolfab consumes it; it does not implement key handling.
-- **eslint-sh** (proposed, not yet built) is the standalone shell-linting project — an ESLint language plugin over mvdan/sh — that Toolfab's proposal gate consumes. Toolfab ships its opinions as a rule pack on top; the dependency points one way. See [lint rule concepts](./lint-rule-concepts.md).
+- **eslint-sh** (proposed when this was written; now [published](https://github.com/mike-north/eslint-sh)) is the standalone shell-linting project — an ESLint language plugin over mvdan/sh — that Toolfab's proposal gate consumes. Toolfab ships its opinions as a rule pack on top; the dependency points one way. See [lint rule concepts](./lint-rule-concepts.md).
 - **Harness wrappers** (e.g. `op run --environment <id>` establishing scoped env + PATH) are trusted infrastructure Toolfab works within, and they join the signed set.
 
 Multi-user sharing, tool marketplaces, and team curation are explicitly out of scope. We earn the right to those problems by making one user's loop excellent first.

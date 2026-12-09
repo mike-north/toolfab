@@ -8,7 +8,7 @@
 
 2026-07-15 · Status: concepts, pending eslint-sh
 
-These are the Toolfab-specific rules that make up the **forge rule pack** — the opinionated layer of the proposal gate. They are written as *concepts*, not implementations: **eslint-sh, the standalone shell-linting project these rules will run on, is not built yet.** Until it exists, these concepts serve as its steel threads — each rule is a concrete, end-to-end demand on the framework (AST shapes it must expose, config it must plumb, fix capabilities it must support) that keeps eslint-sh's design honest against a real consumer.
+These are the Toolfab-specific rules that make up the **forge rule pack** — the opinionated layer of the proposal gate. They are written as *concepts*, not implementations: **eslint-sh, the standalone shell-linting project these rules will run on, was not built when this was written** (it is now [published](https://github.com/mike-north/eslint-sh)). These concepts serve as its steel threads — each rule is a concrete, end-to-end demand on the framework (AST shapes it must expose, config it must plumb, fix capabilities it must support) that keeps eslint-sh's design honest against a real consumer.
 
 Two scoping notes. First, generic shell-quality rules (strict-mode presence, quoting discipline, dynamic-invocation bans, secret hygiene, interactivity detection, bash-version construct restrictions — including the macOS bash 3.2 compatibility pack) belong to **eslint-sh itself**, not this pack; this doc covers only rules that reference Toolfab conventions. Second, the pack versions in lockstep with the forge runtime it describes, in the Toolfab repo, so a convention change is one PR — never a cross-repo release dance.
 

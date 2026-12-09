@@ -4,7 +4,7 @@
 
 ## effectiveWatchlistPatterns() function
 
-The effective watchlist pattern strings, defaults ± user ± project config. Defaults resolution: the plugin's on-disk watchlist-defaults.json when one is reachable (CLAUDE\_PLUGIN\_ROOT, or relative to the executable inside the plugin), falling back to the copy bundled at build time — so a bare npm install still classifies against the real shipped defaults.
+The effective watchlist pattern strings, defaults ± user ± project config.
 
 **Signature:**
 

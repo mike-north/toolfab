@@ -184,7 +184,7 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
     } else {
       skipped.push({
         rule: "shellcheck",
-        message: "shellcheck is not installed; static analysis skipped (brew install shellcheck).",
+        message: "shellcheck is not installed; static analysis skipped (install it with brew install shellcheck or apt install shellcheck).",
       });
     }
 
@@ -227,6 +227,15 @@ export interface LintOptions {
   file: string;
 }
 
+/** Where the planned forge rules that this stopgap does not run are described. */
+const LINT_RULE_CONCEPTS_URL = "https://github.com/mike-north/toolfab/blob/main/docs/toolfab/lint-rule-concepts.md";
+
+/** A pass is qualified when a check this gate normally runs was skipped on this machine. */
+function skippedNote(skipped: readonly LintFinding[]): string {
+  const names = [...new Set(skipped.map((finding) => finding.rule === "bash-syntax" ? "bash -n" : finding.rule))];
+  return names.length ? ` (${names.join(", ")} not run)` : "";
+}
+
 /**
  * `toolfab lint <file>` — lint one draft file (typically a staging draft).
  * Exit 0 when the gate passes (warnings allowed), 1 on errors or an unreadable
@@ -251,11 +260,12 @@ export function runLint({ file }: LintOptions): number {
   const report = renderLintReport(result);
   if (report) process.stdout.write(report);
   process.stdout.write(
-    `Assessment stopgap: Node module syntax or bash -n and optional shellcheck; future assessment belongs to toolprep.\n` +
-    `pending (forge rule pack, awaiting toolprep): ${result.pending.join(", ")}\n` +
+    `Assessment stopgap: this checks syntax (bash -n, or Node module syntax), shellcheck when installed, and draft sanity.\n` +
+      `It does not check what the script reaches (commands, network, files, credentials); review that yourself.\n` +
+      `Not checked yet: ${String(result.pending.length)} planned rules, coming with toolprep (${LINT_RULE_CONCEPTS_URL}).\n` +
       (result.errors.length
         ? `FAIL: ${String(result.errors.length)} error(s) — fix in staging and re-run.\n`
-        : `PASS${result.warnings.length ? ` with ${String(result.warnings.length)} warning(s)` : ""}.\n`),
+        : `PASS${result.warnings.length ? ` with ${String(result.warnings.length)} warning(s)` : ""}${skippedNote(result.skipped)}.\n`),
   );
   return result.errors.length ? 1 : 0;
 }

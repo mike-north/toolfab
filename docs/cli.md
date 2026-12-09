@@ -11,6 +11,8 @@ Usage:
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool — the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
+  toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
+  toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
   toolfab list                                  Registry inventory + drift, both scopes (markdown)
   toolfab analyze                               Mine .claude/toolfab/history.jsonl (markdown)
@@ -18,8 +20,9 @@ Usage:
 
 approve is the one trust boundary and its commit run is a HUMAN act: run it
 in your own terminal after reading the --dry-run review surface. revoke's
-commit run is the same human act, in reverse. Agents may only run --dry-run /
-verify / lint / list / analyze.
+commit run is the same human act, in reverse. Agents may run draft, check,
+lint, verify, list, analyze and the --dry-run forms; none of those grant
+anything.
 
 Run `toolfab <verb> --help` for verb details.
 
@@ -112,6 +115,47 @@ Prints one line per registry tool, prefixed with its status:
   retired  revoked via `toolfab revoke` — no live file, no grant
 
 Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
+
+toolfab draft — scaffold a staged draft and its registry entry
+
+Usage:
+  toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
+                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--note "<text>"]
+
+Creates the registry if it is missing, then adds (or updates) the entry for
+<name> with status "draft", the live path it will get on approval
+(scripts/agent-tools/<name>, or ~/.claude/toolfab/tools/<name> with --user),
+and a "staged" field pointing at .claude/toolfab/staging/<name>
+(~/.claude/toolfab/staging/<name>). If no staged script exists it writes a
+skeleton there; for an approved tool it copies the live script so you can
+revise it. An existing staged script is never overwritten.
+
+Re-running updates only the fields you pass. For an approved tool, draft
+only stages a script revision: its purpose, args, scope and covers are live
+at once, so draft refuses to change them. --covers may be repeated and
+replaces the whole covers list; each value must be a valid JavaScript
+regular expression. Covers only redirect commands the watchlist watches:
+test one with `toolfab check "<command>"`. If it says "Watched: no", pass
+--watch "<regex>" to add a pattern to watchlist.add in the scope's
+config.json (.claude/toolfab/config.json, or ~/.claude/toolfab/config.json
+with --user). Watching a command only makes the hook stricter.
+
+draft writes nothing live and grants nothing: the tool stays inert until a
+human runs `toolfab approve`.
+
+toolfab check — explain the hook's redirect decision for one command
+
+Usage:
+  toolfab check "<command>"
+
+Prints which effective watchlist pattern watches the command (shipped
+defaults, then ~/.claude/toolfab/config.json, then the project's
+.claude/toolfab/config.json), which registered tools' covers match it (both
+scopes, any status), and the result: redirected to an approved tool, will be
+redirected once a draft is approved, or passed through to the normal
+permission flow. Read-only. Quote the command so your shell passes it as one
+argument.
 
 toolfab lint — the proposal gate for staged drafts
 

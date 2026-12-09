@@ -36,8 +36,10 @@ the user can read once, approve, and never be asked about again. The script
    tool if one covers it, but reach for the tool first rather than getting
    redirected.) A project tool shadows a same-named user tool.
 2. **If nothing covers it, dispatch the `tool-curator` agent — don't forge
-   inline.** Do not apply the rubric, hunt for safer alternatives, or author
-   a staging draft yourself; that is the curator's job. Hand it a
+   inline.** When you can dispatch it, do not apply the rubric, hunt for
+   safer alternatives, or author a staging draft yourself; that is the
+   curator's job. (When you can't dispatch agents, see "If you cannot
+   dispatch agents" at the end of this step.) Hand it a
    **capability brief** — the capability you need, never a command design or
    tool sketch — and go back to your own work in a clean context window. If
    you're blocked right now on the result, ask the user to approve the raw
@@ -60,9 +62,16 @@ the user can read once, approve, and never be asked about again. The script
    > retirement proposal). You never promote to live; `/toolfab:approve`
    > stays a human step.
 
-   If your harness cannot dispatch agents (e.g. Codex), perform the
-   curator's procedure yourself, in its order: safer existing alternatives
-   first, then both registries, then the rubric, then a staging draft.
+   **If you cannot dispatch agents** (for example in Codex, or when you are
+   yourself a sub-agent), do the curator's job yourself, in this order:
+   1. Look for a safer existing mechanism first: an approved tool in either
+      registry, or a narrow native command that is fine to allowlist (for
+      example `gh pr list --json number,title` for open PR titles; note that
+      `gh pr view` does not return inline review comments). If one fits, use it and stop.
+   2. Apply the rubric in `references/authoring-checklist.md` to decide
+      whether a new tool is warranted.
+   3. Write the staging draft and its `draft` registry entry as described in
+      "Forging a tool", then follow "Handing a draft to your operator".
 
 ## When invoked with no arguments
 
@@ -115,7 +124,8 @@ Forging is normally the `tool-curator` agent's job, reached by dispatching it
 as above; this section is the shared reference both the curator and the
 no-subagent fallback follow.
 
-Follow `references/authoring-checklist.md`. In short: one operation, no
+Follow `references/authoring-checklist.md` (the `references/` paths in this
+skill are relative to this skill's directory, `skills/toolfab/` in the plugin). In short: one operation, no
 arbitrary-API escape hatch, scope baked in (hardcode the repo/org/method),
 validate narrow arguments, stable bare name, `--help`, fail closed.
 
@@ -128,12 +138,141 @@ to steering — iterate there freely. The tool's eventual live location
 (`scripts/agent-tools/<name>` / `~/.claude/toolfab/tools/<name>`) is where
 `/toolfab:approve` will place it; you never write there directly.
 
+Start the draft with the CLI (how to run `toolfab` is under "Handing a draft
+to your operator" below):
+
+```sh
+toolfab draft pr-comments \
+  --purpose "Read the review comments on one pull request in acme/widgets" \
+  --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
+  --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
+```
+
+It creates the registry if needed, writes the draft entry, and puts a skeleton
+script at `.claude/toolfab/staging/pr-comments` (it never overwrites an
+existing staged script). Add `--user` for a personal tool. Re-run it with any
+flag to change that field; `--covers` may be repeated and replaces the list.
+If the command your tool replaces is not on the watchlist (for example
+`gh pr list`), add `--watch '<regex>'` too; `toolfab check` tells you.
+Pass regexes with single backslashes; the CLI does the JSON escaping. For an
+approved tool, `toolfab draft <name>` (with no metadata flags) copies the live
+script into staging so you can revise it; an approved tool's purpose, args,
+scope and covers take effect immediately, so draft refuses to change them.
+
+The entry it writes looks like this; you can also add it by hand to the
+`tools` array of `.claude/toolfab/registry.json`, creating the file as
+`{"version": 1, "tools": []}` if it does not exist yet:
+
+```json
+{
+  "name": "pr-comments",
+  "path": "scripts/agent-tools/pr-comments",
+  "purpose": "Read the review comments on one pull request in acme/widgets",
+  "args": "<pr-number>",
+  "scope": "repo:acme/widgets (read-only)",
+  "covers": ["gh(_\\w+)?\\s+api\\b.*repos/acme/widgets/pulls/\\d+/comments"],
+  "status": "draft",
+  "staged": { "path": ".claude/toolfab/staging/pr-comments", "note": "new tool", "since": "2026-01-01T00:00:00Z" }
+}
+```
+
+A draft script in that shape:
+
+```bash
+#!/usr/bin/env bash
+# pr-comments: read the review comments on one pull request in acme/widgets.
+set -euo pipefail
+
+usage() { echo "usage: pr-comments <pr-number>" >&2; }
+if [[ "${1:-}" == "--help" ]]; then usage; exit 0; fi
+if [[ $# -ne 1 || ! "$1" =~ ^[1-9][0-9]*$ ]]; then usage; exit 2; fi
+
+gh api --method GET --paginate "repos/acme/widgets/pulls/$1/comments" \
+  --jq '.[] | {user: .user.login, path, line, body}'
+```
+
+The repository is fixed, the one argument is validated, the call is read-only
+and every page is returned.
+
+`path` is the live location, `staged.path` the draft. `staged.since` is when
+you wrote the draft (ISO 8601, UTC). Replace `acme/widgets`, the endpoint and
+the names with the real ones for your task; don't copy the example blindly. Use `"args": ""` for a
+tool that takes no arguments. `covers` patterns only take effect for commands
+on the watchlist (`references/watchlist-defaults.json`: `gh api`,
+`gh graphql`, `curl`, `wget`, `aws`, `gcloud`, `kubectl`, `op read`); to
+redirect another command, such as `gh pr list`, the project adds a pattern to
+`.claude/toolfab/config.json` under `watchlist.add`
+(`references/registry-schema.md`).
+
+## Handing a draft to your operator
+
+Before you ask for approval, run these from the project root and fix anything
+they report. `toolfab` here is the toolfab CLI, which you can run two ways;
+both are the same program and print the same results:
+
+- `npx toolfab` (the npm package; needs Node.js 24 or later and network
+  access the first time), or
+- `node <plugin-root>/scripts/toolfab.mjs`, the copy inside this plugin.
+  `<plugin-root>` is the directory that contains this skill's `skills/`
+  folder; hooks and commands see it as `${CLAUDE_PLUGIN_ROOT}`, but your shell
+  may not have that variable set.
+
+`toolfab --version` prints the CLI version (0.1.x). The plugin has its own,
+separate version (0.9.x); that difference is expected.
+
+1. `toolfab lint .claude/toolfab/staging/<name>`: must end with `PASS.` or
+   `PASS (shellcheck not run).`
+2. `toolfab approve scripts/agent-tools/<name> --dry-run`: must report
+   `DRY RUN — nothing written`, and shows exactly what will be installed. Its
+   closing hint to re-run without `--dry-run` is for the operator, not you.
+3. `toolfab list`: the tool appears as a pending draft.
+4. `toolfab check "<a command the tool replaces>"`: must say `Watched: yes`
+   and list your tool under `Covered by`, with a result saying it will
+   redirect once approved. If it says `Watched: no`, add a watchlist pattern
+   with `toolfab draft <name> --watch '<regex>'` (it writes `watchlist.add`
+   in `.claude/toolfab/config.json`) and run `check` again. Mention the new
+   watchlist pattern to the operator; it belongs in the commit.
+
+Never run `toolfab approve` without `--dry-run`; the hook denies it, and it is
+the operator's decision. Then send the operator a short message with: what the
+tool does and what it is limited to, the draft's path, and the exact commands
+to run in their own terminal from the project root:
+
+```sh
+npx toolfab approve scripts/agent-tools/<name> --dry-run   # read it first
+npx toolfab approve scripts/agent-tools/<name>             # then approve
+```
+
+For a personal tool use `npx toolfab approve <name> --user` instead.
+
+A message in this shape works:
+
+> I drafted `pr-comments`, a tool that reads the review comments on one pull
+> request in acme/widgets (read-only, GET only, takes a PR number). It would
+> replace `gh api repos/acme/widgets/pulls/<n>/comments`, so I won't need
+> broad `gh api` access. Draft: `.claude/toolfab/staging/pr-comments`.
+> `toolfab lint` passes. To review and approve it, run from the project root:
+> `npx toolfab approve scripts/agent-tools/pr-comments --dry-run`, then
+> `npx toolfab approve scripts/agent-tools/pr-comments`, and
+> `npx toolfab verify` to confirm, then commit `scripts/agent-tools/`,
+> `.claude/toolfab/registry.json` and `.claude/settings.json`. (The CLI needs
+> Node.js 24 or later.)
+
+If `toolfab lint` says a check was not run (for example `PASS (shellcheck not
+run).`), say so in the message. Drafts in `.claude/toolfab/staging/` don't need
+to be committed; approval removes them. Don't gitignore `.claude/toolfab/`:
+`registry.json` and `config.json` belong in the repository.
+
+You can smoke-test the draft before handing it over by running it with
+`bash .claude/toolfab/staging/<name>` and a stub of the command it wraps
+first on `PATH`, so that it makes no real calls.
+
 ## The staged/live split and the approval lifecycle
 
 Every tool exists in one of three states — staged (draft, inert, agent-
 writable), live (registered, `0555` + immutable-flagged, agent-unwritable),
 or retired. See
-[`docs/toolfab/staged-live-split.md`](../../../../docs/toolfab/staged-live-split.md)
+[`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md)
 for the full design, including the write-denial mechanism's honest limits.
 
 `draft` (staged) → user proofreads the exact staged contents →
@@ -199,10 +338,10 @@ pinned hash.
 
 ## References
 
-- [Concept](../../docs/concept.md) — the inherited approach to narrow tools.
-- [Architecture](../../docs/architecture.md) — the extracted lifecycle, hooks, and limits.
+- [Concept](https://github.com/mike-north/toolfab/blob/main/docs/concept.md) — the inherited approach to narrow tools.
+- [Architecture](https://github.com/mike-north/toolfab/blob/main/docs/architecture.md) — the extracted lifecycle, hooks, and limits.
 
 - `references/authoring-checklist.md` — the rubric and the script authoring standard.
 - `references/registry-schema.md` — `registry.json` (including the staging namespace and `staged` fields), `config.json`, `history.jsonl` schemas, and the recommended harness deny-rule set.
 - `references/watchlist-defaults.json` — shipped watched-command patterns and rationale.
-- `docs/toolfab/staged-live-split.md` — the staged/live split design: write-denial mechanism and its honest limits, the promotion apply manifest, rollout.
+- [`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md) — the staged/live split design: write-denial mechanism and its honest limits, the promotion apply manifest, rollout.

@@ -11,7 +11,7 @@ Run the toolfab promotion handshake for the tool registered at: `$ARGUMENTS`
 
 This command couples an allowlist grant to one reviewed version of a script,
 promoted from staging to live per
-[`docs/toolfab/staged-live-split.md`](../../../docs/toolfab/staged-live-split.md).
+[`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md).
 The mechanical, security-critical steps — reading the staged draft, placing it
 at live, computing the sha256, pinning the registry entry, and granting the
 permission rule — are performed by the deterministic `toolfab` CLI, never
@@ -72,10 +72,13 @@ read-only preview.
    inert, and the previous live version (if any) keeps serving every
    invocation untouched.
 
+   Most projects have not set this up: skip the rest of this step unless
+   `.attest-it/` exists in the project.
+
    **If this project has run `toolfab approve --setup`** (project scope
    only — see "Setting up the attest-it admission gate" below), the commit
    run additionally SEALS and VERIFIES an
-   [`attest-it`](../../../docs/toolfab/attest-it-admission.md) admission
+   [`attest-it`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md) admission
    before it places anything. What that looks like depends on where the
    promotion command is actually run:
    - **In the user's own interactive terminal** (the normal case — the
@@ -113,7 +116,7 @@ read-only preview.
 
 `toolfab revoke` is the symmetric inverse: it retires a tool that is no
 longer wanted, per
-[`docs/toolfab/staged-live-split.md`](../../../docs/toolfab/staged-live-split.md)
+[`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md)
 §Promotion, "Demotion/retirement". It goes through the same proofread-then-
 confirm ceremony as promotion — **never** run it without the user's explicit
 confirmation in this turn.
@@ -166,8 +169,10 @@ confirmation in this turn.
 
 ## Setting up the attest-it admission gate (project scope, one-time)
 
-Per [`docs/toolfab/attest-it-admission.md`](../../../docs/toolfab/attest-it-admission.md)
-(issue #76) and [D-018](../../../docs/harness-program/DECISIONS.md), a project may opt into
+Optional. Skip this section unless the user asks for presence-backed approvals.
+
+Per [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md)
+a project may opt into
 requiring a cryptographic, presence-backed human seal before every promotion. This is entirely
 optional and additive — a project that skips it keeps today's pin-only ceremony forever.
 

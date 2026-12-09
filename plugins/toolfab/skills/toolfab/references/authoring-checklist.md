@@ -32,6 +32,9 @@ If a script satisfies none of these, don't build it — use the native command.
   doesn't drift with paths or versions.
 - **`--help` and meaningful exit codes.** Make it self-describing and scriptable.
 - **Fail closed.** On any validation failure, exit non-zero and print why.
+- **Return complete results.** List endpoints page their results (`gh api`
+  returns 30 items by default), so pass `--paginate` or the API's own
+  paging; a tool that silently truncates is wrong in a way nobody reviews.
 
 ## Where it lives: project vs. user (global)
 

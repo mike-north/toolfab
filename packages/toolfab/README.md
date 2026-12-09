@@ -1,54 +1,42 @@
-> **Extraction status:** inherited local lifecycle and hooks remain. The founding
-> PR/merge/commit-pin/revert lifecycle is not implemented. Future assessment is
-> toolprep's responsibility; bash -n/shellcheck are a stopgap. Invocation matching
-> belongs to command-steering. See [extraction boundaries](../../docs/toolfab/README.md).
-
 # toolfab
 
-Deterministic lifecycle CLI for [toolfab](https://github.com/mike-north/toolfab/tree/main/plugins/toolfab)
-purpose-built agent tools — the CLI backbone specified by
-[`docs/toolfab/cli-surface.md`](../../docs/toolfab/cli-surface.md).
+The command-line half of [toolfab](https://github.com/mike-north/toolfab): approve, verify and
+revoke the small single-purpose scripts that your coding agent proposes, so that it can run them
+without permission prompts.
 
-```
-toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (human-run commit)
-toolfab verify [<path>] [--user]              Read-only integrity check of live hash pins
-toolfab lint <file>                           Proposal gate: lint a staged draft
-toolfab list                                  Registry inventory + drift, both scopes (markdown)
-toolfab analyze                               Mine .claude/toolfab/history.jsonl (markdown)
-```
+Most people use it together with the toolfab agent plugin for Claude Code, Codex or Cursor. Start
+with the [project README](https://github.com/mike-north/toolfab#readme), which covers installing
+the plugin and walks through a first tool.
 
-`new`/`modify` are deliberately **not** verbs — authoring a tool draft is
-agent file-editing against the toolfab skill's skeleton; the only privileged
-step in the lifecycle is `approve`, whose commit run is performed by a human
-in their own terminal after reading the `--dry-run` review surface.
+## Usage
 
-## Two distribution shapes, one bundle
+Run it from the root of your project. You need Node.js 24 or later; on an older version it prints a warning and is not supported.
 
-- **npm**: `npm i -g toolfab` → the `toolfab` bin
-  (`dist/toolfab.mjs`, built on `prepack`).
-- **plugin**: the identical bundle is committed at
-  `plugins/toolfab/scripts/toolfab.mjs` so a marketplace install of the
-  toolfab plugin runs with zero build step and no `node_modules`. A test
-  (`tests/dist-sync.test.ts`) keeps the committed copy byte-identical to a
-  fresh build from `src/`.
-
-After editing `src/`, run:
-
-```bash
-pnpm --filter toolfab build
+```sh
+npx toolfab draft <name> --purpose "..." --covers '<regex>'  # start a draft (agent or you)
+npx toolfab check "<command>"                              # would the hook redirect it?
+npx toolfab approve scripts/agent-tools/<name> --dry-run   # review a staged draft
+npx toolfab approve scripts/agent-tools/<name>             # install, pin and allowlist it
+npx toolfab verify                                         # check pinned hashes
+npx toolfab list                                           # project and personal tools
 ```
 
-The PreToolUse hook hot path (`toolfab-gate.sh` → `toolfab-check.mjs`) is
-deliberately **not** part of this package — it stays a thin shell prefilter +
-lean node brain inside the plugin so every Bash call in every project pays
-near-zero overhead (see the latency notes in `toolfab-gate.sh`).
+| Command | What it does |
+|---|---|
+| `toolfab approve <path> [--user] [--dry-run]` | Install a staged draft as a live tool, pin its SHA-256 and add one allowlist rule. Run it yourself, never through an agent. |
+| `toolfab revoke <path> [--user] [--dry-run]` | Remove a tool's allowlist rule and script; the registry keeps its history. |
+| `toolfab verify [<path>] [--user]` | Check that approved scripts still match their pins. Exits 1 on drift. |
+| `toolfab draft <name> [--user] [options]` | Create or update a draft: the registry entry plus a skeleton script in staging. Grants nothing. |
+| `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool. |
+| `toolfab lint <file>` | Basic checks on a draft: syntax, `shellcheck` when installed, missing shebang. |
+| `toolfab list` | Project and personal tools with their status and drift. |
+| `toolfab analyze` | Suggest tools worth building from the agent's logged command history. |
 
-## API analysis
+`toolfab <command> --help` explains each command. The full reference is in
+[docs/cli.md](https://github.com/mike-north/toolfab/blob/main/docs/cli.md).
 
-This package distributes a CLI only, with no public import entrypoint. Existing
-source modules are tracked as internal analysis surfaces in the [analysis report](api-report/toolfab.api.md)
-and [generated pages](../../docs/api/toolfab.md). These reports do not make modules
-supported package exports. Run `pnpm build:docs` from the repository root after an
-intentional signature change, first accepting the report with
-`node scripts/check-api.ts --local`. Commit both the report and generated pages.
-`pnpm check:api` verifies them without rewriting the reviewed baselines.
+The package is CLI-only and has no importable API.
+
+## License
+
+[MIT](https://github.com/mike-north/toolfab/blob/main/LICENSE)

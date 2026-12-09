@@ -1,0 +1,245 @@
+/**
+ * `toolfab draft <name>` — scaffold a staged draft and its registry entry.
+ *
+ * Writing registry JSON by hand was the most common place a first tool went
+ * wrong, so this verb does the bookkeeping: it creates the registry when it
+ * is missing, adds or updates the tool's draft entry (name, live path,
+ * purpose, args, scope, covers, staged path and time), and writes a skeleton
+ * script to staging when none exists yet. It never writes a live path or a
+ * permission rule, so nothing it produces is executable or granted: the
+ * trust boundary stays `toolfab approve`, run by a human.
+ */
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { atomicWrite, toJsonFile } from "../lib/fsutil.js";
+import { isPlainObject, readJsonOrNull, readRegistry, type Registry, type ToolEntry } from "../lib/registry.js";
+import { resolveHome, resolveScope, userRegistryPath } from "../lib/scope.js";
+import { toRegExp } from "../lib/watchlist.js";
+
+/** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
+export interface DraftOptions {
+  name: string;
+  userScope: boolean;
+  purpose?: string | undefined;
+  args?: string | undefined;
+  scope?: string | undefined;
+  covers?: string[] | undefined;
+  /** Patterns to add to the scope's watchlist (config.json watchlist.add); watching only narrows what passes. */
+  watch?: string[] | undefined;
+  note?: string | undefined;
+}
+
+/** A tool name becomes a file name and a bare command, so keep it to a safe, portable shape. */
+const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+/** The starting script states the tool's purpose and the authoring rules it must still meet. */
+function skeleton(name: string, purpose: string | undefined, args: string | undefined): string {
+  return (
+    `#!/usr/bin/env bash\n` +
+    `# ${name}: ${purpose ?? "describe the one operation this tool performs"}\n` +
+    `# Draft written by \`toolfab draft\`. Replace the body below: one operation,\n` +
+    `# fixed scope, validated arguments, --help, and fail closed on anything else.\n` +
+    `set -euo pipefail\n` +
+    `\n` +
+    `usage() { echo '${`usage: ${name}${args ? ` ${args}` : ""}`.replaceAll("'", "'\\''")}' >&2; }\n` +
+    `if [[ "\${1:-}" == "--help" ]]; then usage; exit 0; fi\n` +
+    `\n` +
+    `echo "${name}: not implemented yet" >&2\n` +
+    `exit 1\n`
+  );
+}
+
+/** True when anything, even a dangling symlink, already sits at the path. */
+function lstatExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Create or update a draft; returns the process exit code. @internal */
+export function runDraft(opts: DraftOptions): number {
+  const { name } = opts;
+  if (!NAME_RE.test(name)) {
+    process.stderr.write(
+      `Error: invalid tool name "${name}". Use lowercase letters, digits, ".", "_" or "-", ` +
+        `starting with a letter or digit (at most 64 characters). Nothing written.\n`,
+    );
+    return 1;
+  }
+  for (const [flag, patterns] of [["--covers", opts.covers], ["--watch", opts.watch]] as const) {
+    for (const pattern of patterns ?? []) {
+      if (!toRegExp(pattern)) {
+        process.stderr.write(
+          `Error: ${flag} "${pattern}" is not a valid JavaScript regular expression. Nothing written.\n`,
+        );
+        return 1;
+      }
+    }
+  }
+
+  const resolution = resolveScope(opts.userScope);
+  if (!resolution.ok) {
+    process.stderr.write(resolution.error);
+    return 1;
+  }
+  const scope = resolution.scope;
+  const livePath = scope.kind === "user" ? `tools/${name}` : `scripts/agent-tools/${name}`;
+  const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
+  const liveAbs = scope.scriptAbs(livePath);
+  const stagedAbs = scope.stagedAbs(stagedPath);
+
+  let registry: Registry;
+  if (existsSync(scope.regPath)) {
+    const parsed = readRegistry(scope.regPath);
+    if (!parsed) {
+      process.stderr.write(
+        `Error: ${scope.regPath} exists but does not parse as a toolfab registry ` +
+          `(expected {"version": 1, "tools": [...]}). Fix it first; nothing written.\n`,
+      );
+      return 1;
+    }
+    registry = parsed;
+  } else {
+    registry = { version: 1, tools: [] };
+  }
+
+  // Both scopes keep config.json beside their registry: <root>/.claude/toolfab/config.json.
+  const configPath = join(scope.root, ".claude", "toolfab", "config.json");
+  let config: Record<string, unknown> | null = null;
+  if (opts.watch && opts.watch.length > 0) {
+    const raw = existsSync(configPath) ? readJsonOrNull(configPath) : {};
+    if (!isPlainObject(raw)) {
+      process.stderr.write(`Error: ${configPath} exists but does not parse as a JSON object. Fix it first; nothing written.\n`);
+      return 1;
+    }
+    if (existsSync(configPath) && lstatSync(configPath).isSymbolicLink()) {
+      process.stderr.write(`Error: ${configPath} is a symlink; edit the file it points to by hand. Nothing written.\n`);
+      return 1;
+    }
+    if (raw["watchlist"] !== undefined && !isPlainObject(raw["watchlist"])) {
+      process.stderr.write(`Error: "watchlist" in ${configPath} is not an object. Fix it first; nothing written.\n`);
+      return 1;
+    }
+    const watchlist = isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
+    if (watchlist["add"] !== undefined && !Array.isArray(watchlist["add"])) {
+      process.stderr.write(`Error: "watchlist.add" in ${configPath} is not an array. Fix it first; nothing written.\n`);
+      return 1;
+    }
+    const add: unknown[] = Array.isArray(watchlist["add"]) ? watchlist["add"] : [];
+    const merged = [...add, ...opts.watch.filter((p) => !add.includes(p))];
+    config = { ...raw, watchlist: { ...watchlist, add: merged } };
+  }
+
+  const index = registry.tools.findIndex((t) => t !== null && t.name === name);
+  const existing: ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
+  if (existing && typeof existing.path === "string" && existing.path !== livePath && scope.normalize(existing.path) !== scope.normalize(livePath)) {
+    process.stderr.write(
+      `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". ` +
+        `Edit that entry by hand or pick another name. Nothing written.\n`,
+    );
+    return 1;
+  }
+
+  const metadataFlags = (
+    [
+      ["--purpose", opts.purpose],
+      ["--args", opts.args],
+      ["--scope", opts.scope],
+      ["--covers", opts.covers],
+    ] as const
+  ).filter(([, value]) => value !== undefined);
+  if (existing?.status === "approved" && metadataFlags.length > 0) {
+    // An approved entry's metadata is live: the hook redirects with its covers and args at once.
+    // draft only stages a script revision, which a human reviews with approve --dry-run.
+    process.stderr.write(
+      `Error: "${name}" is approved, and its ${metadataFlags.map(([flag]) => flag.slice(2)).join(", ")} ` +
+        `take effect as soon as they change, without approval. toolfab draft only stages a new script for an ` +
+        `approved tool: run it without ${metadataFlags.map(([flag]) => flag).join(", ")}. Propose metadata ` +
+        `changes to your operator, who edits ${scope.regPath} and reviews the change. Nothing written.\n`,
+    );
+    return 1;
+  }
+
+  // Warn when a project tool would hide a personal tool of the same name (the hook ignores the user one).
+  let shadowNote = "";
+  const home = resolveHome();
+  if (scope.kind === "project" && home && !existing) {
+    const userRegistry = readRegistry(userRegistryPath(home));
+    if (userRegistry?.tools.some((t) => t !== null && t.name === name)) {
+      shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.\n`;
+    }
+  }
+
+  const since = new Date().toISOString();
+  const previousStaged = existing && isPlainObject(existing.staged) ? existing.staged : {};
+  const isRevision = existing?.status === "approved";
+  const entry: ToolEntry = {
+    ...(existing ?? {}),
+    name,
+    path: existing?.path ?? livePath,
+    ...(opts.purpose !== undefined ? { purpose: opts.purpose } : existing?.purpose !== undefined ? {} : { purpose: "" }),
+    ...(opts.args !== undefined ? { args: opts.args } : existing?.args !== undefined ? {} : { args: "" }),
+    ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
+    ...(opts.covers !== undefined ? { covers: opts.covers } : existing?.covers !== undefined ? {} : { covers: [] }),
+    status: existing?.status ?? "draft",
+    // The staged hash is advisory bookkeeping that approve never trusts; a stale one is dropped.
+    staged: {
+      ...Object.fromEntries(Object.entries(previousStaged).filter(([key]) => key !== "sha256")),
+      path: stagedPath,
+      note: opts.note ?? (typeof previousStaged["note"] === "string" ? previousStaged["note"] : isRevision ? "proposed revision" : "new tool"),
+      since,
+    },
+  };
+
+  const tools = [...registry.tools];
+  if (index >= 0) tools[index] = entry;
+  else tools.push(entry);
+
+  // Write the staged script first: a registry entry pointing at a missing file is the worse half-state.
+  let scriptNote: string;
+  if (existsSync(stagedAbs) || lstatExists(stagedAbs)) {
+    scriptNote = `kept the existing staged script at ${stagedPath}`;
+  } else {
+    mkdirSync(dirname(stagedAbs), { recursive: true });
+    // Staging must be a real directory under the scope root: a symlinked staging dir could point at the live tree.
+    const expectedStaging = join(realpathSync(scope.root), ".claude", "toolfab", "staging");
+    if (realpathSync(dirname(stagedAbs)) !== expectedStaging) {
+      process.stderr.write(
+        `Error: ${dirname(stagedAbs)} is not a plain directory under ${scope.root} (is it a symlink?). Nothing written.\n`,
+      );
+      return 1;
+    }
+    const startFrom = isRevision && existsSync(liveAbs) ? readFileSync(liveAbs) : skeleton(name, opts.purpose, opts.args);
+    writeFileSync(stagedAbs, startFrom, { flag: "wx", mode: 0o644 });
+    scriptNote = isRevision
+      ? `copied the live script to ${stagedPath} so you can edit it`
+      : `wrote a skeleton script to ${stagedPath}`;
+  }
+  atomicWrite(scope.regPath, toJsonFile({ ...registry, tools }));
+  if (config) atomicWrite(configPath, toJsonFile(config));
+
+  const userFlag = scope.kind === "user" ? " --user" : "";
+  const approveTarget = scope.kind === "user" ? name : livePath;
+  const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
+  const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
+  process.stdout.write(
+    `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
+      shadowNote +
+      (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.\n` : "") +
+      `Nothing is live or granted until a human runs \`toolfab approve\`.\n\n` +
+      `Next:\n` +
+      `  1. Write the script in ${lintTarget}.\n` +
+      `  2. toolfab lint ${lintTarget}\n` +
+      (entryCovers.length > 0
+        ? `  3. toolfab check "<a command this tool replaces>"\n` +
+          `     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:\n` +
+          `     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.\n`
+        : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it\n` +
+          `     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").\n`) +
+      `  4. toolfab approve ${approveTarget}${userFlag} --dry-run   # what your operator will review\n`,
+  );
+  return 0;
+}

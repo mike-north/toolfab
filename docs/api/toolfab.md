@@ -78,12 +78,23 @@ Locate the shipped watchlist defaults. The CLI bundle lives at `<plugin>/scripts
 </td></tr>
 <tr><td>
 
+[effectiveWatchlist(userConfigPath, projectConfigPath)](./toolfab.effectivewatchlist.md)
+
+
+</td><td>
+
+The effective watchlist with each pattern's source, defaults ± user ± project config. Defaults resolution: the plugin's on-disk watchlist-defaults.json when one is reachable (CLAUDE\_PLUGIN\_ROOT, or relative to the executable inside the plugin), falling back to the copy bundled at build time — so a bare npm install still classifies against the real shipped defaults.
+
+
+</td></tr>
+<tr><td>
+
 [effectiveWatchlistPatterns(userConfigPath, projectConfigPath)](./toolfab.effectivewatchlistpatterns.md)
 
 
 </td><td>
 
-The effective watchlist pattern strings, defaults ± user ± project config. Defaults resolution: the plugin's on-disk watchlist-defaults.json when one is reachable (CLAUDE\_PLUGIN\_ROOT, or relative to the executable inside the plugin), falling back to the copy bundled at build time — so a bare npm install still classifies against the real shipped defaults.
+The effective watchlist pattern strings, defaults ± user ± project config.
 
 
 </td></tr>
@@ -194,6 +205,17 @@ Load the signer pin (and confirm the gate/suite are still present), fail-closed 
 </td><td>
 
 Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+
+
+</td></tr>
+<tr><td>
+
+[nodeVersionWarning(version)](./toolfab.nodeversionwarning.md)
+
+
+</td><td>
+
+The warning to print for a running Node.js version, or null when it is supported.
 
 
 </td></tr>
@@ -425,6 +447,28 @@ Preview or apply the inherited staged-to-live promotion, retaining pin-before-gr
 </td><td>
 
 Scaffold the inherited project admission configuration without claiming hardware presence or signing on the user's behalf.
+
+
+</td></tr>
+<tr><td>
+
+[runCheck(command)](./toolfab.runcheck.md)
+
+
+</td><td>
+
+Report the redirect decision for one command; returns the process exit code.
+
+
+</td></tr>
+<tr><td>
+
+[runDraft(opts)](./toolfab.rundraft.md)
+
+
+</td><td>
+
+Create or update a draft; returns the process exit code.
 
 
 </td></tr>
@@ -687,6 +731,17 @@ Signed admission evidence binds a gate fingerprint to the signer and its recorde
 </td></tr>
 <tr><td>
 
+[DraftOptions](./toolfab.draftoptions.md)
+
+
+</td><td>
+
+Fields the caller may set; an omitted field keeps whatever the entry already has.
+
+
+</td></tr>
+<tr><td>
+
 [LintFinding](./toolfab.lintfinding.md)
 
 
@@ -786,6 +841,17 @@ A local human signer identity pins a slug and Ed25519 public key for inherited a
 </td></tr>
 <tr><td>
 
+[SourcedPattern](./toolfab.sourcedpattern.md)
+
+
+</td><td>
+
+One effective watchlist pattern with the layer that contributed it.
+
+
+</td></tr>
+<tr><td>
+
 [StagedDraft](./toolfab.stageddraft.md)
 
 
@@ -862,6 +928,17 @@ The inherited gate identity couples setup, verification and human-facing admissi
 </td><td>
 
 The inherited suite name selects the admission checks scaffolded for attest-it.
+
+
+</td></tr>
+<tr><td>
+
+[MIN\_NODE\_MAJOR](./toolfab.min_node_major.md)
+
+
+</td><td>
+
+The oldest supported major version, matching package.json `engines`<!-- -->.
 
 
 </td></tr>
@@ -943,6 +1020,17 @@ Settings failures remain distinguishable from an empty settings object so mutati
 </td><td>
 
 Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts.
+
+
+</td></tr>
+<tr><td>
+
+[WatchlistSource](./toolfab.watchlistsource.md)
+
+
+</td><td>
+
+Where an effective watchlist pattern came from, so a report can say which file to edit.
 
 
 </td></tr>

@@ -56,6 +56,13 @@ of the lifecycle is **re-approval after any edit**, which is `approve`, below. T
 approvals split `product-framing-and-principles.md:29-36` already draws: authoring is free; the human
 physical action gates existence, not drafting.
 
+Two authoring aids are verbs anyway, because usability testing showed hand-written registry JSON
+and untested `covers` regexes were where first tools most often went wrong. **`draft <name>`**
+writes only the staging skeleton and a `draft` registry entry (never a live path or a grant), so it
+stays on the free side of the boundary. **`check "<command>"`** is read-only: it reports the
+effective watchlist match, the matching `covers`, and the redirect outcome. It mirrors the hook's
+redirect step and is part of the inherited invocation-matching debt that command-steering owns.
+
 ## Verbs
 
 - **`approve`** — the one trust boundary. Hash-pins the script, records the usage grant, and (v2)

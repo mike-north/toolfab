@@ -3,9 +3,10 @@ import { errorMessage } from './lib/validation.js';
  * toolfab — the deterministic backbone for repeatable toolfab operations
  * (docs/toolfab/cli-surface.md). Verbs: approve (the one trust boundary),
  * revoke (its symmetric demotion/retirement counterpart), verify, lint (the
- * proposal gate), list, analyze. Authoring (`new`/`modify`) is deliberately
- * NOT a verb — drafting is agent file-editing against the skill's skeleton;
- * only re-approval after an edit is privileged.
+ * proposal gate), list, analyze, plus two authoring aids: draft (scaffolds a
+ * staged draft and its registry entry, granting nothing) and check (explains
+ * the hook's redirect decision for a command). Writing the script itself
+ * stays agent file-editing; only approval is privileged.
  *
  * This file is bundled (esbuild) into the committed, dependency-free
  * executable at plugins/toolfab/scripts/toolfab.mjs so marketplace
@@ -19,7 +20,10 @@ import { runVerify } from "./commands/verify.js";
 import { runList } from "./commands/list.js";
 import { runAnalyze } from "./commands/analyze.js";
 import { runLint } from "./commands/lint.js";
+import { runDraft, type DraftOptions } from "./commands/draft.js";
+import { runCheck } from "./commands/check.js";
 import { projectRoot } from "./lib/scope.js";
+import { nodeVersionWarning } from "./lib/node-version.js";
 
 /** Injected at build time from the plugin manifest (never hand-typed — see
  * packages/toolfab/scripts/build.ts and ~/.claude/rules/no-hardcoded-versions.md). */
@@ -35,6 +39,8 @@ Usage:
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool — the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
+  toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
+  toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
   toolfab list                                  Registry inventory + drift, both scopes (markdown)
   toolfab analyze                               Mine .claude/toolfab/history.jsonl (markdown)
@@ -42,8 +48,9 @@ Usage:
 
 approve is the one trust boundary and its commit run is a HUMAN act: run it
 in your own terminal after reading the --dry-run review surface. revoke's
-commit run is the same human act, in reverse. Agents may only run --dry-run /
-verify / lint / list / analyze.
+commit run is the same human act, in reverse. Agents may run draft, check,
+lint, verify, list, analyze and the --dry-run forms; none of those grant
+anything.
 
 Run \`toolfab <verb> --help\` for verb details.
 `;
@@ -163,6 +170,51 @@ reported as such — never silently implied to have run.
 Exit 0 on pass (warnings allowed), 1 on errors.
 `;
 
+/** Drafting help covers the fields an agent would otherwise hand-write into registry JSON. */
+const DRAFT_HELP = `toolfab draft — scaffold a staged draft and its registry entry
+
+Usage:
+  toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
+                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--note "<text>"]
+
+Creates the registry if it is missing, then adds (or updates) the entry for
+<name> with status "draft", the live path it will get on approval
+(scripts/agent-tools/<name>, or ~/.claude/toolfab/tools/<name> with --user),
+and a "staged" field pointing at .claude/toolfab/staging/<name>
+(~/.claude/toolfab/staging/<name>). If no staged script exists it writes a
+skeleton there; for an approved tool it copies the live script so you can
+revise it. An existing staged script is never overwritten.
+
+Re-running updates only the fields you pass. For an approved tool, draft
+only stages a script revision: its purpose, args, scope and covers are live
+at once, so draft refuses to change them. --covers may be repeated and
+replaces the whole covers list; each value must be a valid JavaScript
+regular expression. Covers only redirect commands the watchlist watches:
+test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
+--watch "<regex>" to add a pattern to watchlist.add in the scope's
+config.json (.claude/toolfab/config.json, or ~/.claude/toolfab/config.json
+with --user). Watching a command only makes the hook stricter.
+
+draft writes nothing live and grants nothing: the tool stays inert until a
+human runs \`toolfab approve\`.
+`;
+
+/** Redirect-check help explains the two conditions the hook needs before it redirects. */
+const CHECK_HELP = `toolfab check — explain the hook's redirect decision for one command
+
+Usage:
+  toolfab check "<command>"
+
+Prints which effective watchlist pattern watches the command (shipped
+defaults, then ~/.claude/toolfab/config.json, then the project's
+.claude/toolfab/config.json), which registered tools' covers match it (both
+scopes, any status), and the result: redirected to an approved tool, will be
+redirected once a draft is approved, or passed through to the normal
+permission flow. Read-only. Quote the command so your shell passes it as one
+argument.
+`;
+
 /** Inventory help explains scope and drift reporting without mutating registry state. */
 const LIST_HELP = `toolfab list — deterministic registry inventory (relay-markdown)
 
@@ -198,9 +250,49 @@ normalized and secret-redacted, and the raw log should never leave the
 machine.
 `;
 
+/** Parse draft's flags; a string result is the usage error to print. */
+function parseDraftArgs(rest: string[]): DraftOptions | string {
+  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
+  const values: Record<string, string> = {};
+  const covers: string[] = [];
+  const watch: string[] = [];
+  const names: string[] = [];
+  let userScope = false;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i] ?? "";
+    if (arg === "--user") {
+      userScope = true;
+    } else if (valued.has(arg)) {
+      const value = rest[i + 1];
+      if (value === undefined) return `${arg} needs a value.`;
+      i++;
+      if (arg === "--covers") covers.push(value);
+      else if (arg === "--watch") watch.push(value);
+      else values[arg] = value;
+    } else if (arg.startsWith("--")) {
+      return `unknown option "${arg}".`;
+    } else {
+      names.push(arg);
+    }
+  }
+  if (names.length !== 1 || !names[0]) return "expected exactly one <name> argument.";
+  return {
+    name: names[0],
+    userScope,
+    purpose: values["--purpose"],
+    args: values["--args"],
+    scope: values["--scope"],
+    note: values["--note"],
+    covers: covers.length > 0 ? covers : undefined,
+    watch: watch.length > 0 ? watch : undefined,
+  };
+}
+
 /** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
 function main(): void {
   const argv = process.argv.slice(2);
+  const versionWarning = nodeVersionWarning(process.versions.node);
+  if (versionWarning) process.stderr.write(versionWarning);
 
   if (argv.includes("--version") || argv[0] === "version") {
     process.stdout.write(`${VERSION}\n`);
@@ -211,7 +303,7 @@ function main(): void {
   const rest = argv.slice(1);
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
 
-  if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|analyze)$/.exec(verb)))) {
+  if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)))) {
     process.stdout.write(HELP);
     process.exit(verb ? 0 : 1);
   }
@@ -286,6 +378,31 @@ function main(): void {
         process.exit(1);
       }
       process.exit(runLint({ file: rest[0] }));
+      break;
+    }
+    case "draft": {
+      if (wantsHelp) {
+        process.stdout.write(DRAFT_HELP);
+        process.exit(0);
+      }
+      const parsed = parseDraftArgs(rest);
+      if (typeof parsed === "string") {
+        process.stderr.write(`Error: ${parsed}\n\n` + DRAFT_HELP);
+        process.exit(1);
+      }
+      process.exit(runDraft(parsed));
+      break;
+    }
+    case "check": {
+      if (wantsHelp) {
+        process.stdout.write(CHECK_HELP);
+        process.exit(0);
+      }
+      if (rest.length !== 1 || !rest[0]) {
+        process.stderr.write("Error: expected exactly one quoted \"<command>\" argument.\n\n" + CHECK_HELP);
+        process.exit(1);
+      }
+      process.exit(runCheck(rest[0]));
       break;
     }
     case "list": {

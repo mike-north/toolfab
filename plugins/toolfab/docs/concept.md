@@ -1,8 +1,8 @@
 > **Inherited behavior:** This document describes the extracted predecessor implementation as it
 > ships today. Invocation hooks, watchlist/`covers` matching, staged/live promotion, and attest-it
-> are extraction debt, not governing principles. The [product principles](../../../docs/product-principles.md)
-> and [integration guide](../../../docs/integration-guide.md) describe direction and are drafts pending
-> maintainer review; the [ecosystem map](../../../AGENTS.md#ecosystem-map) governs ownership.
+> are extraction debt, not governing principles. The [product principles](https://github.com/mike-north/toolfab/blob/main/docs/product-principles.md)
+> and [integration guide](https://github.com/mike-north/toolfab/blob/main/docs/integration-guide.md) describe direction and are drafts pending
+> maintainer review; the [ecosystem map](https://github.com/mike-north/toolfab/blob/main/AGENTS.md#ecosystem-map) governs ownership.
 
 # The concept: a narrow tool for a broad command
 

@@ -26,7 +26,7 @@ const temporary = mkdtempSync(resolve('.tmp/documentation-'));
 try {
   run(process.execPath, ['scripts/check-api.ts']);
   run(process.execPath, [fileURLToPath(new URL('./bin/api-documenter', import.meta.resolve('@microsoft/api-documenter/package.json'))), 'markdown', '-i', 'packages/toolfab/temp', '-o', temporary]);
-  const help = ['', 'approve', 'revoke', 'verify', 'lint', 'list', 'analyze'].map(verb => run(process.execPath, ['plugins/toolfab/scripts/toolfab.mjs', ...(verb ? [verb] : []), '--help'])).join('\n');
+  const help = ['', 'approve', 'revoke', 'verify', 'draft', 'check', 'lint', 'list', 'analyze'].map(verb => run(process.execPath, ['plugins/toolfab/scripts/toolfab.mjs', ...(verb ? [verb] : []), '--help'])).join('\n');
   const cli = '# toolfab CLI\n\nThis package exposes the `toolfab` executable only. It exports no programmatic library. Internal modules and hook executables are implementation details. API Extractor tracks internal source-module signatures for review; API Documenter generates their analysis pages. These reports do not make modules supported package exports.\n\nThe extracted local promotion, hash pins, shell assessment stopgap and invocation hooks are inherited debt. They do not implement the founding toolbox PR/merge/commit-pin/revert lifecycle. Future assessment belongs to toolprep.\n\n```text\n' + help.trimEnd() + '\n```\n';
   const expected = pages(temporary);
   if (process.argv.includes('--check')) {
