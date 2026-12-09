@@ -464,9 +464,11 @@ await test('engines.node requires Node 22.18 or later with no upper bound, and .
     const engines = await manifestSection(path, 'engines');
     assert.equal(engines['node'], '>=22.18', `${path}: an upper bound would reject newer Node releases`);
   }
-  const nvmrc = /^v?(\d+)(\.\d+){0,2}$/.exec((await readFile('.nvmrc', 'utf8')).trim());
+  const nvmrc = /^v?(\d+)(?:\.(\d+))?(?:\.\d+)?$/.exec((await readFile('.nvmrc', 'utf8')).trim());
   assert.ok(nvmrc?.[1], '.nvmrc must name a Node version');
-  assert.ok(Number(nvmrc[1]) >= 22, '.nvmrc must satisfy the engines floor');
+  const [major, minor] = [Number(nvmrc[1]), nvmrc[2] === undefined ? undefined : Number(nvmrc[2])];
+  // A bare major resolves to its latest release, which satisfies the floor for 22 and later.
+  assert.ok(major > 22 || (major === 22 && (minor === undefined || minor >= 18)), '.nvmrc must satisfy the engines floor');
 });
 
 await test('pnpm check runs the API report and documentation drift checks, and CI runs pnpm check', async () => {
