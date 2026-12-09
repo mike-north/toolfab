@@ -93,7 +93,7 @@ function main() {
       return typeof pattern === "string" && safeTest(toRegExp(pattern), command);
     });
     if (!hit) continue;
-    const call = `${displayPath(tool)}${tool.args ? " " + metadataText(tool.args) : ""}`;
+    const call = `${displayPath(tool)}${typeof tool.args === "string" && tool.args ? " " + tool.args : ""}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved \`${metadataText(tool.name)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
       isCursor
@@ -130,7 +130,7 @@ function isUserToolPath(rawPath) {
 }
 function displayPath(tool) {
   if (tool._scope === "user" && tool._root) return join(tool._root, tool.path);
-  return tool.path;
+  return tool.path.startsWith("./") ? tool.path.slice(2) : tool.path;
 }
 function invokesTool(command, tool) {
   const base = basename(tool.path);
