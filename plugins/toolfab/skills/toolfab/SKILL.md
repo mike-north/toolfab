@@ -217,8 +217,8 @@ both are the same program and print the same results:
   folder; hooks and commands see it as `${CLAUDE_PLUGIN_ROOT}`, but your shell
   may not have that variable set.
 
-`toolfab --version` prints the CLI version (0.1.x). The plugin has its own,
-separate version (0.9.x); that difference is expected.
+`toolfab --version` prints the CLI version. The plugin is versioned
+separately, so the two numbers differ; that is expected.
 
 1. `toolfab lint .claude/toolfab/staging/<name>`: must end with `PASS.` or
    `PASS (shellcheck not run).`
