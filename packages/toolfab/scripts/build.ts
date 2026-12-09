@@ -75,7 +75,7 @@ for (const outfile of outfiles) {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node24',
+    target: 'node22',
     // `attest-it` (approve --setup only, a rare human-run one-time command)
     // is dynamically imported rather than inlined: its @attest-it/core
     // dependency ships a `yaml` build with a dynamic `require('process')`

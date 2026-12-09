@@ -933,12 +933,12 @@ The inherited suite name selects the admission checks scaffolded for attest-it.
 </td></tr>
 <tr><td>
 
-[\_MIN\_NODE\_MAJOR](./toolfab._min_node_major.md)
+[\_MIN\_NODE\_VERSION](./toolfab._min_node_version.md)
 
 
 </td><td>
 
-The oldest supported major version, matching package.json `engines`<!-- -->.
+The oldest supported version as \[major, minor\], matching package.json `engines`<!-- -->.
 
 
 </td></tr>
