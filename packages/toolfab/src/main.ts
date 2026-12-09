@@ -22,6 +22,7 @@ import { _runAnalyze } from "./commands/analyze.js";
 import { _runLint } from "./commands/lint.js";
 import { _runDraft, type _DraftOptions } from "./commands/draft.js";
 import { _runCheck } from "./commands/check.js";
+import { _runTool } from "./commands/run.js";
 import { _projectRoot } from "./lib/scope.js";
 import { _nodeVersionWarning } from "./lib/node-version.js";
 
@@ -36,6 +37,7 @@ const VERSION: string = typeof __TOOLFAB_VERSION__ === "string" ? __TOOLFAB_VERS
 const HELP = `toolfab ${VERSION} — purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
+  toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool — the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
@@ -48,9 +50,9 @@ Usage:
 
 approve is the one trust boundary and its commit run is a HUMAN act: run it
 in your own terminal after reading the --dry-run review surface. revoke's
-commit run is the same human act, in reverse. Agents may run draft, check,
-lint, verify, list, analyze and the --dry-run forms; none of those grant
-anything.
+commit run is the same human act, in reverse. Agents may run run, draft,
+check, lint, verify, list, analyze and the --dry-run forms; none of those
+grant anything.
 
 Run \`toolfab <verb> --help\` for verb details.
 `;
@@ -250,6 +252,29 @@ normalized and secret-redacted, and the raw log should never leave the
 machine.
 `;
 
+/** Run help explains how a tool is found and why its file is never executed directly. */
+const RUN_HELP = `toolfab run — run an approved tool by name
+
+Usage:
+  toolfab run [--project <dir>] <name> [args...]
+
+Everything after <name> goes to the tool unchanged, flags included.
+
+run finds <name> in the session's project registry, then in
+~/.claude/toolfab/registry.json; a project entry shadows a user entry of the
+same name. The project is the one the session started in (TOOLFAB_PROJECT_DIR,
+which the toolfab SessionStart hook exports, or CLAUDE_PROJECT_DIR), never the
+current directory, so changing directory never selects another project's
+tools. Outside an agent session, pass --project <dir> before the name.
+
+The tool must be approved. run reads its file once, checks the sha256 of
+those bytes against the pin, and hands the same bytes to the interpreter the
+registry names (bash or node). The file itself is never executed. Each run is
+recorded in runs.jsonl next to the registry, without its arguments.
+
+Exit status: the tool's own, or 2 when run refuses.
+`;
+
 /** Parse draft's flags; a string result is the usage error to print. */
 function parseDraftArgs(rest: string[]): _DraftOptions | string {
   const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
@@ -294,13 +319,43 @@ function main(): void {
   const versionWarning = _nodeVersionWarning(process.versions.node);
   if (versionWarning) process.stderr.write(versionWarning);
 
-  if (argv.includes("--version") || argv[0] === "version") {
+  if (argv[0] !== "run" && (argv.includes("--version") || argv[0] === "version")) {
     process.stdout.write(`${VERSION}\n`);
     process.exit(0);
   }
 
   const verb = argv[0];
   const rest = argv.slice(1);
+
+  // Everything after a tool's name belongs to the tool, so run is routed
+  // before any global flag is read from argv.
+  if (verb === "run") {
+    let projectDir: string | undefined;
+    let i = 0;
+    for (; i < rest.length; i++) {
+      const arg = rest[i] ?? "";
+      if (arg === "--help" || arg === "-h") {
+        process.stdout.write(RUN_HELP);
+        process.exit(0);
+      } else if (arg === "--project") {
+        projectDir = rest[i + 1];
+        if (projectDir === undefined) {
+          process.stderr.write("Error: --project needs a directory.\n\n" + RUN_HELP);
+          process.exit(2);
+        }
+        i++;
+      } else {
+        break;
+      }
+    }
+    const name = rest[i];
+    if (name === undefined) {
+      process.stderr.write("Error: expected a tool <name>.\n\n" + RUN_HELP);
+      process.exit(2);
+    }
+    process.exit(_runTool({ name, args: rest.slice(i + 1), projectDir }));
+  }
+
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
 
   if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)))) {

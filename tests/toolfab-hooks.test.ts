@@ -1309,3 +1309,21 @@ describe("approve-guard: toolfab CLI commit runs are human-only", () => {
     );
   });
 });
+
+describe("the session project cannot be changed from a command", () => {
+  beforeEach(() => {
+    writeRegistry("0".repeat(64), "approved");
+  });
+  it.each([
+    "TOOLFAB_PROJECT_DIR=/tmp/x toolfab run foo",
+    "export TOOLFAB_PROJECT_DIR=/tmp/x; toolfab run foo",
+    "cd /tmp && env TOOLFAB_PROJECT_DIR=/tmp/x toolfab run foo",
+    "unset TOOLFAB_PROJECT_DIR",
+    "declare -x TOOLFAB_PROJECT_DIR=/tmp/x",
+  ])("denies %s", (command) => {
+    expectDeny(pre(command), "TOOLFAB_PROJECT_DIR");
+  });
+  it("lets a command read it", () => {
+    expectAllow(pre('echo "$TOOLFAB_PROJECT_DIR"'));
+  });
+});

@@ -29,6 +29,8 @@ export interface _ToolEntry {
   status?: unknown;
   approvedSha256?: unknown;
   permissionRule?: unknown;
+  /** The interpreter `toolfab run` hands the verified bytes to; approve pins it from the reviewed shebang. */
+  interpreter?: unknown;
   staged?: unknown;
   [key: string]: unknown;
 }

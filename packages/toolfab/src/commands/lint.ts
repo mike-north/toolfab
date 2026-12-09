@@ -10,6 +10,7 @@ import { _errorMessage } from '../lib/validation.js';
  */
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { _readShebang } from "../lib/interpreter.js";
 
 /** A stopgap finding carries the local rule identity and author-facing explanation. @internal */
 export interface _LintFinding {
@@ -101,23 +102,15 @@ export function _lintGate(bytes: Buffer, displayPath: string): _LintResult {
 
   // Only unambiguous interpreter names without options are dispatched. A missing
   // shebang retains the historical Bash fallback and its advisory warning.
-  const firstLine = (text.split("\n", 1)[0] ?? "").replace(/\r$/, "");
-  let interpreter: "bash" | "node" | "unsupported" = "unsupported";
-  if (!firstLine.startsWith("#!")) {
-    interpreter = "bash";
+  const shebang = _readShebang(text);
+  const interpreter = shebang.interpreter ?? "unsupported";
+  if (shebang.missingShebang) {
     warnings.push({
       rule: "shebang",
       message: `missing shebang — forged tools should declare their interpreter.`,
     });
-  } else {
-    const direct = /^#![ \t]*\/(?:[^\s/]+\/)*(bash|node)[ \t]*$/.exec(firstLine);
-    const env = /^#![ \t]*\/usr\/bin\/env[ \t]+(bash|node)[ \t]*$/.exec(firstLine);
-    const name = direct?.[1] ?? env?.[1];
-    if (name === "bash" || name === "node") {
-      interpreter = name;
-    } else {
-      errors.push({ rule: "shebang", message: `unsupported interpreter shebang "${firstLine}".` });
-    }
+  } else if (!shebang.interpreter) {
+    errors.push({ rule: "shebang", message: `unsupported interpreter shebang "${shebang.firstLine}".` });
   }
 
   // A single module grammar admits ESM and ordinary CommonJS syntax without

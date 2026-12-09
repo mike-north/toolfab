@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { chmodSync } from 'node:fs';
 
 /** Each executable remains independent so marketplace installs need no dependencies. */
-const hooks = ['toolfab-check', 'toolfab-write-check', 'toolfab-history', 'toolfab-inventory'];
+const hooks = ['toolfab-check', 'toolfab-write-check', 'toolfab-history', 'toolfab-inventory', 'toolfab-session'];
 for (const hook of hooks) {
   const outfile = `plugins/toolfab/scripts/${hook}.mjs`;
   await build({ entryPoints: [`plugins/toolfab/src/${hook}.ts`], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node22', banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });

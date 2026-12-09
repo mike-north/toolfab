@@ -102,6 +102,7 @@ export interface RegistryToolInit {
   purpose?: string;
   args?: string;
   scope?: string;
+  interpreter?: string;
 }
 
 /** Persist only the fixture project registry; never modify a real user registry. @internal */
@@ -167,6 +168,10 @@ export interface RunCliOptions {
   proj?: string;
   home?: string;
   env?: Record<string, string>;
+  /** Working directory of the spawned CLI; defaults to the test process's own. */
+  cwd?: string;
+  /** Bytes for the spawned CLI's stdin. */
+  input?: string;
 }
 
 /** Spawn the committed CLI bundle with an isolated project root and HOME. */
@@ -191,7 +196,12 @@ export function runCli(args: string[], opts: RunCliOptions = {}): CliResult {
   // Never let ambient fault-injection leak between tests.
   if (!opts.env?.["TOOLFAB_APPROVE_KILL_AFTER"]) delete env["TOOLFAB_APPROVE_KILL_AFTER"];
   if (!opts.env?.["TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6"]) delete env["TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6"];
-  const r = spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8" });
+  const r = spawnSync(process.execPath, [CLI, ...args], {
+    env,
+    encoding: "utf8",
+    ...(opts.cwd ? { cwd: opts.cwd } : {}),
+    ...(opts.input !== undefined ? { input: opts.input } : {}),
+  });
   if (r.error) throw r.error;
   return { status: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
 }
@@ -354,6 +364,7 @@ function registryJson(tools: RegistryToolInit[]): string {
           status: t.status,
           approvedSha256: t.approvedSha256 ?? "",
           permissionRule: t.permissionRule ?? "",
+          ...(t.interpreter !== undefined ? { interpreter: t.interpreter } : {}),
           ...(t.staged ? { staged: t.staged } : {}),
         })),
       },

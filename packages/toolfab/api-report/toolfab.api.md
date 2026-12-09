@@ -118,10 +118,16 @@ export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: stri
 };
 
 // @internal
+export type _Interpreter = "bash" | "node";
+
+// @internal
 export function _isAdmissionConfigured(root: string): boolean;
 
 // @internal
 export function _isArray(value: unknown): value is unknown[];
+
+// @internal
+export function _isInterpreter(value: unknown): value is _Interpreter;
 
 // @internal
 export function _isPlainObject(value: unknown): value is Record<string, unknown>;
@@ -202,6 +208,9 @@ export function _readRegistry(path: string): _Registry | null;
 export function _readSettingsStrict(path: string): _SettingsRead;
 
 // @internal
+export function _readShebang(text: string): _ShebangReading;
+
+// @internal
 export function _readSignerPin(root: string): _SignerPin | null;
 
 // @internal
@@ -266,7 +275,20 @@ export function _runLint(input: _LintOptions): number;
 export function _runList(): number;
 
 // @internal
+export interface _RunOptions {
+    // (undocumented)
+    args: string[];
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    projectDir?: string | undefined;
+}
+
+// @internal
 export function _runRevoke(input: _RevokeOptions): number;
+
+// @internal
+export function _runTool(input: _RunOptions): number;
 
 // @internal
 export function _runVerify(input: _VerifyOptions): number;
@@ -335,6 +357,9 @@ export interface _SealCheckOk {
 export type _SealCheckResult = _SealCheckOk | _SealCheckFail;
 
 // @internal
+export function _sessionProjectDir(): string | null;
+
+// @internal
 export function _settingsPathFor(root: string): string;
 
 // @internal
@@ -351,6 +376,13 @@ export function _sha256OfBytes(bytes: Buffer | string): string;
 
 // @internal
 export function _sha256OfFile(absPath: string): string;
+
+// @internal
+export interface _ShebangReading {
+    firstLine: string;
+    interpreter: _Interpreter | null;
+    missingShebang: boolean;
+}
 
 // @internal
 export interface _SignerPin {
@@ -394,6 +426,7 @@ export interface _ToolEntry {
     // (undocumented)
     args?: unknown;
     covers?: unknown;
+    interpreter?: unknown;
     // (undocumented)
     name?: unknown;
     // (undocumented)

@@ -30,6 +30,7 @@ import { _unifiedLineDiff } from "../lib/diff.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
+import { _readShebang } from "../lib/interpreter.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -212,6 +213,13 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const lintNotes = lint.warnings.map((w) => `Lint warning: ${w.rule}: ${w.message}`);
+  // The gate above refuses an unsupported shebang, so the reviewed first
+  // line names the interpreter `toolfab run` will hand these bytes to.
+  const interpreter = _readShebang(stagedBytes.toString("utf8")).interpreter;
+  if (!interpreter) {
+    process.stderr.write(`Error: the staged draft does not name an interpreter toolfab can run. Nothing written.\n`);
+    return 1;
+  }
 
   const liveAbs = scope.scriptAbs(path);
   const isRevision = existsSync(liveAbs);
@@ -251,6 +259,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Staged draft: ${staged.path}${staged.note ? ` — ${_metadataText(staged.note)}` : ""}`,
         `Computed sha256 (staged): ${stagedSha}`,
+        `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
         `Already in settings.json: ${
           settingsMalformed
@@ -442,6 +451,16 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const placedSha = _sha256OfBytes(placedBytes);
+  // Pin the interpreter from the placed bytes too, so the pin and the name
+  // describe the same file even if staging changed after the gate read it.
+  const placedInterpreter = _readShebang(placedBytes.toString("utf8")).interpreter;
+  if (!placedInterpreter) {
+    process.stderr.write(
+      `Error: the bytes placed at ${liveAbs} do not name an interpreter toolfab can run, so they were not pinned. ` +
+        `Live is refused closed until approve is re-run.\n`,
+    );
+    return 1;
+  }
 
   // The entry takes the normalized path, the one the rule names, so the
   // registry and the allowlist agree from here on.
@@ -450,6 +469,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     path,
     status: "approved",
     approvedSha256: placedSha,
+    interpreter: placedInterpreter,
     permissionRule: rule,
   };
   const toolsWithPin = registry.tools.slice();
@@ -511,7 +531,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       ...(staleRegistryNote ? [staleRegistryNote] : []),
       ...lintNotes,
       `Promoted ${staged.path} -> ${scope.displayPath(path, liveAbs)}`,
-      `Pinned: status=approved, approvedSha256=${placedSha}`,
+      `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
       allowBefore.includes(rule)
         ? `Rule already present in ${settingsFile} (no-op).`

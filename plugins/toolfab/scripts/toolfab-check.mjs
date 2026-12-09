@@ -52,6 +52,13 @@ function main() {
   const isCursor = input.tool_name === "Shell";
   const command = input.tool_input?.["command"];
   if (typeof command !== "string" || !command.trim()) return;
+  if (changesSessionProject(command)) {
+    deny(
+      "TOOLFAB_PROJECT_DIR names the project this session started in, and `toolfab run` uses it to choose which project tools may run. Commands may read it but not set or clear it. Run the tool without changing it; if you need another project's tools, ask the user.",
+      isCursor
+    );
+    return;
+  }
   if (invokesCommittingPromotion(command)) {
     deny(
       "Promotion and retirement are human acts, run in the human's own terminal \u2014 never by an agent. Preview with `--dry-run`, then print the exact command and ask the user to run it themselves. See `/toolfab:approve`.",
@@ -100,6 +107,10 @@ function main() {
     );
     return;
   }
+}
+function changesSessionProject(command) {
+  if (!command.includes("TOOLFAB_PROJECT_DIR")) return false;
+  return /\bTOOLFAB_PROJECT_DIR\s*\+?=/.test(command) || /\b(export|unset|declare|typeset|readonly|local)\b[^;&|\n]*\bTOOLFAB_PROJECT_DIR\b/.test(command);
 }
 function resolveHome() {
   try {

@@ -98,6 +98,21 @@ function main() {
   const command = input.tool_input?.['command'];
   if (typeof command !== 'string' || !command.trim()) return;
 
+  // Session-project guard: `toolfab run` takes its project from
+  // TOOLFAB_PROJECT_DIR, which the SessionStart hook exports. A command that
+  // sets or clears it would make run pick another project's tools, so it is
+  // refused. Reading it is fine.
+  if (changesSessionProject(command)) {
+    deny(
+      'TOOLFAB_PROJECT_DIR names the project this session started in, and `toolfab run` ' +
+        'uses it to choose which project tools may run. Commands may read it but not set or ' +
+        'clear it. Run the tool without changing it; if you need another project\'s tools, ' +
+        'ask the user.',
+      isCursor,
+    );
+    return;
+  }
+
   // Promotion guard: agents never run a committing promotion or retirement —
   // there is no marker or escape. Two invocation shapes are guarded: the
   // `toolfab` CLI (`toolfab.mjs`/`toolfab`) running its `approve` or
@@ -213,6 +228,15 @@ function main() {
     return;
   }
   // Watched but uncovered → allow through to the normal permission flow.
+}
+
+/** True when the command assigns, exports or clears TOOLFAB_PROJECT_DIR (a textual check, like the rest of this hook). */
+function changesSessionProject(command: string) {
+  if (!command.includes('TOOLFAB_PROJECT_DIR')) return false;
+  return (
+    /\bTOOLFAB_PROJECT_DIR\s*\+?=/.test(command) ||
+    /\b(export|unset|declare|typeset|readonly|local)\b[^;&|\n]*\bTOOLFAB_PROJECT_DIR\b/.test(command)
+  );
 }
 
 /** Resolve os.homedir() defensively: never let a homedir failure crash the fail-open hook. */
