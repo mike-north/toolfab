@@ -139,7 +139,7 @@ Field reference:
 | Field | Meaning |
 |---|---|
 | `name` | Stable bare command name, also the basename of `path`. Used to detect invocation and in messages. |
-| `path` | Location of the **live** executable script, relative to the registry's own scope (see the shared-contract table below). Unchanged by promotion — the live location is fixed at registration time. |
+| `path` | Location of the **live** executable script, relative to the registry's own scope (see the shared-contract table below). Unchanged by promotion — the live location is fixed at registration time. A project tool must be in a directory (for example `scripts/agent-tools/<name>`): approve refuses a top-level path, because its rule `Bash(<name>:*)` would also allow any `<name>` on PATH. |
 | `purpose` | One sentence: what the tool does. Shown to the agent in redirect messages. |
 | `args` | Human-readable argument summary (e.g. `<pr-number>`), shown in the suggested call. |
 | `scope` | What the tool is bounded to (repo/org/read-only). Documentation for the reviewer. |

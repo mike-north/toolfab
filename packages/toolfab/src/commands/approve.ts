@@ -131,6 +131,18 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     process.stderr.write(scope.invalidPathMessage(rawPath));
     return 1;
   }
+  // A project rule is Bash(<path>:*). For a top-level name that rule would
+  // also allow any program of that name on PATH, not just the project's
+  // file, so a project tool must sit in a directory before it is granted.
+  // revoke and verify still accept such paths, so older grants can be undone.
+  if (scope.kind === "project" && !path.includes("/")) {
+    process.stderr.write(
+      `Error: "${path}" is at the project root. A project tool must live in a directory ` +
+        `(for example scripts/agent-tools/${path}), because the rule Bash(${path}:*) would also ` +
+        `allow any "${path}" on PATH. Move it and update its registry path. Nothing written.\n`,
+    );
+    return 1;
+  }
 
   const regPath = scope.regPath;
   if (!existsSync(regPath)) {

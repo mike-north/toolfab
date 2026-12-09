@@ -779,7 +779,7 @@ describe("hand-edited registry path: approve finds the entry by its normalized p
     ]);
     const out = runCli(["approve", "./curl"], { proj });
     expect(out.status).toBe(1);
-    expect(out.stderr).toContain("no registry entry found");
+    expect(out.stderr).toContain("must live in a directory");
     expect(existsSync(settingsPathOf(proj))).toBe(false);
   });
 
@@ -815,5 +815,31 @@ describe("hand-edited registry path: approve finds the entry by its normalized p
     const entry = _required(readRegistryFile(userRegPathOf(home)).tools[0]);
     expect(entry["path"]).toBe("tools/mytool");
     expect(entry["status"]).toBe("approved");
+  });
+});
+
+// ============================================================================
+// A project tool must live in a directory. Its rule is Bash(<path>:*), and a
+// rule for a top-level name such as Bash(foo:*) would also allow whatever
+// `foo` is on PATH, so approve never grants one.
+// ============================================================================
+describe("a project tool at a top-level path is never granted", () => {
+  it.each([["foo"], ["./foo"]])("approve %s is refused and writes nothing", (arg) => {
+    const proj = newProj();
+    writeFileSync(join(proj, ".claude", "toolfab", "staging", "foo"), DRAFT);
+    writeProjectRegistry(proj, [
+      {
+        name: "foo",
+        path: "foo",
+        status: "draft",
+        staged: { path: ".claude/toolfab/staging/foo", sha256: "advisory-only-not-trusted", note: "n", since: SINCE },
+      },
+    ]);
+    const out = runCli(["approve", arg], { proj });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain("must live in a directory");
+    expect(existsSync(join(proj, "foo"))).toBe(false);
+    expect(existsSync(settingsPathOf(proj))).toBe(false);
+    expect(_required(readRegistryFile(regPathOf(proj)).tools[0])["status"]).toBe("draft");
   });
 });
