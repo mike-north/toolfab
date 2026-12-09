@@ -2078,6 +2078,18 @@ function coverPattern(entry) {
   if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
   return null;
 }
+var SAFE_PATH_CHARS2 = /^[A-Za-z0-9._/-]+$/;
+function hookReadsUserToolPath(rawPath) {
+  if (typeof rawPath !== "string") return false;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\\") || trimmed.startsWith("/")) return false;
+  if (/^[A-Za-z]:/.test(trimmed)) return false;
+  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
+  if (!stripped || stripped.startsWith("/") || !SAFE_PATH_CHARS2.test(stripped)) return false;
+  const segments = stripped.split("/");
+  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return false;
+  return segments[0] === "tools";
+}
 function _runCheck(command) {
   const root = _projectRoot();
   const home = _resolveHome();
@@ -2099,11 +2111,16 @@ function _runCheck(command) {
       invalid.push(`${s.regPath} does not parse, so the hook ignores every tool in it.`);
       continue;
     }
-    const resolution = _resolveScope(s.userScope);
     for (const tool of registry.tools) {
       if (!tool) continue;
       if (s.label === "user") {
-        if (!resolution.ok || resolution.scope.normalize(tool.path) === null) continue;
+        if (typeof tool.path !== "string") continue;
+        if (!hookReadsUserToolPath(tool.path)) {
+          invalid.push(
+            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not tools/<name>, so the hook ignores this tool.`
+          );
+          continue;
+        }
         if (projectNames.has(tool.name)) continue;
       } else if (typeof tool.path === "string") {
         projectNames.add(tool.name);
@@ -2122,7 +2139,7 @@ function _runCheck(command) {
           name: _metadataText(tool.name),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
-          call: callFor(tool, resolution.ok ? resolution.scope : null),
+          call: callFor(tool, s.userScope && home ? join7(home, ".claude", "toolfab") : null),
           pattern
         });
         break;
@@ -2168,11 +2185,10 @@ function _runCheck(command) {
   process.stdout.write(lines.join("\n") + "\n");
   return 0;
 }
-function callFor(tool, scope) {
+function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const normalized = scope ? scope.normalize(raw) : null;
-  const shown = scope && normalized ? scope.displayPath(normalized, scope.scriptAbs(normalized)) : raw;
-  const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
+  const shown = userToolsDir ? join7(userToolsDir, raw) : raw;
+  const args = typeof tool.args === "string" && tool.args ? ` ${_metadataText(tool.args)}` : "";
   return `${shown}${args}`;
 }
 
