@@ -4,12 +4,12 @@
 
 ## \_nodeVersionWarning() function
 
-The warning to print for a running Node.js version, or null when it is supported or the warning is turned off in `env`<!-- -->.
+The warning to print for a running Node.js version, or null when it is supported.
 
 **Signature:**
 
 ```typescript
-export declare function _nodeVersionWarning(version: string, env?: Readonly<Record<string, string | undefined>>): string | null;
+export declare function _nodeVersionWarning(version: string): string | null;
 ```
 
 ## Parameters
@@ -41,22 +41,6 @@ string
 
 
 </td><td>
-
-
-</td></tr>
-<tr><td>
-
-env
-
-
-</td><td>
-
-Readonly&lt;Record&lt;string, string \| undefined&gt;&gt;
-
-
-</td><td>
-
-_(Optional)_
 
 
 </td></tr>

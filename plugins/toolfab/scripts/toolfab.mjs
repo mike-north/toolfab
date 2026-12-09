@@ -2178,13 +2178,10 @@ function callFor(tool, scope) {
 
 // src/lib/node-version.ts
 var _MIN_NODE_MAJOR = 24;
-var _NO_NODE_WARNING_ENV = "TOOLFAB_NO_NODE_WARNING";
-function _nodeVersionWarning(version, env = {}) {
-  const off = env[_NO_NODE_WARNING_ENV];
-  if (off !== void 0 && off !== "" && off !== "0") return null;
+function _nodeVersionWarning(version) {
   const major = Number.parseInt(version.replace(/^v/, "").split(".")[0] ?? "", 10);
   if (!Number.isFinite(major) || major >= _MIN_NODE_MAJOR) return null;
-  return `Warning: toolfab requires Node.js ${String(_MIN_NODE_MAJOR)} or later; this is Node.js ${version.replace(/^v/, "")}. It may work, but it is not tested or supported. Upgrade Node.js (for example \`nvm install ${String(_MIN_NODE_MAJOR)}\`), or set ${_NO_NODE_WARNING_ENV}=1 to hide this warning.
+  return `Warning: toolfab requires Node.js ${String(_MIN_NODE_MAJOR)} or later; this is Node.js ${version.replace(/^v/, "")}. It may work, but it is not tested or supported. Upgrade Node.js (for example \`nvm install ${String(_MIN_NODE_MAJOR)}\`).
 `;
 }
 
@@ -2210,9 +2207,6 @@ lint, verify, list, analyze and the --dry-run forms; none of those grant
 anything.
 
 Run \`toolfab <verb> --help\` for verb details.
-
-Needs Node.js 24 or later. On older Node.js every run prints a warning on
-stderr; set TOOLFAB_NO_NODE_WARNING=1 to hide it.
 `;
 var APPROVE_HELP = `toolfab approve \u2014 the staged/live promotion handshake (write side)
 
@@ -2431,7 +2425,7 @@ function parseDraftArgs(rest) {
 }
 function main() {
   const argv = process.argv.slice(2);
-  const versionWarning = _nodeVersionWarning(process.versions.node, process.env);
+  const versionWarning = _nodeVersionWarning(process.versions.node);
   if (versionWarning) process.stderr.write(versionWarning);
   if (argv.includes("--version") || argv[0] === "version") {
     process.stdout.write(`${VERSION}
