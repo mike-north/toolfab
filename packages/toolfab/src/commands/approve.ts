@@ -149,7 +149,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
 
-  const found = _findToolEntry(registry.tools, path, scope.normalize);
+  const found = _findToolEntry(registry.tools, path);
   if (found.ambiguous) {
     process.stderr.write(_ambiguousEntryMessage(path));
     return 1;

@@ -104,7 +104,7 @@ export function _runVerify({ rawPath, userScope }: _VerifyOptions): number {
 
   let tools = registry.tools;
   if (filterPath) {
-    const found = _findToolEntry(registry.tools, filterPath, scope.normalize);
+    const found = _findToolEntry(registry.tools, filterPath);
     if (found.ambiguous) {
       process.stderr.write(_ambiguousEntryMessage(filterPath));
       return 1;

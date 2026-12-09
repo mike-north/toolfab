@@ -730,7 +730,7 @@ describe("dry-run preview with malformed settings.json ('Already in settings.jso
 
 // ============================================================================
 // Hand-edited registry paths: an operator may write `./scripts/...` (or, in
-// the user scope, a bare `<name>`). approve looks the entry up by the same
+// the user scope, `./tools/<name>`). approve looks the entry up by the same
 // normalized path it grants the rule for, so the command the hook suggests
 // after a pin mismatch works, and it rewrites the entry's path to that
 // normalized form so the registry and the allowlist rule name one path.
@@ -794,6 +794,16 @@ describe("hand-edited registry path: approve finds the entry by its normalized p
     expect(out.status).toBe(1);
     expect(out.stderr).toContain("more than one registry entry");
     expect(existsSync(liveAbsOf(proj, "mytool"))).toBe(false);
+  });
+
+  it("does not activate a personal entry written as a bare name, which the hook ignores", () => {
+    const home = newHome();
+    writeUserStaged(home, "mytool", DRAFT);
+    writeUserRegistry(home, [{ ...newUserDraftTool("mytool"), path: "mytool" }]);
+    const out = runCli(["approve", "tools/mytool", "--user"], { proj: NO_PROJ, home });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain("no registry entry found");
+    expect(existsSync(userLiveAbsOf(home, "mytool"))).toBe(false);
   });
 
   it.each([["./tools/mytool"], ["tools/mytool"]])("approve %s --user finds a personal tool written as ./tools/mytool", (arg) => {

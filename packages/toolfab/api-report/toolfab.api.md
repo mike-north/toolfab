@@ -112,7 +112,7 @@ export function _errorMessage(value: unknown): string;
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
 
 // @internal
-export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: string, normalize: (rawPath: unknown) => string | null): {
+export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: string): {
     index: number;
     ambiguous: boolean;
 };

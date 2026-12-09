@@ -106,7 +106,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
     }
   }
 
-  const found = registry ? _findToolEntry(registry.tools, path, scope.normalize) : { index: -1, ambiguous: false };
+  const found = registry ? _findToolEntry(registry.tools, path) : { index: -1, ambiguous: false };
   if (found.ambiguous) {
     process.stderr.write(_ambiguousEntryMessage(path));
     return 1;
