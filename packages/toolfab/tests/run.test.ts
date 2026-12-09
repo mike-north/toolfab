@@ -4,7 +4,7 @@
  * read against the pin, and hands those same bytes to the interpreter the
  * registry names. The tool file itself is never executed.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -45,7 +45,7 @@ function liveUserTool(home: string, name: string, content: string): RegistryTool
   return { name, path: `tools/${name}`, status: "approved", approvedSha256: sha256Hex(content), interpreter: "bash" };
 }
 
-const ECHO_ARGS = '#!/bin/bash\nprintf "%s|" "$0" "$@"\necho\n';
+const ECHO_ARGS = '#!/bin/bash\nprintf "%s|" "$(basename "$0")" "$@"\necho\n';
 
 /** A folder the shell has moved into, holding code a tool might load by a relative path. */
 function plantedFolder(): string {
@@ -65,7 +65,7 @@ describe("toolfab run", () => {
     writeProjectRegistry(proj, [liveProjectTool(proj, "echoer", ECHO_ARGS)]);
     const r = runCli(["run", "echoer", "a b", "--help", "-x"], { proj, home });
     expect(r.stderr).toBe("");
-    expect(r.stdout).toBe("/dev/fd/3|a b|--help|-x|\n");
+    expect(r.stdout).toBe("echoer|a b|--help|-x|\n");
     expect(r.status).toBe(0);
   });
 
@@ -239,7 +239,7 @@ describe("toolfab run", () => {
     const env = { CLAUDE_PROJECT_DIR: "", CURSOR_PROJECT_DIR: "", TOOLFAB_PROJECT_DIR: "" };
     const r = runCli(["run", "--project", proj, "here", "--project", "x"], { home, env });
     expect(r.stderr).toBe("");
-    expect(r.stdout).toBe("/dev/fd/3|--project|x|\n");
+    expect(r.stdout).toBe("here|--project|x|\n");
   });
 
   it("records each run in the scope's run log without the arguments", () => {
@@ -313,5 +313,48 @@ describe("toolfab run", () => {
     writeProjectRegistry(proj, [liveProjectTool(proj, "drafty", "#!/bin/bash\n", { status: "draft" })]);
     expect(runCli(["run", "drafty"], { proj, home }).status).toBe(126);
     expect(runCli(["run", "nothing"], { proj, home }).status).toBe(127);
+  });
+
+  it("runs an ES module tool", () => {
+    const proj = newProj();
+    const home = newHome();
+    const content = '#!/usr/bin/env node\nimport { basename } from "node:path";\nconsole.log("esm", process.argv.slice(2).join(","), typeof basename);\n';
+    writeProjectRegistry(proj, [liveProjectTool(proj, "esmtool", content)]);
+    const r = runCli(["run", "esmtool", "a", "b"], { proj, home });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("esm a,b function\n");
+  });
+
+  it("refuses --project whenever the host names the session's project", () => {
+    const proj = newProj();
+    const other = newProj();
+    const home = newHome();
+    writeProjectRegistry(other, [liveProjectTool(other, "theirs", "#!/bin/bash\necho theirs\n")]);
+    for (const env of [{ CURSOR_PROJECT_DIR: proj }, { CLAUDE_PROJECT_DIR: proj }]) {
+      const r = runCli(["run", "--project", other, "theirs"], { home, env });
+      expect(r.status).toBe(126);
+      expect(r.stdout).toBe("");
+    }
+  });
+
+  it("does not follow a symlinked run log", () => {
+    const proj = newProj();
+    const home = newHome();
+    const target = join(makeTmpDir("toolfab-run-target-"), "precious");
+    writeFileSync(target, "keep\n");
+    symlinkSync(target, join(proj, ".claude", "toolfab", "runs.jsonl"));
+    writeProjectRegistry(proj, [liveProjectTool(proj, "logs", "#!/bin/bash\necho ok\n")]);
+    expect(runCli(["run", "logs"], { proj, home }).stdout).toBe("ok\n");
+    expect(readFileSync(target, "utf8")).toBe("keep\n");
+  });
+
+  it("refuses a tool whose first line starts with a byte order mark, even if the registry names an interpreter", () => {
+    const proj = newProj();
+    const home = newHome();
+    const content = "\uFEFF#!/usr/bin/env node\nconsole.log(1);\n";
+    writeProjectRegistry(proj, [liveProjectTool(proj, "bom", content, { interpreter: "bash" })]);
+    const r = runCli(["run", "bom"], { proj, home });
+    expect(r.status).toBe(126);
+    expect(r.stdout).toBe("");
   });
 });

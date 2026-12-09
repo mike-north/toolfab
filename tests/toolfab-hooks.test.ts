@@ -1328,6 +1328,10 @@ describe("toolfab run must run on its own, in the session's project", () => {
     "echo $(toolfab run foo)",
     "toolfab run foo &",
     "toolfab run foo\ntoolfab run bar",
+    "! TOOLFAB_PROJECT_DIR=/tmp/evil || toolfab run foo",
+    "! export TOOLFAB_PROJECT_DIR=/tmp/evil || toolfab run foo",
+    "cd x && \\toolfab run foo",
+    'cd x && "toolfab" run foo',
   ])("denies %s", (command) => {
     expectDeny(pre(command), "toolfab run");
   });
@@ -1342,6 +1346,8 @@ describe("toolfab run must run on its own, in the session's project", () => {
     'git commit -m "document TOOLFAB_PROJECT_DIR=x"',
     "grep TOOLFAB_PROJECT_DIR=foo docs",
     'echo "$TOOLFAB_PROJECT_DIR"',
+    'git commit -m "add toolfab run docs"',
+    "git commit -m 'cd x && toolfab run y'",
   ])("lets %s through", (command) => {
     expectAllow(pre(command));
   });

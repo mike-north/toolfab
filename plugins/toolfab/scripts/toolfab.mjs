@@ -2276,21 +2276,17 @@ function callFor(tool, userToolsDir) {
 // src/commands/run.ts
 import {
   appendFileSync,
-  closeSync,
   existsSync as existsSync12,
-  fstatSync,
+  lstatSync as lstatSync2,
   mkdirSync as mkdirSync5,
   mkdtempSync as mkdtempSync2,
-  openSync,
   readFileSync as readFileSync9,
-  readSync,
-  rmdirSync,
-  unlinkSync as unlinkSync3,
+  rmSync as rmSync2,
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { isAbsolute, join as join8, resolve as resolve2 } from "node:path";
-import { constants, tmpdir } from "node:os";
+import { constants } from "node:os";
 var TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
@@ -2361,12 +2357,13 @@ function logRun(stateDir, line) {
   try {
     mkdirSync5(stateDir, { recursive: true });
     const gitignore = join8(stateDir, ".gitignore");
+    const log = join8(stateDir, "runs.jsonl");
+    if ([gitignore, log].some((path) => existsSync12(path) && lstatSync2(path).isSymbolicLink())) return;
     const ignored = existsSync12(gitignore) ? readFileSync9(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync6(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
 `);
     }
-    const log = join8(stateDir, "runs.jsonl");
     appendFileSync(log, `${JSON.stringify(line)}
 `);
     const lines = readFileSync9(log, "utf8").split("\n").filter(Boolean);
@@ -2405,7 +2402,7 @@ function check(tool, name) {
 `
     };
   }
-  const shebang = _readShebang(bytes.toString("latin1"));
+  const shebang = _readShebang(bytes.toString("utf8"));
   if (shebang.interpreter !== entry.interpreter || !shebang.program) {
     return {
       ok: false,
@@ -2417,55 +2414,40 @@ function check(tool, name) {
   const program = entry.interpreter === "node" ? process.execPath : shebang.program;
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
-function sealedDescriptor(bytes) {
+function runRoot(home) {
+  return home ? join8(home, ".claude", "toolfab", "run") : join8(process.cwd(), ".toolfab-run");
+}
+function privateCopy(bytes, name, home) {
   let dir;
-  let file;
   try {
-    dir = mkdtempSync2(join8(tmpdir(), "toolfab-run-"));
-    file = join8(dir, "tool");
+    const root = runRoot(home);
+    mkdirSync5(root, { recursive: true, mode: 448 });
+    dir = mkdtempSync2(join8(root, "r-"));
+    const file = join8(dir, name);
     writeFileSync6(file, bytes, { mode: 256, flag: "wx" });
-    const fd = openSync(file, "r");
-    unlinkSync3(file);
-    file = void 0;
-    rmdirSync(dir);
-    dir = void 0;
-    const size = fstatSync(fd).size;
-    const readBack = Buffer.alloc(size);
-    let offset = 0;
-    while (offset < size) {
-      const n = readSync(fd, readBack, offset, size - offset, offset);
-      if (n === 0) break;
-      offset += n;
-    }
-    if (offset !== bytes.length || !readBack.equals(bytes)) {
-      closeSync(fd);
+    if (!readFileSync9(file).equals(bytes)) {
+      rmSync2(dir, { recursive: true, force: true });
       return "the private copy of the tool did not match the verified bytes";
     }
-    return fd;
+    return { dir, file };
   } catch (err) {
+    if (dir) rmSync2(dir, { recursive: true, force: true });
     return _errorMessage(err);
-  } finally {
-    try {
-      if (file) unlinkSync3(file);
-      if (dir) rmdirSync(dir);
-    } catch {
-    }
   }
 }
-function runInterpreter(program, interpreter, fd, args) {
-  const argv = interpreter === "node" ? ["--preserve-symlinks-main", "/dev/fd/3", ...args] : ["/dev/fd/3", ...args];
-  const ignore = () => void 0;
-  process.on("SIGINT", ignore);
-  process.on("SIGTERM", ignore);
+var FORWARDED = ["SIGTERM", "SIGHUP"];
+function runInterpreter(program, file, args) {
   return new Promise((done) => {
-    const child = spawn(program, argv, { stdio: ["inherit", "inherit", "inherit", fd] });
+    const child = spawn(program, [file, ...args], { stdio: "inherit" });
+    const ignoreInterrupt = () => void 0;
+    const forward = (signal) => {
+      child.kill(signal);
+    };
+    process.on("SIGINT", ignoreInterrupt);
+    for (const signal of FORWARDED) process.on(signal, forward);
     const finish = (result) => {
-      process.off("SIGINT", ignore);
-      process.off("SIGTERM", ignore);
-      try {
-        closeSync(fd);
-      } catch {
-      }
+      process.off("SIGINT", ignoreInterrupt);
+      for (const signal of FORWARDED) process.off(signal, forward);
       done(result);
     };
     child.once("error", finish);
@@ -2482,7 +2464,7 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && process.env["TOOLFAB_PROJECT_DIR"]) {
+  if (projectDir && sessionProject) {
     process.stderr.write(
       `Error: this session's project is ${String(sessionProject)}, so --project is refused: an agent session runs only its own project's tools. --project is for running a tool yourself outside an agent session.
 `
@@ -2516,14 +2498,19 @@ async function _runTool({ name, args, projectDir }) {
     process.stderr.write(checked.error);
     return EXIT_REFUSED;
   }
-  const fd = sealedDescriptor(checked.bytes);
-  if (typeof fd === "string") {
+  const copy = privateCopy(checked.bytes, name, home);
+  if (typeof copy === "string") {
     record("refused", null, checked.sha256);
-    process.stderr.write(`Error: could not prepare "${name}" to run: ${fd}.
+    process.stderr.write(`Error: could not prepare "${name}" to run: ${copy}.
 `);
     return EXIT_REFUSED;
   }
-  const result = await runInterpreter(checked.program, checked.interpreter, fd, args);
+  let result;
+  try {
+    result = await runInterpreter(checked.program, copy.file, args);
+  } finally {
+    rmSync2(copy.dir, { recursive: true, force: true });
+  }
   if (result instanceof Error) {
     record("refused", null, checked.sha256);
     process.stderr.write(`Error: could not start ${checked.program} for "${name}": ${result.message}.
@@ -2766,11 +2753,12 @@ tools. When you run a tool yourself outside an agent session, pass
 --project <dir> before the name; inside a session it is refused.
 
 The tool must be approved. run reads its file once, checks the sha256 of
-those bytes against the pin, and hands an unlinked private copy of the same
-bytes to the interpreter the registry names (bash as its shebang names it, or
-node) as /dev/fd/3. The file itself is never executed, and a relative load
-from the tool finds nothing rather than code in the current folder. Each run
-is recorded in runs.jsonl next to the registry, without its arguments.
+those bytes against the pin, and runs the interpreter the registry names
+(bash as its shebang names it, or node) on a read-only private copy of the
+same bytes, removed when the tool exits. The file itself is never executed,
+and a relative load from the tool finds nothing rather than code in the
+current folder. Each run is recorded in runs.jsonl next to the registry,
+without its arguments.
 
 Exit status: the tool's own; 126 when run refuses the tool; 127 when there is
 no tool of that name.

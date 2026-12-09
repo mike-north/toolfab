@@ -233,28 +233,43 @@ function main() {
 }
 
 /** The toolfab CLI as an executable token: `toolfab`, a path ending in it, or its `.mjs` bundle. */
-const TOOLFAB_TOKEN = /^(?:[^\s'"]*\/)?toolfab(?:\.mjs)?$/;
+const TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
 
-/** True when the command text mentions the toolfab CLI followed by its `run` verb. */
+/**
+ * The command as the shell would see its words, roughly: quoted strings that
+ * contain whitespace are data (a commit message, a PR body) and are dropped,
+ * while quotes and backslashes inside a word are removed, so `"toolfab" run`
+ * and `\toolfab run` read as `toolfab run`.
+ */
+function shellWords(command: string) {
+  return command
+    .replace(/'[^']*\s[^']*'|"(?:[^"\\]|\\.)*\s(?:[^"\\]|\\.)*"/g, ' ')
+    .replace(/\$'/g, '')
+    .replace(/['"\\]/g, '');
+}
+
+/** True when the command runs the toolfab CLI with its `run` verb. */
 function invokesToolfabRun(command: string) {
-  return /(?:^|[\s;&|(`$])(?:[^\s;&|()`'"]*\/)?toolfab(?:\.mjs)?['"]?\s+run(?=\s|$)/.test(command);
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(shellWords(command));
 }
 
 /**
  * True when every place the command runs `toolfab run` starts a pipeline
- * segment of a single-line command with no sequencing, background job,
- * command substitution or process substitution, and gives no `--project`.
- * Each pipeline segment runs in its own process, so nothing earlier in a
- * pipe can change the environment or folder `toolfab run` starts with.
- * Textual, like the rest of this hook; command-steering owns real matching.
+ * segment of a single-line command with no sequencing (`;`, `&&`, `||`),
+ * negation, background job, command substitution or process substitution,
+ * and gives no `--project`. Each pipeline segment runs in its own process,
+ * so nothing earlier in a pipe can change the environment or folder
+ * `toolfab run` starts with. Textual, like the rest of this hook;
+ * command-steering owns real matching.
  */
 function runsToolfabRunAlone(command: string) {
-  if (command.includes('\n')) return false;
-  const text = command.replace(/\d*>&\d+-?/g, ' ').replace(/&>>?/g, '>');
-  if (/[;`&]|\$\(|<\(|>\(/.test(text)) return false;
+  const words = shellWords(command);
+  if (words.includes('\n')) return false;
+  const text = words.replace(/\d*>&\d+-?/g, ' ').replace(/&>>?/g, '>');
+  if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split('|')) {
     if (!invokesToolfabRun(segment)) continue;
-    const tokens = segment.trim().split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, ''));
+    const tokens = segment.trim().split(/\s+/);
     const at = tokens[0] === 'node' || tokens[0] === 'npx' ? 1 : 0;
     if (!TOOLFAB_TOKEN.test(tokens[at] ?? '') || tokens[at + 1] !== 'run') return false;
     if (tokens[at + 2] === '--project' || tokens[at + 2]?.startsWith('--project=')) return false;

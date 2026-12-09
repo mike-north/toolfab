@@ -108,17 +108,21 @@ function main() {
     return;
   }
 }
-var TOOLFAB_TOKEN = /^(?:[^\s'"]*\/)?toolfab(?:\.mjs)?$/;
+var TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
+function shellWords(command) {
+  return command.replace(/'[^']*\s[^']*'|"(?:[^"\\]|\\.)*\s(?:[^"\\]|\\.)*"/g, " ").replace(/\$'/g, "").replace(/['"\\]/g, "");
+}
 function invokesToolfabRun(command) {
-  return /(?:^|[\s;&|(`$])(?:[^\s;&|()`'"]*\/)?toolfab(?:\.mjs)?['"]?\s+run(?=\s|$)/.test(command);
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(shellWords(command));
 }
 function runsToolfabRunAlone(command) {
-  if (command.includes("\n")) return false;
-  const text = command.replace(/\d*>&\d+-?/g, " ").replace(/&>>?/g, ">");
-  if (/[;`&]|\$\(|<\(|>\(/.test(text)) return false;
+  const words = shellWords(command);
+  if (words.includes("\n")) return false;
+  const text = words.replace(/\d*>&\d+-?/g, " ").replace(/&>>?/g, ">");
+  if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split("|")) {
     if (!invokesToolfabRun(segment)) continue;
-    const tokens = segment.trim().split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, ""));
+    const tokens = segment.trim().split(/\s+/);
     const at = tokens[0] === "node" || tokens[0] === "npx" ? 1 : 0;
     if (!TOOLFAB_TOKEN.test(tokens[at] ?? "") || tokens[at + 1] !== "run") return false;
     if (tokens[at + 2] === "--project" || tokens[at + 2]?.startsWith("--project=")) return false;

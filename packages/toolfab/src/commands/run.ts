@@ -10,35 +10,35 @@
  *     directory, so `cd ../other && toolfab run x` still means this session's
  *     project, exactly as skills and rules do (see _sessionProjectDir);
  *   - reads the tool's bytes once and checks their sha256 against the pin,
- *     then hands the interpreter the registry names an unlinked private copy
- *     of those bytes as file descriptor 3, checked again through that
- *     descriptor. The tool file itself is never executed, so it needs no
- *     execute bit, and a write to it after the check cannot change what runs.
- *     The interpreter reads the script as /dev/fd/3, so a tool sees itself
- *     as the main script, as it would run from its file, while a relative
- *     load (`require("./x")`, `source "$(dirname "$0")/x"`) finds nothing
- *     rather than code in whatever folder the shell is in.
+ *     then runs the interpreter the registry names on a read-only copy of
+ *     those bytes in a fresh private folder, checked again after it is
+ *     written and removed when the tool exits. The tool file itself is never
+ *     executed, so it needs no execute bit, and an edit to it after the check
+ *     does not change what runs. A tool runs as its own main script, as it
+ *     would from its file, while a relative load (`require("./x")`,
+ *     `source "$(dirname "$0")/x"`) finds nothing rather than code in
+ *     whatever folder the shell is in: a tool is one reviewed file.
+ *
+ * This keeps an agent's commands from running other bytes by mistake or
+ * through a path the hook does not see. It is not a sandbox: a process
+ * already running as the same user can still write to the private copy.
  *
  * Run owns which bytes run and the run log. Each tool owns its own
  * preconditions (a merge tool checks CI, for example).
  */
 import {
   appendFileSync,
-  closeSync,
   existsSync,
-  fstatSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readFileSync,
-  readSync,
-  rmdirSync,
-  unlinkSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { isAbsolute, join, resolve } from "node:path";
-import { constants, tmpdir } from "node:os";
+import { constants } from "node:os";
 import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _isInterpreter, _readShebang, type _Interpreter } from "../lib/interpreter.js";
 import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
@@ -177,11 +177,14 @@ function logRun(stateDir: string, line: RunLogLine): void {
   try {
     mkdirSync(stateDir, { recursive: true });
     const gitignore = join(stateDir, ".gitignore");
+    const log = join(stateDir, "runs.jsonl");
+    // Both files sit where an agent can write; a symlink there would turn
+    // the log's trim into a truncation of whatever file it points at.
+    if ([gitignore, log].some((path) => existsSync(path) && lstatSync(path).isSymbolicLink())) return;
     const ignored = existsSync(gitignore) ? readFileSync(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl\n`);
     }
-    const log = join(stateDir, "runs.jsonl");
     appendFileSync(log, `${JSON.stringify(line)}\n`);
     const lines = readFileSync(log, "utf8").split("\n").filter(Boolean);
     if (lines.length > LOG_MAX_LINES) writeFileSync(log, `${lines.slice(-LOG_KEEP_LINES).join("\n")}\n`);
@@ -224,7 +227,7 @@ function check(tool: Selected, name: string): Checked {
   }
   // The pin covers the bytes, not the registry's interpreter field, so the
   // name must still agree with the shebang the human reviewed.
-  const shebang = _readShebang(bytes.toString("latin1"));
+  const shebang = _readShebang(bytes.toString("utf8"));
   if (shebang.interpreter !== entry.interpreter || !shebang.program) {
     return {
       ok: false,
@@ -238,70 +241,53 @@ function check(tool: Selected, name: string): Checked {
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
 
+/** Private copies live under the user's toolfab folder, so a bare package import walks up through the user's own folders, not a shared /tmp. */
+function runRoot(home: string | null): string {
+  return home ? join(home, ".claude", "toolfab", "run") : join(process.cwd(), ".toolfab-run");
+}
+
 /**
- * Give the verified bytes a file descriptor nobody else can write through:
- * written to a fresh private directory, reopened read-only, then unlinked
- * along with the directory, so no path leads to them any more. The bytes are
- * read back through the descriptor and compared, so what the interpreter
- * reads is exactly what was hashed.
+ * Write the verified bytes, read-only, into a fresh private folder and read
+ * them back, so what the interpreter opens is exactly what was hashed. The
+ * file keeps the tool's name, which a tool may print as its own.
  */
-function sealedDescriptor(bytes: Buffer): number | string {
+function privateCopy(bytes: Buffer, name: string, home: string | null): { dir: string; file: string } | string {
   let dir: string | undefined;
-  let file: string | undefined;
   try {
-    dir = mkdtempSync(join(tmpdir(), "toolfab-run-"));
-    file = join(dir, "tool");
+    const root = runRoot(home);
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    dir = mkdtempSync(join(root, "r-"));
+    const file = join(dir, name);
     writeFileSync(file, bytes, { mode: 0o400, flag: "wx" });
-    const fd = openSync(file, "r");
-    unlinkSync(file);
-    file = undefined;
-    rmdirSync(dir);
-    dir = undefined;
-    const size = fstatSync(fd).size;
-    const readBack = Buffer.alloc(size);
-    let offset = 0;
-    while (offset < size) {
-      const n = readSync(fd, readBack, offset, size - offset, offset);
-      if (n === 0) break;
-      offset += n;
-    }
-    if (offset !== bytes.length || !readBack.equals(bytes)) {
-      closeSync(fd);
+    if (!readFileSync(file).equals(bytes)) {
+      rmSync(dir, { recursive: true, force: true });
       return "the private copy of the tool did not match the verified bytes";
     }
-    return fd;
+    return { dir, file };
   } catch (err) {
+    if (dir) rmSync(dir, { recursive: true, force: true });
     return _errorMessage(err);
-  } finally {
-    try {
-      if (file) unlinkSync(file);
-      if (dir) rmdirSync(dir);
-    } catch {
-      // Nothing usable was handed out; a leftover private file is harmless.
-    }
   }
 }
 
-/** Run the interpreter on descriptor 3 and resolve to the tool's exit status. */
-function runInterpreter(program: string, interpreter: _Interpreter, fd: number, args: string[]): Promise<number | Error> {
-  // --preserve-symlinks-main keeps Node from resolving /dev/fd/3 to the
-  // unlinked file's former path, which no longer opens.
-  const argv = interpreter === "node" ? ["--preserve-symlinks-main", "/dev/fd/3", ...args] : ["/dev/fd/3", ...args];
-  // The terminal sends Ctrl-C to the tool too; toolfab waits for the tool to
-  // finish so the outcome is still recorded.
-  const ignore = (): void => undefined;
-  process.on("SIGINT", ignore);
-  process.on("SIGTERM", ignore);
+/** Signals sent to toolfab alone that the tool must also get, so it never outlives the run. */
+const FORWARDED = ["SIGTERM", "SIGHUP"] as const;
+
+/** Run the interpreter on the private copy and resolve to the tool's exit status. */
+function runInterpreter(program: string, file: string, args: string[]): Promise<number | Error> {
   return new Promise((done) => {
-    const child = spawn(program, argv, { stdio: ["inherit", "inherit", "inherit", fd] });
+    const child = spawn(program, [file, ...args], { stdio: "inherit" });
+    // The terminal sends Ctrl-C to the whole process group, so the tool gets
+    // it already; toolfab waits for the tool and records the outcome.
+    const ignoreInterrupt = (): void => undefined;
+    const forward = (signal: NodeJS.Signals): void => {
+      child.kill(signal);
+    };
+    process.on("SIGINT", ignoreInterrupt);
+    for (const signal of FORWARDED) process.on(signal, forward);
     const finish = (result: number | Error): void => {
-      process.off("SIGINT", ignore);
-      process.off("SIGTERM", ignore);
-      try {
-        closeSync(fd);
-      } catch {
-        // Already closed.
-      }
+      process.off("SIGINT", ignoreInterrupt);
+      for (const signal of FORWARDED) process.off(signal, forward);
       done(result);
     };
     child.once("error", finish);
@@ -319,7 +305,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && process.env["TOOLFAB_PROJECT_DIR"]) {
+  if (projectDir && sessionProject) {
     process.stderr.write(
       `Error: this session's project is ${String(sessionProject)}, so --project is refused: an agent session runs only ` +
         `its own project's tools. --project is for running a tool yourself outside an agent session.\n`,
@@ -353,13 +339,18 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     process.stderr.write(checked.error);
     return EXIT_REFUSED;
   }
-  const fd = sealedDescriptor(checked.bytes);
-  if (typeof fd === "string") {
+  const copy = privateCopy(checked.bytes, name, home);
+  if (typeof copy === "string") {
     record("refused", null, checked.sha256);
-    process.stderr.write(`Error: could not prepare "${name}" to run: ${fd}.\n`);
+    process.stderr.write(`Error: could not prepare "${name}" to run: ${copy}.\n`);
     return EXIT_REFUSED;
   }
-  const result = await runInterpreter(checked.program, checked.interpreter, fd, args);
+  let result: number | Error;
+  try {
+    result = await runInterpreter(checked.program, copy.file, args);
+  } finally {
+    rmSync(copy.dir, { recursive: true, force: true });
+  }
   if (result instanceof Error) {
     record("refused", null, checked.sha256);
     process.stderr.write(`Error: could not start ${checked.program} for "${name}": ${result.message}.\n`);

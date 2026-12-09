@@ -321,15 +321,16 @@ agent's own tool, before ever reaching the filesystem).
 
 `toolfab run <name> [args...]` runs an approved tool by its registry `name`.
 It reads the file once and checks the sha256 of those bytes against
-`approvedSha256`. It then writes them to a private file, reopens it read-only,
-unlinks it, checks the bytes again through that descriptor, and runs the
-pinned `interpreter` on `/dev/fd/3`. Bash is the program the shebang names
-(`/bin/bash`, or `bash` on PATH for `#!/usr/bin/env bash`); node is the Node
-running toolfab. The tool file is never executed and needs no execute bit. A
-tool runs as the main script (`require.main === module`, `$0` is
-`/dev/fd/3`), and a relative load such as `require("./x")` or
-`source "$(dirname "$0")/x"` finds nothing rather than code in the current
-folder: a tool is one reviewed file. A project entry shadows a user entry of
+`approvedSha256`. It then writes them, read-only, to a fresh private folder
+under `~/.claude/toolfab/run/`, checks the copy, runs the pinned
+`interpreter` on it, and removes it when the tool exits. Bash is the program
+the shebang names (`/bin/bash`, or `bash` on PATH for `#!/usr/bin/env
+bash`); node is the Node running toolfab. The tool file is never executed
+and needs no execute bit. A tool runs as its own main script, and a relative
+load such as `require("./x")` or `source "$(dirname "$0")/x"` finds nothing
+rather than code in the current folder: a tool is one reviewed file. This is
+not a sandbox; a process already running as the same user can still write
+to the copy. A project entry shadows a user entry of
 the same name, whatever its status. `toolfab run` exits with the tool's
 status, 126 when it refuses the tool, or 127 when no tool has the name.
 
@@ -339,8 +340,8 @@ and never runs the other project's tools. Claude Code gives hooks the project
 dir but not Bash commands, so the plugin's SessionStart hook exports
 `TOOLFAB_PROJECT_DIR` through `CLAUDE_ENV_FILE` into every Bash command of
 the session. The PreToolUse hook refuses a command that runs `toolfab run`
-anywhere but at the start of a pipeline segment (no `cd`, `;`, `&&`,
-assignment, `env` or `eval` before it), or with `--project`; `toolfab run`
+anywhere but at the start of a pipeline segment (no `cd`, `;`, `&&`, `||`,
+`!`, assignment, `env` or `eval` before it), or with `--project`; `toolfab run`
 itself refuses `--project` when `TOOLFAB_PROJECT_DIR` is set. When you run a
 tool yourself outside an agent session, pass `--project <dir>` before the name.
 

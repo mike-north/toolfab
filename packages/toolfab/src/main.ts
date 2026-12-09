@@ -269,11 +269,12 @@ tools. When you run a tool yourself outside an agent session, pass
 --project <dir> before the name; inside a session it is refused.
 
 The tool must be approved. run reads its file once, checks the sha256 of
-those bytes against the pin, and hands an unlinked private copy of the same
-bytes to the interpreter the registry names (bash as its shebang names it, or
-node) as /dev/fd/3. The file itself is never executed, and a relative load
-from the tool finds nothing rather than code in the current folder. Each run
-is recorded in runs.jsonl next to the registry, without its arguments.
+those bytes against the pin, and runs the interpreter the registry names
+(bash as its shebang names it, or node) on a read-only private copy of the
+same bytes, removed when the tool exits. The file itself is never executed,
+and a relative load from the tool finds nothing rather than code in the
+current folder. Each run is recorded in runs.jsonl next to the registry,
+without its arguments.
 
 Exit status: the tool's own; 126 when run refuses the tool; 127 when there is
 no tool of that name.
