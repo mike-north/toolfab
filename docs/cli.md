@@ -26,6 +26,9 @@ anything.
 
 Run `toolfab <verb> --help` for verb details.
 
+Needs Node.js 24 or later. On older Node.js every run prints a warning on
+stderr; set TOOLFAB_NO_NODE_WARNING=1 to hide it.
+
 toolfab approve — the staged/live promotion handshake (write side)
 
 You are the human in this handshake. An agent authored a draft under the

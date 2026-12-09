@@ -10,7 +10,7 @@ the plugin and walks through a first tool.
 
 ## Usage
 
-Run it from the root of your project. You need Node.js 24 or later; on an older version it prints a warning and is not supported.
+Run it from the root of your project. You need Node.js 24 or later; on an older version it prints a warning and is not supported. Set `TOOLFAB_NO_NODE_WARNING=1` to hide that warning.
 
 ```sh
 npx toolfab draft <name> --purpose "..." --covers '<regex>'  # start a draft (agent or you)

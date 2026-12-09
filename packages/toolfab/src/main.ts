@@ -53,6 +53,9 @@ lint, verify, list, analyze and the --dry-run forms; none of those grant
 anything.
 
 Run \`toolfab <verb> --help\` for verb details.
+
+Needs Node.js 24 or later. On older Node.js every run prints a warning on
+stderr; set TOOLFAB_NO_NODE_WARNING=1 to hide it.
 `;
 
 /** Human-facing promotion guidance includes the read-only preview and inherited admission ceremony. */
@@ -291,7 +294,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
 /** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
 function main(): void {
   const argv = process.argv.slice(2);
-  const versionWarning = _nodeVersionWarning(process.versions.node);
+  const versionWarning = _nodeVersionWarning(process.versions.node, process.env);
   if (versionWarning) process.stderr.write(versionWarning);
 
   if (argv.includes("--version") || argv[0] === "version") {

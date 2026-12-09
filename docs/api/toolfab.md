@@ -210,12 +210,12 @@ Preserve legacy JSON-to-text rendering after callers choose their existing nulli
 </td></tr>
 <tr><td>
 
-[\_nodeVersionWarning(version)](./toolfab._nodeversionwarning.md)
+[\_nodeVersionWarning(version, env)](./toolfab._nodeversionwarning.md)
 
 
 </td><td>
 
-The warning to print for a running Node.js version, or null when it is supported.
+The warning to print for a running Node.js version, or null when it is supported or the warning is turned off in `env`<!-- -->.
 
 
 </td></tr>
@@ -939,6 +939,17 @@ The inherited suite name selects the admission checks scaffolded for attest-it.
 </td><td>
 
 The oldest supported major version, matching package.json `engines`<!-- -->.
+
+
+</td></tr>
+<tr><td>
+
+[\_NO\_NODE\_WARNING\_ENV](./toolfab._no_node_warning_env.md)
+
+
+</td><td>
+
+The environment variable that, set to a non-empty value other than `0`<!-- -->, silences the warning.
 
 
 </td></tr>

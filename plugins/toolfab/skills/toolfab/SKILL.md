@@ -211,7 +211,8 @@ they report. `toolfab` here is the toolfab CLI, which you can run two ways;
 both are the same program and print the same results:
 
 - `npx toolfab` (the npm package; needs Node.js 24 or later and network
-  access the first time), or
+  access the first time; on older Node.js it warns on every run, which
+  `TOOLFAB_NO_NODE_WARNING=1` silences), or
 - `node <plugin-root>/scripts/toolfab.mjs`, the copy inside this plugin.
   `<plugin-root>` is the directory that contains this skill's `skills/`
   folder; hooks and commands see it as `${CLAUDE_PLUGIN_ROOT}`, but your shell

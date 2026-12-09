@@ -34,7 +34,7 @@ network wrappers, no secrets on the command line), see
 
 ## Install
 
-You need Node.js 24 or later. On an older Node.js the CLI prints a warning and still runs, but that is not tested or supported.
+You need Node.js 24 or later. On an older Node.js the CLI prints a warning on every run and still runs, but that is not tested or supported. If you choose to stay on an older Node.js, set `TOOLFAB_NO_NODE_WARNING=1` to hide the warning.
 
 **1. Install the agent plugin**, which gives your agent the toolfab skill, the slash commands and
 the hooks.

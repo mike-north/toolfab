@@ -160,7 +160,10 @@ export function _metadataText(value: unknown): string;
 export const _MIN_NODE_MAJOR = 24;
 
 // @internal
-export function _nodeVersionWarning(version: string): string | null;
+export const _NO_NODE_WARNING_ENV = "TOOLFAB_NO_NODE_WARNING";
+
+// @internal
+export function _nodeVersionWarning(version: string, env?: Readonly<Record<string, string | undefined>>): string | null;
 
 // @internal
 export function _normalizeCommand(command: string): string;
