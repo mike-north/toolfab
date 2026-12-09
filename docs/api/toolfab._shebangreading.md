@@ -92,4 +92,23 @@ True when there is no shebang at all; such a script keeps the historical Bash fa
 
 
 </td></tr>
+<tr><td>
+
+[program](./toolfab._shebangreading.program.md)
+
+
+</td><td>
+
+
+</td><td>
+
+string \| null
+
+
+</td><td>
+
+The program the shebang names: an absolute path for the direct form (`#!/bin/bash`<!-- -->), or the bare name for `#!/usr/bin/env bash` and for a script without a shebang, which the system looks up on PATH as the shebang itself would.
+
+
+</td></tr>
 </tbody></table>

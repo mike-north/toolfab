@@ -1310,20 +1310,39 @@ describe("approve-guard: toolfab CLI commit runs are human-only", () => {
   });
 });
 
-describe("the session project cannot be changed from a command", () => {
+describe("toolfab run must run on its own, in the session's project", () => {
   beforeEach(() => {
     writeRegistry("0".repeat(64), "approved");
   });
   it.each([
     "TOOLFAB_PROJECT_DIR=/tmp/x toolfab run foo",
     "export TOOLFAB_PROJECT_DIR=/tmp/x; toolfab run foo",
-    "cd /tmp && env TOOLFAB_PROJECT_DIR=/tmp/x toolfab run foo",
-    "unset TOOLFAB_PROJECT_DIR",
-    "declare -x TOOLFAB_PROJECT_DIR=/tmp/x",
+    "cd ../other && toolfab run foo",
+    "cd ../other; /abs/toolfab run foo",
+    "for TOOLFAB_PROJECT_DIR in /tmp/x; do toolfab run foo; done",
+    "printf -v TOOLFAB_PROJECT_DIR /tmp/x && toolfab run foo",
+    "env -u TOOLFAB_PROJECT_DIR CLAUDE_PROJECT_DIR=/tmp/x toolfab run foo",
+    "eval toolfab run foo",
+    "toolfab run --project /tmp/x foo",
+    "node /plugin/scripts/toolfab.mjs run --project . foo",
+    "echo $(toolfab run foo)",
+    "toolfab run foo &",
+    "toolfab run foo\ntoolfab run bar",
   ])("denies %s", (command) => {
-    expectDeny(pre(command), "TOOLFAB_PROJECT_DIR");
+    expectDeny(pre(command), "toolfab run");
   });
-  it("lets a command read it", () => {
-    expectAllow(pre('echo "$TOOLFAB_PROJECT_DIR"'));
+  it.each([
+    "toolfab run foo a b",
+    "/abs/path/toolfab run foo --flag 'x y'",
+    "node /plugin/scripts/toolfab.mjs run foo",
+    "npx toolfab run foo",
+    "toolfab run foo | head -5",
+    "toolfab run foo 2>&1 | tail",
+    "toolfab run foo > out.txt",
+    'git commit -m "document TOOLFAB_PROJECT_DIR=x"',
+    "grep TOOLFAB_PROJECT_DIR=foo docs",
+    'echo "$TOOLFAB_PROJECT_DIR"',
+  ])("lets %s through", (command) => {
+    expectAllow(pre(command));
   });
 });

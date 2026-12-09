@@ -98,16 +98,18 @@ function main() {
   const command = input.tool_input?.['command'];
   if (typeof command !== 'string' || !command.trim()) return;
 
-  // Session-project guard: `toolfab run` takes its project from
-  // TOOLFAB_PROJECT_DIR, which the SessionStart hook exports. A command that
-  // sets or clears it would make run pick another project's tools, so it is
-  // refused. Reading it is fine.
-  if (changesSessionProject(command)) {
+  // Run guard: `toolfab run` takes its project from TOOLFAB_PROJECT_DIR,
+  // which the SessionStart hook exports, and an allow rule may let it run
+  // without a prompt. Anything in the same command that runs before it (a
+  // `cd`, an assignment, a loop variable, `env`, `eval`) or `--project` could
+  // point it at another project's tools, so a command that runs it must start
+  // with it. A pipe or redirect around it changes nothing it reads.
+  if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
     deny(
-      'TOOLFAB_PROJECT_DIR names the project this session started in, and `toolfab run` ' +
-        'uses it to choose which project tools may run. Commands may read it but not set or ' +
-        'clear it. Run the tool without changing it; if you need another project\'s tools, ' +
-        'ask the user.',
+      'Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. ' +
+        'Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` ' +
+        'or subshell), and `--project` is not for agents. toolfab run always uses this session\'s project, ' +
+        'whatever the current folder, so there is nothing to set up first.',
       isCursor,
     );
     return;
@@ -230,13 +232,34 @@ function main() {
   // Watched but uncovered → allow through to the normal permission flow.
 }
 
-/** True when the command assigns, exports or clears TOOLFAB_PROJECT_DIR (a textual check, like the rest of this hook). */
-function changesSessionProject(command: string) {
-  if (!command.includes('TOOLFAB_PROJECT_DIR')) return false;
-  return (
-    /\bTOOLFAB_PROJECT_DIR\s*\+?=/.test(command) ||
-    /\b(export|unset|declare|typeset|readonly|local)\b[^;&|\n]*\bTOOLFAB_PROJECT_DIR\b/.test(command)
-  );
+/** The toolfab CLI as an executable token: `toolfab`, a path ending in it, or its `.mjs` bundle. */
+const TOOLFAB_TOKEN = /^(?:[^\s'"]*\/)?toolfab(?:\.mjs)?$/;
+
+/** True when the command text mentions the toolfab CLI followed by its `run` verb. */
+function invokesToolfabRun(command: string) {
+  return /(?:^|[\s;&|(`$])(?:[^\s;&|()`'"]*\/)?toolfab(?:\.mjs)?['"]?\s+run(?=\s|$)/.test(command);
+}
+
+/**
+ * True when every place the command runs `toolfab run` starts a pipeline
+ * segment of a single-line command with no sequencing, background job,
+ * command substitution or process substitution, and gives no `--project`.
+ * Each pipeline segment runs in its own process, so nothing earlier in a
+ * pipe can change the environment or folder `toolfab run` starts with.
+ * Textual, like the rest of this hook; command-steering owns real matching.
+ */
+function runsToolfabRunAlone(command: string) {
+  if (command.includes('\n')) return false;
+  const text = command.replace(/\d*>&\d+-?/g, ' ').replace(/&>>?/g, '>');
+  if (/[;`&]|\$\(|<\(|>\(/.test(text)) return false;
+  for (const segment of text.split('|')) {
+    if (!invokesToolfabRun(segment)) continue;
+    const tokens = segment.trim().split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, ''));
+    const at = tokens[0] === 'node' || tokens[0] === 'npx' ? 1 : 0;
+    if (!TOOLFAB_TOKEN.test(tokens[at] ?? '') || tokens[at + 1] !== 'run') return false;
+    if (tokens[at + 2] === '--project' || tokens[at + 2]?.startsWith('--project=')) return false;
+  }
+  return true;
 }
 
 /** Resolve os.homedir() defensively: never let a homedir failure crash the fail-open hook. */

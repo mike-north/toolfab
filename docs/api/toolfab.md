@@ -556,7 +556,7 @@ Preview or apply inherited retirement, removing the permission grant before the 
 
 </td><td>
 
-Run an approved tool by name and return its exit status.
+Run an approved tool by name and resolve to its exit status.
 
 
 </td></tr>

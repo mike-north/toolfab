@@ -124,3 +124,10 @@ describe("interpreter-aware proposal gate", () => {
     expect(result.stdout).toContain("bash-syntax");
   });
 });
+
+describe("a byte order mark before the shebang", () => {
+  it("is refused, since the first line a reviewer sees would not be how the bytes run", () => {
+    const result = _lintGate(Buffer.from("\uFEFF#!/usr/bin/env node\nconsole.log(1);\n"), "draft");
+    expect(result.errors.map((finding) => finding.rule)).toContain("shebang");
+  });
+});

@@ -265,14 +265,18 @@ run finds <name> in the session's project registry, then in
 same name. The project is the one the session started in (TOOLFAB_PROJECT_DIR,
 which the toolfab SessionStart hook exports, or CLAUDE_PROJECT_DIR), never the
 current directory, so changing directory never selects another project's
-tools. Outside an agent session, pass --project <dir> before the name.
+tools. When you run a tool yourself outside an agent session, pass
+--project <dir> before the name; inside a session it is refused.
 
 The tool must be approved. run reads its file once, checks the sha256 of
-those bytes against the pin, and hands the same bytes to the interpreter the
-registry names (bash or node). The file itself is never executed. Each run is
-recorded in runs.jsonl next to the registry, without its arguments.
+those bytes against the pin, and hands an unlinked private copy of the same
+bytes to the interpreter the registry names (bash as its shebang names it, or
+node) as /dev/fd/3. The file itself is never executed, and a relative load
+from the tool finds nothing rather than code in the current folder. Each run
+is recorded in runs.jsonl next to the registry, without its arguments.
 
-Exit status: the tool's own, or 2 when run refuses.
+Exit status: the tool's own; 126 when run refuses the tool; 127 when there is
+no tool of that name.
 `;
 
 /** Parse draft's flags; a string result is the usage error to print. */
@@ -341,7 +345,7 @@ function main(): void {
         projectDir = rest[i + 1];
         if (projectDir === undefined) {
           process.stderr.write("Error: --project needs a directory.\n\n" + RUN_HELP);
-          process.exit(2);
+          process.exit(126);
         }
         i++;
       } else {
@@ -351,9 +355,15 @@ function main(): void {
     const name = rest[i];
     if (name === undefined) {
       process.stderr.write("Error: expected a tool <name>.\n\n" + RUN_HELP);
-      process.exit(2);
+      process.exit(127);
     }
-    process.exit(_runTool({ name, args: rest.slice(i + 1), projectDir }));
+    _runTool({ name, args: rest.slice(i + 1), projectDir })
+      .then((code) => process.exit(code))
+      .catch((err: unknown) => {
+        process.stderr.write(`Error: ${_errorMessage(err)}\n`);
+        process.exit(126);
+      });
+    return;
   }
 
   const wantsHelp = argv.includes("--help") || argv.includes("-h");

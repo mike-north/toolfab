@@ -193,6 +193,11 @@ export function runCli(args: string[], opts: RunCliOptions = {}): CliResult {
     ...(opts.home ? { HOME: opts.home } : {}),
     ...opts.env,
   };
+  // A Claude Code session with the toolfab plugin exports its own project
+  // into every command; tests name their project explicitly.
+  if (opts.env?.["TOOLFAB_PROJECT_DIR"] === undefined) delete env["TOOLFAB_PROJECT_DIR"];
+  if (opts.env?.["CURSOR_PROJECT_DIR"] === undefined) delete env["CURSOR_PROJECT_DIR"];
+  if (!opts.proj && opts.env?.["CLAUDE_PROJECT_DIR"] === undefined) delete env["CLAUDE_PROJECT_DIR"];
   // Never let ambient fault-injection leak between tests.
   if (!opts.env?.["TOOLFAB_APPROVE_KILL_AFTER"]) delete env["TOOLFAB_APPROVE_KILL_AFTER"];
   if (!opts.env?.["TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6"]) delete env["TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6"];

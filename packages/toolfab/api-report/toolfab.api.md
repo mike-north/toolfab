@@ -288,7 +288,7 @@ export interface _RunOptions {
 export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
-export function _runTool(input: _RunOptions): number;
+export function _runTool(input: _RunOptions): Promise<number>;
 
 // @internal
 export function _runVerify(input: _VerifyOptions): number;
@@ -382,6 +382,7 @@ export interface _ShebangReading {
     firstLine: string;
     interpreter: _Interpreter | null;
     missingShebang: boolean;
+    program: string | null;
 }
 
 // @internal

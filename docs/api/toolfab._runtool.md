@@ -4,12 +4,12 @@
 
 ## \_runTool() function
 
-Run an approved tool by name and return its exit status.
+Run an approved tool by name and resolve to its exit status.
 
 **Signature:**
 
 ```typescript
-export declare function _runTool(input: _RunOptions): number;
+export declare function _runTool(input: _RunOptions): Promise<number>;
 ```
 
 ## Parameters
@@ -62,4 +62,4 @@ input
 
 **Returns:**
 
-number
+Promise&lt;number&gt;

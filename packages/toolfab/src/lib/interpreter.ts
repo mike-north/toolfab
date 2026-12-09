@@ -17,6 +17,13 @@ export interface _ShebangReading {
   missingShebang: boolean;
   /** The first line without its line ending, for messages. */
   firstLine: string;
+  /**
+   * The program the shebang names: an absolute path for the direct form
+   * (`#!/bin/bash`), or the bare name for `#!/usr/bin/env bash` and for a
+   * script without a shebang, which the system looks up on PATH as the
+   * shebang itself would.
+   */
+  program: string | null;
 }
 
 /**
@@ -27,12 +34,16 @@ export interface _ShebangReading {
  */
 export function _readShebang(text: string): _ShebangReading {
   const firstLine = (text.split("\n", 1)[0] ?? "").replace(/\r$/, "");
-  if (!firstLine.startsWith("#!")) return { interpreter: "bash", missingShebang: true, firstLine };
-  const direct = /^#![ \t]*\/(?:[^\s/]+\/)*(bash|node)[ \t]*$/.exec(firstLine);
+  // A byte order mark hides the shebang from the kernel and from this reader,
+  // while an editor shows the reviewer a first line naming an interpreter.
+  if (firstLine.startsWith("\uFEFF")) return { interpreter: null, missingShebang: false, firstLine, program: null };
+  if (!firstLine.startsWith("#!")) return { interpreter: "bash", missingShebang: true, firstLine, program: "bash" };
+  const direct = /^#![ \t]*(\/(?:[^\s/]+\/)*(bash|node))[ \t]*$/.exec(firstLine);
   const env = /^#![ \t]*\/usr\/bin\/env[ \t]+(bash|node)[ \t]*$/.exec(firstLine);
-  const name = direct?.[1] ?? env?.[1];
+  const name = direct?.[2] ?? env?.[1];
   const interpreter = name === "bash" || name === "node" ? name : null;
-  return { interpreter, missingShebang: false, firstLine };
+  const program = direct?.[1] ?? env?.[1] ?? null;
+  return { interpreter, missingShebang: false, firstLine, program: interpreter ? program : null };
 }
 
 /** Narrow an untrusted registry value to a supported interpreter name. @internal */

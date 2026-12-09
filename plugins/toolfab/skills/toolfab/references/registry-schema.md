@@ -320,19 +320,29 @@ agent's own tool, before ever reaching the filesystem).
 ## `toolfab run` and the session project
 
 `toolfab run <name> [args...]` runs an approved tool by its registry `name`.
-It reads the file once, checks the sha256 of those bytes against
-`approvedSha256`, and passes the same bytes to the pinned `interpreter`
-(`bash -c <text> <name> args...`, or `node -e <text> -- <name> args...`), so
-the file is never executed and needs no execute bit. A project entry shadows
-a user entry of the same name, whatever its status.
+It reads the file once and checks the sha256 of those bytes against
+`approvedSha256`. It then writes them to a private file, reopens it read-only,
+unlinks it, checks the bytes again through that descriptor, and runs the
+pinned `interpreter` on `/dev/fd/3`. Bash is the program the shebang names
+(`/bin/bash`, or `bash` on PATH for `#!/usr/bin/env bash`); node is the Node
+running toolfab. The tool file is never executed and needs no execute bit. A
+tool runs as the main script (`require.main === module`, `$0` is
+`/dev/fd/3`), and a relative load such as `require("./x")` or
+`source "$(dirname "$0")/x"` finds nothing rather than code in the current
+folder: a tool is one reviewed file. A project entry shadows a user entry of
+the same name, whatever its status. `toolfab run` exits with the tool's
+status, 126 when it refuses the tool, or 127 when no tool has the name.
 
 The project is the one the session started in, never the working directory:
 after `cd ../other-project`, `toolfab run` still uses this session's project
 and never runs the other project's tools. Claude Code gives hooks the project
 dir but not Bash commands, so the plugin's SessionStart hook exports
 `TOOLFAB_PROJECT_DIR` through `CLAUDE_ENV_FILE` into every Bash command of
-the session. The PreToolUse hook refuses a command that sets or clears it.
-Outside an agent session, pass `--project <dir>` before the name.
+the session. The PreToolUse hook refuses a command that runs `toolfab run`
+anywhere but at the start of a pipeline segment (no `cd`, `;`, `&&`,
+assignment, `env` or `eval` before it), or with `--project`; `toolfab run`
+itself refuses `--project` when `TOOLFAB_PROJECT_DIR` is set. When you run a
+tool yourself outside an agent session, pass `--project <dir>` before the name.
 
 ## `runs.jsonl` (generated, gitignored)
 

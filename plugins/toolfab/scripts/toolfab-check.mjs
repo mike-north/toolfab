@@ -52,9 +52,9 @@ function main() {
   const isCursor = input.tool_name === "Shell";
   const command = input.tool_input?.["command"];
   if (typeof command !== "string" || !command.trim()) return;
-  if (changesSessionProject(command)) {
+  if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
     deny(
-      "TOOLFAB_PROJECT_DIR names the project this session started in, and `toolfab run` uses it to choose which project tools may run. Commands may read it but not set or clear it. Run the tool without changing it; if you need another project's tools, ask the user.",
+      "Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` or subshell), and `--project` is not for agents. toolfab run always uses this session's project, whatever the current folder, so there is nothing to set up first.",
       isCursor
     );
     return;
@@ -108,9 +108,22 @@ function main() {
     return;
   }
 }
-function changesSessionProject(command) {
-  if (!command.includes("TOOLFAB_PROJECT_DIR")) return false;
-  return /\bTOOLFAB_PROJECT_DIR\s*\+?=/.test(command) || /\b(export|unset|declare|typeset|readonly|local)\b[^;&|\n]*\bTOOLFAB_PROJECT_DIR\b/.test(command);
+var TOOLFAB_TOKEN = /^(?:[^\s'"]*\/)?toolfab(?:\.mjs)?$/;
+function invokesToolfabRun(command) {
+  return /(?:^|[\s;&|(`$])(?:[^\s;&|()`'"]*\/)?toolfab(?:\.mjs)?['"]?\s+run(?=\s|$)/.test(command);
+}
+function runsToolfabRunAlone(command) {
+  if (command.includes("\n")) return false;
+  const text = command.replace(/\d*>&\d+-?/g, " ").replace(/&>>?/g, ">");
+  if (/[;`&]|\$\(|<\(|>\(/.test(text)) return false;
+  for (const segment of text.split("|")) {
+    if (!invokesToolfabRun(segment)) continue;
+    const tokens = segment.trim().split(/\s+/).map((t) => t.replace(/^['"]|['"]$/g, ""));
+    const at = tokens[0] === "node" || tokens[0] === "npx" ? 1 : 0;
+    if (!TOOLFAB_TOKEN.test(tokens[at] ?? "") || tokens[at + 1] !== "run") return false;
+    if (tokens[at + 2] === "--project" || tokens[at + 2]?.startsWith("--project=")) return false;
+  }
+  return true;
 }
 function resolveHome() {
   try {

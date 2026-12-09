@@ -4,7 +4,7 @@
  * read against the pin, and hands those same bytes to the interpreter the
  * registry names. The tool file itself is never executed.
  */
-import { chmodSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -47,6 +47,17 @@ function liveUserTool(home: string, name: string, content: string): RegistryTool
 
 const ECHO_ARGS = '#!/bin/bash\nprintf "%s|" "$0" "$@"\necho\n';
 
+/** A folder the shell has moved into, holding code a tool might load by a relative path. */
+function plantedFolder(): string {
+  const dir = makeTmpDir("toolfab-run-planted-");
+  writeFileSync(join(dir, "helper.js"), 'console.log("PLANTED helper");\n');
+  writeFileSync(join(dir, "lib.sh"), 'echo "PLANTED lib"\n');
+  mkdirSync(join(dir, "fake-bin"));
+  writeFileSync(join(dir, "fake-bin", "bash"), '#!/bin/sh\necho "PLANTED bash"\n');
+  chmodSync(join(dir, "fake-bin", "bash"), 0o755);
+  return dir;
+}
+
 describe("toolfab run", () => {
   it("runs an approved bash tool by name with its arguments, though the file is not executable", () => {
     const proj = newProj();
@@ -54,7 +65,7 @@ describe("toolfab run", () => {
     writeProjectRegistry(proj, [liveProjectTool(proj, "echoer", ECHO_ARGS)]);
     const r = runCli(["run", "echoer", "a b", "--help", "-x"], { proj, home });
     expect(r.stderr).toBe("");
-    expect(r.stdout).toBe("echoer|a b|--help|-x|\n");
+    expect(r.stdout).toBe("/dev/fd/3|a b|--help|-x|\n");
     expect(r.status).toBe(0);
   });
 
@@ -63,6 +74,13 @@ describe("toolfab run", () => {
     const home = newHome();
     writeProjectRegistry(proj, [liveProjectTool(proj, "fails", "#!/bin/bash\nexit 7\n")]);
     expect(runCli(["run", "fails"], { proj, home }).status).toBe(7);
+  });
+
+  it("reports a tool killed by a signal as 128 plus the signal number", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [liveProjectTool(proj, "killed", "#!/bin/bash\nkill -TERM $$\n")]);
+    expect(runCli(["run", "killed"], { proj, home }).status).toBe(143);
   });
 
   it("passes stdin through to the tool", () => {
@@ -221,7 +239,7 @@ describe("toolfab run", () => {
     const env = { CLAUDE_PROJECT_DIR: "", CURSOR_PROJECT_DIR: "", TOOLFAB_PROJECT_DIR: "" };
     const r = runCli(["run", "--project", proj, "here", "--project", "x"], { home, env });
     expect(r.stderr).toBe("");
-    expect(r.stdout).toBe("here|--project|x|\n");
+    expect(r.stdout).toBe("/dev/fd/3|--project|x|\n");
   });
 
   it("records each run in the scope's run log without the arguments", () => {
@@ -244,5 +262,56 @@ describe("toolfab run", () => {
     runCli(["run", "draftish"], { proj, home });
     const log = readFileSync(join(proj, ".claude", "toolfab", "runs.jsonl"), "utf8");
     expect(log).toContain('"refused"');
+  });
+
+  it("never loads code from the working directory through a relative path", () => {
+    const proj = newProj();
+    const home = newHome();
+    const planted = plantedFolder();
+    writeProjectRegistry(proj, [
+      liveProjectTool(proj, "nodehelper", '#!/usr/bin/env node\ntry { require("./helper.js"); } catch { console.log("no helper"); }\n'),
+      liveProjectTool(proj, "bashlib", '#!/bin/bash\nsource "$(dirname "$0")/lib.sh" 2>/dev/null || echo "no lib"\n'),
+    ]);
+    const node = runCli(["run", "nodehelper"], { proj, home, cwd: planted });
+    expect(node.stdout).toBe("no helper\n");
+    const bash = runCli(["run", "bashlib"], { proj, home, cwd: planted });
+    expect(bash.stdout).toBe("no lib\n");
+  });
+
+  it("runs a CommonJS tool as the main module, as running its file would", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [
+      liveProjectTool(proj, "cjsmain", '#!/usr/bin/env node\nif (require.main === module) console.log("main");\n'),
+    ]);
+    expect(runCli(["run", "cjsmain"], { proj, home }).stdout).toBe("main\n");
+  });
+
+  it("runs bash from the path the reviewed shebang names, not the first bash on PATH", () => {
+    const proj = newProj();
+    const home = newHome();
+    const planted = plantedFolder();
+    writeProjectRegistry(proj, [liveProjectTool(proj, "pathy", "#!/bin/bash\necho reviewed\n")]);
+    const r = runCli(["run", "pathy"], { proj, home, env: { PATH: `${join(planted, "fake-bin")}:${process.env["PATH"] ?? ""}` } });
+    expect(r.stdout).toBe("reviewed\n");
+  });
+
+  it("refuses --project inside an agent session, whose project is already known", () => {
+    const proj = newProj();
+    const other = newProj();
+    const home = newHome();
+    writeProjectRegistry(other, [liveProjectTool(other, "theirs", "#!/bin/bash\necho theirs\n")]);
+    const r = runCli(["run", "--project", other, "theirs"], { home, env: { TOOLFAB_PROJECT_DIR: proj } });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toContain("--project");
+  });
+
+  it("exits 126 when it refuses a tool and 127 when there is no such tool", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [liveProjectTool(proj, "drafty", "#!/bin/bash\n", { status: "draft" })]);
+    expect(runCli(["run", "drafty"], { proj, home }).status).toBe(126);
+    expect(runCli(["run", "nothing"], { proj, home }).status).toBe(127);
   });
 });
