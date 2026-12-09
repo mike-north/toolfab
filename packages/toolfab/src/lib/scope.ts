@@ -81,7 +81,8 @@ export function _normalizeUserStagedPath(rawPath: unknown): string | null {
  * A project-scope entry's `staged.path` must resolve strictly under
  * `.claude/toolfab/staging/` (the mirrored sibling namespace, per
  * docs/toolfab/staged-live-split.md §Registry schema changes) — unlike the
- * live `path` field, which may be anywhere in the project.
+ * live `path` field, which may be in any directory of the project (approve
+ * refuses one at the project root).
  * @internal
  */
 export function _normalizeStagedProjectPath(rawPath: unknown): string | null {

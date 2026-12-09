@@ -549,3 +549,20 @@ describe("revoke: a hand-edited ./ path is found by its normalized path", () => 
     expect(ruleCount(settingsPathOf(proj), RULE("mytool"))).toBe(0);
   });
 });
+
+describe("revoke: an older grant for a top-level project tool can still be removed", () => {
+  const proj = newProj();
+  writeFileSync(join(proj, "foo"), LIVE);
+  writeProjectRegistry(proj, [
+    { name: "foo", path: "foo", status: "approved", approvedSha256: sha256Hex(LIVE), permissionRule: "Bash(foo:*)" },
+  ]);
+  writeGrantedSettings(proj, "Bash(foo:*)");
+  const out = runCli(["revoke", "./foo"], { proj });
+
+  it("retires the entry, removes Bash(foo:*) and the live file", () => {
+    expect(out.status).toBe(0);
+    expect(_required(registryJson(readFileSync(regPathOf(proj), "utf8")).tools[0])["status"]).toBe("retired");
+    expect(ruleCount(settingsPathOf(proj), "Bash(foo:*)")).toBe(0);
+    expect(existsSync(join(proj, "foo"))).toBe(false);
+  });
+});

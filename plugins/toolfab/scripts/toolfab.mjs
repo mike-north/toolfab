@@ -2329,7 +2329,7 @@ What the commit run does (deterministic, idempotent):
   - clears the entry's "staged" field and removes the staging file
 
 <path> is a project-relative path naming a registry entry in
-.claude/toolfab/registry.json. With --user, pass a bare tool name or
+.claude/toolfab/registry.json; a tool at the project root is refused. With --user, pass a bare tool name or
 "tools/<name>", resolved against ~/.claude/toolfab/.
 
 Fail-closed: any validation failure before placement writes nothing. If

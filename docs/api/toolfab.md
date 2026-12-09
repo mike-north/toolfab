@@ -270,7 +270,7 @@ Validate a project-relative path: reject absolute paths, `..`<!-- -->/`.` traver
 
 </td><td>
 
-A project-scope entry's `staged.path` must resolve strictly under `.claude/toolfab/staging/` (the mirrored sibling namespace, per docs/toolfab/staged-live-split.md §Registry schema changes) — unlike the live `path` field, which may be anywhere in the project.
+A project-scope entry's `staged.path` must resolve strictly under `.claude/toolfab/staging/` (the mirrored sibling namespace, per docs/toolfab/staged-live-split.md §Registry schema changes) — unlike the live `path` field, which may be in any directory of the project (approve refuses one at the project root).
 
 
 </td></tr>
