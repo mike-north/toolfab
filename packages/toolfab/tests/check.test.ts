@@ -3,16 +3,45 @@
  * with a command: whether the effective watchlist watches it, which tools'
  * covers match it, and whether it is redirected. Read-only.
  */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanupTmpDirs, newDraftTool, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
+import {
+  cleanupTmpDirs,
+  newDraftTool,
+  newHome,
+  newProj,
+  REPO_ROOT,
+  runCli,
+  writeLive,
+  writeProjectRegistry,
+  writeUserRegistry,
+} from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
 const PR_LIST = "(^|[|&;( ])gh(_\\w+)?\\s+pr\\s+list\\b";
 
 /** Add project watchlist patterns the way an operator would. */
+/** The committed PreToolUse hook whose redirect step `check` describes. */
+const HOOK = join(REPO_ROOT, "plugins", "toolfab", "scripts", "toolfab-check.mjs");
+
+/** What the hook tells the agent to run instead of `command`, or null when it lets the command through. */
+function hookRedirect(command: string, proj: string, home: string): string | null {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: proj, CLAUDE_TOOLFAB_HOOK: undefined };
+  const input = JSON.stringify({ tool_name: "Bash", hook_event_name: "PreToolUse", tool_input: { command } });
+  const r = spawnSync(process.execPath, [HOOK], { input, env, encoding: "utf8" });
+  if (r.error) throw r.error;
+  return /Run `([^`]*)`/.exec(r.stdout)?.[1] ?? null;
+}
+
+/** What `check` says the hook would redirect `command` to, or null when it says the command passes through. */
+function checkRedirect(command: string, proj: string, home: string): string | null {
+  const r = runCli(["check", command], { proj, home });
+  return /Result: the hook would redirect this command to `([^`]*)`/.exec(r.stdout)?.[1] ?? null;
+}
+
 function watchInProject(proj: string, patterns: string[]): void {
   mkdirSync(join(proj, ".claude", "toolfab"), { recursive: true });
   writeFileSync(join(proj, ".claude", "toolfab", "config.json"), JSON.stringify({ watchlist: { add: patterns } }));
@@ -104,5 +133,40 @@ describe("toolfab check", () => {
     const r = runCli(["check", "gh pr list"], { proj, home });
     expect(r.stdout).not.toContain("redirect this command");
     expect(r.stdout).toContain("No tool's covers match");
+  });
+
+  // A registry's `path` is normally written by toolfab itself, but operators
+  // edit registries by hand. Whatever form the path takes, check must report
+  // the redirect the hook actually performs, including when the hook ignores
+  // the tool.
+  describe.each([
+    ["tools/foo"],
+    ["./tools/foo"],
+    ["foo"],
+    [" tools/foo "],
+    ["tools//foo"],
+    ["tools/../tools/foo"],
+    ["/opt/tools/foo"],
+  ])("with a hand-edited path %j", (path) => {
+    it.each([["project"], ["user"]])("agrees with the hook for a %s tool", (scope) => {
+      const proj = newProj();
+      const home = newHome();
+      watchInProject(proj, [PR_LIST]);
+      const tool = { name: "foo", path, status: "approved", approvedSha256: "0".repeat(64), covers: [PR_LIST], args: "--open" };
+      if (scope === "user") writeUserRegistry(home, [tool]);
+      else writeProjectRegistry(proj, [tool]);
+      const command = "gh pr list";
+      expect(checkRedirect(command, proj, home)).toBe(hookRedirect(command, proj, home));
+    });
+  });
+
+  it("warns when the hook ignores a personal tool because of its path", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeUserRegistry(home, [{ name: "foo", path: "foo", status: "approved", covers: [PR_LIST] }]);
+    const r = runCli(["check", "gh pr list"], { proj, home });
+    expect(r.stdout).toContain("No tool's covers match");
+    expect(r.stdout).toMatch(/Warning: foo: .*"foo".*tools\/<name>/);
   });
 });

@@ -11,15 +11,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _isPlainObject, _metadataText, _readRegistry, type _ToolEntry } from "../lib/registry.js";
-import {
-  _projectRoot,
-  _registryPathFor,
-  _resolveHome,
-  _resolveScope,
-  _sameFile,
-  _userRegistryPath,
-  type _Scope,
-} from "../lib/scope.js";
+import { _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath } from "../lib/scope.js";
 import { _effectiveWatchlist, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A covers entry is a bare pattern string or a `{pattern}` record, as the hook reads it. */
@@ -27,6 +19,29 @@ function coverPattern(entry: unknown): string | null {
   if (typeof entry === "string") return entry;
   if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
   return null;
+}
+
+/** Characters the hook accepts in a personal tool's path. */
+const SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
+
+/**
+ * Whether the hook reads a personal (user registry) tool at all: its path
+ * must be `tools/<name>` relative to ~/.claude/toolfab/, optionally with a
+ * leading `./`, and the hook drops every other form without a word. This is
+ * deliberately the hook's own rule (isUserToolPath in toolfab-check), not the
+ * CLI's more forgiving path normalization, because check reports what the
+ * hook does; the parity tests in check.test.ts hold the two together.
+ */
+function hookReadsUserToolPath(rawPath: unknown): boolean {
+  if (typeof rawPath !== "string") return false;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\\") || trimmed.startsWith("/")) return false;
+  if (/^[A-Za-z]:/.test(trimmed)) return false;
+  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
+  if (!stripped || stripped.startsWith("/") || !SAFE_PATH_CHARS.test(stripped)) return false;
+  const segments = stripped.split("/");
+  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return false;
+  return segments[0] === "tools";
 }
 
 /** One registered tool whose covers match the command. */
@@ -65,13 +80,19 @@ export function _runCheck(command: string): number {
       invalid.push(`${s.regPath} does not parse, so the hook ignores every tool in it.`);
       continue;
     }
-    const resolution = _resolveScope(s.userScope);
     for (const tool of registry.tools) {
       if (!tool) continue;
       if (s.label === "user") {
         // The hook ignores a user tool whose path is not under tools/, and one
         // that a project tool of the same name shadows.
-        if (!resolution.ok || resolution.scope.normalize(tool.path) === null) continue;
+        if (typeof tool.path !== "string") continue;
+        if (!hookReadsUserToolPath(tool.path)) {
+          invalid.push(
+            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not tools/<name>, ` +
+              `so the hook ignores this tool.`,
+          );
+          continue;
+        }
         if (projectNames.has(tool.name)) continue;
       } else if (typeof tool.path === "string") {
         projectNames.add(tool.name);
@@ -90,7 +111,7 @@ export function _runCheck(command: string): number {
           name: _metadataText(tool.name),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
-          call: callFor(tool, resolution.ok ? resolution.scope : null),
+          call: callFor(tool, s.userScope && home ? join(home, ".claude", "toolfab") : null),
           pattern,
         });
         break;
@@ -143,11 +164,14 @@ export function _runCheck(command: string): number {
   return 0;
 }
 
-/** The runnable form the hook prints: the path (absolute for a user tool) plus documented args. */
-function callFor(tool: _ToolEntry, scope: _Scope | null): string {
+/**
+ * The runnable form the hook prints, built the way the hook builds it: a
+ * project tool's registry path as written, or a personal tool's path joined
+ * onto ~/.claude/toolfab/, followed by its documented args.
+ */
+function callFor(tool: _ToolEntry, userToolsDir: string | null): string {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const normalized = scope ? scope.normalize(raw) : null;
-  const shown = scope && normalized ? scope.displayPath(normalized, scope.scriptAbs(normalized)) : raw;
-  const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
+  const shown = userToolsDir ? join(userToolsDir, raw) : raw;
+  const args = typeof tool.args === "string" && tool.args ? ` ${_metadataText(tool.args)}` : "";
   return `${shown}${args}`;
 }
