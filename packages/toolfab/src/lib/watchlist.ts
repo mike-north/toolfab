@@ -91,7 +91,7 @@ function applyWatchlistLayer(patterns: _SourcedPattern[], config: unknown, sourc
  * plugin), falling back to the copy bundled at build time — so a bare npm
  * install still classifies against the real shipped defaults.
  * @internal*/
-export function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string): _SourcedPattern[] {
+export function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): _SourcedPattern[] {
   const defaultsPath = _defaultWatchlistPath();
   const defaults = (defaultsPath ? _readJsonOrNull(defaultsPath) : null) ?? bundledDefaults();
   const watchlist = _isPlainObject(defaults) ? defaults["watchlist"] : null;
@@ -105,7 +105,7 @@ export function _effectiveWatchlist(userConfigPath: string | null, projectConfig
     source: "shipped default" as const,
   }));
   patterns = applyWatchlistLayer(patterns, userConfigPath ? _readJsonOrNull(userConfigPath) : null, "user config");
-  patterns = applyWatchlistLayer(patterns, _readJsonOrNull(projectConfigPath), "project config");
+  patterns = applyWatchlistLayer(patterns, projectConfigPath ? _readJsonOrNull(projectConfigPath) : null, "project config");
   return patterns;
 }
 

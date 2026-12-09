@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanupTmpDirs, newDraftTool, newHome, newProj, runCli, writeLive, writeProjectRegistry } from "./helpers.js";
+import { cleanupTmpDirs, newDraftTool, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -83,5 +83,26 @@ describe("toolfab check", () => {
     const r = runCli(["check"], { proj: newProj(), home: newHome() });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("expected exactly one");
+  });
+
+  it("in a session rooted at $HOME, reports user tools with the absolute path the hook prints", () => {
+    const home = newHome();
+    writeFileSync(join(home, ".claude", "toolfab", "config.json"), JSON.stringify({ watchlist: { add: [PR_LIST] } }));
+    writeUserRegistry(home, [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }]);
+    const r = runCli(["check", "gh pr list"], { proj: home, home });
+    expect(r.stdout).toContain("(user config)");
+    expect(r.stdout).toContain(join(home, ".claude", "toolfab", "tools", "foo"));
+    expect(r.stdout).toContain("foo (user, approved)");
+  });
+
+  it("ignores a personal tool hidden by a project tool of the same name, as the hook does", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeProjectRegistry(proj, [newDraftTool("foo")]);
+    writeUserRegistry(home, [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }]);
+    const r = runCli(["check", "gh pr list"], { proj, home });
+    expect(r.stdout).not.toContain("redirect this command");
+    expect(r.stdout).toContain("No tool's covers match");
   });
 });

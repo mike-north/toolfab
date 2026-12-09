@@ -9,7 +9,7 @@ The effective watchlist with each pattern's source, defaults ± user ± project 
 **Signature:**
 
 ```typescript
-export declare function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string): _SourcedPattern[];
+export declare function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): _SourcedPattern[];
 ```
 
 ## Parameters
@@ -51,7 +51,7 @@ projectConfigPath
 
 </td><td>
 
-string
+string \| null
 
 
 </td><td>

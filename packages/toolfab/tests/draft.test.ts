@@ -4,10 +4,10 @@
  * file and a draft registry entry: nothing it produces is executable or
  * granted until a human runs `toolfab approve`.
  */
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegistry } from "./helpers.js";
+import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -195,5 +195,55 @@ describe("toolfab draft --watch", () => {
     const r = runCli(["check", "gh pr list"], { proj, home: newHome() });
     expect(r.stdout).toContain("Watched: no");
     expect(r.stdout).toContain("toolfab draft pr-titles --watch 'gh\\s+pr\\s+list'");
+  });
+});
+
+describe("toolfab draft safety", () => {
+  it("refuses to change an approved tool's live metadata", () => {
+    const proj = newProj();
+    const sha = writeLive(proj, "gh-pr-list", "#!/usr/bin/env bash\necho live\n");
+    writeProjectRegistry(proj, [
+      { name: "gh-pr-list", path: "scripts/agent-tools/gh-pr-list", status: "approved", approvedSha256: sha, covers: ["gh\\s+pr\\s+list"], args: "" },
+    ]);
+    const before = readFileSync(join(proj, ".claude", "toolfab", "registry.json"), "utf8");
+    const r = runCli(["draft", "gh-pr-list", "--covers", "^git ", "--args", "--evil"], { proj, home: newHome() });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("is approved");
+    expect(readFileSync(join(proj, ".claude", "toolfab", "registry.json"), "utf8")).toBe(before);
+    expect(existsSync(join(proj, ".claude", "toolfab", "staging", "gh-pr-list"))).toBe(false);
+  });
+
+  it("refuses a symlinked staging directory", () => {
+    const proj = newProj();
+    rmSync(join(proj, ".claude", "toolfab", "staging"), { recursive: true });
+    symlinkSync(join(proj, "scripts", "agent-tools"), join(proj, ".claude", "toolfab", "staging"));
+    const r = runCli(["draft", "x"], { proj, home: newHome() });
+    expect(r.status).toBe(1);
+    expect(existsSync(join(proj, "scripts", "agent-tools", "x"))).toBe(false);
+    expect(existsSync(join(proj, ".claude", "toolfab", "registry.json"))).toBe(false);
+  });
+
+  it("refuses to replace a symlinked or malformed config", () => {
+    const proj = newProj();
+    const shared = join(proj, "shared.json");
+    writeFileSync(shared, "{}");
+    symlinkSync(shared, join(proj, ".claude", "toolfab", "config.json"));
+    const r1 = runCli(["draft", "x", "--watch", "a"], { proj, home: newHome() });
+    expect(r1.status).toBe(1);
+    expect(lstatSync(join(proj, ".claude", "toolfab", "config.json")).isSymbolicLink()).toBe(true);
+    const proj2 = newProj();
+    writeFileSync(join(proj2, ".claude", "toolfab", "config.json"), JSON.stringify({ watchlist: { add: "oops" } }));
+    const r2 = runCli(["draft", "x", "--watch", "a"], { proj: proj2, home: newHome() });
+    expect(r2.status).toBe(1);
+    expect(r2.stderr).toContain("not an array");
+  });
+
+  it("notes when a project draft hides a personal tool of the same name", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeUserRegistry(home, [{ name: "foo", path: "tools/foo", status: "approved" }]);
+    const r = runCli(["draft", "foo"], { proj, home });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("personal tool named \"foo\"");
   });
 });

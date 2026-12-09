@@ -127,11 +127,11 @@ draft script.
 **2. Make sure the broad command is watched.** toolfab only redirects commands on its watchlist.
 `gh api` is watched by default, so this example needs nothing more. If your tool replaces a
 command that is not watched by default, such as `gh pr list`, add a pattern for it with
-`--watch` (it goes into `.claude/toolfab/config.json`; see
+`--watch` on that tool's draft (it goes into `.claude/toolfab/config.json`; see
 [Pointing the agent at a tool](#pointing-the-agent-at-a-tool)):
 
 ```sh
-npx toolfab draft pr-titles --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'
+npx toolfab draft <name> --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'
 ```
 
 Check that a command the tool replaces will be redirected:

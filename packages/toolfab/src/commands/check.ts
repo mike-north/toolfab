@@ -44,21 +44,20 @@ export function _runCheck(command: string): number {
   const home = _resolveHome();
   const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
   const userConfigPath = home ? join(home, ".claude", "toolfab", "config.json") : null;
-  // Same rule as the hook: a session rooted at $HOME reads that config once.
-  const userLayer = userConfigPath && !_sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null;
-  const watchlist = _effectiveWatchlist(userLayer, projectConfigPath);
+  // Same rule as the hook: in a session rooted at $HOME the project registry
+  // and config ARE the user ones, so they are read once, as the user layer.
+  const projectIsUser = home !== null && _sameFile(_registryPathFor(root), _userRegistryPath(home));
+  const watchlist = _effectiveWatchlist(userConfigPath, projectIsUser ? null : projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
 
-  const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [
-    { label: "project", regPath: _registryPathFor(root), userScope: false },
-  ];
-  if (home && !_sameFile(_registryPathFor(root), _userRegistryPath(home))) {
-    scopes.push({ label: "user", regPath: _userRegistryPath(home), userScope: true });
-  }
+  const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [];
+  if (!projectIsUser) scopes.push({ label: "project", regPath: _registryPathFor(root), userScope: false });
+  if (home) scopes.push({ label: "user", regPath: _userRegistryPath(home), userScope: true });
 
   // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   const hits: CoverHit[] = [];
   const invalid: string[] = [];
+  const projectNames = new Set<unknown>();
   for (const s of scopes) {
     if (!existsSync(s.regPath)) continue;
     const registry = _readRegistry(s.regPath);
@@ -69,6 +68,14 @@ export function _runCheck(command: string): number {
     const resolution = _resolveScope(s.userScope);
     for (const tool of registry.tools) {
       if (!tool) continue;
+      if (s.label === "user") {
+        // The hook ignores a user tool whose path is not under tools/, and one
+        // that a project tool of the same name shadows.
+        if (!resolution.ok || resolution.scope.normalize(tool.path) === null) continue;
+        if (projectNames.has(tool.name)) continue;
+      } else if (typeof tool.path === "string") {
+        projectNames.add(tool.name);
+      }
       const covers: unknown[] = Array.isArray(tool.covers) ? tool.covers : [];
       for (const entry of covers) {
         const pattern = coverPattern(entry);
@@ -91,7 +98,11 @@ export function _runCheck(command: string): number {
     }
   }
 
-  const lines: string[] = [`Command: ${command}`, ""];
+  const lines: string[] = [
+    `Command: ${command}`,
+    "(This checks the hook's redirect step only. A command that runs a registered tool's own path is decided by that tool's status and pin; see toolfab verify.)",
+    "",
+  ];
   lines.push(
     watchedBy
       ? `Watched: yes, by \`${watchedBy.pattern}\` (${watchedBy.source}).`
