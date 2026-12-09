@@ -12,8 +12,8 @@ importers:
         specifier: ^0.8.0
         version: 0.8.0
       '@api-extractor-tools/eslint-plugin':
-        specifier: 0.1.1
-        version: 0.1.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(typescript@6.0.3)
+        specifier: 1.0.1
+        version: 1.0.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
       '@changesets/assemble-release-plan':
         specifier: 7.0.0
         version: 7.0.0
@@ -101,11 +101,12 @@ packages:
     resolution: {integrity: sha512-3yWxPTq3UQ/FY9p1ErPxIyfT64elWaMvM9lIHnaqpyft63tkxodF5aUElYHrdisWve5cETkh1+KBw1yJuW0aRw==}
     engines: {node: '>=14.13.1'}
 
-  '@api-extractor-tools/eslint-plugin@0.1.1':
-    resolution: {integrity: sha512-2VY3LhHIoucP6RLVVq7WA7t1jAXPTfFWs/3zBaZptmGn0iWPGQZ/O33A/HnZaYqgIM6M7KG7uuzOq0UXAlpHGQ==}
+  '@api-extractor-tools/eslint-plugin@1.0.1':
+    resolution: {integrity: sha512-KmYRj6vUdGbsZ4w1qJ0+XruDB+ImdsS6qV9U8d/qk5GNuigtNbRnyX7pOc3RjhszrYBhcVTuUuNF2hFE7n50ww==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
     peerDependencies:
-      eslint: '>=8.0.0'
-      typescript: '>=5.5.0'
+      eslint: ^8.57.0 || ^9.0.0
+      typescript: '>=5.5.0 <6.1.0'
 
   '@attest-it/cli@0.10.1':
     resolution: {integrity: sha512-jUshW2f9aEaTxES5DETq9e4hHunmLGMSDnFQkZuqjBznB+/IwqL2nabKeVq9qZTUioXEXHSmPnqW99EmapuAKA==}
@@ -2232,11 +2233,14 @@ snapshots:
       ansi-styles: 6.2.3
       is-fullwidth-code-point: 4.0.0
 
-  '@api-extractor-tools/eslint-plugin@0.1.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(typescript@6.0.3)':
+  '@api-extractor-tools/eslint-plugin@1.0.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)':
     dependencies:
       '@microsoft/tsdoc': 0.15.1
+      '@typescript-eslint/utils': 8.72.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
       eslint: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
       typescript: 6.0.3
+    transitivePeerDependencies:
+      - supports-color
 
   '@attest-it/cli@0.10.1(@types/node@24.19.2)(supports-color@7.2.0)':
     dependencies:

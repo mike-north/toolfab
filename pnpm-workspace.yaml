@@ -5,3 +5,6 @@ packages:
 # esbuild ships a platform binary; allow its upstream installer only.
 allowBuilds:
   esbuild: true
+
+minimumReleaseAgeExclude:
+  - '@api-extractor-tools/eslint-plugin@1.0.1'
