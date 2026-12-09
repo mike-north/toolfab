@@ -2177,11 +2177,15 @@ function callFor(tool, scope) {
 }
 
 // src/lib/node-version.ts
-var _MIN_NODE_MAJOR = 24;
+var _MIN_NODE_VERSION = [22, 18];
 function _nodeVersionWarning(version) {
-  const major = Number.parseInt(version.replace(/^v/, "").split(".")[0] ?? "", 10);
-  if (!Number.isFinite(major) || major >= _MIN_NODE_MAJOR) return null;
-  return `Warning: toolfab requires Node.js ${String(_MIN_NODE_MAJOR)} or later; this is Node.js ${version.replace(/^v/, "")}. It may work, but it is not tested or supported. Upgrade Node.js (for example \`nvm install ${String(_MIN_NODE_MAJOR)}\`).
+  const bare = version.replace(/^v/, "");
+  const [major, minor] = bare.split(".").map((part) => Number.parseInt(part, 10));
+  if (major === void 0 || !Number.isFinite(major)) return null;
+  const [minMajor, minMinor] = _MIN_NODE_VERSION;
+  if (major > minMajor || major === minMajor && (minor ?? 0) >= minMinor) return null;
+  const floor = `${String(minMajor)}.${String(minMinor)}`;
+  return `Warning: toolfab requires Node.js ${floor} or later; this is Node.js ${bare}. It may work, but it is not tested or supported. Upgrade Node.js (for example \`nvm install 22\`).
 `;
 }
 

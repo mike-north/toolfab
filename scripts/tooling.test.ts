@@ -459,14 +459,14 @@ async function manifestSection(path: string, key: string): Promise<Record<string
   return section;
 }
 
-await test('engines.node requires Node 24 or later with no upper bound, and .nvmrc satisfies the floor', async () => {
+await test('engines.node requires Node 22.18 or later with no upper bound, and .nvmrc satisfies the floor', async () => {
   for (const path of ['package.json', 'packages/toolfab/package.json']) {
     const engines = await manifestSection(path, 'engines');
-    assert.equal(engines['node'], '>=24', `${path}: an upper bound would reject newer Node releases`);
+    assert.equal(engines['node'], '>=22.18', `${path}: an upper bound would reject newer Node releases`);
   }
   const nvmrc = /^v?(\d+)(\.\d+){0,2}$/.exec((await readFile('.nvmrc', 'utf8')).trim());
   assert.ok(nvmrc?.[1], '.nvmrc must name a Node version');
-  assert.ok(Number(nvmrc[1]) >= 24, '.nvmrc must satisfy the engines floor');
+  assert.ok(Number(nvmrc[1]) >= 22, '.nvmrc must satisfy the engines floor');
 });
 
 await test('pnpm check runs the API report and documentation drift checks, and CI runs pnpm check', async () => {

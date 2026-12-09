@@ -21,7 +21,7 @@ predecessor, kept for reference.
 
 ## Set up
 
-You need Node.js 24 or later (CI uses the version in `.nvmrc`) and pnpm. Run `corepack enable` and
+You need Node.js 22.18 or later (CI uses the version in `.nvmrc`) and pnpm. Run `corepack enable` and
 the version pinned in `packageManager` is used.
 
 ```sh
@@ -152,5 +152,5 @@ publishes.
 This GitHub repository is private. npm trusted publishing authenticates through OIDC, but npm
 provenance generation is not supported for private repositories, even when the npm package is
 public, so the workflow requests no npm attestation. Trusted publishing requires npm 11.5.1 or
-later and Node.js 22.14 or later; the workspace uses Node.js 24 or later. See the
+later and Node.js 22.14 or later; the workspace uses Node.js 22.18 or later. See the
 [npm trusted publishing documentation](https://docs.npmjs.com/trusted-publishers/).

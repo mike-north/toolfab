@@ -108,7 +108,7 @@ For the rationale and implementation details, see [concept](docs/concept.md) and
 
 ## Building from source
 
-To work on the plugin itself, use Node.js 24 or later and pnpm from the repository root:
+To work on the plugin itself, use Node.js 22.18 or later and pnpm from the repository root:
 
 ```bash
 pnpm install --frozen-lockfile

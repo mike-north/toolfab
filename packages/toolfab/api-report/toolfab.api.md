@@ -157,7 +157,7 @@ export function _loadAdmissionState(root: string): _AdmissionLoadResult;
 export function _metadataText(value: unknown): string;
 
 // @internal
-export const _MIN_NODE_MAJOR = 24;
+export const _MIN_NODE_VERSION: readonly [number, number];
 
 // @internal
 export function _nodeVersionWarning(version: string): string | null;

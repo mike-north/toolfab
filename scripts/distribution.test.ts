@@ -9,7 +9,7 @@ import { build } from 'esbuild';
 
 await test('every maintained hook has a TypeScript source and a reproducible installed executable', async () => {
   for (const name of ['toolfab-check', 'toolfab-write-check', 'toolfab-history']) {
-    const output = await build({ entryPoints: [`plugins/toolfab/src/${name}.ts`], bundle: true, platform: 'node', format: 'esm', target: 'node24', write: false, banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
+    const output = await build({ entryPoints: [`plugins/toolfab/src/${name}.ts`], bundle: true, platform: 'node', format: 'esm', target: 'node22', write: false, banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
     assert.equal(output.outputFiles[0]?.text, readFileSync(`plugins/toolfab/scripts/${name}.mjs`, 'utf8'));
   }
 });

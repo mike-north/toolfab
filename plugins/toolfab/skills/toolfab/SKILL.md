@@ -210,7 +210,7 @@ Before you ask for approval, run these from the project root and fix anything
 they report. `toolfab` here is the toolfab CLI, which you can run two ways;
 both are the same program and print the same results:
 
-- `npx toolfab` (the npm package; needs Node.js 24 or later and network
+- `npx toolfab` (the npm package; needs Node.js 22.18 or later and network
   access the first time), or
 - `node <plugin-root>/scripts/toolfab.mjs`, the copy inside this plugin.
   `<plugin-root>` is the directory that contains this skill's `skills/`
@@ -256,7 +256,7 @@ A message in this shape works:
 > `npx toolfab approve scripts/agent-tools/pr-comments`, and
 > `npx toolfab verify` to confirm, then commit `scripts/agent-tools/`,
 > `.claude/toolfab/registry.json` and `.claude/settings.json`. (The CLI needs
-> Node.js 24 or later.)
+> Node.js 22.18 or later.)
 
 If `toolfab lint` says a check was not run (for example `PASS (shellcheck not
 run).`), say so in the message. Drafts in `.claude/toolfab/staging/` don't need

@@ -6,7 +6,7 @@ import { chmodSync } from 'node:fs';
 const hooks = ['toolfab-check', 'toolfab-write-check', 'toolfab-history', 'toolfab-inventory'];
 for (const hook of hooks) {
   const outfile = `plugins/toolfab/scripts/${hook}.mjs`;
-  await build({ entryPoints: [`plugins/toolfab/src/${hook}.ts`], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node24', banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
+  await build({ entryPoints: [`plugins/toolfab/src/${hook}.ts`], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node22', banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
   chmodSync(outfile, 0o755);
 }
 
