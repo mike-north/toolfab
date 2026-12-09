@@ -21,6 +21,17 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
+[\_ambiguousEntryMessage(path)](./toolfab._ambiguousentrymessage.md)
+
+
+</td><td>
+
+The refusal for a path that more than one hand-edited entry spells.
+
+
+</td></tr>
+<tr><td>
+
 [\_atomicWrite(path, content)](./toolfab._atomicwrite.md)
 
 
@@ -117,6 +128,17 @@ Unknown thrown values remain printable without pretending every exception is an 
 </td><td>
 
 Extract `team.<slug>.publicKey` from the config.yaml text with a narrow, line-oriented scan — NOT a general YAML parser. This is deliberately minimal: toolfab only ever needs this one scalar, from a file whose `team:`<!-- -->/per-slug shape `approve --setup` itself writes (see approve-setup.ts's `upsertYamlBlock`<!-- -->); any structural surprise (comments, flow-style mappings, re-ordered keys) fails safe by returning null, which callers treat as "does not match the pin" — refuse, never silently trust.
+
+
+</td></tr>
+<tr><td>
+
+[\_findToolEntry(tools, path)](./toolfab._findtoolentry.md)
+
+
+</td><td>
+
+Where a lifecycle command finds the entry for a tool path it has already normalized. Operators edit registries by hand, so an entry may spell the same path differently (`./scripts/x`<!-- -->, or `./tools/x` in the user scope); the hook and its messages accept those forms, so lookups do too. Only the spelling is forgiven: an entry matches when its own path, normalized without any scope prefix, equals `path`<!-- -->, so a personal entry written as a bare `x` (which the hook ignores) is not activated as `tools/x`<!-- -->. A path with no directory (`x`<!-- -->) only matches an entry spelled exactly so: its rule `Bash(x:*)` would also allow whatever `x` is on PATH, so an entry written as `./x` must never be found, rewritten and granted under that name. More than one matching entry is ambiguous, even when one is spelled exactly, and the caller refuses rather than guess which tool to grant or revoke: the hook would keep reading the other one.
 
 
 </td></tr>

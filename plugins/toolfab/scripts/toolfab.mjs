@@ -30,10 +30,144 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
+import { dirname, join as join2 } from "node:path";
 
 // src/lib/registry.ts
 import { readFileSync } from "node:fs";
+
+// src/lib/scope.ts
+import { realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { homedir } from "node:os";
+var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
+function _normalizePath(rawPath) {
+  if (typeof rawPath !== "string") return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("\\")) return null;
+  if (trimmed.startsWith("/")) return null;
+  if (/^[A-Za-z]:/.test(trimmed)) return null;
+  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
+  if (!stripped || stripped.startsWith("/")) return null;
+  if (!SAFE_PATH_CHARS.test(stripped)) return null;
+  const segments = stripped.split("/");
+  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return null;
+  return stripped;
+}
+function _normalizeUserScopedPath(rawPath, prefix) {
+  if (typeof rawPath !== "string") return null;
+  const trimmed = rawPath.trim().replace(/^\.\//, "");
+  if (!trimmed) return null;
+  const candidate = trimmed.startsWith(`${prefix}/`) ? trimmed : `${prefix}/${trimmed}`;
+  const normalized = _normalizePath(candidate);
+  if (!normalized) return null;
+  const segments = normalized.split("/");
+  if (segments[0] !== prefix || segments.length < 2 || !segments[1]) return null;
+  return normalized;
+}
+function _normalizeUserPath(rawPath) {
+  return _normalizeUserScopedPath(rawPath, "tools");
+}
+function _normalizeUserStagedPath(rawPath) {
+  return _normalizeUserScopedPath(rawPath, "staging");
+}
+function _normalizeStagedProjectPath(rawPath) {
+  const normalized = _normalizePath(rawPath);
+  if (!normalized) return null;
+  const segments = normalized.split("/");
+  if (segments.length < 4 || !segments[3]) return null;
+  if (segments[0] !== ".claude" || segments[1] !== "toolfab" || segments[2] !== "staging") return null;
+  return normalized;
+}
+function _projectRoot() {
+  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
+}
+function _resolveHome() {
+  try {
+    const home = homedir();
+    return typeof home === "string" && home ? home : null;
+  } catch {
+    return null;
+  }
+}
+function _sameFile(a, b) {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return resolve(a) === resolve(b);
+  }
+}
+function _registryPathFor(root) {
+  return join(root, ".claude", "toolfab", "registry.json");
+}
+function _settingsPathFor(root) {
+  return join(root, ".claude", "settings.json");
+}
+function _userRegistryPath(home) {
+  return join(home, ".claude", "toolfab", "registry.json");
+}
+function _userSettingsPath(home) {
+  return join(home, ".claude", "settings.json");
+}
+function _resolveScope(userScope) {
+  if (!userScope) {
+    const root = _projectRoot();
+    const regPath = _registryPathFor(root);
+    const home2 = _resolveHome();
+    if (home2 && _sameFile(regPath, _userRegistryPath(home2))) {
+      return {
+        ok: false,
+        error: `Error: this session's project root is the home directory, so the "project" registry (${regPath}) is actually the user-scope registry. Re-run with --user so paths resolve against ~/.claude/toolfab/ correctly.
+`
+      };
+    }
+    return {
+      ok: true,
+      scope: {
+        kind: "project",
+        root,
+        normalize: _normalizePath,
+        normalizeStaged: _normalizeStagedProjectPath,
+        regPath,
+        settingsFile: _settingsPathFor(root),
+        scriptAbs: (path) => join(root, path),
+        stagedAbs: (stagedPath) => join(root, stagedPath),
+        ruleFor: (path) => `Bash(${path}:*)`,
+        displayPath: (path) => path,
+        invalidPathMessage: (rawPath) => `Error: invalid path "${rawPath}". Paths must be project-relative, contain no ".." segments, and use forward slashes only. Nothing written.
+`,
+        invalidStagedPathMessage: (rawPath) => `Error: invalid staged.path "${rawPath}" in the registry entry. It must be project-relative, under ".claude/toolfab/staging/", with no ".." segments. Nothing written.
+`
+      }
+    };
+  }
+  const home = _resolveHome();
+  if (!home) {
+    return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.
+` };
+  }
+  return {
+    ok: true,
+    scope: {
+      kind: "user",
+      root: home,
+      normalize: _normalizeUserPath,
+      normalizeStaged: _normalizeUserStagedPath,
+      regPath: _userRegistryPath(home),
+      settingsFile: _userSettingsPath(home),
+      scriptAbs: (path) => resolve(home, ".claude", "toolfab", path),
+      stagedAbs: (stagedPath) => resolve(home, ".claude", "toolfab", stagedPath),
+      ruleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
+      displayPath: (_path, scriptAbs) => scriptAbs,
+      invalidPathMessage: (rawPath) => `Error: invalid tool "${rawPath}". Expected a bare tool name or "tools/<name>", with no ".." segments, resolving under ~/.claude/toolfab/tools/. Nothing written.
+`,
+      invalidStagedPathMessage: (rawPath) => `Error: invalid staged tool "${rawPath}" in the registry entry. Expected "staging/<name>", with no ".." segments, resolving under ~/.claude/toolfab/staging/. Nothing written.
+`
+    }
+  };
+}
+
+// src/lib/registry.ts
 function _readJsonOrNull(path) {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -58,6 +192,21 @@ function _readStagedDraft(value) {
 function _metadataText(value) {
   return String(value);
 }
+function _findToolEntry(tools, path) {
+  const byNormalForm = path.includes("/");
+  const matches = [];
+  tools.forEach((t, i) => {
+    if (!t) return;
+    if (t.path === path || byNormalForm && _normalizePath(t.path) === path) matches.push(i);
+  });
+  const [only] = matches;
+  if (matches.length === 1 && only !== void 0) return { index: only, ambiguous: false };
+  return { index: -1, ambiguous: matches.length > 1 };
+}
+function _ambiguousEntryMessage(path) {
+  return `Error: more than one registry entry has a path that names "${path}". Edit the registry so exactly one entry names it. Nothing written.
+`;
+}
 
 // src/lib/fsutil.ts
 function _sha256OfBytes(bytes) {
@@ -69,8 +218,8 @@ function _sha256OfFile(absPath) {
 function _atomicWrite(path, content) {
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true });
-  const tmpDir = mkdtempSync(join(dir, ".toolfab-approve-"));
-  const tmpFile = join(tmpDir, "tmp");
+  const tmpDir = mkdtempSync(join2(dir, ".toolfab-approve-"));
+  const tmpFile = join2(tmpDir, "tmp");
   try {
     if (Buffer.isBuffer(content)) writeFileSync(tmpFile, content);
     else writeFileSync(tmpFile, content, "utf8");
@@ -190,138 +339,6 @@ function _unifiedLineDiff(oldText, newText) {
     j++;
   }
   return lines.join("\n");
-}
-
-// src/lib/scope.ts
-import { realpathSync } from "node:fs";
-import { join as join2, resolve } from "node:path";
-import { homedir } from "node:os";
-var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
-function _normalizePath(rawPath) {
-  if (typeof rawPath !== "string") return null;
-  const trimmed = rawPath.trim();
-  if (!trimmed) return null;
-  if (trimmed.includes("\\")) return null;
-  if (trimmed.startsWith("/")) return null;
-  if (/^[A-Za-z]:/.test(trimmed)) return null;
-  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
-  if (!stripped || stripped.startsWith("/")) return null;
-  if (!SAFE_PATH_CHARS.test(stripped)) return null;
-  const segments = stripped.split("/");
-  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return null;
-  return stripped;
-}
-function _normalizeUserScopedPath(rawPath, prefix) {
-  if (typeof rawPath !== "string") return null;
-  const trimmed = rawPath.trim();
-  if (!trimmed) return null;
-  const candidate = trimmed.startsWith(`${prefix}/`) ? trimmed : `${prefix}/${trimmed}`;
-  const normalized = _normalizePath(candidate);
-  if (!normalized) return null;
-  const segments = normalized.split("/");
-  if (segments[0] !== prefix || segments.length < 2 || !segments[1]) return null;
-  return normalized;
-}
-function _normalizeUserPath(rawPath) {
-  return _normalizeUserScopedPath(rawPath, "tools");
-}
-function _normalizeUserStagedPath(rawPath) {
-  return _normalizeUserScopedPath(rawPath, "staging");
-}
-function _normalizeStagedProjectPath(rawPath) {
-  const normalized = _normalizePath(rawPath);
-  if (!normalized) return null;
-  const segments = normalized.split("/");
-  if (segments.length < 4 || !segments[3]) return null;
-  if (segments[0] !== ".claude" || segments[1] !== "toolfab" || segments[2] !== "staging") return null;
-  return normalized;
-}
-function _projectRoot() {
-  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
-}
-function _resolveHome() {
-  try {
-    const home = homedir();
-    return typeof home === "string" && home ? home : null;
-  } catch {
-    return null;
-  }
-}
-function _sameFile(a, b) {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return resolve(a) === resolve(b);
-  }
-}
-function _registryPathFor(root) {
-  return join2(root, ".claude", "toolfab", "registry.json");
-}
-function _settingsPathFor(root) {
-  return join2(root, ".claude", "settings.json");
-}
-function _userRegistryPath(home) {
-  return join2(home, ".claude", "toolfab", "registry.json");
-}
-function _userSettingsPath(home) {
-  return join2(home, ".claude", "settings.json");
-}
-function _resolveScope(userScope) {
-  if (!userScope) {
-    const root = _projectRoot();
-    const regPath = _registryPathFor(root);
-    const home2 = _resolveHome();
-    if (home2 && _sameFile(regPath, _userRegistryPath(home2))) {
-      return {
-        ok: false,
-        error: `Error: this session's project root is the home directory, so the "project" registry (${regPath}) is actually the user-scope registry. Re-run with --user so paths resolve against ~/.claude/toolfab/ correctly.
-`
-      };
-    }
-    return {
-      ok: true,
-      scope: {
-        kind: "project",
-        root,
-        normalize: _normalizePath,
-        normalizeStaged: _normalizeStagedProjectPath,
-        regPath,
-        settingsFile: _settingsPathFor(root),
-        scriptAbs: (path) => join2(root, path),
-        stagedAbs: (stagedPath) => join2(root, stagedPath),
-        ruleFor: (path) => `Bash(${path}:*)`,
-        displayPath: (path) => path,
-        invalidPathMessage: (rawPath) => `Error: invalid path "${rawPath}". Paths must be project-relative, contain no ".." segments, and use forward slashes only. Nothing written.
-`,
-        invalidStagedPathMessage: (rawPath) => `Error: invalid staged.path "${rawPath}" in the registry entry. It must be project-relative, under ".claude/toolfab/staging/", with no ".." segments. Nothing written.
-`
-      }
-    };
-  }
-  const home = _resolveHome();
-  if (!home) {
-    return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.
-` };
-  }
-  return {
-    ok: true,
-    scope: {
-      kind: "user",
-      root: home,
-      normalize: _normalizeUserPath,
-      normalizeStaged: _normalizeUserStagedPath,
-      regPath: _userRegistryPath(home),
-      settingsFile: _userSettingsPath(home),
-      scriptAbs: (path) => resolve(home, ".claude", "toolfab", path),
-      stagedAbs: (stagedPath) => resolve(home, ".claude", "toolfab", stagedPath),
-      ruleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
-      displayPath: (_path, scriptAbs) => scriptAbs,
-      invalidPathMessage: (rawPath) => `Error: invalid tool "${rawPath}". Expected a bare tool name or "tools/<name>", with no ".." segments, resolving under ~/.claude/toolfab/tools/. Nothing written.
-`,
-      invalidStagedPathMessage: (rawPath) => `Error: invalid staged tool "${rawPath}" in the registry entry. Expected "staging/<name>", with no ".." segments, resolving under ~/.claude/toolfab/staging/. Nothing written.
-`
-    }
-  };
 }
 
 // src/commands/lint.ts
@@ -751,7 +768,12 @@ function _runApprove({ rawPath, commit, userScope }) {
     );
     return 1;
   }
-  const idx = registry.tools.findIndex((t) => t?.path === path);
+  const found = _findToolEntry(registry.tools, path);
+  if (found.ambiguous) {
+    process.stderr.write(_ambiguousEntryMessage(path));
+    return 1;
+  }
+  const idx = found.index;
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and grants the permission \u2014 it does not invent name/purpose/args/scope/covers. Author a draft entry first (see skills/toolfab/references/registry-schema.md). Nothing written.
@@ -891,12 +913,12 @@ Error: admission sealing did not complete successfully. Nothing written.
           `Polling for the resulting seal (${String(pollAttempts)} attempt(s), ${String(pollMs)}ms apart)...`
         ].join("\n") + "\n"
       );
-      let found = false;
+      let found2 = false;
       let lastReason = "no seal check ran";
       for (let attempt = 0; attempt < pollAttempts; attempt++) {
         const check = _verifyAdmissionSeal(scope.root, admission.pin);
         if (check.ok) {
-          found = true;
+          found2 = true;
           break;
         }
         lastReason = check.reason;
@@ -904,7 +926,7 @@ Error: admission sealing did not complete successfully. Nothing written.
           sleepSync(pollMs);
         }
       }
-      if (!found) {
+      if (!found2) {
         process.stderr.write(
           `
 Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` in your own terminal, then re-run approve. Nothing written.
@@ -974,6 +996,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const placedSha = _sha256OfBytes(placedBytes);
   const pinnedEntry = {
     ...entry,
+    path,
     status: "approved",
     approvedSha256: placedSha,
     permissionRule: rule
@@ -1253,7 +1276,12 @@ function _runRevoke({ rawPath, commit, userScope }) {
       return 1;
     }
   }
-  const idx = registry ? registry.tools.findIndex((t) => t?.path === path) : -1;
+  const found = registry ? _findToolEntry(registry.tools, path) : { index: -1, ambiguous: false };
+  if (found.ambiguous) {
+    process.stderr.write(_ambiguousEntryMessage(path));
+    return 1;
+  }
+  const idx = found.index;
   const entry = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
   const noRegistryEntryNote = registry ? `No registry entry found for "${path}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path);
@@ -1430,7 +1458,15 @@ function _runVerify({ rawPath, userScope }) {
       return 1;
     }
   }
-  const tools = filterPath ? registry.tools.filter((t) => t?.path === filterPath) : registry.tools;
+  let tools = registry.tools;
+  if (filterPath) {
+    const found = _findToolEntry(registry.tools, filterPath);
+    if (found.ambiguous) {
+      process.stderr.write(_ambiguousEntryMessage(filterPath));
+      return 1;
+    }
+    tools = found.index === -1 ? [] : [registry.tools[found.index] ?? null];
+  }
   if (filterPath && tools.length === 0) {
     process.stderr.write(`Error: no registry entry found with path "${filterPath}".
 `);

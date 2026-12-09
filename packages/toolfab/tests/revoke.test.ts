@@ -533,3 +533,19 @@ describe("revoke removes a live file protected by a real promotion (mode 0555 + 
     expect(existsSync(liveAbsOf(proj, "mytool"))).toBe(false);
   });
 });
+
+describe("revoke: a hand-edited ./ path is found by its normalized path", () => {
+  const proj = newProj();
+  writeFileSync(liveAbsOf(proj, "mytool"), LIVE);
+  writeProjectRegistry(proj, [
+    { ...liveApprovedTool("mytool", sha256Hex(LIVE)), path: "./scripts/agent-tools/mytool" },
+  ]);
+  writeGrantedSettings(proj, RULE("mytool"));
+  const out = runCli(["revoke", "./scripts/agent-tools/mytool"], { proj });
+
+  it("retires the entry and removes its rule", () => {
+    expect(out.status).toBe(0);
+    expect(_required(registryJson(readFileSync(regPathOf(proj), "utf8")).tools[0])["status"]).toBe("retired");
+    expect(ruleCount(settingsPathOf(proj), RULE("mytool"))).toBe(0);
+  });
+});

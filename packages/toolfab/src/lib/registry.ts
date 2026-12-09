@@ -5,6 +5,7 @@
  * plugins/toolfab/skills/toolfab/references/registry-schema.md
  */
 import { readFileSync } from "node:fs";
+import { _normalizePath } from "./scope.js";
 
 /** A pending artifact is distinct from live approval; its advisory hash is never an approval pin.
  * @internal
@@ -80,4 +81,43 @@ export function _readStagedDraft(value: unknown): _StagedDraft | null {
 /** Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback. @internal */
 export function _metadataText(value: unknown): string {
   return String(value);
+}
+
+/**
+ * Where a lifecycle command finds the entry for a tool path it has already
+ * normalized. Operators edit registries by hand, so an entry may spell the
+ * same path differently (`./scripts/x`, or `./tools/x` in the user scope);
+ * the hook and its messages accept those forms, so lookups do too. Only the
+ * spelling is forgiven: an entry matches when its own path, normalized
+ * without any scope prefix, equals `path`, so a personal entry written as a
+ * bare `x` (which the hook ignores) is not activated as `tools/x`. A path
+ * with no directory (`x`) only matches an entry spelled exactly so: its rule
+ * `Bash(x:*)` would also allow whatever `x` is on PATH, so an entry written
+ * as `./x` must never be found, rewritten and granted under that name.
+ * More than one matching entry is ambiguous, even when one is spelled
+ * exactly, and the caller refuses rather than guess which tool to grant or
+ * revoke: the hook would keep reading the other one.
+ * @internal
+ */
+export function _findToolEntry(
+  tools: readonly (_ToolEntry | null)[],
+  path: string,
+): { index: number; ambiguous: boolean } {
+  const byNormalForm = path.includes("/");
+  const matches: number[] = [];
+  tools.forEach((t, i) => {
+    if (!t) return;
+    if (t.path === path || (byNormalForm && _normalizePath(t.path) === path)) matches.push(i);
+  });
+  const [only] = matches;
+  if (matches.length === 1 && only !== undefined) return { index: only, ambiguous: false };
+  return { index: -1, ambiguous: matches.length > 1 };
+}
+
+/** The refusal for a path that more than one hand-edited entry spells. @internal */
+export function _ambiguousEntryMessage(path: string): string {
+  return (
+    `Error: more than one registry entry has a path that names "${path}". ` +
+    `Edit the registry so exactly one entry names it. Nothing written.\n`
+  );
 }

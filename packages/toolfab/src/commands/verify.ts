@@ -8,7 +8,7 @@
  */
 import { existsSync } from "node:fs";
 import { _sha256OfFile } from "../lib/fsutil.js";
-import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
@@ -102,7 +102,15 @@ export function _runVerify({ rawPath, userScope }: _VerifyOptions): number {
     }
   }
 
-  const tools = filterPath ? registry.tools.filter((t) => t?.path === filterPath) : registry.tools;
+  let tools = registry.tools;
+  if (filterPath) {
+    const found = _findToolEntry(registry.tools, filterPath);
+    if (found.ambiguous) {
+      process.stderr.write(_ambiguousEntryMessage(filterPath));
+      return 1;
+    }
+    tools = found.index === -1 ? [] : [registry.tools[found.index] ?? null];
+  }
   if (filterPath && tools.length === 0) {
     process.stderr.write(`Error: no registry entry found with path "${filterPath}".\n`);
     return 1;

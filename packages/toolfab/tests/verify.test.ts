@@ -32,6 +32,7 @@ import {
   writeProjectRegistry,
   writeStaged,
   writeUserRegistry,
+  writeLive,
   writeUserStaged,
 } from "./helpers.js";
 
@@ -256,5 +257,18 @@ describe("$HOME-rooted session (issue #36): verify without --user refuses", () =
   it("$HOME-rooted verify without --user refuses", () => {
     expect(out.status).not.toBe(0);
     expect(out.stderr.toLowerCase()).toContain("--user");
+  });
+});
+
+describe("verify: a hand-edited ./ path is found by its normalized path", () => {
+  it("verify scripts/agent-tools/mytool reports an entry written as ./scripts/agent-tools/mytool", () => {
+    const proj = newProj();
+    const sha = writeLive(proj, "mytool", DRAFT);
+    writeProjectRegistry(proj, [
+      { name: "mytool", path: "./scripts/agent-tools/mytool", status: "approved", approvedSha256: sha },
+    ]);
+    const out = runCli(["verify", "scripts/agent-tools/mytool"], { proj });
+    expect(out.status).toBe(0);
+    expect(out.stdout).toMatch(/^OK\s+mytool/m);
   });
 });

@@ -20,6 +20,9 @@ export type _AdmissionLoadResult = {
 };
 
 // @internal
+export function _ambiguousEntryMessage(path: string): string;
+
+// @internal
 export interface _ApproveOptions {
     // (undocumented)
     commit: boolean;
@@ -107,6 +110,12 @@ export function _errorMessage(value: unknown): string;
 
 // @internal
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
+
+// @internal
+export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: string): {
+    index: number;
+    ambiguous: boolean;
+};
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
