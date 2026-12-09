@@ -2466,7 +2466,7 @@ async function _runTool({ name, args, projectDir }) {
   const sessionProject = _sessionProjectDir();
   if (projectDir && sessionProject) {
     process.stderr.write(
-      `Error: this session's project is ${String(sessionProject)}, so --project is refused: an agent session runs only its own project's tools. --project is for running a tool yourself outside an agent session.
+      `Error: this session's project is ${sessionProject}, so --project is refused: an agent session runs only its own project's tools. --project is for running a tool yourself outside an agent session.
 `
     );
     return EXIT_REFUSED;
