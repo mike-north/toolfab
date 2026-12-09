@@ -5,22 +5,22 @@
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
-import { nodeVersionWarning } from "../src/lib/node-version.js";
+import { _nodeVersionWarning } from "../src/lib/node-version.js";
 import { CLI, cleanupTmpDirs, newHome, newProj, runCli } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
 describe("Node.js version requirement", () => {
   it("warns for Node.js older than 24, naming the running version", () => {
-    const warning = nodeVersionWarning("22.23.5");
+    const warning = _nodeVersionWarning("22.23.5");
     expect(warning).toContain("Node.js 24 or later");
     expect(warning).toContain("22.23.5");
-    expect(nodeVersionWarning("18.0.0")).not.toBeNull();
+    expect(_nodeVersionWarning("18.0.0")).not.toBeNull();
   });
 
   it("is silent on Node.js 24 and later", () => {
-    expect(nodeVersionWarning("24.0.0")).toBeNull();
-    expect(nodeVersionWarning("25.1.0")).toBeNull();
+    expect(_nodeVersionWarning("24.0.0")).toBeNull();
+    expect(_nodeVersionWarning("25.1.0")).toBeNull();
   });
 
   it("does not warn when the CLI runs on a supported Node", () => {

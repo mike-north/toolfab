@@ -11,7 +11,7 @@
  */
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { readJsonOrNull, isPlainObject } from "./registry.js";
+import { _readJsonOrNull, _isPlainObject } from "./registry.js";
 
 /** Inherited config layers add and remove textual patterns; canonical rule ownership belongs to command-steering. */
 interface WatchlistConfigLayer {
@@ -47,7 +47,7 @@ function bundledDefaults(): unknown {
  * when present.
  * @internal
  */
-export function defaultWatchlistPath(): string | null {
+export function _defaultWatchlistPath(): string | null {
   const pluginRoot = process.env["CLAUDE_PLUGIN_ROOT"];
   const rel = ["skills", "toolfab", "references", "watchlist-defaults.json"];
   if (pluginRoot) return join(pluginRoot, ...rel);
@@ -61,17 +61,17 @@ export function defaultWatchlistPath(): string | null {
 }
 
 /** Where an effective watchlist pattern came from, so a report can say which file to edit. @internal */
-export type WatchlistSource = "shipped default" | "user config" | "project config";
+export type _WatchlistSource = "shipped default" | "user config" | "project config";
 
 /** One effective watchlist pattern with the layer that contributed it. @internal */
-export interface SourcedPattern {
+export interface _SourcedPattern {
   pattern: string;
-  source: WatchlistSource;
+  source: _WatchlistSource;
 }
 
 /** Apply one config layer's `remove` (verbatim match) then union in `add`. */
-function applyWatchlistLayer(patterns: SourcedPattern[], config: unknown, source: WatchlistSource): SourcedPattern[] {
-  const layer = isPlainObject(config) ? (config as WatchlistConfigLayer) : {};
+function applyWatchlistLayer(patterns: _SourcedPattern[], config: unknown, source: _WatchlistSource): _SourcedPattern[] {
+  const layer = _isPlainObject(config) ? (config as WatchlistConfigLayer) : {};
   const remove = new Set(
     Array.isArray(layer.watchlist?.remove) ? layer.watchlist.remove.filter((p): p is string => typeof p === "string") : [],
   );
@@ -91,31 +91,31 @@ function applyWatchlistLayer(patterns: SourcedPattern[], config: unknown, source
  * plugin), falling back to the copy bundled at build time — so a bare npm
  * install still classifies against the real shipped defaults.
  * @internal*/
-export function effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): SourcedPattern[] {
-  const defaultsPath = defaultWatchlistPath();
-  const defaults = (defaultsPath ? readJsonOrNull(defaultsPath) : null) ?? bundledDefaults();
-  const watchlist = isPlainObject(defaults) ? defaults["watchlist"] : null;
+export function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): _SourcedPattern[] {
+  const defaultsPath = _defaultWatchlistPath();
+  const defaults = (defaultsPath ? _readJsonOrNull(defaultsPath) : null) ?? bundledDefaults();
+  const watchlist = _isPlainObject(defaults) ? defaults["watchlist"] : null;
   const defaultPatterns = Array.isArray(watchlist)
     ? watchlist
-        .map((e: unknown) => (isPlainObject(e) ? e["pattern"] : null))
+        .map((e: unknown) => (_isPlainObject(e) ? e["pattern"] : null))
         .filter((p): p is string => typeof p === "string")
     : [];
-  let patterns: SourcedPattern[] = [...new Set(defaultPatterns)].map((pattern) => ({
+  let patterns: _SourcedPattern[] = [...new Set(defaultPatterns)].map((pattern) => ({
     pattern,
     source: "shipped default" as const,
   }));
-  patterns = applyWatchlistLayer(patterns, userConfigPath ? readJsonOrNull(userConfigPath) : null, "user config");
-  patterns = applyWatchlistLayer(patterns, projectConfigPath ? readJsonOrNull(projectConfigPath) : null, "project config");
+  patterns = applyWatchlistLayer(patterns, userConfigPath ? _readJsonOrNull(userConfigPath) : null, "user config");
+  patterns = applyWatchlistLayer(patterns, projectConfigPath ? _readJsonOrNull(projectConfigPath) : null, "project config");
   return patterns;
 }
 
 /** The effective watchlist pattern strings, defaults ± user ± project config. @internal*/
-export function effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[] {
-  return effectiveWatchlist(userConfigPath, projectConfigPath).map((p) => p.pattern);
+export function _effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[] {
+  return _effectiveWatchlist(userConfigPath, projectConfigPath).map((p) => p.pattern);
 }
 
 /** Malformed user patterns contribute no match rather than breaking the caller's hook or report. @internal*/
-export function toRegExp(pattern: string, flags?: string): RegExp | null {
+export function _toRegExp(pattern: string, flags?: string): RegExp | null {
   try {
     return new RegExp(pattern, flags);
   } catch {
@@ -124,7 +124,7 @@ export function toRegExp(pattern: string, flags?: string): RegExp | null {
 }
 
 /** A missing or unusable inherited matcher never produces a positive match. @internal*/
-export function safeTest(re: RegExp | null, s: string): boolean {
+export function _safeTest(re: RegExp | null, s: string): boolean {
   if (!re) return false;
   try {
     return re.test(s);

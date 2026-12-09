@@ -18,6 +18,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: API report matches the source (run `node scripts/check-api.ts --local` to update it)
+        run: pnpm check:api-report
       - run: pnpm check
       - run: pnpm test
       - name: Committed generated artifacts remain reproducible

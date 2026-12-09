@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { lintGate } from "../src/commands/lint.js";
+import { _lintGate } from "../src/commands/lint.js";
 import { cleanupTmpDirs, makeTmpDir, newDraftTool, newHome, newProj, runCli, writeProjectRegistry, writeStaged } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
@@ -15,9 +15,9 @@ describe("interpreter-aware proposal gate", () => {
     writeFileSync(path, "#!/usr/bin/env node\nconst x = ;\n");
     const valid = Buffer.from("#!/usr/bin/env node\nimport fs from 'node:fs';\n");
     const invalid = Buffer.from("#!/usr/bin/env node\nconst x = ;\n");
-    expect(lintGate(valid, path).errors).toEqual([]);
+    expect(_lintGate(valid, path).errors).toEqual([]);
     writeFileSync(path, valid);
-    expect(lintGate(invalid, path).errors.map((finding) => finding.rule)).toContain("node-syntax");
+    expect(_lintGate(invalid, path).errors.map((finding) => finding.rule)).toContain("node-syntax");
   });
 
   it.each(["#!/usr/bin/env node", "#!/usr/bin/node"])("accepts a valid Node module with %s without executing it", (shebang) => {

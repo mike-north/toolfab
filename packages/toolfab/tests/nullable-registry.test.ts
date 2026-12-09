@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { readRegistry } from '../src/lib/registry.js';
+import { _readRegistry } from '../src/lib/registry.js';
 import { cleanupTmpDirs, newProj, newHome, newDraftTool, runCli, writeProjectRegistry, writeUserRegistry, writeStaged, writeUserStaged, writeLive, sha256Hex } from './helpers.js';
 
 afterAll(cleanupTmpDirs);
@@ -26,7 +26,7 @@ describe.each([false, true])('empty slots in user scope %s', user => {
     expect(verify.status).toBe(1);
     expect(verify.stdout).toContain('DRIFTED  protected');
     expect(verify.stderr).toBe('');
-    expect(readRegistry(regPath)?.tools).toEqual([null, tool, null]);
+    expect(_readRegistry(regPath)?.tools).toEqual([null, tool, null]);
     writeFileSync(join(proj, '.claude/toolfab/history.jsonl'), Array.from({length: 3}, () => JSON.stringify({command: 'git status', exitCode: 0})).join('\n'));
     const analyze = runCli(['analyze'], {proj, home});
     expect(analyze.status).toBe(0);
@@ -42,16 +42,16 @@ describe.each([false, true])('empty slots in user scope %s', user => {
     if (user) { writeUserRegistry(home, [draft]); writeUserStaged(home, 'sample', bytes); }
     else { writeProjectRegistry(proj, [draft]); writeStaged(proj, 'sample', bytes); }
     const regPath = join(user ? home : proj, '.claude/toolfab/registry.json');
-    const initial = readRegistry(regPath);
+    const initial = _readRegistry(regPath);
     expect(initial).not.toBeNull();
     writeFileSync(regPath, JSON.stringify({...initial, ownerNote: 'retain', tools: [null, ...initial?.tools ?? [], null]}));
     const args = user ? ['--user'] : [];
     const approve = runCli(['approve', draft.path, ...args], {proj, home});
     expect(approve.status, approve.stderr).toBe(0);
-    expect(readRegistry(regPath)?.tools).toMatchObject([null, {status: 'approved', approvedSha256: sha256Hex(bytes)}, null]);
+    expect(_readRegistry(regPath)?.tools).toMatchObject([null, {status: 'approved', approvedSha256: sha256Hex(bytes)}, null]);
     const revoke = runCli(['revoke', draft.path, ...args], {proj, home});
     expect(revoke.status, revoke.stderr).toBe(0);
-    expect(readRegistry(regPath)?.tools).toMatchObject([null, {status: 'retired'}, null]);
+    expect(_readRegistry(regPath)?.tools).toMatchObject([null, {status: 'retired'}, null]);
     expect(readFileSync(regPath, 'utf8')).toContain('"ownerNote": "retain"');
   });
 });

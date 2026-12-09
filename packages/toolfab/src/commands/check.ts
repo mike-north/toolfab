@@ -10,22 +10,22 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { isPlainObject, metadataText, readRegistry, type ToolEntry } from "../lib/registry.js";
+import { _isPlainObject, _metadataText, _readRegistry, type _ToolEntry } from "../lib/registry.js";
 import {
-  projectRoot,
-  registryPathFor,
-  resolveHome,
-  resolveScope,
-  sameFile,
-  userRegistryPath,
-  type Scope,
+  _projectRoot,
+  _registryPathFor,
+  _resolveHome,
+  _resolveScope,
+  _sameFile,
+  _userRegistryPath,
+  type _Scope,
 } from "../lib/scope.js";
-import { effectiveWatchlist, safeTest, toRegExp } from "../lib/watchlist.js";
+import { _effectiveWatchlist, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A covers entry is a bare pattern string or a `{pattern}` record, as the hook reads it. */
 function coverPattern(entry: unknown): string | null {
   if (typeof entry === "string") return entry;
-  if (isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
+  if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
   return null;
 }
 
@@ -39,32 +39,33 @@ interface CoverHit {
 }
 
 /** Report the redirect decision for one command; returns the process exit code. @internal */
-export function runCheck(command: string): number {
-  const root = projectRoot();
-  const home = resolveHome();
+export function _runCheck(command: string): number {
+  const root = _projectRoot();
+  const home = _resolveHome();
   const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
   const userConfigPath = home ? join(home, ".claude", "toolfab", "config.json") : null;
   // Same rule as the hook: in a session rooted at $HOME the project registry
   // and config ARE the user ones, so they are read once, as the user layer.
-  const projectIsUser = home !== null && sameFile(registryPathFor(root), userRegistryPath(home));
-  const watchlist = effectiveWatchlist(userConfigPath, projectIsUser ? null : projectConfigPath);
-  const watchedBy = watchlist.find((p) => safeTest(toRegExp(p.pattern, "m"), command));
+  const projectIsUser = home !== null && _sameFile(_registryPathFor(root), _userRegistryPath(home));
+  const watchlist = _effectiveWatchlist(userConfigPath, projectIsUser ? null : projectConfigPath);
+  const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
 
   const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [];
-  if (!projectIsUser) scopes.push({ label: "project", regPath: registryPathFor(root), userScope: false });
-  if (home) scopes.push({ label: "user", regPath: userRegistryPath(home), userScope: true });
+  if (!projectIsUser) scopes.push({ label: "project", regPath: _registryPathFor(root), userScope: false });
+  if (home) scopes.push({ label: "user", regPath: _userRegistryPath(home), userScope: true });
 
+  // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   const hits: CoverHit[] = [];
   const invalid: string[] = [];
   const projectNames = new Set<unknown>();
   for (const s of scopes) {
     if (!existsSync(s.regPath)) continue;
-    const registry = readRegistry(s.regPath);
+    const registry = _readRegistry(s.regPath);
     if (!registry) {
       invalid.push(`${s.regPath} does not parse, so the hook ignores every tool in it.`);
       continue;
     }
-    const resolution = resolveScope(s.userScope);
+    const resolution = _resolveScope(s.userScope);
     for (const tool of registry.tools) {
       if (!tool) continue;
       if (s.label === "user") {
@@ -79,14 +80,14 @@ export function runCheck(command: string): number {
       for (const entry of covers) {
         const pattern = coverPattern(entry);
         if (pattern === null) continue;
-        const re = toRegExp(pattern);
+        const re = _toRegExp(pattern);
         if (!re) {
-          invalid.push(`${metadataText(tool.name)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
+          invalid.push(`${_metadataText(tool.name)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
           continue;
         }
-        if (!safeTest(re, command)) continue;
+        if (!_safeTest(re, command)) continue;
         hits.push({
-          name: metadataText(tool.name),
+          name: _metadataText(tool.name),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
           call: callFor(tool, resolution.ok ? resolution.scope : null),
@@ -143,7 +144,7 @@ export function runCheck(command: string): number {
 }
 
 /** The runnable form the hook prints: the path (absolute for a user tool) plus documented args. */
-function callFor(tool: ToolEntry, scope: Scope | null): string {
+function callFor(tool: _ToolEntry, scope: _Scope | null): string {
   const raw = typeof tool.path === "string" ? tool.path : "";
   const normalized = scope ? scope.normalize(raw) : null;
   const shown = scope && normalized ? scope.displayPath(normalized, scope.scriptAbs(normalized)) : raw;

@@ -1,4 +1,4 @@
-import { errorMessage } from './lib/validation.js';
+import { _errorMessage } from './lib/validation.js';
 /**
  * toolfab — the deterministic backbone for repeatable toolfab operations
  * (docs/toolfab/cli-surface.md). Verbs: approve (the one trust boundary),
@@ -13,17 +13,17 @@ import { errorMessage } from './lib/validation.js';
  * installs need no build step, and into this package's dist/toolfab.mjs bin.
  * Source of truth: packages/toolfab/src/.
  */
-import { runApprove } from "./commands/approve.js";
-import { runApproveSetup } from "./commands/approve-setup.js";
-import { runRevoke } from "./commands/revoke.js";
-import { runVerify } from "./commands/verify.js";
-import { runList } from "./commands/list.js";
-import { runAnalyze } from "./commands/analyze.js";
-import { runLint } from "./commands/lint.js";
-import { runDraft, type DraftOptions } from "./commands/draft.js";
-import { runCheck } from "./commands/check.js";
-import { projectRoot } from "./lib/scope.js";
-import { nodeVersionWarning } from "./lib/node-version.js";
+import { _runApprove } from "./commands/approve.js";
+import { _runApproveSetup } from "./commands/approve-setup.js";
+import { _runRevoke } from "./commands/revoke.js";
+import { _runVerify } from "./commands/verify.js";
+import { _runList } from "./commands/list.js";
+import { _runAnalyze } from "./commands/analyze.js";
+import { _runLint } from "./commands/lint.js";
+import { _runDraft, type _DraftOptions } from "./commands/draft.js";
+import { _runCheck } from "./commands/check.js";
+import { _projectRoot } from "./lib/scope.js";
+import { _nodeVersionWarning } from "./lib/node-version.js";
 
 /** Injected at build time from the plugin manifest (never hand-typed — see
  * packages/toolfab/scripts/build.ts and ~/.claude/rules/no-hardcoded-versions.md). */
@@ -251,7 +251,7 @@ machine.
 `;
 
 /** Parse draft's flags; a string result is the usage error to print. */
-function parseDraftArgs(rest: string[]): DraftOptions | string {
+function parseDraftArgs(rest: string[]): _DraftOptions | string {
   const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
   const values: Record<string, string> = {};
   const covers: string[] = [];
@@ -291,7 +291,7 @@ function parseDraftArgs(rest: string[]): DraftOptions | string {
 /** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
 function main(): void {
   const argv = process.argv.slice(2);
-  const versionWarning = nodeVersionWarning(process.versions.node);
+  const versionWarning = _nodeVersionWarning(process.versions.node);
   if (versionWarning) process.stderr.write(versionWarning);
 
   if (argv.includes("--version") || argv[0] === "version") {
@@ -321,10 +321,10 @@ function main(): void {
           );
           process.exit(1);
         }
-        runApproveSetup({ root: projectRoot() })
+        _runApproveSetup({ root: _projectRoot() })
           .then((code) => process.exit(code))
           .catch((err: unknown) => {
-            process.stderr.write(`Error: ${errorMessage(err)}\n`);
+            process.stderr.write(`Error: ${_errorMessage(err)}\n`);
             process.exit(1);
           });
         return;
@@ -336,7 +336,7 @@ function main(): void {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + APPROVE_HELP);
         process.exit(1);
       }
-      process.exit(runApprove({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
+      process.exit(_runApprove({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
       break;
     }
     case "revoke": {
@@ -351,7 +351,7 @@ function main(): void {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + REVOKE_HELP);
         process.exit(1);
       }
-      process.exit(runRevoke({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
+      process.exit(_runRevoke({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
       break;
     }
     case "verify": {
@@ -365,7 +365,7 @@ function main(): void {
         process.stderr.write("Error: verify takes at most one <path> argument.\n\n" + VERIFY_HELP);
         process.exit(1);
       }
-      process.exit(runVerify({ rawPath: pathArgs[0], userScope }));
+      process.exit(_runVerify({ rawPath: pathArgs[0], userScope }));
       break;
     }
     case "lint": {
@@ -377,7 +377,7 @@ function main(): void {
         process.stderr.write("Error: expected exactly one <file> argument.\n\n" + LINT_HELP);
         process.exit(1);
       }
-      process.exit(runLint({ file: rest[0] }));
+      process.exit(_runLint({ file: rest[0] }));
       break;
     }
     case "draft": {
@@ -390,7 +390,7 @@ function main(): void {
         process.stderr.write(`Error: ${parsed}\n\n` + DRAFT_HELP);
         process.exit(1);
       }
-      process.exit(runDraft(parsed));
+      process.exit(_runDraft(parsed));
       break;
     }
     case "check": {
@@ -402,7 +402,7 @@ function main(): void {
         process.stderr.write("Error: expected exactly one quoted \"<command>\" argument.\n\n" + CHECK_HELP);
         process.exit(1);
       }
-      process.exit(runCheck(rest[0]));
+      process.exit(_runCheck(rest[0]));
       break;
     }
     case "list": {
@@ -414,7 +414,7 @@ function main(): void {
         process.stderr.write("Error: list takes no arguments.\n\n" + LIST_HELP);
         process.exit(1);
       }
-      process.exit(runList());
+      process.exit(_runList());
       break;
     }
     case "analyze": {
@@ -426,7 +426,7 @@ function main(): void {
         process.stderr.write("Error: analyze takes no arguments.\n\n" + ANALYZE_HELP);
         process.exit(1);
       }
-      process.exit(runAnalyze());
+      process.exit(_runAnalyze());
       break;
     }
     default: {

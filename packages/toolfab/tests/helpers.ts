@@ -1,4 +1,4 @@
-import { required } from '../src/lib/validation.js';
+import { _required } from '../src/lib/validation.js';
 /**
  * Shared fixtures for the toolfab CLI test suites: isolated temp project
  * roots and HOME dirs, registry writers mirroring
@@ -144,7 +144,7 @@ export function revisionTool(name: string, liveSha: string): RegistryToolInit {
 /** Use an independent system hash command as the oracle for exact artifact-byte pins. @internal */
 export function sha256Hex(content: string | Buffer): string {
   const out = execFileSync("shasum", ["-a", "256"], { input: content });
-  return required(out.toString().split(" ")[0]);
+  return _required(out.toString().split(" ")[0]);
 }
 
 /** Write an executable live script and return its sha256. */

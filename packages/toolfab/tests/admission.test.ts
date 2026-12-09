@@ -1,5 +1,5 @@
 import { registry as registryJson } from '../../../tests/json.js';
-import { required } from '../src/lib/validation.js';
+import { _required } from '../src/lib/validation.js';
 /**
  * Regression tests for the attest-it admission gate wired into `toolfab
  * approve` (docs/toolfab/attest-it-admission.md §Promotion integration,
@@ -143,7 +143,7 @@ maybeDescribe("attest-it admission gate", () => {
     // promotion of the revision must refuse without touching the live file.
     writeStaged(proj, "foo.sh", DRAFT + "echo revision\n");
     const reg = registryJson(readFileSync(join(proj, ".claude", "toolfab", "registry.json"), "utf8"));
-    required(reg.tools[0])["staged"] = { path: ".claude/toolfab/staging/foo.sh", note: "revision" };
+    _required(reg.tools[0])["staged"] = { path: ".claude/toolfab/staging/foo.sh", note: "revision" };
     writeFileSync(join(proj, ".claude", "toolfab", "registry.json"), JSON.stringify(reg, null, 2) + "\n");
     gitCommitAll(proj, "stage a revision, unsealed");
 

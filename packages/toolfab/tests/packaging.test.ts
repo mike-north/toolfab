@@ -94,7 +94,7 @@ describe("npm artifact with stale pre-rename dist output", () => {
     expect(readdirSync(join(buildPkg, "dist"))).toEqual(["toolfab.mjs"]);
     // Internal analysis consumes strict declarations from the ordinary package build.
     expect(existsSync(join(buildPkg, 'temp/types/commands/lint.d.ts'))).toBe(true);
-    expect(readFileSync(join(buildPkg, 'temp/types/commands/lint.d.ts'), 'utf8')).toContain('lintGate');
+    expect(readFileSync(join(buildPkg, 'temp/types/commands/lint.d.ts'), 'utf8')).toContain('_lintGate');
   });
 
   it("the unpacked consumer reads and writes only new project and user state", () => {

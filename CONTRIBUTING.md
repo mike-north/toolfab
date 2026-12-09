@@ -14,6 +14,11 @@ Open an issue before starting anything non-trivial. Work that belongs to another
 ecosystem (shell parsing, command analysis, readiness assessment, invocation-time steering) goes
 to that repository; see the ecosystem map in [AGENTS.md](AGENTS.md).
 
+Design documents: [product principles](docs/product-principles.md) and the
+[user and agent journey](docs/integration-guide.md) describe where toolfab is heading (drafts).
+[`docs/toolfab/`](docs/toolfab/README.md) holds design notes carried over from toolfab's
+predecessor, kept for reference.
+
 ## Set up
 
 You need Node.js 24 or later (CI uses the version in `.nvmrc`) and pnpm. Run `corepack enable` and
@@ -99,7 +104,16 @@ modules in `packages/toolfab/api-report`, and API Documenter generates the pages
 analysis entry exists only in generated declarations.
 
 - `pnpm check:api-report` verifies the reviewed report; `node scripts/check-api.ts --local`
-  updates it.
+  updates it. CI fails when the committed report does not match the source, so commit the
+  updated report with any signature change.
+- The API Extractor rules are strict, and every finding is an error:
+  - every exported declaration in `packages/*/src` carries a release tag (`@public`, `@beta`,
+    `@alpha` or `@internal`);
+  - an `@internal` export's name starts with `_` (so `_readRegistry`, not `readRegistry`);
+  - an export never references a declaration with a less visible release tag;
+  - every type an export references is itself exported (no forgotten exports).
+- ESLint runs `@api-extractor-tools/eslint-plugin` over the same sources, so most of these
+  findings show up in the editor before `pnpm check:api` runs.
 - `pnpm build:docs` regenerates the documentation, and `pnpm check:docs` verifies it.
 
 ### Releases

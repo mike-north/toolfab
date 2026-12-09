@@ -21,7 +21,7 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-[atomicWrite(path, content)](./toolfab.atomicwrite.md)
+[\_atomicWrite(path, content)](./toolfab._atomicwrite.md)
 
 
 </td><td>
@@ -32,7 +32,7 @@ Atomically write `content` to `path`<!-- -->: write to a temp file in the same d
 </td></tr>
 <tr><td>
 
-[attestItConfigPath(root)](./toolfab.attestitconfigpath.md)
+[\_attestItConfigPath(root)](./toolfab._attestitconfigpath.md)
 
 
 </td><td>
@@ -43,20 +43,20 @@ Admission configuration belongs to the selected project rather than a global mut
 </td></tr>
 <tr><td>
 
-[checkCleanTree(root)](./toolfab.checkcleantree.md)
+[\_checkCleanTree(root)](./toolfab._checkcleantree.md)
 
 
 </td><td>
 
 Fail-closed working-tree check (canon §Scope split: "attest-it seals committed content in a clean git tree — it is git-shaped by design"; AC5). Runs BEFORE attest-it is invoked at all, so a dirty tree gets a legible toolfab-authored message rather than depending on attest-it's own (CLI-only, not exposed by the programmatic surface) dirty-tree refusal.
 
-Covers the trust anchor as well as the sealed surface (security finding on PR \#147): `checkCleanTree` originally only watched `.claude/toolfab`<!-- -->, which let an agent edit the signer pin AND `.attest-it/config.yaml` in-place (both uncommitted, so VERIFY's pin check would see them agreeing with each other and pass) — an AC1/AC5 bypass. Both files must now be clean/committed too before SEAL/VERIFY runs at all.
+Covers the trust anchor as well as the sealed surface (security finding on PR \#147): `_checkCleanTree` originally only watched `.claude/toolfab`<!-- -->, which let an agent edit the signer pin AND `.attest-it/config.yaml` in-place (both uncommitted, so VERIFY's pin check would see them agreeing with each other and pass) — an AC1/AC5 bypass. Both files must now be clean/committed too before SEAL/VERIFY runs at all.
 
 
 </td></tr>
 <tr><td>
 
-[chflagsAvailable()](./toolfab.chflagsavailable.md)
+[\_chflagsAvailable()](./toolfab._chflagsavailable.md)
 
 
 </td><td>
@@ -67,7 +67,7 @@ Discover the optional BSD filesystem flag utility; other platforms keep the docu
 </td></tr>
 <tr><td>
 
-[defaultWatchlistPath()](./toolfab.defaultwatchlistpath.md)
+[\_defaultWatchlistPath()](./toolfab._defaultwatchlistpath.md)
 
 
 </td><td>
@@ -78,7 +78,7 @@ Locate the shipped watchlist defaults. The CLI bundle lives at `<plugin>/scripts
 </td></tr>
 <tr><td>
 
-[effectiveWatchlist(userConfigPath, projectConfigPath)](./toolfab.effectivewatchlist.md)
+[\_effectiveWatchlist(userConfigPath, projectConfigPath)](./toolfab._effectivewatchlist.md)
 
 
 </td><td>
@@ -89,7 +89,7 @@ The effective watchlist with each pattern's source, defaults ± user ± project 
 </td></tr>
 <tr><td>
 
-[effectiveWatchlistPatterns(userConfigPath, projectConfigPath)](./toolfab.effectivewatchlistpatterns.md)
+[\_effectiveWatchlistPatterns(userConfigPath, projectConfigPath)](./toolfab._effectivewatchlistpatterns.md)
 
 
 </td><td>
@@ -100,7 +100,7 @@ The effective watchlist pattern strings, defaults ± user ± project config.
 </td></tr>
 <tr><td>
 
-[errorMessage(value)](./toolfab.errormessage.md)
+[\_errorMessage(value)](./toolfab._errormessage.md)
 
 
 </td><td>
@@ -111,7 +111,7 @@ Unknown thrown values remain printable without pretending every exception is an 
 </td></tr>
 <tr><td>
 
-[extractTeamPublicKey(yamlText, slug)](./toolfab.extractteampublickey.md)
+[\_extractTeamPublicKey(yamlText, slug)](./toolfab._extractteampublickey.md)
 
 
 </td><td>
@@ -122,7 +122,7 @@ Extract `team.<slug>.publicKey` from the config.yaml text with a narrow, line-or
 </td></tr>
 <tr><td>
 
-[isAdmissionConfigured(root)](./toolfab.isadmissionconfigured.md)
+[\_isAdmissionConfigured(root)](./toolfab._isadmissionconfigured.md)
 
 
 </td><td>
@@ -133,7 +133,7 @@ True only when this project has opted INTO the attest-it admission gate: `.attes
 </td></tr>
 <tr><td>
 
-[isArray(value)](./toolfab.isarray.md)
+[\_isArray(value)](./toolfab._isarray.md)
 
 
 </td><td>
@@ -144,7 +144,7 @@ Array elements remain unknown until their consumer establishes their meaning.
 </td></tr>
 <tr><td>
 
-[isPlainObject(value)](./toolfab.isplainobject.md)
+[\_isPlainObject(value)](./toolfab._isplainobject.md)
 
 
 </td><td>
@@ -155,7 +155,7 @@ Narrow JSON records without accepting arrays as named-field metadata.
 </td></tr>
 <tr><td>
 
-[isPresenceBackedKeyType(type)](./toolfab.ispresencebackedkeytype.md)
+[\_isPresenceBackedKeyType(type)](./toolfab._ispresencebackedkeytype.md)
 
 
 </td><td>
@@ -166,7 +166,7 @@ Recognize inherited provider labels for setup; labels alone do not prove physica
 </td></tr>
 <tr><td>
 
-[isRecord(value)](./toolfab.isrecord.md)
+[\_isRecord(value)](./toolfab._isrecord.md)
 
 
 </td><td>
@@ -177,7 +177,7 @@ Narrow untrusted values at IO boundaries without assigning JSON an unchecked typ
 </td></tr>
 <tr><td>
 
-[lintGate(bytes, displayPath)](./toolfab.lintgate.md)
+[\_lintGate(bytes, displayPath)](./toolfab._lintgate.md)
 
 
 </td><td>
@@ -188,18 +188,18 @@ Run the proposal gate over a draft's bytes. `displayPath` is used only in messag
 </td></tr>
 <tr><td>
 
-[loadAdmissionState(root)](./toolfab.loadadmissionstate.md)
+[\_loadAdmissionState(root)](./toolfab._loadadmissionstate.md)
 
 
 </td><td>
 
-Load the signer pin (and confirm the gate/suite are still present), fail-closed with a distinct legible reason for each broken shape (AC6). Callers must have already confirmed `isAdmissionConfigured()` — this function still re-validates defensively (a concurrent edit between the two calls).
+Load the signer pin (and confirm the gate/suite are still present), fail-closed with a distinct legible reason for each broken shape (AC6). Callers must have already confirmed `_isAdmissionConfigured()` — this function still re-validates defensively (a concurrent edit between the two calls).
 
 
 </td></tr>
 <tr><td>
 
-[metadataText(value)](./toolfab.metadatatext.md)
+[\_metadataText(value)](./toolfab._metadatatext.md)
 
 
 </td><td>
@@ -210,7 +210,7 @@ Preserve legacy JSON-to-text rendering after callers choose their existing nulli
 </td></tr>
 <tr><td>
 
-[nodeVersionWarning(version)](./toolfab.nodeversionwarning.md)
+[\_nodeVersionWarning(version)](./toolfab._nodeversionwarning.md)
 
 
 </td><td>
@@ -221,7 +221,7 @@ The warning to print for a running Node.js version, or null when it is supported
 </td></tr>
 <tr><td>
 
-[normalizeCommand(command)](./toolfab.normalizecommand.md)
+[\_normalizeCommand(command)](./toolfab._normalizecommand.md)
 
 
 </td><td>
@@ -232,7 +232,7 @@ Normalize a command into a cluster signature: keep the command's shape (executab
 </td></tr>
 <tr><td>
 
-[normalizePath(rawPath)](./toolfab.normalizepath.md)
+[\_normalizePath(rawPath)](./toolfab._normalizepath.md)
 
 
 </td><td>
@@ -243,7 +243,7 @@ Validate a project-relative path: reject absolute paths, `..`<!-- -->/`.` traver
 </td></tr>
 <tr><td>
 
-[normalizeStagedProjectPath(rawPath)](./toolfab.normalizestagedprojectpath.md)
+[\_normalizeStagedProjectPath(rawPath)](./toolfab._normalizestagedprojectpath.md)
 
 
 </td><td>
@@ -254,7 +254,7 @@ A project-scope entry's `staged.path` must resolve strictly under `.claude/toolf
 </td></tr>
 <tr><td>
 
-[normalizeUserPath(rawPath)](./toolfab.normalizeuserpath.md)
+[\_normalizeUserPath(rawPath)](./toolfab._normalizeuserpath.md)
 
 
 </td><td>
@@ -265,18 +265,18 @@ User live artifacts must stay within the inherited tools namespace.
 </td></tr>
 <tr><td>
 
-[normalizeUserScopedPath(rawPath, prefix)](./toolfab.normalizeuserscopedpath.md)
+[\_normalizeUserScopedPath(rawPath, prefix)](./toolfab._normalizeuserscopedpath.md)
 
 
 </td><td>
 
-Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path, normalize the bare form to "<prefix>/<name>", validate with the same strict normalizePath() used for project paths, and additionally require the first path segment to be exactly `prefix` — so the result can only ever resolve under `<home>/.claude/toolfab/<prefix>/`<!-- -->.
+Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path, normalize the bare form to "<prefix>/<name>", validate with the same strict \_normalizePath() used for project paths, and additionally require the first path segment to be exactly `prefix` — so the result can only ever resolve under `<home>/.claude/toolfab/<prefix>/`<!-- -->.
 
 
 </td></tr>
 <tr><td>
 
-[normalizeUserStagedPath(rawPath)](./toolfab.normalizeuserstagedpath.md)
+[\_normalizeUserStagedPath(rawPath)](./toolfab._normalizeuserstagedpath.md)
 
 
 </td><td>
@@ -287,7 +287,7 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
-[projectRoot()](./toolfab.projectroot.md)
+[\_projectRoot()](./toolfab._projectroot.md)
 
 
 </td><td>
@@ -298,7 +298,7 @@ Resolve the inherited host/project root precedence; an empty host override falls
 </td></tr>
 <tr><td>
 
-[readJsonOrNull(path)](./toolfab.readjsonornull.md)
+[\_readJsonOrNull(path)](./toolfab._readjsonornull.md)
 
 
 </td><td>
@@ -309,7 +309,7 @@ Optional registry/config reads return unknown data and leave failure policy to t
 </td></tr>
 <tr><td>
 
-[readRegistry(path)](./toolfab.readregistry.md)
+[\_readRegistry(path)](./toolfab._readregistry.md)
 
 
 </td><td>
@@ -320,7 +320,7 @@ Read the registry envelope and record entries without validating optional metada
 </td></tr>
 <tr><td>
 
-[readSettingsStrict(path)](./toolfab.readsettingsstrict.md)
+[\_readSettingsStrict(path)](./toolfab._readsettingsstrict.md)
 
 
 </td><td>
@@ -331,7 +331,7 @@ Strictly resolve the settings.json object we're about to merge into, for the wri
 </td></tr>
 <tr><td>
 
-[readSignerPin(root)](./toolfab.readsignerpin.md)
+[\_readSignerPin(root)](./toolfab._readsignerpin.md)
 
 
 </td><td>
@@ -342,7 +342,7 @@ Missing or malformed signer metadata grants no admission authority.
 </td></tr>
 <tr><td>
 
-[readStagedDraft(value)](./toolfab.readstageddraft.md)
+[\_readStagedDraft(value)](./toolfab._readstageddraft.md)
 
 
 </td><td>
@@ -353,7 +353,7 @@ Staged-path consumers establish the path they need without rejecting unrelated o
 </td></tr>
 <tr><td>
 
-[redactSecrets(text)](./toolfab.redactsecrets.md)
+[\_redactSecrets(text)](./toolfab._redactsecrets.md)
 
 
 </td><td>
@@ -364,7 +364,7 @@ Redact obvious secret material before anything is emitted. Belt-and- suspenders 
 </td></tr>
 <tr><td>
 
-[registryPathFor(root)](./toolfab.registrypathfor.md)
+[\_registryPathFor(root)](./toolfab._registrypathfor.md)
 
 
 </td><td>
@@ -375,7 +375,7 @@ Project lifecycle metadata belongs under the renamed toolfab namespace only.
 </td></tr>
 <tr><td>
 
-[renderLintReport(result)](./toolfab.renderlintreport.md)
+[\_renderLintReport(result)](./toolfab._renderlintreport.md)
 
 
 </td><td>
@@ -386,7 +386,7 @@ Render a lint result as deterministic, relay-friendly text.
 </td></tr>
 <tr><td>
 
-[required(value)](./toolfab.required.md)
+[\_required(value)](./toolfab._required.md)
 
 
 </td><td>
@@ -397,7 +397,7 @@ Internal algorithm and fixture invariants must fail explicitly rather than asser
 </td></tr>
 <tr><td>
 
-[resolveHome()](./toolfab.resolvehome.md)
+[\_resolveHome()](./toolfab._resolvehome.md)
 
 
 </td><td>
@@ -408,7 +408,7 @@ Resolve the user's home directory defensively: `os.homedir()` can throw or retur
 </td></tr>
 <tr><td>
 
-[resolveScope(userScope)](./toolfab.resolvescope.md)
+[\_resolveScope(userScope)](./toolfab._resolvescope.md)
 
 
 </td><td>
@@ -419,7 +419,7 @@ Build the scope descriptor for project or user scope. Fail-closed on the two har
 </td></tr>
 <tr><td>
 
-[runAnalyze()](./toolfab.runanalyze.md)
+[\_runAnalyze()](./toolfab._runanalyze.md)
 
 
 </td><td>
@@ -430,7 +430,7 @@ Render recurrence and coverage hints using the extracted heuristics; never appro
 </td></tr>
 <tr><td>
 
-[runApprove({ rawPath, commit, userScope }, input)](./toolfab.runapprove.md)
+[\_runApprove({ rawPath, commit, userScope }, input)](./toolfab._runapprove.md)
 
 
 </td><td>
@@ -441,7 +441,7 @@ Preview or apply the inherited staged-to-live promotion, retaining pin-before-gr
 </td></tr>
 <tr><td>
 
-[runApproveSetup({ root }, input)](./toolfab.runapprovesetup.md)
+[\_runApproveSetup({ root }, input)](./toolfab._runapprovesetup.md)
 
 
 </td><td>
@@ -452,7 +452,7 @@ Scaffold the inherited project admission configuration without claiming hardware
 </td></tr>
 <tr><td>
 
-[runCheck(command)](./toolfab.runcheck.md)
+[\_runCheck(command)](./toolfab._runcheck.md)
 
 
 </td><td>
@@ -463,7 +463,7 @@ Report the redirect decision for one command; returns the process exit code.
 </td></tr>
 <tr><td>
 
-[runDraft(opts)](./toolfab.rundraft.md)
+[\_runDraft(opts)](./toolfab._rundraft.md)
 
 
 </td><td>
@@ -474,7 +474,7 @@ Create or update a draft; returns the process exit code.
 </td></tr>
 <tr><td>
 
-[runLint({ file }, input)](./toolfab.runlint.md)
+[\_runLint({ file }, input)](./toolfab._runlint.md)
 
 
 </td><td>
@@ -485,7 +485,7 @@ Create or update a draft; returns the process exit code.
 </td></tr>
 <tr><td>
 
-[runList()](./toolfab.runlist.md)
+[\_runList()](./toolfab._runlist.md)
 
 
 </td><td>
@@ -496,7 +496,7 @@ Report both registries and drift while avoiding double-reporting when project ro
 </td></tr>
 <tr><td>
 
-[runRevoke({ rawPath, commit, userScope }, input)](./toolfab.runrevoke.md)
+[\_runRevoke({ rawPath, commit, userScope }, input)](./toolfab._runrevoke.md)
 
 
 </td><td>
@@ -507,7 +507,7 @@ Preview or apply inherited retirement, removing the permission grant before the 
 </td></tr>
 <tr><td>
 
-[runVerify({ rawPath, userScope }, input)](./toolfab.runverify.md)
+[\_runVerify({ rawPath, userScope }, input)](./toolfab._runverify.md)
 
 
 </td><td>
@@ -518,7 +518,7 @@ Check live artifact pins and signal missing or drifted approved files with a fai
 </td></tr>
 <tr><td>
 
-[safeTest(re, s)](./toolfab.safetest.md)
+[\_safeTest(re, s)](./toolfab._safetest.md)
 
 
 </td><td>
@@ -529,7 +529,7 @@ A missing or unusable inherited matcher never produces a positive match.
 </td></tr>
 <tr><td>
 
-[sameFile(a, b)](./toolfab.samefile.md)
+[\_sameFile(a, b)](./toolfab._samefile.md)
 
 
 </td><td>
@@ -540,7 +540,7 @@ True if two paths name the same file on disk. Used to detect the project-root-IS
 </td></tr>
 <tr><td>
 
-[settingsPathFor(root)](./toolfab.settingspathfor.md)
+[\_settingsPathFor(root)](./toolfab._settingspathfor.md)
 
 
 </td><td>
@@ -551,7 +551,7 @@ Project grants share the host's settings document; mutations must preserve unrel
 </td></tr>
 <tr><td>
 
-[sha256OfBytes(bytes)](./toolfab.sha256ofbytes.md)
+[\_sha256OfBytes(bytes)](./toolfab._sha256ofbytes.md)
 
 
 </td><td>
@@ -562,7 +562,7 @@ Hash the exact artifact bytes used for the inherited integrity pin.
 </td></tr>
 <tr><td>
 
-[sha256OfFile(absPath)](./toolfab.sha256offile.md)
+[\_sha256OfFile(absPath)](./toolfab._sha256offile.md)
 
 
 </td><td>
@@ -573,7 +573,7 @@ Read and hash the on-disk artifact; callers decide how missing or unreadable fil
 </td></tr>
 <tr><td>
 
-[signerPinPath(root)](./toolfab.signerpinpath.md)
+[\_signerPinPath(root)](./toolfab._signerpinpath.md)
 
 
 </td><td>
@@ -584,7 +584,7 @@ Toolfab's own signer-fingerprint pin (canon §Trust boundaries item 2). Delibera
 </td></tr>
 <tr><td>
 
-[toJsonFile(obj)](./toolfab.tojsonfile.md)
+[\_toJsonFile(obj)](./toolfab._tojsonfile.md)
 
 
 </td><td>
@@ -595,7 +595,7 @@ Serialize registry/settings records consistently for atomic replacement and revi
 </td></tr>
 <tr><td>
 
-[toRegExp(pattern, flags)](./toolfab.toregexp.md)
+[\_toRegExp(pattern, flags)](./toolfab._toregexp.md)
 
 
 </td><td>
@@ -606,7 +606,7 @@ Malformed user patterns contribute no match rather than breaking the caller's ho
 </td></tr>
 <tr><td>
 
-[tryChflags(flag, absPath)](./toolfab.trychflags.md)
+[\_tryChflags(flag, absPath)](./toolfab._trychflags.md)
 
 
 </td><td>
@@ -617,7 +617,7 @@ Best-effort `chflags <flag> <absPath>`<!-- -->. Never throws.
 </td></tr>
 <tr><td>
 
-[unifiedLineDiff(oldText, newText)](./toolfab.unifiedlinediff.md)
+[\_unifiedLineDiff(oldText, newText)](./toolfab._unifiedlinediff.md)
 
 
 </td><td>
@@ -628,7 +628,7 @@ Minimal unified-style line diff (old to new), no external dependency. Standard L
 </td></tr>
 <tr><td>
 
-[userRegistryPath(home)](./toolfab.userregistrypath.md)
+[\_userRegistryPath(home)](./toolfab._userregistrypath.md)
 
 
 </td><td>
@@ -639,7 +639,7 @@ User lifecycle metadata belongs under the renamed home registry only.
 </td></tr>
 <tr><td>
 
-[userSettingsPath(home)](./toolfab.usersettingspath.md)
+[\_userSettingsPath(home)](./toolfab._usersettingspath.md)
 
 
 </td><td>
@@ -650,7 +650,7 @@ User grants share the host's home settings document rather than a separate toolf
 </td></tr>
 <tr><td>
 
-[verifyAdmissionSeal(root, pin)](./toolfab.verifyadmissionseal.md)
+[\_verifyAdmissionSeal(root, pin)](./toolfab._verifyadmissionseal.md)
 
 
 </td><td>
@@ -661,7 +661,7 @@ VERIFY (canon §Promotion integration step 4): `attest-it verify --json` (signat
 </td></tr>
 <tr><td>
 
-[verifyTool(tool, scope)](./toolfab.verifytool.md)
+[\_verifyTool(tool, scope)](./toolfab._verifytool.md)
 
 
 </td><td>
@@ -672,7 +672,7 @@ Compute one tool's live-pin verification status. Never throws.
 </td></tr>
 <tr><td>
 
-[writeSignerPin(root, pin)](./toolfab.writesignerpin.md)
+[\_writeSignerPin(root, pin)](./toolfab._writesignerpin.md)
 
 
 </td><td>
@@ -698,7 +698,7 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-[ApproveOptions](./toolfab.approveoptions.md)
+[\_ApproveOptions](./toolfab._approveoptions.md)
 
 
 </td><td>
@@ -709,7 +709,7 @@ Promotion options separate explicit read-only review from the inherited human-ru
 </td></tr>
 <tr><td>
 
-[ApproveSetupOptions](./toolfab.approvesetupoptions.md)
+[\_ApproveSetupOptions](./toolfab._approvesetupoptions.md)
 
 
 </td><td>
@@ -720,7 +720,7 @@ Admission scaffolding is rooted in the selected project; user-scope admission is
 </td></tr>
 <tr><td>
 
-[AttestItSeal](./toolfab.attestitseal.md)
+[\_AttestItSeal](./toolfab._attestitseal.md)
 
 
 </td><td>
@@ -731,7 +731,7 @@ Signed admission evidence binds a gate fingerprint to the signer and its recorde
 </td></tr>
 <tr><td>
 
-[DraftOptions](./toolfab.draftoptions.md)
+[\_DraftOptions](./toolfab._draftoptions.md)
 
 
 </td><td>
@@ -742,7 +742,7 @@ Fields the caller may set; an omitted field keeps whatever the entry already has
 </td></tr>
 <tr><td>
 
-[LintFinding](./toolfab.lintfinding.md)
+[\_LintFinding](./toolfab._lintfinding.md)
 
 
 </td><td>
@@ -753,7 +753,7 @@ A stopgap finding carries the local rule identity and author-facing explanation.
 </td></tr>
 <tr><td>
 
-[LintOptions](./toolfab.lintoptions.md)
+[\_LintOptions](./toolfab._lintoptions.md)
 
 
 </td><td>
@@ -764,7 +764,7 @@ The proposal stopgap assesses the requested file and leaves staging and approval
 </td></tr>
 <tr><td>
 
-[LintResult](./toolfab.lintresult.md)
+[\_LintResult](./toolfab._lintresult.md)
 
 
 </td><td>
@@ -775,7 +775,7 @@ Stopgap checks distinguish submission-blocking deterministic errors from advisor
 </td></tr>
 <tr><td>
 
-[Registry](./toolfab.registry.md)
+[\_Registry](./toolfab._registry.md)
 
 
 </td><td>
@@ -786,7 +786,7 @@ The tool list is required; unrelated metadata survives lifecycle writes.
 </td></tr>
 <tr><td>
 
-[RevokeOptions](./toolfab.revokeoptions.md)
+[\_RevokeOptions](./toolfab._revokeoptions.md)
 
 
 </td><td>
@@ -797,7 +797,7 @@ Retirement options distinguish a read-only preview and the user/project registry
 </td></tr>
 <tr><td>
 
-[Scope](./toolfab.scope.md)
+[\_Scope](./toolfab._scope.md)
 
 
 </td><td>
@@ -808,7 +808,7 @@ A scope descriptor shared by approve/verify/list so project and user scope run t
 </td></tr>
 <tr><td>
 
-[SealCheckFail](./toolfab.sealcheckfail.md)
+[\_SealCheckFail](./toolfab._sealcheckfail.md)
 
 
 </td><td>
@@ -819,7 +819,7 @@ Admission refusal carries a concrete reason and never authorizes promotion.
 </td></tr>
 <tr><td>
 
-[SealCheckOk](./toolfab.sealcheckok.md)
+[\_SealCheckOk](./toolfab._sealcheckok.md)
 
 
 </td><td>
@@ -830,7 +830,7 @@ A successful inherited admission check supplies the verified fingerprint and mat
 </td></tr>
 <tr><td>
 
-[SignerPin](./toolfab.signerpin.md)
+[\_SignerPin](./toolfab._signerpin.md)
 
 
 </td><td>
@@ -841,7 +841,7 @@ A local human signer identity pins a slug and Ed25519 public key for inherited a
 </td></tr>
 <tr><td>
 
-[SourcedPattern](./toolfab.sourcedpattern.md)
+[\_SourcedPattern](./toolfab._sourcedpattern.md)
 
 
 </td><td>
@@ -852,7 +852,7 @@ One effective watchlist pattern with the layer that contributed it.
 </td></tr>
 <tr><td>
 
-[StagedDraft](./toolfab.stageddraft.md)
+[\_StagedDraft](./toolfab._stageddraft.md)
 
 
 </td><td>
@@ -863,7 +863,7 @@ A pending artifact is distinct from live approval; its advisory hash is never an
 </td></tr>
 <tr><td>
 
-[ToolEntry](./toolfab.toolentry.md)
+[\_ToolEntry](./toolfab._toolentry.md)
 
 
 </td><td>
@@ -874,7 +874,7 @@ Registry fields remain untrusted until consumed; optional display metadata must 
 </td></tr>
 <tr><td>
 
-[VerifyLine](./toolfab.verifyline.md)
+[\_VerifyLine](./toolfab._verifyline.md)
 
 
 </td><td>
@@ -885,7 +885,7 @@ A single observed tool result supplies both CLI output and inventory reporting.
 </td></tr>
 <tr><td>
 
-[VerifyOptions](./toolfab.verifyoptions.md)
+[\_VerifyOptions](./toolfab._verifyoptions.md)
 
 
 </td><td>
@@ -911,7 +911,7 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-[ADMISSION\_GATE\_ID](./toolfab.admission_gate_id.md)
+[\_ADMISSION\_GATE\_ID](./toolfab._admission_gate_id.md)
 
 
 </td><td>
@@ -922,7 +922,7 @@ The inherited gate identity couples setup, verification and human-facing admissi
 </td></tr>
 <tr><td>
 
-[ADMISSION\_SUITE\_NAME](./toolfab.admission_suite_name.md)
+[\_ADMISSION\_SUITE\_NAME](./toolfab._admission_suite_name.md)
 
 
 </td><td>
@@ -933,7 +933,7 @@ The inherited suite name selects the admission checks scaffolded for attest-it.
 </td></tr>
 <tr><td>
 
-[MIN\_NODE\_MAJOR](./toolfab.min_node_major.md)
+[\_MIN\_NODE\_MAJOR](./toolfab._min_node_major.md)
 
 
 </td><td>
@@ -959,7 +959,7 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-[AdmissionLoadResult](./toolfab.admissionloadresult.md)
+[\_AdmissionLoadResult](./toolfab._admissionloadresult.md)
 
 
 </td><td>
@@ -970,7 +970,7 @@ Admission loading distinguishes an unused gate, a usable configuration and a ref
 </td></tr>
 <tr><td>
 
-[ChflagsResult](./toolfab.chflagsresult.md)
+[\_ChflagsResult](./toolfab._chflagsresult.md)
 
 
 </td><td>
@@ -981,7 +981,7 @@ Best-effort filesystem protection reports failure without claiming the platform 
 </td></tr>
 <tr><td>
 
-[ScopeResolution](./toolfab.scoperesolution.md)
+[\_ScopeResolution](./toolfab._scoperesolution.md)
 
 
 </td><td>
@@ -992,7 +992,7 @@ A scope is either usable with explicit path/grant rules or carries a diagnostic;
 </td></tr>
 <tr><td>
 
-[SealCheckResult](./toolfab.sealcheckresult.md)
+[\_SealCheckResult](./toolfab._sealcheckresult.md)
 
 
 </td><td>
@@ -1003,7 +1003,7 @@ Promotion must branch on admission success before consuming signed evidence.
 </td></tr>
 <tr><td>
 
-[SettingsRead](./toolfab.settingsread.md)
+[\_SettingsRead](./toolfab._settingsread.md)
 
 
 </td><td>
@@ -1014,7 +1014,7 @@ Settings failures remain distinguishable from an empty settings object so mutati
 </td></tr>
 <tr><td>
 
-[VerifyStatus](./toolfab.verifystatus.md)
+[\_VerifyStatus](./toolfab._verifystatus.md)
 
 
 </td><td>
@@ -1025,7 +1025,7 @@ Integrity states distinguish never-approved and retired tools from missing or mo
 </td></tr>
 <tr><td>
 
-[WatchlistSource](./toolfab.watchlistsource.md)
+[\_WatchlistSource](./toolfab._watchlistsource.md)
 
 
 </td><td>

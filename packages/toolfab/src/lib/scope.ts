@@ -24,7 +24,7 @@ const SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
  * Normalize a leading `./`. Returns the normalized path, or null if invalid.
  * @internal
  */
-export function normalizePath(rawPath: unknown): string | null {
+export function _normalizePath(rawPath: unknown): string | null {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim();
   if (!trimmed) return null;
@@ -44,17 +44,17 @@ export function normalizePath(rawPath: unknown): string | null {
 /**
  * Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path,
  * normalize the bare form to "<prefix>/<name>", validate with the same strict
- * normalizePath() used for project paths, and additionally require the first
+ * _normalizePath() used for project paths, and additionally require the first
  * path segment to be exactly `prefix` — so the result can only ever resolve
  * under `<home>/.claude/toolfab/<prefix>/`.
  * @internal
  */
-export function normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null {
+export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim();
   if (!trimmed) return null;
   const candidate = trimmed.startsWith(`${prefix}/`) ? trimmed : `${prefix}/${trimmed}`;
-  const normalized = normalizePath(candidate);
+  const normalized = _normalizePath(candidate);
   if (!normalized) return null;
   const segments = normalized.split("/");
   if (segments[0] !== prefix || segments.length < 2 || !segments[1]) return null;
@@ -64,15 +64,15 @@ export function normalizeUserScopedPath(rawPath: unknown, prefix: string): strin
 /** User live artifacts must stay within the inherited tools namespace.
  * @internal
  */
-export function normalizeUserPath(rawPath: unknown): string | null {
-  return normalizeUserScopedPath(rawPath, "tools");
+export function _normalizeUserPath(rawPath: unknown): string | null {
+  return _normalizeUserScopedPath(rawPath, "tools");
 }
 
 /** User pending artifacts must stay within the staging namespace and remain distinct from live tools.
  * @internal
  */
-export function normalizeUserStagedPath(rawPath: unknown): string | null {
-  return normalizeUserScopedPath(rawPath, "staging");
+export function _normalizeUserStagedPath(rawPath: unknown): string | null {
+  return _normalizeUserScopedPath(rawPath, "staging");
 }
 
 /**
@@ -82,8 +82,8 @@ export function normalizeUserStagedPath(rawPath: unknown): string | null {
  * live `path` field, which may be anywhere in the project.
  * @internal
  */
-export function normalizeStagedProjectPath(rawPath: unknown): string | null {
-  const normalized = normalizePath(rawPath);
+export function _normalizeStagedProjectPath(rawPath: unknown): string | null {
+  const normalized = _normalizePath(rawPath);
   if (!normalized) return null;
   const segments = normalized.split("/");
   if (segments.length < 4 || !segments[3]) return null;
@@ -92,7 +92,7 @@ export function normalizeStagedProjectPath(rawPath: unknown): string | null {
 }
 
 /** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal*/
-export function projectRoot(): string {
+export function _projectRoot(): string {
   return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
 }
 
@@ -102,7 +102,7 @@ export function projectRoot(): string {
  * so an unresolvable home directory is a hard error for `--user` invocations.
 
  * @internal*/
-export function resolveHome(): string | null {
+export function _resolveHome(): string | null {
   try {
     const home = homedir();
     return typeof home === "string" && home ? home : null;
@@ -118,7 +118,7 @@ export function resolveHome(): string | null {
  * (realpath throws), falls back to a plain resolved-path string comparison.
 
  * @internal*/
-export function sameFile(a: string, b: string): boolean {
+export function _sameFile(a: string, b: string): boolean {
   try {
     return realpathSync(a) === realpathSync(b);
   } catch {
@@ -127,33 +127,33 @@ export function sameFile(a: string, b: string): boolean {
 }
 
 /** Project lifecycle metadata belongs under the renamed toolfab namespace only. @internal*/
-export function registryPathFor(root: string): string {
+export function _registryPathFor(root: string): string {
   return join(root, ".claude", "toolfab", "registry.json");
 }
 
 /** Project grants share the host's settings document; mutations must preserve unrelated settings.
  * @internal
  */
-export function settingsPathFor(root: string): string {
+export function _settingsPathFor(root: string): string {
   return join(root, ".claude", "settings.json");
 }
 
 /** User lifecycle metadata belongs under the renamed home registry only. @internal*/
-export function userRegistryPath(home: string): string {
+export function _userRegistryPath(home: string): string {
   return join(home, ".claude", "toolfab", "registry.json");
 }
 
 /** User grants share the host's home settings document rather than a separate toolfab permission store.
  * @internal
  */
-export function userSettingsPath(home: string): string {
+export function _userSettingsPath(home: string): string {
   return join(home, ".claude", "settings.json");
 }
 
 /** A scope descriptor shared by approve/verify/list so project and user
  * scope run through one implementation.
  * @internal*/
-export interface Scope {
+export interface _Scope {
   kind: "project" | "user";
   /** Absolute root the scope resolves against — the project root for
    * "project" scope, the home directory for "user" scope. Used by the
@@ -172,7 +172,7 @@ export interface Scope {
 }
 
 /** A scope is either usable with explicit path/grant rules or carries a diagnostic; callers must not guess a root. @internal*/
-export type ScopeResolution = { ok: true; scope: Scope } | { ok: false; error: string };
+export type _ScopeResolution = { ok: true; scope: _Scope } | { ok: false; error: string };
 
 /**
  * Build the scope descriptor for project or user scope. Fail-closed on the
@@ -181,12 +181,12 @@ export type ScopeResolution = { ok: true; scope: Scope } | { ok: false; error: s
  * project root IS the home directory (issue #36).
 
  * @internal*/
-export function resolveScope(userScope: boolean): ScopeResolution {
+export function _resolveScope(userScope: boolean): _ScopeResolution {
   if (!userScope) {
-    const root = projectRoot();
-    const regPath = registryPathFor(root);
-    const home = resolveHome();
-    if (home && sameFile(regPath, userRegistryPath(home))) {
+    const root = _projectRoot();
+    const regPath = _registryPathFor(root);
+    const home = _resolveHome();
+    if (home && _sameFile(regPath, _userRegistryPath(home))) {
       return {
         ok: false,
         error:
@@ -200,10 +200,10 @@ export function resolveScope(userScope: boolean): ScopeResolution {
       scope: {
         kind: "project",
         root,
-        normalize: normalizePath,
-        normalizeStaged: normalizeStagedProjectPath,
+        normalize: _normalizePath,
+        normalizeStaged: _normalizeStagedProjectPath,
         regPath,
-        settingsFile: settingsPathFor(root),
+        settingsFile: _settingsPathFor(root),
         scriptAbs: (path) => join(root, path),
         stagedAbs: (stagedPath) => join(root, stagedPath),
         ruleFor: (path) => `Bash(${path}:*)`,
@@ -217,7 +217,7 @@ export function resolveScope(userScope: boolean): ScopeResolution {
       },
     };
   }
-  const home = resolveHome();
+  const home = _resolveHome();
   if (!home) {
     return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.\n` };
   }
@@ -226,10 +226,10 @@ export function resolveScope(userScope: boolean): ScopeResolution {
     scope: {
       kind: "user",
       root: home,
-      normalize: normalizeUserPath,
-      normalizeStaged: normalizeUserStagedPath,
-      regPath: userRegistryPath(home),
-      settingsFile: userSettingsPath(home),
+      normalize: _normalizeUserPath,
+      normalizeStaged: _normalizeUserStagedPath,
+      regPath: _userRegistryPath(home),
+      settingsFile: _userSettingsPath(home),
       scriptAbs: (path) => resolve(home, ".claude", "toolfab", path),
       stagedAbs: (stagedPath) => resolve(home, ".claude", "toolfab", stagedPath),
       ruleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,

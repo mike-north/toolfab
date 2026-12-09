@@ -1,4 +1,4 @@
-import { errorMessage } from '../lib/validation.js';
+import { _errorMessage } from '../lib/validation.js';
 /**
  * Proposal-check stopgap: interpreter-specific syntax checks and inherited text
  * heuristics provide limited feedback until toolprep supplies assessment.
@@ -12,19 +12,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 
 /** A stopgap finding carries the local rule identity and author-facing explanation. @internal */
-interface LintFinding {
+export interface _LintFinding {
   rule: string;
   message: string;
 }
 
 /** Stopgap checks distinguish submission-blocking deterministic errors from advisory warnings and unavailable checks. @internal */
-export interface LintResult {
-  errors: LintFinding[];
-  warnings: LintFinding[];
+export interface _LintResult {
+  errors: _LintFinding[];
+  warnings: _LintFinding[];
   /** Assessment concepts not implemented here; future assessment belongs to toolprep. */
   pending: string[];
   /** Checks skipped on this machine (e.g. shellcheck not installed). */
-  skipped: LintFinding[];
+  skipped: _LintFinding[];
 }
 
 /** Forge rule pack concepts (docs/toolfab/lint-rule-concepts.md) that are
@@ -79,10 +79,10 @@ function shellcheckAvailable(): boolean {
 
  * @internal
  */
-export function lintGate(bytes: Buffer, displayPath: string): LintResult {
-  const errors: LintFinding[] = [];
-  const warnings: LintFinding[] = [];
-  const skipped: LintFinding[] = [];
+export function _lintGate(bytes: Buffer, displayPath: string): _LintResult {
+  const errors: _LintFinding[] = [];
+  const warnings: _LintFinding[] = [];
+  const skipped: _LintFinding[] = [];
 
   const text = bytes.toString("utf8");
 
@@ -214,7 +214,7 @@ export function lintGate(bytes: Buffer, displayPath: string): LintResult {
 /** Render a lint result as deterministic, relay-friendly text.
  * @internal
  */
-export function renderLintReport(result: LintResult): string {
+export function _renderLintReport(result: _LintResult): string {
   const lines: string[] = [];
   for (const e of result.errors) lines.push(`error   ${e.rule}: ${e.message}`);
   for (const w of result.warnings) lines.push(`warning ${w.rule}: ${w.message}`);
@@ -223,7 +223,7 @@ export function renderLintReport(result: LintResult): string {
 }
 
 /** The proposal stopgap assesses the requested file and leaves staging and approval to its callers. @internal */
-export interface LintOptions {
+export interface _LintOptions {
   file: string;
 }
 
@@ -231,7 +231,7 @@ export interface LintOptions {
 const LINT_RULE_CONCEPTS_URL = "https://github.com/mike-north/toolfab/blob/main/docs/toolfab/lint-rule-concepts.md";
 
 /** A pass is qualified when a check this gate normally runs was skipped on this machine. */
-function skippedNote(skipped: readonly LintFinding[]): string {
+function skippedNote(skipped: readonly _LintFinding[]): string {
   const names = [...new Set(skipped.map((finding) => finding.rule === "bash-syntax" ? "bash -n" : finding.rule))];
   return names.length ? ` (${names.join(", ")} not run)` : "";
 }
@@ -244,7 +244,7 @@ function skippedNote(skipped: readonly LintFinding[]): string {
 
  * @internal
  */
-export function runLint({ file }: LintOptions): number {
+export function _runLint({ file }: _LintOptions): number {
   if (!existsSync(file)) {
     process.stderr.write(`Error: ${file} does not exist.\n`);
     return 1;
@@ -253,11 +253,11 @@ export function runLint({ file }: LintOptions): number {
   try {
     bytes = readFileSync(file);
   } catch (err) {
-    process.stderr.write(`Error: could not read ${file}: ${errorMessage(err)}\n`);
+    process.stderr.write(`Error: could not read ${file}: ${_errorMessage(err)}\n`);
     return 1;
   }
-  const result = lintGate(bytes, file);
-  const report = renderLintReport(result);
+  const result = _lintGate(bytes, file);
+  const report = _renderLintReport(result);
   if (report) process.stdout.write(report);
   process.stdout.write(
     `Assessment stopgap: this checks syntax (bash -n, or Node module syntax), shellcheck when installed, and draft sanity.\n` +

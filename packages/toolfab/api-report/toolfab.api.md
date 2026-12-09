@@ -5,22 +5,22 @@
 ```ts
 
 // @internal
-export const ADMISSION_GATE_ID = "toolfab-admission";
+export const _ADMISSION_GATE_ID = "toolfab-admission";
 
 // @internal
-export const ADMISSION_SUITE_NAME = "toolfab-admission";
+export const _ADMISSION_SUITE_NAME = "toolfab-admission";
 
 // @internal
-export type AdmissionLoadResult = {
+export type _AdmissionLoadResult = {
     ok: true;
-    pin: SignerPin;
+    pin: _SignerPin;
 } | {
     ok: false;
     reason: string;
 };
 
 // @internal
-export interface ApproveOptions {
+export interface _ApproveOptions {
     // (undocumented)
     commit: boolean;
     // (undocumented)
@@ -30,19 +30,19 @@ export interface ApproveOptions {
 }
 
 // @internal
-export interface ApproveSetupOptions {
+export interface _ApproveSetupOptions {
     // (undocumented)
     root: string;
 }
 
 // @internal
-export function atomicWrite(path: string, content: string | Buffer): void;
+export function _atomicWrite(path: string, content: string | Buffer): void;
 
 // @internal
-export function attestItConfigPath(root: string): string;
+export function _attestItConfigPath(root: string): string;
 
 // @internal
-interface AttestItSeal {
+export interface _AttestItSeal {
     // (undocumented)
     fingerprint: string;
     // (undocumented)
@@ -56,7 +56,7 @@ interface AttestItSeal {
 }
 
 // @internal
-export function checkCleanTree(root: string): {
+export function _checkCleanTree(root: string): {
     ok: true;
 } | {
     ok: false;
@@ -64,10 +64,10 @@ export function checkCleanTree(root: string): {
 };
 
 // @internal
-export function chflagsAvailable(): boolean;
+export function _chflagsAvailable(): boolean;
 
 // @internal
-export type ChflagsResult = {
+export type _ChflagsResult = {
     ok: true;
 } | {
     ok: false;
@@ -75,10 +75,10 @@ export type ChflagsResult = {
 };
 
 // @internal
-export function defaultWatchlistPath(): string | null;
+export function _defaultWatchlistPath(): string | null;
 
 // @internal
-export interface DraftOptions {
+export interface _DraftOptions {
     // (undocumented)
     args?: string | undefined;
     // (undocumented)
@@ -97,34 +97,34 @@ export interface DraftOptions {
 }
 
 // @internal
-export function effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): SourcedPattern[];
+export function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): _SourcedPattern[];
 
 // @internal
-export function effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[];
+export function _effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[];
 
 // @internal
-export function errorMessage(value: unknown): string;
+export function _errorMessage(value: unknown): string;
 
 // @internal
-export function extractTeamPublicKey(yamlText: string, slug: string): string | null;
+export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
 
 // @internal
-export function isAdmissionConfigured(root: string): boolean;
+export function _isAdmissionConfigured(root: string): boolean;
 
 // @internal
-export function isArray(value: unknown): value is unknown[];
+export function _isArray(value: unknown): value is unknown[];
 
 // @internal
-export function isPlainObject(value: unknown): value is Record<string, unknown>;
+export function _isPlainObject(value: unknown): value is Record<string, unknown>;
 
 // @internal
-export function isPresenceBackedKeyType(type: string): boolean;
+export function _isPresenceBackedKeyType(type: string): boolean;
 
 // @internal
-export function isRecord(value: unknown): value is Record<string, unknown>;
+export function _isRecord(value: unknown): value is Record<string, unknown>;
 
 // @internal
-interface LintFinding {
+export interface _LintFinding {
     // (undocumented)
     message: string;
     // (undocumented)
@@ -132,103 +132,101 @@ interface LintFinding {
 }
 
 // @internal
-export function lintGate(bytes: Buffer, displayPath: string): LintResult;
+export function _lintGate(bytes: Buffer, displayPath: string): _LintResult;
 
 // @internal
-export interface LintOptions {
+export interface _LintOptions {
     // (undocumented)
     file: string;
 }
 
 // @internal
-export interface LintResult {
-    // Warning: (ae-forgotten-export) The symbol "LintFinding" needs to be exported by the entry point analysis.d.ts
-    //
+export interface _LintResult {
     // (undocumented)
-    errors: LintFinding[];
+    errors: _LintFinding[];
     pending: string[];
-    skipped: LintFinding[];
+    skipped: _LintFinding[];
     // (undocumented)
-    warnings: LintFinding[];
+    warnings: _LintFinding[];
 }
 
 // @internal
-export function loadAdmissionState(root: string): AdmissionLoadResult;
+export function _loadAdmissionState(root: string): _AdmissionLoadResult;
 
 // @internal
-export function metadataText(value: unknown): string;
+export function _metadataText(value: unknown): string;
 
 // @internal
-export const MIN_NODE_MAJOR = 24;
+export const _MIN_NODE_MAJOR = 24;
 
 // @internal
-export function nodeVersionWarning(version: string): string | null;
+export function _nodeVersionWarning(version: string): string | null;
 
 // @internal
-export function normalizeCommand(command: string): string;
+export function _normalizeCommand(command: string): string;
 
 // @internal
-export function normalizePath(rawPath: unknown): string | null;
+export function _normalizePath(rawPath: unknown): string | null;
 
 // @internal
-export function normalizeStagedProjectPath(rawPath: unknown): string | null;
+export function _normalizeStagedProjectPath(rawPath: unknown): string | null;
 
 // @internal
-export function normalizeUserPath(rawPath: unknown): string | null;
+export function _normalizeUserPath(rawPath: unknown): string | null;
 
 // @internal
-export function normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null;
+export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null;
 
 // @internal
-export function normalizeUserStagedPath(rawPath: unknown): string | null;
+export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 
 // @internal
-export function projectRoot(): string;
+export function _projectRoot(): string;
 
 // @internal
-export function readJsonOrNull(path: string): unknown;
+export function _readJsonOrNull(path: string): unknown;
 
 // @internal
-export function readRegistry(path: string): Registry | null;
+export function _readRegistry(path: string): _Registry | null;
 
 // @internal
-export function readSettingsStrict(path: string): SettingsRead;
+export function _readSettingsStrict(path: string): _SettingsRead;
 
 // @internal
-export function readSignerPin(root: string): SignerPin | null;
+export function _readSignerPin(root: string): _SignerPin | null;
 
 // @internal
-export function readStagedDraft(value: unknown): StagedDraft | null;
+export function _readStagedDraft(value: unknown): _StagedDraft | null;
 
 // @internal
-export function redactSecrets(text: string): string;
+export function _redactSecrets(text: string): string;
 
 // @internal
-export interface Registry {
+export interface _Registry {
     // (undocumented)
     [key: string]: unknown;
-    tools: (ToolEntry | null)[];
+    tools: (_ToolEntry | null)[];
     // (undocumented)
     version?: unknown;
 }
 
 // @internal
-export function registryPathFor(root: string): string;
+export function _registryPathFor(root: string): string;
 
 // @internal
-export function renderLintReport(result: LintResult): string;
+export function _renderLintReport(result: _LintResult): string;
 
 // @internal
-export function required<T>(value: T): NonNullable<T>;
+export function _required<T>(value: T): NonNullable<T>;
 
 // @internal
-export function resolveHome(): string | null;
+export function _resolveHome(): string | null;
 
 // @internal
-export function resolveScope(userScope: boolean): ScopeResolution;
+export function _resolveScope(userScope: boolean): _ScopeResolution;
 
 // @internal
-export interface RevokeOptions {
+export interface _RevokeOptions {
     // (undocumented)
     commit: boolean;
     // (undocumented)
@@ -238,40 +236,40 @@ export interface RevokeOptions {
 }
 
 // @internal
-export function runAnalyze(): number;
+export function _runAnalyze(): number;
 
 // @internal
-export function runApprove(input: ApproveOptions): number;
+export function _runApprove(input: _ApproveOptions): number;
 
 // @internal
-export function runApproveSetup(input: ApproveSetupOptions): Promise<number>;
+export function _runApproveSetup(input: _ApproveSetupOptions): Promise<number>;
 
 // @internal
-export function runCheck(command: string): number;
+export function _runCheck(command: string): number;
 
 // @internal
-export function runDraft(opts: DraftOptions): number;
+export function _runDraft(opts: _DraftOptions): number;
 
 // @internal
-export function runLint(input: LintOptions): number;
+export function _runLint(input: _LintOptions): number;
 
 // @internal
-export function runList(): number;
+export function _runList(): number;
 
 // @internal
-export function runRevoke(input: RevokeOptions): number;
+export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
-export function runVerify(input: VerifyOptions): number;
+export function _runVerify(input: _VerifyOptions): number;
 
 // @internal
-export function safeTest(re: RegExp | null, s: string): boolean;
+export function _safeTest(re: RegExp | null, s: string): boolean;
 
 // @internal
-export function sameFile(a: string, b: string): boolean;
+export function _sameFile(a: string, b: string): boolean;
 
 // @internal
-export interface Scope {
+export interface _Scope {
     // (undocumented)
     displayPath: (path: string, scriptAbs: string) => string;
     // (undocumented)
@@ -298,16 +296,16 @@ export interface Scope {
 }
 
 // @internal
-export type ScopeResolution = {
+export type _ScopeResolution = {
     ok: true;
-    scope: Scope;
+    scope: _Scope;
 } | {
     ok: false;
     error: string;
 };
 
 // @internal
-interface SealCheckFail {
+export interface _SealCheckFail {
     // (undocumented)
     ok: false;
     // (undocumented)
@@ -315,28 +313,23 @@ interface SealCheckFail {
 }
 
 // @internal
-interface SealCheckOk {
+export interface _SealCheckOk {
     // (undocumented)
     fingerprint: string;
     // (undocumented)
     ok: true;
-    // Warning: (ae-forgotten-export) The symbol "AttestItSeal" needs to be exported by the entry point analysis.d.ts
-    //
     // (undocumented)
-    seal: AttestItSeal;
+    seal: _AttestItSeal;
 }
 
-// Warning: (ae-forgotten-export) The symbol "SealCheckOk" needs to be exported by the entry point analysis.d.ts
-// Warning: (ae-forgotten-export) The symbol "SealCheckFail" needs to be exported by the entry point analysis.d.ts
-//
 // @internal
-export type SealCheckResult = SealCheckOk | SealCheckFail;
+export type _SealCheckResult = _SealCheckOk | _SealCheckFail;
 
 // @internal
-export function settingsPathFor(root: string): string;
+export function _settingsPathFor(root: string): string;
 
 // @internal
-export type SettingsRead = {
+export type _SettingsRead = {
     ok: true;
     value: Record<string, unknown>;
 } | {
@@ -345,31 +338,31 @@ export type SettingsRead = {
 };
 
 // @internal
-export function sha256OfBytes(bytes: Buffer | string): string;
+export function _sha256OfBytes(bytes: Buffer | string): string;
 
 // @internal
-export function sha256OfFile(absPath: string): string;
+export function _sha256OfFile(absPath: string): string;
 
 // @internal
-export interface SignerPin {
+export interface _SignerPin {
     pinnedAt: string;
     publicKey: string;
     slug: string;
 }
 
 // @internal
-export function signerPinPath(root: string): string;
+export function _signerPinPath(root: string): string;
 
 // @internal
-export interface SourcedPattern {
+export interface _SourcedPattern {
     // (undocumented)
     pattern: string;
     // (undocumented)
-    source: WatchlistSource;
+    source: _WatchlistSource;
 }
 
 // @internal
-export interface StagedDraft {
+export interface _StagedDraft {
     // (undocumented)
     note?: unknown;
     // (undocumented)
@@ -381,10 +374,10 @@ export interface StagedDraft {
 }
 
 // @internal
-export function toJsonFile(obj: unknown): string;
+export function _toJsonFile(obj: unknown): string;
 
 // @internal
-export interface ToolEntry {
+export interface _ToolEntry {
     // (undocumented)
     [key: string]: unknown;
     // (undocumented)
@@ -409,35 +402,35 @@ export interface ToolEntry {
 }
 
 // @internal
-export function toRegExp(pattern: string, flags?: string): RegExp | null;
+export function _toRegExp(pattern: string, flags?: string): RegExp | null;
 
 // @internal
-export function tryChflags(flag: "uchg" | "nouchg", absPath: string): ChflagsResult;
+export function _tryChflags(flag: "uchg" | "nouchg", absPath: string): _ChflagsResult;
 
 // @internal
-export function unifiedLineDiff(oldText: string, newText: string): string;
+export function _unifiedLineDiff(oldText: string, newText: string): string;
 
 // @internal
-export function userRegistryPath(home: string): string;
+export function _userRegistryPath(home: string): string;
 
 // @internal
-export function userSettingsPath(home: string): string;
+export function _userSettingsPath(home: string): string;
 
 // @internal
-export function verifyAdmissionSeal(root: string, pin: SignerPin): SealCheckResult;
+export function _verifyAdmissionSeal(root: string, pin: _SignerPin): _SealCheckResult;
 
 // @internal
-export interface VerifyLine {
+export interface _VerifyLine {
     // (undocumented)
     name: string;
     // (undocumented)
     path: string;
     // (undocumented)
-    status: VerifyStatus;
+    status: _VerifyStatus;
 }
 
 // @internal
-export interface VerifyOptions {
+export interface _VerifyOptions {
     // (undocumented)
     rawPath?: string | undefined;
     // (undocumented)
@@ -445,15 +438,15 @@ export interface VerifyOptions {
 }
 
 // @internal
-export type VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 
 // @internal
-export function verifyTool(tool: ToolEntry | null | undefined, scope: Scope): VerifyLine;
+export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
 
 // @internal
-export type WatchlistSource = "shipped default" | "user config" | "project config";
+export type _WatchlistSource = "shipped default" | "user config" | "project config";
 
 // @internal
-export function writeSignerPin(root: string, pin: SignerPin): void;
+export function _writeSignerPin(root: string, pin: _SignerPin): void;
 
 ```
