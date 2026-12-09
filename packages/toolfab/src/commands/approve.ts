@@ -27,7 +27,7 @@ import {
   _tryChflags,
 } from "../lib/fsutil.js";
 import { _unifiedLineDiff } from "../lib/diff.js";
-import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import {
@@ -149,7 +149,12 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
 
-  const idx = registry.tools.findIndex((t) => t?.path === path);
+  const found = _findToolEntry(registry.tools, path, scope.normalize);
+  if (found.ambiguous) {
+    process.stderr.write(_ambiguousEntryMessage(path));
+    return 1;
+  }
+  const idx = found.index;
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and ` +
@@ -438,8 +443,11 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   }
   const placedSha = _sha256OfBytes(placedBytes);
 
+  // The entry takes the normalized path, the one the rule names, so the
+  // registry and the allowlist agree from here on.
   const pinnedEntry: _ToolEntry = {
     ...entry,
+    path,
     status: "approved",
     approvedSha256: placedSha,
     permissionRule: rule,

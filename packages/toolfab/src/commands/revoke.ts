@@ -50,7 +50,7 @@ import { _required } from '../lib/validation.js';
  */
 import { existsSync, unlinkSync } from "node:fs";
 import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
-import { _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
 
 /**
@@ -106,7 +106,12 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
     }
   }
 
-  const idx = registry ? registry.tools.findIndex((t) => t?.path === path) : -1;
+  const found = registry ? _findToolEntry(registry.tools, path, scope.normalize) : { index: -1, ambiguous: false };
+  if (found.ambiguous) {
+    process.stderr.write(_ambiguousEntryMessage(path));
+    return 1;
+  }
+  const idx = found.index;
   const entry: _ToolEntry | null = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
   const noRegistryEntryNote = registry
     ? `No registry entry found for "${path}"`

@@ -727,3 +727,65 @@ describe("dry-run preview with malformed settings.json ('Already in settings.jso
     expect(commit.stderr).toContain("not valid JSON");
   });
 });
+
+// ============================================================================
+// Hand-edited registry paths: an operator may write `./scripts/...` (or, in
+// the user scope, a bare `<name>`). approve looks the entry up by the same
+// normalized path it grants the rule for, so the command the hook suggests
+// after a pin mismatch works, and it rewrites the entry's path to that
+// normalized form so the registry and the allowlist rule name one path.
+// ============================================================================
+describe("hand-edited registry path: approve finds the entry by its normalized path", () => {
+  it.each([["./scripts/agent-tools/mytool"], ["scripts/agent-tools/mytool"]])(
+    "approve %s promotes an entry written as ./scripts/agent-tools/mytool",
+    (arg) => {
+      const proj = newProj();
+      writeStaged(proj, "mytool", DRAFT);
+      writeProjectRegistry(proj, [{ ...newDraftTool("mytool"), path: "./scripts/agent-tools/mytool" }]);
+      const out = runCli(["approve", arg], { proj });
+      expect(out.status).toBe(0);
+      const entry = _required(readRegistryFile(regPathOf(proj)).tools[0]);
+      expect(entry["status"]).toBe("approved");
+      expect(entry["path"]).toBe("scripts/agent-tools/mytool");
+      expect(entry["permissionRule"]).toBe("Bash(scripts/agent-tools/mytool:*)");
+      expect(Object.hasOwn(entry, "staged")).toBe(false);
+    },
+  );
+
+  it("prefers the entry whose path is written exactly as given", () => {
+    const proj = newProj();
+    writeStaged(proj, "mytool", DRAFT);
+    writeProjectRegistry(proj, [
+      { ...newDraftTool("other"), path: "./scripts/agent-tools/mytool" },
+      newDraftTool("mytool"),
+    ]);
+    // The first entry's staged file does not exist, so promoting it would fail.
+    const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
+    expect(out.status).toBe(0);
+    expect(_required(readRegistryFile(regPathOf(proj)).tools[1])["status"]).toBe("approved");
+  });
+
+  it("refuses when two entries normalize to the path and neither is written exactly as given", () => {
+    const proj = newProj();
+    writeStaged(proj, "mytool", DRAFT);
+    writeProjectRegistry(proj, [
+      { ...newDraftTool("mytool"), path: "./scripts/agent-tools/mytool" },
+      { ...newDraftTool("mytool"), path: " scripts/agent-tools/mytool" },
+    ]);
+    const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain("more than one registry entry");
+    expect(existsSync(liveAbsOf(proj, "mytool"))).toBe(false);
+  });
+
+  it("finds a personal tool written as a bare name", () => {
+    const home = newHome();
+    writeUserStaged(home, "mytool", DRAFT);
+    writeUserRegistry(home, [{ ...newUserDraftTool("mytool"), path: "mytool" }]);
+    const out = runCli(["approve", "tools/mytool", "--user"], { proj: NO_PROJ, home });
+    expect(out.status).toBe(0);
+    const entry = _required(readRegistryFile(userRegPathOf(home)).tools[0]);
+    expect(entry["path"]).toBe("tools/mytool");
+    expect(entry["status"]).toBe("approved");
+  });
+});

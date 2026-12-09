@@ -58,6 +58,21 @@ function _readStagedDraft(value) {
 function _metadataText(value) {
   return String(value);
 }
+function _findToolEntry(tools, path, normalize) {
+  const exact = tools.findIndex((t) => t?.path === path);
+  if (exact !== -1) return { index: exact, ambiguous: false };
+  const matches = [];
+  tools.forEach((t, i) => {
+    if (t && normalize(t.path) === path) matches.push(i);
+  });
+  const [only] = matches;
+  if (matches.length === 1 && only !== void 0) return { index: only, ambiguous: false };
+  return { index: -1, ambiguous: matches.length > 1 };
+}
+function _ambiguousEntryMessage(path) {
+  return `Error: more than one registry entry has a path that normalizes to "${path}". Edit the registry so exactly one entry names it. Nothing written.
+`;
+}
 
 // src/lib/fsutil.ts
 function _sha256OfBytes(bytes) {
@@ -751,7 +766,12 @@ function _runApprove({ rawPath, commit, userScope }) {
     );
     return 1;
   }
-  const idx = registry.tools.findIndex((t) => t?.path === path);
+  const found = _findToolEntry(registry.tools, path, scope.normalize);
+  if (found.ambiguous) {
+    process.stderr.write(_ambiguousEntryMessage(path));
+    return 1;
+  }
+  const idx = found.index;
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and grants the permission \u2014 it does not invent name/purpose/args/scope/covers. Author a draft entry first (see skills/toolfab/references/registry-schema.md). Nothing written.
@@ -891,12 +911,12 @@ Error: admission sealing did not complete successfully. Nothing written.
           `Polling for the resulting seal (${String(pollAttempts)} attempt(s), ${String(pollMs)}ms apart)...`
         ].join("\n") + "\n"
       );
-      let found = false;
+      let found2 = false;
       let lastReason = "no seal check ran";
       for (let attempt = 0; attempt < pollAttempts; attempt++) {
         const check = _verifyAdmissionSeal(scope.root, admission.pin);
         if (check.ok) {
-          found = true;
+          found2 = true;
           break;
         }
         lastReason = check.reason;
@@ -904,7 +924,7 @@ Error: admission sealing did not complete successfully. Nothing written.
           sleepSync(pollMs);
         }
       }
-      if (!found) {
+      if (!found2) {
         process.stderr.write(
           `
 Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` in your own terminal, then re-run approve. Nothing written.
@@ -974,6 +994,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const placedSha = _sha256OfBytes(placedBytes);
   const pinnedEntry = {
     ...entry,
+    path,
     status: "approved",
     approvedSha256: placedSha,
     permissionRule: rule
@@ -1253,7 +1274,12 @@ function _runRevoke({ rawPath, commit, userScope }) {
       return 1;
     }
   }
-  const idx = registry ? registry.tools.findIndex((t) => t?.path === path) : -1;
+  const found = registry ? _findToolEntry(registry.tools, path, scope.normalize) : { index: -1, ambiguous: false };
+  if (found.ambiguous) {
+    process.stderr.write(_ambiguousEntryMessage(path));
+    return 1;
+  }
+  const idx = found.index;
   const entry = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
   const noRegistryEntryNote = registry ? `No registry entry found for "${path}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path);
@@ -1430,7 +1456,15 @@ function _runVerify({ rawPath, userScope }) {
       return 1;
     }
   }
-  const tools = filterPath ? registry.tools.filter((t) => t?.path === filterPath) : registry.tools;
+  let tools = registry.tools;
+  if (filterPath) {
+    const found = _findToolEntry(registry.tools, filterPath, scope.normalize);
+    if (found.ambiguous) {
+      process.stderr.write(_ambiguousEntryMessage(filterPath));
+      return 1;
+    }
+    tools = found.index === -1 ? [] : [registry.tools[found.index] ?? null];
+  }
   if (filterPath && tools.length === 0) {
     process.stderr.write(`Error: no registry entry found with path "${filterPath}".
 `);

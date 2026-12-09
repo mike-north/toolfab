@@ -419,7 +419,7 @@ function firstExecutable(segment: string) {
 /** Returns a denial reason if the tool is unapproved or its hash drifted; else null. */
 function hashDenial(tool: ScopedTool) {
   const shown = displayPath(tool);
-  const approveCmd = tool._scope === 'user' ? `/toolfab:approve ${tool.path} --user` : `/toolfab:approve ${tool.path}`;
+  const approveCmd = tool._scope === 'user' ? `/toolfab:approve ${tool.path} --user` : `/toolfab:approve ${projectRulePath(tool.path)}`;
   if (tool.status !== 'approved') {
     return (
       `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, ` +
