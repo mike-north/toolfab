@@ -50,7 +50,7 @@ Admission configuration belongs to the selected project rather than a global mut
 
 Fail-closed working-tree check (canon §Scope split: "attest-it seals committed content in a clean git tree — it is git-shaped by design"; AC5). Runs BEFORE attest-it is invoked at all, so a dirty tree gets a legible toolfab-authored message rather than depending on attest-it's own (CLI-only, not exposed by the programmatic surface) dirty-tree refusal.
 
-Covers the trust anchor as well as the sealed surface (security finding on PR \#147): `checkCleanTree` originally only watched `.claude/toolfab`<!-- -->, which let an agent edit the signer pin AND `.attest-it/config.yaml` in-place (both uncommitted, so VERIFY's pin check would see them agreeing with each other and pass) — an AC1/AC5 bypass. Both files must now be clean/committed too before SEAL/VERIFY runs at all.
+Covers the trust anchor as well as the sealed surface (security finding on PR \#147): `_checkCleanTree` originally only watched `.claude/toolfab`<!-- -->, which let an agent edit the signer pin AND `.attest-it/config.yaml` in-place (both uncommitted, so VERIFY's pin check would see them agreeing with each other and pass) — an AC1/AC5 bypass. Both files must now be clean/committed too before SEAL/VERIFY runs at all.
 
 
 </td></tr>
@@ -193,7 +193,7 @@ Run the proposal gate over a draft's bytes. `displayPath` is used only in messag
 
 </td><td>
 
-Load the signer pin (and confirm the gate/suite are still present), fail-closed with a distinct legible reason for each broken shape (AC6). Callers must have already confirmed `isAdmissionConfigured()` — this function still re-validates defensively (a concurrent edit between the two calls).
+Load the signer pin (and confirm the gate/suite are still present), fail-closed with a distinct legible reason for each broken shape (AC6). Callers must have already confirmed `_isAdmissionConfigured()` — this function still re-validates defensively (a concurrent edit between the two calls).
 
 
 </td></tr>
@@ -270,7 +270,7 @@ User live artifacts must stay within the inherited tools namespace.
 
 </td><td>
 
-Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path, normalize the bare form to "<prefix>/<name>", validate with the same strict normalizePath() used for project paths, and additionally require the first path segment to be exactly `prefix` — so the result can only ever resolve under `<home>/.claude/toolfab/<prefix>/`<!-- -->.
+Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path, normalize the bare form to "<prefix>/<name>", validate with the same strict \_normalizePath() used for project paths, and additionally require the first path segment to be exactly `prefix` — so the result can only ever resolve under `<home>/.claude/toolfab/<prefix>/`<!-- -->.
 
 
 </td></tr>

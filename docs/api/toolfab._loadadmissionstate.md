@@ -4,7 +4,7 @@
 
 ## \_loadAdmissionState() function
 
-Load the signer pin (and confirm the gate/suite are still present), fail-closed with a distinct legible reason for each broken shape (AC6). Callers must have already confirmed `isAdmissionConfigured()` — this function still re-validates defensively (a concurrent edit between the two calls).
+Load the signer pin (and confirm the gate/suite are still present), fail-closed with a distinct legible reason for each broken shape (AC6). Callers must have already confirmed `_isAdmissionConfigured()` — this function still re-validates defensively (a concurrent edit between the two calls).
 
 **Signature:**
 

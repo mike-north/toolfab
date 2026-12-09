@@ -6,7 +6,7 @@
 
 Fail-closed working-tree check (canon §Scope split: "attest-it seals committed content in a clean git tree — it is git-shaped by design"; AC5). Runs BEFORE attest-it is invoked at all, so a dirty tree gets a legible toolfab-authored message rather than depending on attest-it's own (CLI-only, not exposed by the programmatic surface) dirty-tree refusal.
 
-Covers the trust anchor as well as the sealed surface (security finding on PR \#147): `checkCleanTree` originally only watched `.claude/toolfab`<!-- -->, which let an agent edit the signer pin AND `.attest-it/config.yaml` in-place (both uncommitted, so VERIFY's pin check would see them agreeing with each other and pass) — an AC1/AC5 bypass. Both files must now be clean/committed too before SEAL/VERIFY runs at all.
+Covers the trust anchor as well as the sealed surface (security finding on PR \#147): `_checkCleanTree` originally only watched `.claude/toolfab`<!-- -->, which let an agent edit the signer pin AND `.attest-it/config.yaml` in-place (both uncommitted, so VERIFY's pin check would see them agreeing with each other and pass) — an AC1/AC5 bypass. Both files must now be clean/committed too before SEAL/VERIFY runs at all.
 
 **Signature:**
 

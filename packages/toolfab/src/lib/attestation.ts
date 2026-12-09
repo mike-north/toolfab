@@ -158,7 +158,7 @@ export type _AdmissionLoadResult = { ok: true; pin: _SignerPin } | { ok: false; 
 /**
  * Load the signer pin (and confirm the gate/suite are still present),
  * fail-closed with a distinct legible reason for each broken shape (AC6).
- * Callers must have already confirmed `isAdmissionConfigured()` — this
+ * Callers must have already confirmed `_isAdmissionConfigured()` — this
  * function still re-validates defensively (a concurrent edit between the
  * two calls).
 
@@ -194,7 +194,7 @@ const CLEAN_TREE_PATHSPECS = [".claude/toolfab", ".attest-it/config.yaml", ".att
  * (CLI-only, not exposed by the programmatic surface) dirty-tree refusal.
  *
  * Covers the trust anchor as well as the sealed surface (security finding on
- * PR #147): `checkCleanTree` originally only watched `.claude/toolfab`,
+ * PR #147): `_checkCleanTree` originally only watched `.claude/toolfab`,
  * which let an agent edit the signer pin AND `.attest-it/config.yaml`
  * in-place (both uncommitted, so VERIFY's pin check would see them agreeing
  * with each other and pass) — an AC1/AC5 bypass. Both files must now be

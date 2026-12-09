@@ -406,10 +406,11 @@ await test('API Extractor treats every release-tag, underscore and forgotten-exp
   assert.ok(isRecord(messages));
   const extractor = messages['extractorMessageReporting'];
   assert.ok(isRecord(extractor));
-  for (const id of ['default', 'ae-missing-release-tag', 'ae-internal-missing-underscore', 'ae-incompatible-release-tags', 'ae-forgotten-export', 'ae-different-release-tags', 'ae-internal-mixed-release-tag', 'ae-extra-release-tag']) {
+  for (const id of ['default', 'ae-missing-release-tag', 'ae-internal-missing-underscore', 'ae-incompatible-release-tags', 'ae-forgotten-export', 'ae-different-release-tags', 'ae-internal-mixed-release-tag', 'ae-extra-release-tag', 'ae-unresolved-link', 'ae-wrong-input-file-type']) {
     const entry: unknown = extractor[id];
     assert.ok(isRecord(entry), id);
     assert.equal(entry['logLevel'], 'error', id);
+    assert.equal(entry['addToApiReportFile'], false, id);
   }
   for (const section of ['compilerMessageReporting', 'tsdocMessageReporting']) {
     const reporting: unknown = messages[section];

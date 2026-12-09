@@ -44,7 +44,7 @@ export function _normalizePath(rawPath: unknown): string | null {
 /**
  * Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path,
  * normalize the bare form to "<prefix>/<name>", validate with the same strict
- * normalizePath() used for project paths, and additionally require the first
+ * _normalizePath() used for project paths, and additionally require the first
  * path segment to be exactly `prefix` — so the result can only ever resolve
  * under `<home>/.claude/toolfab/<prefix>/`.
  * @internal
