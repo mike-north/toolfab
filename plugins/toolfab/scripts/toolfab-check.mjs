@@ -130,7 +130,12 @@ function isUserToolPath(rawPath) {
 }
 function displayPath(tool) {
   if (tool._scope === "user" && tool._root) return join(tool._root, tool.path);
-  return tool.path.startsWith("./") ? tool.path.slice(2) : tool.path;
+  return projectRulePath(tool.path);
+}
+function projectRulePath(path) {
+  if (!path.startsWith("./")) return path;
+  const rest = path.slice(2);
+  return rest.includes("/") && !rest.startsWith("/") ? rest : path;
 }
 function invokesTool(command, tool) {
   const base = basename(tool.path);

@@ -272,7 +272,18 @@ function isUserToolPath(rawPath: unknown) {
  */
 function displayPath(tool: ScopedTool) {
   if (tool._scope === 'user' && tool._root) return join(tool._root, tool.path);
-  return tool.path.startsWith('./') ? tool.path.slice(2) : tool.path;
+  return projectRulePath(tool.path);
+}
+
+/**
+ * Drop one leading `./` only when what remains is still a relative path with a
+ * directory: a bare `foo` would be looked up on PATH, and `/x` would name a
+ * different file, so those keep the form the registry wrote.
+ */
+function projectRulePath(path: string) {
+  if (!path.startsWith('./')) return path;
+  const rest = path.slice(2);
+  return rest.includes('/') && !rest.startsWith('/') ? rest : path;
 }
 
 /**

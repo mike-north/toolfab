@@ -62,7 +62,11 @@ function hookRegistryEntries(regPath: string): unknown[] | null {
  * the agent's command matches the rule instead of prompting.
  */
 function hookProjectDisplayPath(path: string): string {
-  return path.startsWith("./") ? path.slice(2) : path;
+  // Like the hook, keep `./` when dropping it would leave a bare name (looked
+  // up on PATH) or an absolute path.
+  if (!path.startsWith("./")) return path;
+  const rest = path.slice(2);
+  return rest.includes("/") && !rest.startsWith("/") ? rest : path;
 }
 
 /** One registered tool whose covers match the command. */
@@ -81,7 +85,7 @@ export function _runCheck(command: string): number {
   const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
   const userConfigPath = home ? join(home, ".claude", "toolfab", "config.json") : null;
   // Same rule as the hook: in a session rooted at $HOME the project registry
-  // and config ARE the user ones, so they are read once, as the user layer.
+  // IS the user one, so it is read once, as the user layer.
   const projectIsUser = home !== null && _sameFile(_registryPathFor(root), _userRegistryPath(home));
   // The hook decides this for the config files on their own, so a project
   // that shares only its registry file with the user scope keeps its config.

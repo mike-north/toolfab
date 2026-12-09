@@ -2097,7 +2097,9 @@ function hookRegistryEntries(regPath) {
   return Array.isArray(tools) ? tools : null;
 }
 function hookProjectDisplayPath(path) {
-  return path.startsWith("./") ? path.slice(2) : path;
+  if (!path.startsWith("./")) return path;
+  const rest = path.slice(2);
+  return rest.includes("/") && !rest.startsWith("/") ? rest : path;
 }
 function _runCheck(command) {
   const root = _projectRoot();

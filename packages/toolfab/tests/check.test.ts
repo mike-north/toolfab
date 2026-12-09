@@ -151,6 +151,8 @@ describe("toolfab check", () => {
     ["tools/foo/"],
     ["tools/./foo"],
     ["./ tools/foo"],
+    ["./foo"],
+    [".//tools/foo"],
   ])("with a hand-edited path %j", (path) => {
     it.each([["project"], ["user"]])("agrees with the hook for a %s tool", (scope) => {
       const proj = newProj();
