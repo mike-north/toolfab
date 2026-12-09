@@ -1050,8 +1050,9 @@ await test('first plugin record on main advances the legacy host version and per
     git(process.cwd(), ['clone', '--shared', '--no-checkout', process.cwd(), root]);
     git(root, ['checkout', '-B', 'main', '98a0c32b07f9cfcca542be96721ffbb1d93287c1']);
     git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
-    // The historical lockfile must match the overlaid manifest for the frozen install below.
-    for (const file of ['package.json', 'pnpm-lock.yaml', 'scripts/check-release.ts', 'scripts/plugin-version.ts', 'scripts/build-plugin-version.ts', 'plugins/toolfab/aipm.config.ts']) {
+    // The historical lockfile must match the overlaid manifest, and install under its
+    // workspace settings, for the frozen install below.
+    for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/check-release.ts', 'scripts/plugin-version.ts', 'scripts/build-plugin-version.ts', 'plugins/toolfab/aipm.config.ts']) {
       await writeFile(join(root, file), await readFile(file));
     }
     await writeFile(join(root, 'plugins/toolfab/version.json'), '{"version":"0.9.0"}\n');
