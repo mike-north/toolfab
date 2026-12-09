@@ -273,7 +273,7 @@ bash plugins/toolfab/scripts/bench.sh [iterations]   # default 50 timed runs per
 
 ## License
 
-ISC
+MIT
 
 ## API documentation
 
