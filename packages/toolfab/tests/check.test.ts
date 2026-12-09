@@ -23,7 +23,6 @@ afterAll(cleanupTmpDirs);
 
 const PR_LIST = "(^|[|&;( ])gh(_\\w+)?\\s+pr\\s+list\\b";
 
-/** Add project watchlist patterns the way an operator would. */
 /** The committed PreToolUse hook whose redirect step `check` describes. */
 const HOOK = join(REPO_ROOT, "plugins", "toolfab", "scripts", "toolfab-check.mjs");
 
@@ -42,6 +41,7 @@ function checkRedirect(command: string, proj: string, home: string): string | nu
   return /Result: the hook would redirect this command to `([^`]*)`/.exec(r.stdout)?.[1] ?? null;
 }
 
+/** Add project watchlist patterns the way an operator would. */
 function watchInProject(proj: string, patterns: string[]): void {
   mkdirSync(join(proj, ".claude", "toolfab"), { recursive: true });
   writeFileSync(join(proj, ".claude", "toolfab", "config.json"), JSON.stringify({ watchlist: { add: patterns } }));
@@ -147,6 +147,10 @@ describe("toolfab check", () => {
     ["tools//foo"],
     ["tools/../tools/foo"],
     ["/opt/tools/foo"],
+    ["tools"],
+    ["tools/foo/"],
+    ["tools/./foo"],
+    ["./ tools/foo"],
   ])("with a hand-edited path %j", (path) => {
     it.each([["project"], ["user"]])("agrees with the hook for a %s tool", (scope) => {
       const proj = newProj();
