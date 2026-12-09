@@ -51,7 +51,9 @@ export function _normalizePath(rawPath: unknown): string | null {
  */
 export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null {
   if (typeof rawPath !== "string") return null;
-  const trimmed = rawPath.trim();
+  // `./tools/x` names the same file as `tools/x` (the hook reads both), so
+  // one leading `./` is dropped before the prefix is checked.
+  const trimmed = rawPath.trim().replace(/^\.\//, "");
   if (!trimmed) return null;
   const candidate = trimmed.startsWith(`${prefix}/`) ? trimmed : `${prefix}/${trimmed}`;
   const normalized = _normalizePath(candidate);

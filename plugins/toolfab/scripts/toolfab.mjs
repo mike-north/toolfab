@@ -59,18 +59,18 @@ function _metadataText(value) {
   return String(value);
 }
 function _findToolEntry(tools, path, normalize) {
-  const exact = tools.findIndex((t) => t?.path === path);
-  if (exact !== -1) return { index: exact, ambiguous: false };
+  const byNormalForm = path.includes("/");
   const matches = [];
   tools.forEach((t, i) => {
-    if (t && normalize(t.path) === path) matches.push(i);
+    if (!t) return;
+    if (t.path === path || byNormalForm && normalize(t.path) === path) matches.push(i);
   });
   const [only] = matches;
   if (matches.length === 1 && only !== void 0) return { index: only, ambiguous: false };
   return { index: -1, ambiguous: matches.length > 1 };
 }
 function _ambiguousEntryMessage(path) {
-  return `Error: more than one registry entry has a path that normalizes to "${path}". Edit the registry so exactly one entry names it. Nothing written.
+  return `Error: more than one registry entry has a path that names "${path}". Edit the registry so exactly one entry names it. Nothing written.
 `;
 }
 
@@ -228,7 +228,7 @@ function _normalizePath(rawPath) {
 }
 function _normalizeUserScopedPath(rawPath, prefix) {
   if (typeof rawPath !== "string") return null;
-  const trimmed = rawPath.trim();
+  const trimmed = rawPath.trim().replace(/^\.\//, "");
   if (!trimmed) return null;
   const candidate = trimmed.startsWith(`${prefix}/`) ? trimmed : `${prefix}/${trimmed}`;
   const normalized = _normalizePath(candidate);

@@ -138,7 +138,7 @@ Extract `team.<slug>.publicKey` from the config.yaml text with a narrow, line-or
 
 </td><td>
 
-Where a lifecycle command finds the entry for a tool path it has already normalized. Operators edit registries by hand, so an entry may spell the same path differently (`./scripts/x`<!-- -->, or a bare `<name>` in the user scope); the hook and its messages accept those forms, so lookups do too. An entry written exactly as given wins; otherwise the one entry whose path normalizes to it. More than one such entry is ambiguous, and the caller refuses rather than guess which tool to grant or revoke.
+Where a lifecycle command finds the entry for a tool path it has already normalized. Operators edit registries by hand, so an entry may spell the same path differently (`./scripts/x`<!-- -->, or `./tools/x` in the user scope); the hook and its messages accept those forms, so lookups do too. A path with no directory (`x`<!-- -->) only matches an entry spelled exactly so: its rule `Bash(x:*)` would also allow whatever `x` is on PATH, so an entry written as `./x` must never be found, rewritten and granted under that name. More than one matching entry is ambiguous, even when one is spelled exactly, and the caller refuses rather than guess which tool to grant or revoke: the hook would keep reading the other one.
 
 
 </td></tr>

@@ -752,17 +752,35 @@ describe("hand-edited registry path: approve finds the entry by its normalized p
     },
   );
 
-  it("prefers the entry whose path is written exactly as given", () => {
+  it("refuses when an exact spelling and another spelling of the path both exist", () => {
     const proj = newProj();
     writeStaged(proj, "mytool", DRAFT);
     writeProjectRegistry(proj, [
       { ...newDraftTool("other"), path: "./scripts/agent-tools/mytool" },
       newDraftTool("mytool"),
     ]);
-    // The first entry's staged file does not exist, so promoting it would fail.
     const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
-    expect(out.status).toBe(0);
-    expect(_required(readRegistryFile(regPathOf(proj)).tools[1])["status"]).toBe("approved");
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain("more than one registry entry");
+    expect(existsSync(liveAbsOf(proj, "mytool"))).toBe(false);
+  });
+
+  it("never grants a bare top-level name for an entry written as ./<name>", () => {
+    // Bash(curl:*) would allow the system curl, not the project's ./curl.
+    const proj = newProj();
+    writeFileSync(join(proj, ".claude", "toolfab", "staging", "curl"), DRAFT);
+    writeProjectRegistry(proj, [
+      {
+        name: "curl",
+        path: "./curl",
+        status: "draft",
+        staged: { path: ".claude/toolfab/staging/curl", sha256: "advisory-only-not-trusted", note: "n", since: SINCE },
+      },
+    ]);
+    const out = runCli(["approve", "./curl"], { proj });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain("no registry entry found");
+    expect(existsSync(settingsPathOf(proj))).toBe(false);
   });
 
   it("refuses when two entries normalize to the path and neither is written exactly as given", () => {
@@ -778,11 +796,11 @@ describe("hand-edited registry path: approve finds the entry by its normalized p
     expect(existsSync(liveAbsOf(proj, "mytool"))).toBe(false);
   });
 
-  it("finds a personal tool written as a bare name", () => {
+  it.each([["./tools/mytool"], ["tools/mytool"]])("approve %s --user finds a personal tool written as ./tools/mytool", (arg) => {
     const home = newHome();
     writeUserStaged(home, "mytool", DRAFT);
-    writeUserRegistry(home, [{ ...newUserDraftTool("mytool"), path: "mytool" }]);
-    const out = runCli(["approve", "tools/mytool", "--user"], { proj: NO_PROJ, home });
+    writeUserRegistry(home, [{ ...newUserDraftTool("mytool"), path: "./tools/mytool" }]);
+    const out = runCli(["approve", arg, "--user"], { proj: NO_PROJ, home });
     expect(out.status).toBe(0);
     const entry = _required(readRegistryFile(userRegPathOf(home)).tools[0]);
     expect(entry["path"]).toBe("tools/mytool");

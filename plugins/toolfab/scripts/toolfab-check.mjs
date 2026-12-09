@@ -224,7 +224,7 @@ function firstExecutable(segment) {
 }
 function hashDenial(tool) {
   const shown = displayPath(tool);
-  const approveCmd = tool._scope === "user" ? `/toolfab:approve ${tool.path} --user` : `/toolfab:approve ${projectRulePath(tool.path)}`;
+  const approveCmd = tool._scope === "user" ? `/toolfab:approve ${tool.path.trim().replace(/^\.\//, "")} --user` : `/toolfab:approve ${projectRulePath(tool.path)}`;
   if (tool.status !== "approved") {
     return `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
   }

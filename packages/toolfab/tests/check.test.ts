@@ -236,6 +236,32 @@ describe("toolfab check", () => {
     expect(checkRedirect(command, proj, home)).toBe(hookRedirect(command, proj, home));
   });
 
+  // After a pin mismatch the hook tells the operator which approve command
+  // to run; it must name the tool the way approve finds it and grants it.
+  it.each([
+    ["project", "./scripts/agent-tools/mytool", "/toolfab:approve scripts/agent-tools/mytool`"],
+    ["user", "./tools/mytool", "/toolfab:approve tools/mytool --user`"],
+  ])("the re-approve hint for a %s tool written as %s names its normalized path", (scope, path, hint) => {
+    const proj = newProj();
+    const home = newHome();
+    const tool = { name: "mytool", path, status: "approved", approvedSha256: "0".repeat(64) };
+    let command: string;
+    if (scope === "user") {
+      mkdirSync(join(home, ".claude", "toolfab", "tools"), { recursive: true });
+      writeFileSync(join(home, ".claude", "toolfab", "tools", "mytool"), "#!/bin/sh\n");
+      writeFileSync(join(home, ".claude", "toolfab", "registry.json"), JSON.stringify({ version: 1, tools: [tool] }));
+      command = join(home, ".claude", "toolfab", "tools", "mytool");
+    } else {
+      writeLive(proj, "mytool", "#!/bin/sh\n");
+      writeFileSync(join(proj, ".claude", "toolfab", "registry.json"), JSON.stringify({ version: 1, tools: [tool] }));
+      command = "scripts/agent-tools/mytool";
+    }
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: proj, CLAUDE_TOOLFAB_HOOK: undefined };
+    const input = JSON.stringify({ tool_name: "Bash", hook_event_name: "PreToolUse", tool_input: { command } });
+    const r = spawnSync(process.execPath, [HOOK], { input, env, encoding: "utf8" });
+    expect(r.stdout).toContain(hint);
+  });
+
   it("warns when the hook ignores a personal tool because of its path", () => {
     const proj = newProj();
     const home = newHome();
