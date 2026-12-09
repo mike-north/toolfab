@@ -199,7 +199,9 @@ function main() {
     // the allowlist's `Bash(<path>:*)` rule actually matches. Telling the
     // agent to "use `<name>`" would run the bare name, miss the rule, and
     // still trigger a permission prompt — defeating the whole redirect.
-    const call = `${displayPath(tool)}${tool.args ? ' ' + metadataText(tool.args) : ''}`;
+    // Only a string `args` is documentation the agent can type; any other
+    // JSON would print as `[object Object]` or a comma-joined list.
+    const call = `${displayPath(tool)}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +
         `\`${metadataText(tool.name)}\` tool) instead of a one-off command — ${metadataText(tool.purpose || 'see the registry')}. ` +
@@ -262,10 +264,26 @@ function isUserToolPath(rawPath: unknown) {
   return segments[0] === 'tools';
 }
 
-/** The path to surface in a deny message: absolute for a user tool, project-relative otherwise. */
+/**
+ * The path to surface in a deny message: absolute for a user tool,
+ * project-relative otherwise. A project tool's allowlist rule is written for
+ * its path without a leading `./` (approve normalizes it), so a hand-edited
+ * `./tools/foo` is shown as `tools/foo`: the form the rule actually matches.
+ */
 function displayPath(tool: ScopedTool) {
   if (tool._scope === 'user' && tool._root) return join(tool._root, tool.path);
-  return tool.path;
+  return projectRulePath(tool.path);
+}
+
+/**
+ * Drop one leading `./` only when what remains is still a relative path with a
+ * directory: a bare `foo` would be looked up on PATH, and `/x` would name a
+ * different file, so those keep the form the registry wrote.
+ */
+function projectRulePath(path: string) {
+  if (!path.startsWith('./')) return path;
+  const rest = path.slice(2);
+  return rest.includes('/') && !rest.startsWith('/') ? rest : path;
 }
 
 /**

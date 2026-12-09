@@ -4,7 +4,7 @@
  * covers match it, and whether it is redirected. Read-only.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -151,6 +151,8 @@ describe("toolfab check", () => {
     ["tools/foo/"],
     ["tools/./foo"],
     ["./ tools/foo"],
+    ["./foo"],
+    [".//tools/foo"],
   ])("with a hand-edited path %j", (path) => {
     it.each([["project"], ["user"]])("agrees with the hook for a %s tool", (scope) => {
       const proj = newProj();
@@ -162,6 +164,76 @@ describe("toolfab check", () => {
       const command = "gh pr list";
       expect(checkRedirect(command, proj, home)).toBe(hookRedirect(command, proj, home));
     });
+  });
+
+  it("tells the agent to run a project tool by the path its allowlist rule names", () => {
+    // approve writes Bash(<normalized path>:*), so a hand-edited ./tools/foo
+    // must be printed as tools/foo or running it would still prompt.
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeProjectRegistry(proj, [{ name: "foo", path: "./tools/foo", status: "approved", covers: [PR_LIST], args: "--open" }]);
+    expect(hookRedirect("gh pr list", proj, home)).toBe("tools/foo --open");
+    expect(checkRedirect("gh pr list", proj, home)).toBe("tools/foo --open");
+  });
+
+  // Registry entries edited by hand can hold any JSON. The hook reads each
+  // entry on its own, so check must too.
+  describe.each([
+    ["a junk entry beside a good tool", ["junk", 42, [], { name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }]],
+    ["a tool whose path is not a string", [{ name: "foo", path: 42, status: "approved", covers: [PR_LIST] }]],
+    ["a tool with no path", [{ name: "foo", status: "approved", covers: [PR_LIST] }]],
+    ["a tool whose args are a list", [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST], args: ["--open"] }]],
+    ["a tool whose args are an object", [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST], args: { open: true } }]],
+    ["a tool whose args are a number", [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST], args: 7 }]],
+  ])("with %s", (_label, tools) => {
+    it.each([["project"], ["user"]])("agrees with the hook for a %s registry", (scope) => {
+      const proj = newProj();
+      const home = newHome();
+      watchInProject(proj, [PR_LIST]);
+      const file = scope === "user" ? join(home, ".claude", "toolfab", "registry.json") : join(proj, ".claude", "toolfab", "registry.json");
+      writeFileSync(file, JSON.stringify({ version: 1, tools }));
+      const command = "gh pr list";
+      expect(checkRedirect(command, proj, home)).toBe(hookRedirect(command, proj, home));
+    });
+  });
+
+  it("redirects to the good tool when another registry entry is junk", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeFileSync(
+      join(proj, ".claude", "toolfab", "registry.json"),
+      JSON.stringify({ version: 1, tools: ["junk", { name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }] }),
+    );
+    const r = runCli(["check", "gh pr list"], { proj, home });
+    expect(r.stdout).toContain("redirect this command to `tools/foo`");
+    expect(r.stdout).toMatch(/Warning: .*tools\[0\] is not a tool record/);
+  });
+
+  it("never prints non-string args as part of the runnable command", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeFileSync(
+      join(proj, ".claude", "toolfab", "registry.json"),
+      JSON.stringify({ version: 1, tools: [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST], args: { open: true } }] }),
+    );
+    expect(hookRedirect("gh pr list", proj, home)).toBe("tools/foo");
+  });
+
+  it("reads the project config when only the registry file is shared with the user scope", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeFileSync(
+      join(home, ".claude", "toolfab", "registry.json"),
+      JSON.stringify({ version: 1, tools: [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }] }),
+    );
+    symlinkSync(join(home, ".claude", "toolfab", "registry.json"), join(proj, ".claude", "toolfab", "registry.json"));
+    const command = "gh pr list";
+    expect(hookRedirect(command, proj, home)).toBe(join(home, ".claude", "toolfab", "tools", "foo"));
+    expect(checkRedirect(command, proj, home)).toBe(hookRedirect(command, proj, home));
   });
 
   it("warns when the hook ignores a personal tool because of its path", () => {

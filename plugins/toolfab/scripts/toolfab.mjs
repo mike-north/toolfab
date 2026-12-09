@@ -2090,13 +2090,25 @@ function hookReadsUserToolPath(rawPath) {
   if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return false;
   return segments[0] === "tools";
 }
+function hookRegistryEntries(regPath) {
+  const parsed = _readJsonOrNull(regPath);
+  if (!_isPlainObject(parsed)) return null;
+  const tools = parsed["tools"];
+  return Array.isArray(tools) ? tools : null;
+}
+function hookProjectDisplayPath(path) {
+  if (!path.startsWith("./")) return path;
+  const rest = path.slice(2);
+  return rest.includes("/") && !rest.startsWith("/") ? rest : path;
+}
 function _runCheck(command) {
   const root = _projectRoot();
   const home = _resolveHome();
   const projectConfigPath = join7(root, ".claude", "toolfab", "config.json");
   const userConfigPath = home ? join7(home, ".claude", "toolfab", "config.json") : null;
   const projectIsUser = home !== null && _sameFile(_registryPathFor(root), _userRegistryPath(home));
-  const watchlist = _effectiveWatchlist(userConfigPath, projectIsUser ? null : projectConfigPath);
+  const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
+  const watchlist = _effectiveWatchlist(userConfigPath, projectConfigIsUser ? null : projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
   const scopes = [];
   if (!projectIsUser) scopes.push({ label: "project", regPath: _registryPathFor(root), userScope: false });
@@ -2106,15 +2118,22 @@ function _runCheck(command) {
   const projectNames = /* @__PURE__ */ new Set();
   for (const s of scopes) {
     if (!existsSync11(s.regPath)) continue;
-    const registry = _readRegistry(s.regPath);
-    if (!registry) {
-      invalid.push(`${s.regPath} does not parse, so the hook ignores every tool in it.`);
+    const entries = hookRegistryEntries(s.regPath);
+    if (!entries) {
+      invalid.push(`${s.regPath} does not parse or has no "tools" list, so the hook ignores every tool in it.`);
       continue;
     }
-    for (const tool of registry.tools) {
-      if (!tool) continue;
+    for (const [index, entry] of entries.entries()) {
+      if (!_isPlainObject(entry)) {
+        if (entry !== null) invalid.push(`${s.regPath}: tools[${String(index)}] is not a tool record, so the hook skips it.`);
+        continue;
+      }
+      const tool = entry;
+      if (typeof tool.path !== "string") {
+        invalid.push(`${_metadataText(tool.name)}: path is not a string, so the hook ignores this tool.`);
+        continue;
+      }
       if (s.label === "user") {
-        if (typeof tool.path !== "string") continue;
         if (!hookReadsUserToolPath(tool.path)) {
           invalid.push(
             `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not tools/<name>, so the hook ignores this tool.`
@@ -2122,12 +2141,12 @@ function _runCheck(command) {
           continue;
         }
         if (projectNames.has(tool.name)) continue;
-      } else if (typeof tool.path === "string") {
+      } else {
         projectNames.add(tool.name);
       }
       const covers = Array.isArray(tool.covers) ? tool.covers : [];
-      for (const entry of covers) {
-        const pattern = coverPattern(entry);
+      for (const entry2 of covers) {
+        const pattern = coverPattern(entry2);
         if (pattern === null) continue;
         const re = _toRegExp(pattern);
         if (!re) {
@@ -2187,8 +2206,8 @@ function _runCheck(command) {
 }
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown = userToolsDir ? join7(userToolsDir, raw) : raw;
-  const args = typeof tool.args === "string" && tool.args ? ` ${_metadataText(tool.args)}` : "";
+  const shown = userToolsDir ? join7(userToolsDir, raw) : hookProjectDisplayPath(raw);
+  const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
 }
 

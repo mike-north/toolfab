@@ -10,7 +10,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { _isPlainObject, _metadataText, _readRegistry, type _ToolEntry } from "../lib/registry.js";
+import { _isPlainObject, _metadataText, _readJsonOrNull, type _ToolEntry } from "../lib/registry.js";
 import { _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath } from "../lib/scope.js";
 import { _effectiveWatchlist, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
@@ -44,6 +44,31 @@ function hookReadsUserToolPath(rawPath: unknown): boolean {
   return segments[0] === "tools";
 }
 
+/**
+ * The registry's entries as the hook reads them: each entry on its own, so
+ * one malformed entry never hides the others. Null when the file is missing
+ * a `tools` list or does not parse, in which case the hook reads no tools.
+ */
+function hookRegistryEntries(regPath: string): unknown[] | null {
+  const parsed = _readJsonOrNull(regPath);
+  if (!_isPlainObject(parsed)) return null;
+  const tools = parsed["tools"];
+  return Array.isArray(tools) ? tools : null;
+}
+
+/**
+ * A project tool's path as its allowlist rule names it. approve writes the
+ * rule for the path without a leading `./`, and the hook prints that form so
+ * the agent's command matches the rule instead of prompting.
+ */
+function hookProjectDisplayPath(path: string): string {
+  // Like the hook, keep `./` when dropping it would leave a bare name (looked
+  // up on PATH) or an absolute path.
+  if (!path.startsWith("./")) return path;
+  const rest = path.slice(2);
+  return rest.includes("/") && !rest.startsWith("/") ? rest : path;
+}
+
 /** One registered tool whose covers match the command. */
 interface CoverHit {
   name: string;
@@ -60,9 +85,12 @@ export function _runCheck(command: string): number {
   const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
   const userConfigPath = home ? join(home, ".claude", "toolfab", "config.json") : null;
   // Same rule as the hook: in a session rooted at $HOME the project registry
-  // and config ARE the user ones, so they are read once, as the user layer.
+  // IS the user one, so it is read once, as the user layer.
   const projectIsUser = home !== null && _sameFile(_registryPathFor(root), _userRegistryPath(home));
-  const watchlist = _effectiveWatchlist(userConfigPath, projectIsUser ? null : projectConfigPath);
+  // The hook decides this for the config files on their own, so a project
+  // that shares only its registry file with the user scope keeps its config.
+  const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
+  const watchlist = _effectiveWatchlist(userConfigPath, projectConfigIsUser ? null : projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
 
   const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [];
@@ -75,17 +103,26 @@ export function _runCheck(command: string): number {
   const projectNames = new Set<unknown>();
   for (const s of scopes) {
     if (!existsSync(s.regPath)) continue;
-    const registry = _readRegistry(s.regPath);
-    if (!registry) {
-      invalid.push(`${s.regPath} does not parse, so the hook ignores every tool in it.`);
+    const entries = hookRegistryEntries(s.regPath);
+    if (!entries) {
+      invalid.push(`${s.regPath} does not parse or has no "tools" list, so the hook ignores every tool in it.`);
       continue;
     }
-    for (const tool of registry.tools) {
-      if (!tool) continue;
+    for (const [index, entry] of entries.entries()) {
+      // The hook reads only records with a string path; it skips anything
+      // else and still reads the rest of the registry.
+      if (!_isPlainObject(entry)) {
+        if (entry !== null) invalid.push(`${s.regPath}: tools[${String(index)}] is not a tool record, so the hook skips it.`);
+        continue;
+      }
+      const tool: _ToolEntry = entry;
+      if (typeof tool.path !== "string") {
+        invalid.push(`${_metadataText(tool.name)}: path is not a string, so the hook ignores this tool.`);
+        continue;
+      }
       if (s.label === "user") {
         // The hook ignores a user tool whose path is not under tools/, and one
         // that a project tool of the same name shadows.
-        if (typeof tool.path !== "string") continue;
         if (!hookReadsUserToolPath(tool.path)) {
           invalid.push(
             `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not tools/<name>, ` +
@@ -94,7 +131,7 @@ export function _runCheck(command: string): number {
           continue;
         }
         if (projectNames.has(tool.name)) continue;
-      } else if (typeof tool.path === "string") {
+      } else {
         projectNames.add(tool.name);
       }
       const covers: unknown[] = Array.isArray(tool.covers) ? tool.covers : [];
@@ -166,12 +203,13 @@ export function _runCheck(command: string): number {
 
 /**
  * The runnable form the hook prints, built the way the hook builds it: a
- * project tool's registry path as written, or a personal tool's path joined
- * onto ~/.claude/toolfab/, followed by its documented args.
+ * project tool's registry path in the form its allowlist rule names, or a
+ * personal tool's path joined onto ~/.claude/toolfab/, followed by its
+ * documented args when they are a string (the hook prints no other args).
  */
 function callFor(tool: _ToolEntry, userToolsDir: string | null): string {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown = userToolsDir ? join(userToolsDir, raw) : raw;
-  const args = typeof tool.args === "string" && tool.args ? ` ${_metadataText(tool.args)}` : "";
+  const shown = userToolsDir ? join(userToolsDir, raw) : hookProjectDisplayPath(raw);
+  const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
 }
