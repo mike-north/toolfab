@@ -61,8 +61,8 @@ Check that it worked: in a new agent session, `/toolfab:list` answers with your 
 tools. In Claude Code you can also run `claude plugin list` in a terminal.
 
 **2. Use the CLI for the human steps.** The plugin carries its own copy of the CLI, but the
-easiest way to run it yourself is from npm. It is the same program (the CLI is versioned 0.1.x;
-the plugin has its own 0.9.x version):
+easiest way to run it yourself is from npm. It is the same program (the CLI and the plugin are
+versioned separately, so their version numbers differ):
 
 ```sh
 npx toolfab --help

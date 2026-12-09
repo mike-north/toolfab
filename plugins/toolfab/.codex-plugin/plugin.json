@@ -1,6 +1,6 @@
 {
   "name": "toolfab",
-  "version": "0.9.13",
+  "version": "0.9.14",
   "description": "Guides an agent to forge narrow, single-purpose, user-approvable scripts instead of hand-assembling broad escape-hatch commands (gh api, raw curl, aws/gcloud/kubectl).",
   "author": {
     "name": "Mike North"
