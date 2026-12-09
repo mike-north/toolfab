@@ -155,8 +155,9 @@ flag to change that field; `--covers` may be repeated and replaces the list.
 If the command your tool replaces is not on the watchlist (for example
 `gh pr list`), add `--watch '<regex>'` too; `toolfab check` tells you.
 Pass regexes with single backslashes; the CLI does the JSON escaping. For an
-approved tool, `toolfab draft <name>` copies the live script into staging so
-you can revise it.
+approved tool, `toolfab draft <name>` (with no metadata flags) copies the live
+script into staging so you can revise it; an approved tool's purpose, args,
+scope and covers take effect immediately, so draft refuses to change them.
 
 The entry it writes looks like this; you can also add it by hand to the
 `tools` array of `.claude/toolfab/registry.json`, creating the file as

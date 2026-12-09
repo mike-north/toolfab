@@ -9,11 +9,11 @@
  * permission rule, so nothing it produces is executable or granted: the
  * trust boundary stays `toolfab approve`, run by a human.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { atomicWrite, toJsonFile } from "../lib/fsutil.js";
 import { isPlainObject, readJsonOrNull, readRegistry, type Registry, type ToolEntry } from "../lib/registry.js";
-import { resolveScope } from "../lib/scope.js";
+import { resolveHome, resolveScope, userRegistryPath } from "../lib/scope.js";
 import { toRegExp } from "../lib/watchlist.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
@@ -47,6 +47,16 @@ function skeleton(name: string, purpose: string | undefined, args: string | unde
     `echo "${name}: not implemented yet" >&2\n` +
     `exit 1\n`
   );
+}
+
+/** True when anything, even a dangling symlink, already sits at the path. */
+function lstatExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Create or update a draft; returns the process exit code. @internal */
@@ -105,7 +115,19 @@ export function runDraft(opts: DraftOptions): number {
       process.stderr.write(`Error: ${configPath} exists but does not parse as a JSON object. Fix it first; nothing written.\n`);
       return 1;
     }
+    if (existsSync(configPath) && lstatSync(configPath).isSymbolicLink()) {
+      process.stderr.write(`Error: ${configPath} is a symlink; edit the file it points to by hand. Nothing written.\n`);
+      return 1;
+    }
+    if (raw["watchlist"] !== undefined && !isPlainObject(raw["watchlist"])) {
+      process.stderr.write(`Error: "watchlist" in ${configPath} is not an object. Fix it first; nothing written.\n`);
+      return 1;
+    }
     const watchlist = isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
+    if (watchlist["add"] !== undefined && !Array.isArray(watchlist["add"])) {
+      process.stderr.write(`Error: "watchlist.add" in ${configPath} is not an array. Fix it first; nothing written.\n`);
+      return 1;
+    }
     const add: unknown[] = Array.isArray(watchlist["add"]) ? watchlist["add"] : [];
     const merged = [...add, ...opts.watch.filter((p) => !add.includes(p))];
     config = { ...raw, watchlist: { ...watchlist, add: merged } };
@@ -119,6 +141,36 @@ export function runDraft(opts: DraftOptions): number {
         `Edit that entry by hand or pick another name. Nothing written.\n`,
     );
     return 1;
+  }
+
+  const metadataFlags = (
+    [
+      ["--purpose", opts.purpose],
+      ["--args", opts.args],
+      ["--scope", opts.scope],
+      ["--covers", opts.covers],
+    ] as const
+  ).filter(([, value]) => value !== undefined);
+  if (existing?.status === "approved" && metadataFlags.length > 0) {
+    // An approved entry's metadata is live: the hook redirects with its covers and args at once.
+    // draft only stages a script revision, which a human reviews with approve --dry-run.
+    process.stderr.write(
+      `Error: "${name}" is approved, and its ${metadataFlags.map(([flag]) => flag.slice(2)).join(", ")} ` +
+        `take effect as soon as they change, without approval. toolfab draft only stages a new script for an ` +
+        `approved tool: run it without ${metadataFlags.map(([flag]) => flag).join(", ")}. Propose metadata ` +
+        `changes to your operator, who edits ${scope.regPath} and reviews the change. Nothing written.\n`,
+    );
+    return 1;
+  }
+
+  // Warn when a project tool would hide a personal tool of the same name (the hook ignores the user one).
+  let shadowNote = "";
+  const home = resolveHome();
+  if (scope.kind === "project" && home && !existing) {
+    const userRegistry = readRegistry(userRegistryPath(home));
+    if (userRegistry?.tools.some((t) => t !== null && t.name === name)) {
+      shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.\n`;
+    }
   }
 
   const since = new Date().toISOString();
@@ -148,10 +200,18 @@ export function runDraft(opts: DraftOptions): number {
 
   // Write the staged script first: a registry entry pointing at a missing file is the worse half-state.
   let scriptNote: string;
-  if (existsSync(stagedAbs)) {
+  if (existsSync(stagedAbs) || lstatExists(stagedAbs)) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync(dirname(stagedAbs), { recursive: true });
+    // Staging must be a real directory under the scope root: a symlinked staging dir could point at the live tree.
+    const expectedStaging = join(realpathSync(scope.root), ".claude", "toolfab", "staging");
+    if (realpathSync(dirname(stagedAbs)) !== expectedStaging) {
+      process.stderr.write(
+        `Error: ${dirname(stagedAbs)} is not a plain directory under ${scope.root} (is it a symlink?). Nothing written.\n`,
+      );
+      return 1;
+    }
     const startFrom = isRevision && existsSync(liveAbs) ? readFileSync(liveAbs) : skeleton(name, opts.purpose, opts.args);
     writeFileSync(stagedAbs, startFrom, { flag: "wx", mode: 0o644 });
     scriptNote = isRevision
@@ -167,6 +227,7 @@ export function runDraft(opts: DraftOptions): number {
   const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
+      shadowNote +
       (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.\n` : "") +
       `Nothing is live or granted until a human runs \`toolfab approve\`.\n\n` +
       `Next:\n` +

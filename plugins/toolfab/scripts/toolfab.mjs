@@ -1683,7 +1683,7 @@ function effectiveWatchlist(userConfigPath, projectConfigPath) {
     source: "shipped default"
   }));
   patterns = applyWatchlistLayer(patterns, userConfigPath ? readJsonOrNull(userConfigPath) : null, "user config");
-  patterns = applyWatchlistLayer(patterns, readJsonOrNull(projectConfigPath), "project config");
+  patterns = applyWatchlistLayer(patterns, projectConfigPath ? readJsonOrNull(projectConfigPath) : null, "project config");
   return patterns;
 }
 function effectiveWatchlistPatterns(userConfigPath, projectConfigPath) {
@@ -1876,7 +1876,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync10, mkdirSync as mkdirSync4, readFileSync as readFileSync8, writeFileSync as writeFileSync5 } from "node:fs";
+import { existsSync as existsSync10, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
 import { dirname as dirname5, join as join6 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
@@ -1892,6 +1892,14 @@ if [[ "\${1:-}" == "--help" ]]; then usage; exit 0; fi
 echo "${name}: not implemented yet" >&2
 exit 1
 `;
+}
+function lstatExists(path) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 function runDraft(opts) {
   const { name } = opts;
@@ -1946,7 +1954,22 @@ function runDraft(opts) {
 `);
       return 1;
     }
+    if (existsSync10(configPath) && lstatSync(configPath).isSymbolicLink()) {
+      process.stderr.write(`Error: ${configPath} is a symlink; edit the file it points to by hand. Nothing written.
+`);
+      return 1;
+    }
+    if (raw["watchlist"] !== void 0 && !isPlainObject(raw["watchlist"])) {
+      process.stderr.write(`Error: "watchlist" in ${configPath} is not an object. Fix it first; nothing written.
+`);
+      return 1;
+    }
     const watchlist = isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
+    if (watchlist["add"] !== void 0 && !Array.isArray(watchlist["add"])) {
+      process.stderr.write(`Error: "watchlist.add" in ${configPath} is not an array. Fix it first; nothing written.
+`);
+      return 1;
+    }
     const add = Array.isArray(watchlist["add"]) ? watchlist["add"] : [];
     const merged = [...add, ...opts.watch.filter((p) => !add.includes(p))];
     config = { ...raw, watchlist: { ...watchlist, add: merged } };
@@ -1959,6 +1982,28 @@ function runDraft(opts) {
 `
     );
     return 1;
+  }
+  const metadataFlags = [
+    ["--purpose", opts.purpose],
+    ["--args", opts.args],
+    ["--scope", opts.scope],
+    ["--covers", opts.covers]
+  ].filter(([, value]) => value !== void 0);
+  if (existing?.status === "approved" && metadataFlags.length > 0) {
+    process.stderr.write(
+      `Error: "${name}" is approved, and its ${metadataFlags.map(([flag]) => flag.slice(2)).join(", ")} take effect as soon as they change, without approval. toolfab draft only stages a new script for an approved tool: run it without ${metadataFlags.map(([flag]) => flag).join(", ")}. Propose metadata changes to your operator, who edits ${scope.regPath} and reviews the change. Nothing written.
+`
+    );
+    return 1;
+  }
+  let shadowNote = "";
+  const home = resolveHome();
+  if (scope.kind === "project" && home && !existing) {
+    const userRegistry = readRegistry(userRegistryPath(home));
+    if (userRegistry?.tools.some((t) => t !== null && t.name === name)) {
+      shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.
+`;
+    }
   }
   const since = (/* @__PURE__ */ new Date()).toISOString();
   const previousStaged = existing && isPlainObject(existing.staged) ? existing.staged : {};
@@ -1984,10 +2029,18 @@ function runDraft(opts) {
   if (index >= 0) tools[index] = entry;
   else tools.push(entry);
   let scriptNote;
-  if (existsSync10(stagedAbs)) {
+  if (existsSync10(stagedAbs) || lstatExists(stagedAbs)) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname5(stagedAbs), { recursive: true });
+    const expectedStaging = join6(realpathSync3(scope.root), ".claude", "toolfab", "staging");
+    if (realpathSync3(dirname5(stagedAbs)) !== expectedStaging) {
+      process.stderr.write(
+        `Error: ${dirname5(stagedAbs)} is not a plain directory under ${scope.root} (is it a symlink?). Nothing written.
+`
+      );
+      return 1;
+    }
     const startFrom = isRevision && existsSync10(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose, opts.args);
     writeFileSync5(stagedAbs, startFrom, { flag: "wx", mode: 420 });
     scriptNote = isRevision ? `copied the live script to ${stagedPath} so you can edit it` : `wrote a skeleton script to ${stagedPath}`;
@@ -2000,7 +2053,7 @@ function runDraft(opts) {
   const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.
-` + (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.
+` + shadowNote + (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.
 ` : "") + `Nothing is live or granted until a human runs \`toolfab approve\`.
 
 Next:
@@ -2030,17 +2083,15 @@ function runCheck(command) {
   const home = resolveHome();
   const projectConfigPath = join7(root, ".claude", "toolfab", "config.json");
   const userConfigPath = home ? join7(home, ".claude", "toolfab", "config.json") : null;
-  const userLayer = userConfigPath && !sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null;
-  const watchlist = effectiveWatchlist(userLayer, projectConfigPath);
+  const projectIsUser = home !== null && sameFile(registryPathFor(root), userRegistryPath(home));
+  const watchlist = effectiveWatchlist(userConfigPath, projectIsUser ? null : projectConfigPath);
   const watchedBy = watchlist.find((p) => safeTest(toRegExp(p.pattern, "m"), command));
-  const scopes = [
-    { label: "project", regPath: registryPathFor(root), userScope: false }
-  ];
-  if (home && !sameFile(registryPathFor(root), userRegistryPath(home))) {
-    scopes.push({ label: "user", regPath: userRegistryPath(home), userScope: true });
-  }
+  const scopes = [];
+  if (!projectIsUser) scopes.push({ label: "project", regPath: registryPathFor(root), userScope: false });
+  if (home) scopes.push({ label: "user", regPath: userRegistryPath(home), userScope: true });
   const hits = [];
   const invalid = [];
+  const projectNames = /* @__PURE__ */ new Set();
   for (const s of scopes) {
     if (!existsSync11(s.regPath)) continue;
     const registry = readRegistry(s.regPath);
@@ -2051,6 +2102,12 @@ function runCheck(command) {
     const resolution = resolveScope(s.userScope);
     for (const tool of registry.tools) {
       if (!tool) continue;
+      if (s.label === "user") {
+        if (!resolution.ok || resolution.scope.normalize(tool.path) === null) continue;
+        if (projectNames.has(tool.name)) continue;
+      } else if (typeof tool.path === "string") {
+        projectNames.add(tool.name);
+      }
       const covers = Array.isArray(tool.covers) ? tool.covers : [];
       for (const entry of covers) {
         const pattern = coverPattern(entry);
@@ -2072,7 +2129,11 @@ function runCheck(command) {
       }
     }
   }
-  const lines = [`Command: ${command}`, ""];
+  const lines = [
+    `Command: ${command}`,
+    "(This checks the hook's redirect step only. A command that runs a registered tool's own path is decided by that tool's status and pin; see toolfab verify.)",
+    ""
+  ];
   lines.push(
     watchedBy ? `Watched: yes, by \`${watchedBy.pattern}\` (${watchedBy.source}).` : `Watched: no. No effective watchlist pattern matches, so the hook never redirects it.`
   );
@@ -2269,7 +2330,9 @@ and a "staged" field pointing at .claude/toolfab/staging/<name>
 skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
-Re-running updates only the fields you pass. --covers may be repeated and
+Re-running updates only the fields you pass. For an approved tool, draft
+only stages a script revision: its purpose, args, scope and covers are live
+at once, so draft refuses to change them. --covers may be repeated and
 replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:
 test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass

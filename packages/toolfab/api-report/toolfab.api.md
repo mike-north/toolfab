@@ -97,7 +97,7 @@ export interface DraftOptions {
 }
 
 // @internal
-export function effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string): SourcedPattern[];
+export function effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): SourcedPattern[];
 
 // @internal
 export function effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[];
