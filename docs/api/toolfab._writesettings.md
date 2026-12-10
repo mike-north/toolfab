@@ -4,12 +4,12 @@
 
 ## \_writeSettings() function
 
-Keep the settings link in place and preserve the existing target's permission bits on replacement.
+Write through settings links and retain the target's permission bits. A null snapshot restores absence when approval created a regular file.
 
 **Signature:**
 
 ```typescript
-export declare function _writeSettings(path: string, content: string | Buffer): void;
+export declare function _writeSettings(path: string, content: string | Buffer | null): void;
 ```
 
 ## Parameters
@@ -51,7 +51,7 @@ content
 
 </td><td>
 
-string \| Buffer
+string \| Buffer \| null
 
 
 </td><td>

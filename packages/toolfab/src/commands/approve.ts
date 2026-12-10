@@ -119,8 +119,7 @@ function restoreGrant(
   if (before?.equals(Buffer.from(written))) return;
   if (!existsSync(path)) return;
   if (readFileSync(path, "utf8") === written) {
-    if (before === null) unlinkSync(path);
-    else _writeSettings(path, before);
+    _writeSettings(path, before);
     return;
   }
   if (added === null && removed === null) return;

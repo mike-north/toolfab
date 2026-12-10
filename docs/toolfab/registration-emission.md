@@ -27,7 +27,7 @@ chains. A prefix can match any resolved position. If a required word cannot be
 statically resolved, that invocation cannot establish a match. List separate
 executable spellings explicitly when they represent the same operation.
 Function bodies contribute command sites when a statically named direct call
-can reach a definition already encountered in execution order. Subshells
+can reach a definition already encountered by the matcher. Subshells
 inherit existing definitions and keep changes local to their own execution.
 This applies to grouped subshells, substitutions, background commands,
 coprocesses, and individual pipeline stages under the Bash defaults.
@@ -70,6 +70,11 @@ replacement decision.
   [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
 - If a shell function is redefined before it is called, the hook can deny the
   call based on a replacement prefix in an earlier definition.
+- Function matching reads definitions in source order across conditional
+  branches and visits each loop body once. A definition in a branch Bash
+  skips can still count. A call that reaches a definition on a later loop
+  iteration can be missed. Determining which branches and iterations run
+  requires executing the shell.
 - When a project tool shadows a personal tool of the same name, the hook uses
   the project tool's prefixes.
 

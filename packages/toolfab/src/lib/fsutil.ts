@@ -16,6 +16,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
@@ -44,9 +45,20 @@ export function _atomicWrite(path: string, content: string | Buffer): void {
   atomicWrite(path, content);
 }
 
-/** Keep the settings link in place and preserve the existing target's permission bits on replacement. @internal */
-export function _writeSettings(path: string, content: string | Buffer): void {
-  if (lstatSync(path, { throwIfNoEntry: false }) === undefined) {
+/**
+ * Write through settings links and retain the target's permission bits. A
+ * null snapshot restores absence when approval created a regular file.
+ * @internal
+ */
+export function _writeSettings(path: string, content: string | Buffer | null): void {
+  const existing = lstatSync(path, { throwIfNoEntry: false });
+  if (content === null) {
+    if (existing === undefined) return;
+    if (!existing.isFile()) throw new Error("settings no longer name the regular file created by approval");
+    unlinkSync(path);
+    return;
+  }
+  if (existing === undefined) {
     atomicWrite(path, content);
     return;
   }

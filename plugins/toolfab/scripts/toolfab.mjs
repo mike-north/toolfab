@@ -16,7 +16,7 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync as chmodSync2, existsSync as existsSync4, readFileSync as readFileSync5, statSync as statSync3, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync4, readFileSync as readFileSync5, statSync as statSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 // src/lib/fsutil.ts
@@ -31,6 +31,7 @@ import {
   renameSync,
   rmSync,
   statSync as statSync2,
+  unlinkSync,
   writeFileSync
 } from "node:fs";
 import { createHash } from "node:crypto";
@@ -268,7 +269,14 @@ function _atomicWrite(path2, content) {
   atomicWrite(path2, content);
 }
 function _writeSettings(path2, content) {
-  if (lstatSync(path2, { throwIfNoEntry: false }) === void 0) {
+  const existing = lstatSync(path2, { throwIfNoEntry: false });
+  if (content === null) {
+    if (existing === void 0) return;
+    if (!existing.isFile()) throw new Error("settings no longer name the regular file created by approval");
+    unlinkSync(path2);
+    return;
+  }
+  if (existing === void 0) {
     atomicWrite(path2, content);
     return;
   }
@@ -7326,7 +7334,7 @@ function restoreLive(path2, placed, previous) {
     if (!cleared.ok) throw new Error(cleared.reason);
   }
   if (previous === null) {
-    unlinkSync(path2);
+    unlinkSync2(path2);
     return;
   }
   _atomicWrite(path2, previous.bytes);
@@ -7337,8 +7345,7 @@ function restoreGrant(path2, before, written, added, removed) {
   if (before?.equals(Buffer.from(written))) return;
   if (!existsSync4(path2)) return;
   if (readFileSync5(path2, "utf8") === written) {
-    if (before === null) unlinkSync(path2);
-    else _writeSettings(path2, before);
+    _writeSettings(path2, before);
     return;
   }
   if (added === null && removed === null) return;
@@ -7728,7 +7735,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const migrationNotes = migrateProtection(registry, scope);
   let stagingRemoved = false;
   try {
-    if (existsSync4(stagedAbs)) unlinkSync(stagedAbs);
+    if (existsSync4(stagedAbs)) unlinkSync2(stagedAbs);
     stagingRemoved = true;
   } catch (err) {
     process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${_errorMessage(err)}
@@ -7942,7 +7949,7 @@ async function _runApproveSetup({ root }) {
 }
 
 // src/commands/revoke.ts
-import { existsSync as existsSync6, unlinkSync as unlinkSync2 } from "node:fs";
+import { existsSync as existsSync6, unlinkSync as unlinkSync3 } from "node:fs";
 function killAfter2(step2) {
   if (process.env["TOOLFAB_REVOKE_KILL_AFTER"] === step2) {
     process.stderr.write(`[toolfab-revoke test fault injection] killed after step "${step2}"
@@ -8024,7 +8031,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   const ruleRemoved = allowBefore.includes(rule);
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
-    _atomicWrite(
+    _writeSettings(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,
@@ -8060,7 +8067,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
       }
     }
     try {
-      unlinkSync2(liveAbs);
+      unlinkSync3(liveAbs);
       liveRemoved = true;
     } catch (err) {
       process.stderr.write(

@@ -49,7 +49,7 @@ import { _required } from '../lib/validation.js';
  * preview with --dry-run.
  */
 import { existsSync, unlinkSync } from "node:fs";
-import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
+import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags, _writeSettings } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
@@ -191,7 +191,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   const ruleRemoved = allowBefore.includes(rule);
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
-    _atomicWrite(
+    _writeSettings(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,

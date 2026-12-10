@@ -537,7 +537,7 @@ export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
 
 // @internal
-export function _writeSettings(path: string, content: string | Buffer): void;
+export function _writeSettings(path: string, content: string | Buffer | null): void;
 
 // @internal
 export function _writeSignerPin(root: string, pin: _SignerPin): void;

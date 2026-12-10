@@ -306,6 +306,20 @@ describe("function call sites", () => {
     expect.soft(pre(host, "(git() { command git status; }); git --version", proj, home)).not.toContain(denial);
     expect(pre(host, "git() { command git status; }; git", proj, home)).toContain(denial);
   });
+
+  it.each([
+    ["if false; then printf() { command printf replaced; }; fi; printf unchanged", true],
+    ["for attempt in 1 2; do if declare -F report >/dev/null; then report; else report() { printf replaced; }; fi; done", false],
+  ])("matches the source order of function definitions in %s", (command, denied) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: ["printf replaced"] }]);
+
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      const denial = host === "cursor" ? '"permission":"deny"' : '"permissionDecision":"deny"';
+      expect(pre(host, command, proj, home).includes(denial)).toBe(denied);
+    }
+  });
 });
 
 describe("replacement lifecycle", () => {
@@ -397,6 +411,47 @@ describe("replacement lifecycle", () => {
     expect(revoked.status, revoked.stderr).toBe(0);
     expect(existsSync(join(proj, live))).toBe(false);
     expect(readFileSync(settings, "utf8")).not.toContain(original);
+  });
+
+  it("follows symlinked personal settings when approving and when running the printed rename revoke", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const state = join(home, ".config", "toolfab");
+    const regPath = join(state, "registry.json");
+    const live = `use-only-toolfab-to-run/${TOOL}`;
+    const settings = join(home, ".claude", "settings.json");
+    const target = join(home, "shared-settings.json");
+    const existingGrant = "Bash(git log:*)";
+    const grant = `Bash(toolfab run ${TOOL}:*)`;
+    const prefix = "git status";
+    writeFileSync(target, JSON.stringify({ permissions: { allow: [existingGrant] } }), { mode: 0o600 });
+    symlinkSync("../shared-settings.json", settings);
+
+    const drafted = runCli(["draft", TOOL, "--user", "--replaces", prefix], opts);
+    expect(drafted.status, drafted.stderr).toBe(0);
+    const approved = runCli(["approve", live, "--user"], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    expect(readlinkSync(settings)).toBe("../shared-settings.json");
+    expect(readFileSync(target, "utf8")).toContain(grant);
+    expect(statSync(target).mode & 0o777).toBe(0o600);
+    expect(pre("claude", prefix, proj, home)).toContain('"permissionDecision":"deny"');
+
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"name": "${TOOL}"`, '"name": "edited-report"'));
+    const refused = runCli(["approve", live, "--user"], opts);
+    expect(refused.status, refused.stdout).toBe(1);
+    const advice = /`toolfab (revoke [^`]+)`/.exec(refused.stderr)?.[1];
+    expect(advice, refused.stderr).toBeDefined();
+    const revoked = runCli((advice ?? "").split(" "), opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+
+    const contents = readFileSync(target, "utf8");
+    expect.soft(contents).not.toContain(grant);
+    expect.soft(contents).toContain(existingGrant);
+    expect.soft(statSync(target).mode & 0o777).toBe(0o600);
+    expect.soft(existsSync(join(state, live))).toBe(false);
+    expect.soft(pre("claude", prefix, proj, home)).toBe("");
+    expect(readlinkSync(settings)).toBe("../shared-settings.json");
   });
 
   it.each([
@@ -536,6 +591,28 @@ describe("replacement lifecycle", () => {
     expect(approved.status, approved.stderr).toBe(0);
     expect(pre("claude", prefix, proj, home)).toContain('"permissionDecision":"deny"');
   });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+    "removes settings created by an approval that fails to publish the registry", () => {
+      const proj = newProj();
+      const opts = { proj, home: newHome() };
+      const registryDir = join(proj, ".claude", "toolfab");
+      const settings = join(proj, ".claude", "settings.json");
+      const drafted = runCli(["draft", TOOL, "--replaces", "git status"], opts);
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(existsSync(settings)).toBe(false);
+
+      chmodSync(registryDir, 0o555);
+      try {
+        const failed = runCli(["approve", LIVE], opts);
+        expect(failed.status, failed.stdout).toBe(1);
+        expect(failed.stderr).toMatch(/could not publish the approval .*EACCES/);
+        expect(existsSync(settings)).toBe(false);
+      } finally {
+        chmodSync(registryDir, 0o755);
+      }
+    },
+  );
 
   it.skipIf(process.getuid?.() === 0 || process.platform === "win32").each(["0600 file", "symlink"])(
     "preserves settings as a %s after registry publication fails", (kind) => {

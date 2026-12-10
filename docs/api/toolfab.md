@@ -875,7 +875,7 @@ Compute one tool's live-pin verification status. Never throws.
 
 </td><td>
 
-Keep the settings link in place and preserve the existing target's permission bits on replacement.
+Write through settings links and retain the target's permission bits. A null snapshot restores absence when approval created a regular file.
 
 
 </td></tr>
