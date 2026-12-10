@@ -77,6 +77,9 @@ function userStateSpellings(stateDir, home, path) {
 function _needsInvocationPathQuoting(path) {
   return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
 }
+function _formatPathArgument(path) {
+  return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
+}
 function _unsupportedInvocationPathNote(userScope) {
   const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
   return `Toolfab can't check this location in a command yet. ${instruction}`;
@@ -376,7 +379,7 @@ function firstExecutable(segment) {
 }
 function hashDenial(tool) {
   const shown = displayPath(tool);
-  const approveCmd = tool._scope === "user" ? `/toolfab:approve ${tool.path.trim().replace(/^\.\//, "")} --user` : `/toolfab:approve ${projectRulePath(tool.path)}`;
+  const approveCmd = tool._scope === "user" ? `/toolfab:approve ${_formatPathArgument(tool.path.trim().replace(/^\.\//, ""))} --user` : `/toolfab:approve ${_formatPathArgument(projectRulePath(tool.path))}`;
   if (tool.status !== "approved") {
     return `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
   }

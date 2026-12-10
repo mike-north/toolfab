@@ -1,4 +1,4 @@
-/** The CLI and installed hooks share the rules for displaying a direct invocation. */
+/** The CLI and installed hooks share path guidance for commands shown to the user. */
 
 /**
  * Only advertise path spellings that can stand as a single literal shell word.
@@ -8,6 +8,15 @@
  */
 export function _needsInvocationPathQuoting(path: string): boolean {
   return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
+}
+
+/**
+ * Format one path argument for a POSIX shell, preserving literal single quotes.
+ * This is for arguments only; a quoted executable path still cannot be pin-checked.
+ * @internal
+ */
+export function _formatPathArgument(path: string): string {
+  return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
 }
 
 /** Explain how to make a withheld path usable for the tool's registry scope. @internal */

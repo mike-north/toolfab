@@ -32,7 +32,7 @@
 import { isRecord, isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, JsonRecord, Tool } from './input.ts';
 import { isLegacyUserRegistryPath, isUserToolPath, legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
-import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
+import { _formatPathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -559,8 +559,8 @@ function hashDenial(tool: ScopedTool) {
   // Re-approval takes the normalized registry path and its original scope.
   const approveCmd =
     tool._scope === 'user'
-      ? `/toolfab:approve ${tool.path.trim().replace(/^\.\//, '')} --user`
-      : `/toolfab:approve ${projectRulePath(tool.path)}`;
+      ? `/toolfab:approve ${_formatPathArgument(tool.path.trim().replace(/^\.\//, ''))} --user`
+      : `/toolfab:approve ${_formatPathArgument(projectRulePath(tool.path))}`;
   if (tool.status !== 'approved') {
     return (
       `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, ` +

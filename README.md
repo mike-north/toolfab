@@ -251,6 +251,8 @@ The next choice on Windows is `%APPDATA%\toolfab` when it meets that rule.
 Otherwise toolfab uses `~/.config/toolfab`. This directory holds personal
 registries, configuration, drafts, live scripts, and run files. Command
 history is project-scoped.
+On native Windows, absolute tool paths always contain characters that need quoting, so
+hosts that show direct paths name the tool instead.
 
 If `toolfab check` finds `registry.json` or `config.json` in
 `~/.claude/toolfab/`, it prints the active user state directory. Files left

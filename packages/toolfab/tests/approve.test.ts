@@ -23,7 +23,7 @@ import { _required } from '../src/lib/validation.js';
  * @see docs/toolfab/staged-live-split.md
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -572,6 +572,27 @@ describe("finding #1: chflags nouchg failure aborts before any write", () => {
     expect(regBefore).toBe(regAfter);
     expect(out.stderr.toLowerCase()).toContain("nouchg");
     expect(out.stderr.toLowerCase()).toContain("untouched");
+  });
+
+  it.each(["approve", "revoke"])("quotes the user live path in %s's chflags remedy", (verb) => {
+    const home = newHome();
+    const xdg = join(home, "Research & Development");
+    const state = join(xdg, "toolfab");
+    const draft = newUserDraftTool("mytool");
+    const live = join(state, draft.path);
+    const priorBytes = "#!/bin/bash\necho OLD\n";
+    mkdirSync(join(state, "use-only-toolfab-to-run"), { recursive: true });
+    mkdirSync(join(state, "staging"), { recursive: true });
+    writeFileSync(live, priorBytes);
+    writeFileSync(join(state, "staging", "mytool"), DRAFT);
+    writeFileSync(join(state, "registry.json"), JSON.stringify({ tools: [{
+      ...draft, status: "approved", approvedSha256: sha256Hex(priorBytes), permissionRule: RULE_MYTOOL,
+    }] }));
+    const result = runCli([verb, "mytool", "--user"], {
+      proj, home, env: { XDG_CONFIG_HOME: xdg, PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`run \`chflags nouchg '${live}'\` by hand`);
   });
 });
 

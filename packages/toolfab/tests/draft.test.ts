@@ -4,10 +4,11 @@
  * file and a draft registry entry: nothing it produces is executable or
  * granted until a human runs `toolfab approve`.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
+import { cleanupTmpDirs, CLI, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -138,6 +139,32 @@ describe("toolfab draft", () => {
     expect(existsSync(join(proj, ".claude", "toolfab", "registry.json"))).toBe(false);
     expect(r.stdout).toContain("toolfab approve whoami-gh --user --dry-run");
   });
+
+  it.each(["space config", "config&more", "owner's-config"])(
+    "prints a shell-runnable lint command for the user directory %s",
+    (configDir) => {
+      const proj = newProj();
+      const home = newHome();
+      const xdg = join(home, configDir);
+      const staged = join(xdg, "toolfab", "staging", "whoami-gh");
+      const draft = runCli(["draft", "whoami-gh", "--user"], { proj, home, env: { XDG_CONFIG_HOME: xdg } });
+      expect(draft.status, draft.stderr).toBe(0);
+      const command = /^  2\. (toolfab lint .+)$/m.exec(draft.stdout)?.[1];
+      if (!command) throw new Error("draft did not print a lint command");
+      symlinkSync(CLI, join(proj, "toolfab"));
+      const env = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: xdg, PATH: `${proj}${delimiter}${process.env["PATH"] ?? ""}` };
+      const lint = () => spawnSync("/bin/sh", ["-c", command], { cwd: proj, env, encoding: "utf8" });
+
+      writeFileSync(staged, "#!/bin/bash\nprintf 'hello\\n'\n");
+      const valid = lint();
+      expect(valid.status, valid.stderr).toBe(0);
+      expect(valid.stdout).toContain("PASS");
+      writeFileSync(staged, "");
+      const empty = lint();
+      expect(empty.status).toBe(1);
+      expect(empty.stdout).toContain(`${staged} is empty`);
+    },
+  );
 
   it("rejects a bad name or an invalid covers pattern and writes nothing", () => {
     const proj = newProj();

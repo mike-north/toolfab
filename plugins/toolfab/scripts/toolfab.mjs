@@ -374,6 +374,18 @@ function _unifiedLineDiff(oldText, newText) {
   return lines.join("\n");
 }
 
+// src/lib/invocation-path.ts
+function _needsInvocationPathQuoting(path) {
+  return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
+}
+function _formatPathArgument(path) {
+  return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
+}
+function _unsupportedInvocationPathNote(userScope) {
+  const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
+  return `Toolfab can't check this location in a command yet. ${instruction}`;
+}
+
 // src/commands/lint.ts
 import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
 import { spawnSync as spawnSync2 } from "node:child_process";
@@ -1027,7 +1039,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
           `  path: ${liveAbs}`,
           `  flag: uchg (chflags nouchg failed: ${nouchgResult.reason})`,
           `  Live is untouched \u2014 nothing was written.`,
-          `  Remedy: run \`chflags nouchg ${liveAbs}\` by hand to diagnose (permissions, ownership), then re-run approve.`
+          `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run approve.`
         ].join("\n") + "\n"
       );
       return 1;
@@ -1438,7 +1450,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
             `  flag: uchg (chflags nouchg failed: ${nouchgResult.reason})`,
             `  State so far: the permission rule and registry registration are already removed \u2014`,
             `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,
-            `  Remedy: run \`chflags nouchg ${liveAbs}\` by hand to diagnose (permissions, ownership), then re-run revoke.`
+            `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run revoke.`
           ].join("\n") + "\n"
         );
         return 1;
@@ -2190,13 +2202,13 @@ function _runDraft(opts) {
 
 Next:
   1. Write the script in ${lintTarget}.
-  2. toolfab lint ${lintTarget}
+  2. toolfab lint ${_formatPathArgument(lintTarget)}
 ` + (entryCovers.length > 0 ? `  3. toolfab check "<a command this tool replaces>"
      It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:
      re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.
 ` : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it
      with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").
-`) + `  4. toolfab approve ${approveTarget}${userFlag} --dry-run   # what your operator will review
+`) + `  4. toolfab approve ${_formatPathArgument(approveTarget)}${userFlag} --dry-run   # what your operator will review
 `
   );
   return 0;
@@ -2205,17 +2217,6 @@ Next:
 // src/commands/check.ts
 import { existsSync as existsSync11 } from "node:fs";
 import { join as join7 } from "node:path";
-
-// src/lib/invocation-path.ts
-function _needsInvocationPathQuoting(path) {
-  return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
-}
-function _unsupportedInvocationPathNote(userScope) {
-  const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
-  return `Toolfab can't check this location in a command yet. ${instruction}`;
-}
-
-// src/commands/check.ts
 function coverPattern(entry) {
   if (typeof entry === "string") return entry;
   if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];

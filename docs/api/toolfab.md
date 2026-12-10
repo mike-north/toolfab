@@ -144,6 +144,17 @@ Where a lifecycle command finds the entry for a tool path it has already normali
 </td></tr>
 <tr><td>
 
+[\_formatPathArgument(path)](./toolfab._formatpathargument.md)
+
+
+</td><td>
+
+Format one path argument for a POSIX shell, preserving literal single quotes. This is for arguments only; a quoted executable path still cannot be pin-checked.
+
+
+</td></tr>
+<tr><td>
+
 [\_isAdmissionConfigured(root)](./toolfab._isadmissionconfigured.md)
 
 

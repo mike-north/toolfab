@@ -27,6 +27,7 @@ import {
   _tryChflags,
 } from "../lib/fsutil.js";
 import { _unifiedLineDiff } from "../lib/diff.js";
+import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
@@ -422,7 +423,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
           `  path: ${liveAbs}`,
           `  flag: uchg (chflags nouchg failed: ${nouchgResult.reason})`,
           `  Live is untouched — nothing was written.`,
-          `  Remedy: run \`chflags nouchg ${liveAbs}\` by hand to diagnose (permissions, ownership), then re-run approve.`,
+          `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run approve.`,
         ].join("\n") + "\n",
       );
       return 1;

@@ -12,6 +12,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
+import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _isPlainObject, _readJsonOrNull, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveHome, _resolveScope, _USER_LIVE_DIR, _userRegistryPath } from "../lib/scope.js";
 import { _toRegExp } from "../lib/watchlist.js";
@@ -243,14 +244,14 @@ export function _runDraft(opts: _DraftOptions): number {
       `Nothing is live or granted until a human runs \`toolfab approve\`.\n\n` +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +
-      `  2. toolfab lint ${lintTarget}\n` +
+      `  2. toolfab lint ${_formatPathArgument(lintTarget)}\n` +
       (entryCovers.length > 0
         ? `  3. toolfab check "<a command this tool replaces>"\n` +
           `     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:\n` +
           `     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.\n`
         : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it\n` +
           `     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").\n`) +
-      `  4. toolfab approve ${approveTarget}${userFlag} --dry-run   # what your operator will review\n`,
+      `  4. toolfab approve ${_formatPathArgument(approveTarget)}${userFlag} --dry-run   # what your operator will review\n`,
   );
   return 0;
 }

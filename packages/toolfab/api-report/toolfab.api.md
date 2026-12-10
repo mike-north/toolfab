@@ -118,6 +118,9 @@ export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: stri
 };
 
 // @internal
+export function _formatPathArgument(path: string): string;
+
+// @internal
 export type _Interpreter = "bash" | "node";
 
 // @internal
