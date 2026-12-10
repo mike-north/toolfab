@@ -325,6 +325,15 @@ function blankLeadingSelectors(words: string) {
 }
 
 /**
+ * The words with each redirection and its target removed, so one between
+ * or glued to the CLI and its verb (`toolfab 2>/dev/null run x`,
+ * `toolfab run</dev/null x`) can't hide a run.
+ */
+function withoutRedirections(words: string) {
+  return words.replace(/(?<!\d)\d*[<>]+[&|]?[ \t]*[^\s;&|()<>]*/g, ' ');
+}
+
+/**
  * True when the command runs the toolfab CLI with its `run` verb: the CLI
  * name or a path to it, wherever a word starts, followed by `run`, so a
  * wrapper (`sudo -u me`, `env -C /x`, `find -exec`) can't hide one. The
@@ -337,7 +346,7 @@ function invokesToolfabRun(command: string) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    blankLeadingSelectors(words),
+    withoutRedirections(blankLeadingSelectors(words)),
   );
 }
 
@@ -358,7 +367,7 @@ function runsToolfabRunAlone(command: string) {
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split('|')) {
     if (!invokesToolfabRun(segment)) continue;
-    const tokens = segment.trim().split(/\s+/);
+    const tokens = withoutRedirections(segment).trim().split(/\s+/);
     // `node <path>/toolfab.mjs` names the CLI by path; `npx toolfab` would
     // look it up from the current folder's node_modules, so it is refused.
     const at = /^(?:\S*\/)?node$/.test(tokens[0] ?? '') ? 1 : 0;

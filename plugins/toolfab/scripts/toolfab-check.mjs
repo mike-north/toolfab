@@ -153,11 +153,14 @@ function blankLeadingSelectors(words) {
   }
   return parts.join("");
 }
+function withoutRedirections(words) {
+  return words.replace(/(?<!\d)\d*[<>]+[&|]?[ \t]*[^\s;&|()<>]*/g, " ");
+}
 function invokesToolfabRun(command) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    blankLeadingSelectors(words)
+    withoutRedirections(blankLeadingSelectors(words))
   );
 }
 function runsToolfabRunAlone(command) {
@@ -167,7 +170,7 @@ function runsToolfabRunAlone(command) {
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split("|")) {
     if (!invokesToolfabRun(segment)) continue;
-    const tokens = segment.trim().split(/\s+/);
+    const tokens = withoutRedirections(segment).trim().split(/\s+/);
     const at = /^(?:\S*\/)?node$/.test(tokens[0] ?? "") ? 1 : 0;
     if (!TOOLFAB_TOKEN.test(tokens[at] ?? "") || tokens[at + 1] !== "run") return false;
     if (tokens[at + 2] === "--project" || tokens[at + 2]?.startsWith("--project=")) return false;
