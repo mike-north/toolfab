@@ -172,7 +172,6 @@ export function _runAnalyze(): number {
     .filter((r): r is RegExp => r !== null);
   const tools = approvedTools();
 
-  // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   const clusters = new Map<string, Cluster>();
   let watchedTotal = 0;
   for (const entry of entries) {
