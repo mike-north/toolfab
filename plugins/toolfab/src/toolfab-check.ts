@@ -329,9 +329,13 @@ function blankLeadingSelectors(words: string) {
  * or glued to the CLI and its verb (`toolfab 2>/dev/null run x`,
  * `toolfab run</dev/null x`, `toolfab &>log run x`) can't hide a run. A
  * target stops at a backtick or `$`, so a substitution in it is still read.
+ * A here-document or here-string keeps its word: that word is input a
+ * shell may run (`bash <<< toolfab\ run\ y`), not a file name.
  */
 function withoutRedirections(words: string) {
-  return words.replace(/(?<![\d&])(?:\d*|&)[<>]+[&|]?[ \t]*[^\s;&|()<>`$]*/g, ' ');
+  return words
+    .replace(/<<+-?/g, ' ')
+    .replace(/(?<![\d&])(?:\{[A-Za-z_]\w*\}|\d*|&)[<>]+[&|]?[ \t]*[^\s;&|()<>`$]*/g, ' ');
 }
 
 /**

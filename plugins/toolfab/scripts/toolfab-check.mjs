@@ -154,7 +154,7 @@ function blankLeadingSelectors(words) {
   return parts.join("");
 }
 function withoutRedirections(words) {
-  return words.replace(/(?<![\d&])(?:\d*|&)[<>]+[&|]?[ \t]*[^\s;&|()<>`$]*/g, " ");
+  return words.replace(/<<+-?/g, " ").replace(/(?<![\d&])(?:\{[A-Za-z_]\w*\}|\d*|&)[<>]+[&|]?[ \t]*[^\s;&|()<>`$]*/g, " ");
 }
 function invokesToolfabRun(command) {
   const words = shellWords(command);
