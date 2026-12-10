@@ -2282,6 +2282,7 @@ import {
   mkdtempSync as mkdtempSync2,
   readdirSync,
   readFileSync as readFileSync9,
+  renameSync as renameSync2,
   rmSync as rmSync2,
   statSync as statSync2,
   writeFileSync as writeFileSync6
@@ -2416,14 +2417,19 @@ function check(tool, name) {
   const program = entry.interpreter === "node" ? process.execPath : shebang.program;
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
-var STALE_COPY_MS = 24 * 60 * 60 * 1e3;
+var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
 function privateCopy(bytes, name, home) {
   let dir;
   try {
     const root = join8(home, ".claude", "toolfab", "run");
     mkdirSync5(root, { recursive: true, mode: 448 });
     const pkg = join8(root, "package.json");
-    if (!existsSync12(pkg) || readFileSync9(pkg, "utf8") !== "{}\n") writeFileSync6(pkg, "{}\n");
+    if (!existsSync12(pkg) || lstatSync2(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
+      const tmp = mkdtempSync2(join8(root, "p-"));
+      writeFileSync6(join8(tmp, "package.json"), "{}\n");
+      renameSync2(join8(tmp, "package.json"), pkg);
+      rmSync2(tmp, { recursive: true, force: true });
+    }
     sweepStaleCopies(root);
     dir = mkdtempSync2(join8(root, "r-"));
     const file = join8(dir, name);

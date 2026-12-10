@@ -36,6 +36,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -245,8 +246,8 @@ function check(tool: Selected, name: string): Checked {
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
 
-/** Copies older than this belong to runs that were killed outright; the next run removes them. */
-const STALE_COPY_MS = 24 * 60 * 60 * 1000;
+/** Copies older than this belong to runs that were killed outright, not to a tool still running; the next run removes them. */
+const STALE_COPY_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Write the verified bytes, read-only, into a fresh private folder under
@@ -263,7 +264,13 @@ function privateCopy(bytes: Buffer, name: string, home: string): { dir: string; 
     const root = join(home, ".claude", "toolfab", "run");
     mkdirSync(root, { recursive: true, mode: 0o700 });
     const pkg = join(root, "package.json");
-    if (!existsSync(pkg) || readFileSync(pkg, "utf8") !== "{}\n") writeFileSync(pkg, "{}\n");
+    if (!existsSync(pkg) || lstatSync(pkg).isSymbolicLink() || readFileSync(pkg, "utf8") !== "{}\n") {
+      // Replace by rename, so a planted symlink is replaced rather than written through.
+      const tmp = mkdtempSync(join(root, "p-"));
+      writeFileSync(join(tmp, "package.json"), "{}\n");
+      renameSync(join(tmp, "package.json"), pkg);
+      rmSync(tmp, { recursive: true, force: true });
+    }
     sweepStaleCopies(root);
     dir = mkdtempSync(join(root, "r-"));
     const file = join(dir, name);

@@ -109,7 +109,8 @@ function main() {
       'Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. ' +
         'Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` ' +
         'or subshell), and `--project` is not for agents. toolfab run always uses this session\'s project, ' +
-        'whatever the current folder, so there is nothing to set up first.',
+        'whatever the current folder, so there is nothing to set up first. If this command only mentions ' +
+        'toolfab in text, such as a multi-line commit message, write that text to a file and pass the file.',
       isCursor,
     );
     return;
@@ -237,11 +238,14 @@ const TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
 
 /**
  * The command as the shell would see its words, roughly: a quoted span that
- * contains whitespace is data (a commit message, a PR body) and becomes a
- * space, while quotes and backslashes inside a word are removed, so
- * `"toolfab" run` and `\toolfab run` read as `toolfab run`. Null when the
- * quoting does not close, or when a word is built by expansion (`$'…'`,
- * `${…}`), which this reading cannot follow; callers fail closed then.
+ * contains whitespace is data (a commit message, a PR body) and becomes the
+ * placeholder word `_`, while quotes and backslashes inside a word are
+ * removed, so `"toolfab" run` and `\toolfab run` read as `toolfab run`.
+ * Null when this reading cannot be trusted: quoting that does not close, a
+ * word built by expansion (`$'…'`, `${…}`), or a quoted span holding a
+ * newline (a `#` comment can hide its opening quote) or a command
+ * substitution (which runs before the command it sits in). Callers fail
+ * closed then.
  */
 function shellWords(command: string): string | null {
   if (/\$'|\$\{/.test(command)) return null;
@@ -265,7 +269,8 @@ function shellWords(command: string): string | null {
         }
       }
       if (j >= command.length) return null;
-      out += /\s/.test(span) ? ' ' : span;
+      if (span.includes('\n') || (c === '"' && (span.includes('$(') || span.includes('`')))) return null;
+      out += /\s/.test(span) ? '_' : span;
       i = j + 1;
     } else {
       out += c;

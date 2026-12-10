@@ -1336,6 +1336,13 @@ describe("toolfab run must run on its own, in the session's project", () => {
     "export TOOLFAB_PROJECT_DIR=/o; toolfab $'\\x72un' x",
     "export TOOLFAB_PROJECT_DIR=/o; toolfab ${X}run x",
     "npx toolfab run foo",
+    'export TOOLFAB_PROJECT_DIR=/evil #"\ntoolfab run x #"',
+    "cd /evil #'\ntoolfab run x #'",
+    'toolfab run x "a $(touch /tmp/pwn) b"',
+    'toolfab run x "`id` b"',
+    'toolfab run x > "a $(id) b"',
+    '"X=1 " toolfab run x',
+    '"/tmp/a b/wrapper" toolfab run x',
   ])("denies %s", (command) => {
     expectDeny(pre(command), "toolfab run");
   });

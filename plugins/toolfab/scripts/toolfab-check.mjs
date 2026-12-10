@@ -54,7 +54,7 @@ function main() {
   if (typeof command !== "string" || !command.trim()) return;
   if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
     deny(
-      "Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` or subshell), and `--project` is not for agents. toolfab run always uses this session's project, whatever the current folder, so there is nothing to set up first.",
+      "Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` or subshell), and `--project` is not for agents. toolfab run always uses this session's project, whatever the current folder, so there is nothing to set up first. If this command only mentions toolfab in text, such as a multi-line commit message, write that text to a file and pass the file.",
       isCursor
     );
     return;
@@ -131,7 +131,8 @@ function shellWords(command) {
         }
       }
       if (j >= command.length) return null;
-      out += /\s/.test(span) ? " " : span;
+      if (span.includes("\n") || c === '"' && (span.includes("$(") || span.includes("`"))) return null;
+      out += /\s/.test(span) ? "_" : span;
       i = j + 1;
     } else {
       out += c;
