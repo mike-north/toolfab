@@ -19,6 +19,11 @@ export function _formatPathArgument(path: string): string {
   return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
 }
 
+/** Mark a project-root artifact as a path so it cannot be read as a tool name or option. @internal */
+export function _formatLifecyclePathArgument(path: string): string {
+  return _formatPathArgument(path.includes("/") ? path : `./${path}`);
+}
+
 /** Explain how to make a withheld path usable for the tool's registry scope. @internal */
 export function _unsupportedInvocationPathNote(userScope: boolean): string {
   const instruction = userScope

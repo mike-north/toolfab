@@ -107,13 +107,26 @@ export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: stri
 };
 
 // @internal
+export function _formatLifecyclePathArgument(path: string): string;
+
+// @internal
 export function _formatPathArgument(path: string): string;
+
+// @internal
+export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean;
 
 // @internal
 export function _hookRegistryPath(path: unknown, kind: "project" | "user", homeProject?: boolean): string | null;
 
 // @internal
 export type _Interpreter = "bash" | "node";
+
+// @internal
+export function _invokesApprovedTool(argv: _ReplacementArgv, tools: readonly {
+    path: string;
+    root: string;
+    identity: unknown;
+}[], cwd: string): boolean;
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
@@ -138,6 +151,17 @@ export function _isQuarantinedRegistryPath(path: unknown, kind: "project" | "use
 
 // @internal
 export function _isRecord(value: unknown): value is Record<string, unknown>;
+
+// @internal
+export const _LEGACY_WRAPPER_NAMES: readonly ["bash", "sh", "env", "command", "exec", "sudo", "nohup", "time", "source", ".", "node"];
+
+// @internal
+export const _LEGACY_WRAPPER_OPTIONS: {
+    readonly sudo: readonly ["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "--user", "--group", "--host", "--prompt", "--chdir", "--role", "--type", "--other-user"];
+    readonly env: readonly ["-u", "-C", "-S", "--unset", "--chdir", "--split-string", "--block-signal", "--default-signal", "--ignore-signal"];
+    readonly time: readonly ["-o", "-f", "--output", "--format"];
+    readonly node: readonly ["-r", "--require", "--import", "--loader", "-e", "--eval", "-p", "--print", "--env-file"];
+};
 
 // @internal
 export function _legacyUserStateDir(home: string): string;
@@ -271,7 +295,7 @@ export function _renderLintReport(result: _LintResult): string;
 export type _ReplacementArgv = readonly (string | null)[];
 
 // @internal
-export function _replacementArgv(command: string): readonly _ReplacementArgv[];
+export function _replacementArgv(command: string, exclude?: (terminal: _ReplacementArgv) => boolean): readonly _ReplacementArgv[];
 
 // @internal
 export interface _ReplacementPrefix {
@@ -289,6 +313,9 @@ export function _resolveHome(): string | null;
 
 // @internal
 export function _resolveScope(userScope: boolean): _ScopeResolution;
+
+// @internal
+export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: number, path: string): string;
 
 // @internal
 export interface _RevokeOptions {

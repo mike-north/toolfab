@@ -29,12 +29,14 @@ import {
 } from "../lib/fsutil.js";
 import { _unifiedLineDiff } from "../lib/diff.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
+import { _hasOtherGrantOwner } from "../lib/grant-ownership.js";
 import { _nameReservationError } from "../lib/name-reservation.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, _pendingReplaces, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
 import { _registeredToolName, _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
+import { _revokeCommandFor } from "./revoke.js";
 import { _readReplaces } from "../lib/replaces.js";
 import {
   _ADMISSION_SUITE_NAME,
@@ -230,8 +232,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   // Read the editable proposal field only to detect an attempted rename.
   const proposedName = entry.name;
   if (entry.status === "approved" && typeof toolName === "string" && proposedName !== toolName) {
-    // Revoke identifies the approval by its recorded artifact, even if its name was edited.
-    const revoke = `toolfab revoke ${_formatPathArgument(path)}${userScope ? " --user" : ""}`;
+    const revoke = _revokeCommandFor(scope, registry, idx, path);
     process.stderr.write(
       `Error: "${_metadataText(proposedName)}" was approved as "${toolName}". ` +
         `Run \`${revoke}\` and re-draft. Nothing written.\n`,
@@ -344,6 +345,9 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       ? existingSettings["permissions"]["allow"]
       : null;
   const alreadyGranted = allowList?.includes(rule) ?? false;
+  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule
+    ? entry.permissionRule
+    : null;
 
   if (!commit) {
     const reviewSurface = isRevision
@@ -359,11 +363,9 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
         `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
         ...(replacements ? ["Replacement prefixes:", ...replacements.map(({ text }) => `  ${text}`)] : []),
-        ...(typeof entry.permissionRule === "string" &&
-        entry.permissionRule !== rule &&
-        allowList?.includes(entry.permissionRule) &&
-        !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule)
-          ? [`Previous rule to remove: ${_metadataText(entry.permissionRule)}`]
+        ...(previousRule !== null && allowList?.includes(previousRule) &&
+        !_hasOtherGrantOwner(scope, path, previousRule)
+          ? [`Previous rule to remove: ${_metadataText(previousRule)}`]
           : []),
         `Already in settings.json: ${
           settingsMalformed
@@ -491,14 +493,6 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   let placedInterpreter: ReturnType<typeof _readShebang>["interpreter"];
   let uchgResult: ReturnType<typeof _tryChflags>;
   let staleRegistryNote: string | null = null;
-  // Only remove an earlier grant owned by this entry alone.
-  const previousRule =
-    typeof entry.permissionRule === "string" &&
-    entry.permissionRule !== rule &&
-    !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule)
-      ? entry.permissionRule
-      : null;
-
   try {
     const previousLive = isRevision
       ? { bytes: readFileSync(liveAbs), mode: statSync(liveAbs).mode & 0o7777 }
@@ -554,7 +548,9 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     const settingsBeforeBytes = existsSync(settingsFile) ? readFileSync(settingsFile) : null;
     const permissions = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
     allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
-    const removed = previousRule !== null && allowBefore.includes(previousRule) ? previousRule : null;
+    const removed = previousRule !== null && allowBefore.includes(previousRule) && !_hasOtherGrantOwner(scope, path, previousRule)
+      ? previousRule
+      : null;
     const allowKept = removed === null ? allowBefore : allowBefore.filter((grant) => grant !== removed);
     const added = allowKept.includes(rule) ? null : rule;
     const allowAfter = added === null ? allowKept : [...allowKept, added];

@@ -16,7 +16,7 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync as chmodSync2, existsSync as existsSync4, readFileSync as readFileSync5, statSync as statSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync6, readFileSync as readFileSync5, statSync as statSync3, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 // src/lib/fsutil.ts
@@ -417,9 +417,63 @@ function _needsInvocationPathQuoting(path2) {
 function _formatPathArgument(path2) {
   return _needsInvocationPathQuoting(path2) ? "'" + path2.replaceAll("'", "'\\''") + "'" : path2;
 }
+function _formatLifecyclePathArgument(path2) {
+  return _formatPathArgument(path2.includes("/") ? path2 : `./${path2}`);
+}
 function _unsupportedInvocationPathNote(userScope) {
   const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
   return `Toolfab can't check this location in a command yet. ${instruction}`;
+}
+
+// src/lib/grant-ownership.ts
+import { existsSync as existsSync2, realpathSync as realpathSync2 } from "node:fs";
+import { basename, dirname as dirname2, resolve as resolve2 } from "node:path";
+function settingsProject(settings) {
+  try {
+    const target = realpathSync2(settings);
+    const directory = dirname2(target);
+    return basename(target) === "settings.json" && basename(directory) === ".claude" ? dirname2(directory) : null;
+  } catch {
+    return null;
+  }
+}
+function grantWriters(scope) {
+  const home = _resolveHome();
+  const roots = /* @__PURE__ */ new Set([_projectRoot(), scope.root, home, settingsProject(scope.settingsFile)]);
+  const writers = [...roots].flatMap((root) => root === null ? [] : [{
+    kind: "project",
+    registry: _registryPathFor(root),
+    settings: _settingsPathFor(root),
+    homeProject: home !== null && _sameFile(root, home)
+  }]);
+  if (home !== null) {
+    writers.unshift({ kind: "user", registry: _userRegistryPath(home), settings: _userSettingsPath(home), homeProject: false });
+  }
+  return writers;
+}
+function approvalGrant(tool, writer) {
+  if (typeof tool.permissionRule === "string" && tool.permissionRule) return tool.permissionRule;
+  if (writer.kind === "project") {
+    const path3 = _normalizePath(tool.path);
+    return path3 === null ? null : `Bash(${path3}:*)`;
+  }
+  const path2 = _normalizeUserRegistryPath(tool.path);
+  return path2 === null ? null : `Bash(${resolve2(dirname2(writer.registry), path2)}:*)`;
+}
+function _hasOtherGrantOwner(scope, path2, rule) {
+  const seen = [];
+  for (const writer of grantWriters(scope)) {
+    if (!_sameFile(writer.settings, scope.settingsFile) || seen.some((registry) => _sameFile(registry, writer.registry))) continue;
+    seen.push(writer.registry);
+    if (!existsSync2(writer.registry)) continue;
+    const current = _readRegistry(writer.registry);
+    if (current === null) return true;
+    const selected = _sameFile(writer.registry, scope.regPath) ? _findToolEntry(current.tools, path2).index : -1;
+    if (current.tools.some((tool, index) => index !== selected && tool?.status === "approved" && !_isQuarantinedRegistryPath(tool.path, writer.kind, writer.homeProject) && approvalGrant(tool, writer) === rule)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // src/lib/run-rule.ts
@@ -477,7 +531,7 @@ function _nameReservationError(scope, registry, index, name) {
 }
 
 // src/commands/lint.ts
-import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
 import { spawnSync as spawnSync2 } from "node:child_process";
 
 // src/lib/interpreter.ts
@@ -641,7 +695,7 @@ function skippedNote(skipped) {
   return names.length ? ` (${names.join(", ")} not run)` : "";
 }
 function _runLint({ file }) {
-  if (!existsSync2(file)) {
+  if (!existsSync3(file)) {
     process.stderr.write(`Error: ${file} does not exist.
 `);
     return 1;
@@ -667,6 +721,222 @@ Not checked yet: ${String(result.pending.length)} planned rules, coming with too
   );
   return result.errors.length ? 1 : 0;
 }
+
+// src/commands/revoke.ts
+import { existsSync as existsSync4, unlinkSync as unlinkSync2 } from "node:fs";
+function killAfter(step2) {
+  if (process.env["TOOLFAB_REVOKE_KILL_AFTER"] === step2) {
+    process.stderr.write(`[toolfab-revoke test fault injection] killed after step "${step2}"
+`);
+    process.exit(9);
+  }
+}
+function revokeTarget(scope, registry, argument, requestedPath) {
+  const tools = registry?.tools ?? [];
+  const name = argument.trim();
+  const byName = _TOOL_NAME.test(name);
+  let path2 = requestedPath;
+  let named2;
+  if (byName) {
+    const eligible = tools.filter((tool) => tool !== null && !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject));
+    let matches = eligible.filter((tool) => _registeredToolName(tool) === name);
+    if (matches.length === 0) {
+      matches = eligible.filter((tool) => {
+        if (!_wasRetiredAs(tool, name)) return false;
+        const retiredPath = scope.normalizeRegistered(tool.path);
+        return retiredPath !== null && existsSync4(scope.scriptAbs(retiredPath));
+      });
+    }
+    if (matches.length > 1) {
+      return { ok: false, error: `Error: more than one ${scope.kind} registry entry is named "${name}". Revoke by its recorded live path. Nothing written.
+` };
+    }
+    [named2] = matches;
+    if (named2 !== void 0) {
+      const storedPath = scope.normalizeRegistered(named2.path);
+      if (storedPath === null) {
+        return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" has an invalid live path. Nothing written.
+` };
+      }
+      path2 = storedPath;
+    }
+  }
+  const found = _findToolEntry(tools, path2);
+  if (found.ambiguous) return { ok: false, error: _ambiguousEntryMessage(path2) };
+  if (named2 !== void 0 && tools[found.index] !== named2) {
+    return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" does not have a unique recorded path. Nothing written.
+` };
+  }
+  if (byName && named2 === void 0 && found.index !== -1) {
+    return { ok: false, error: `Error: "${name}" names a live path but is not the registered tool name. Use its recorded live path. Nothing written.
+` };
+  }
+  return { ok: true, path: path2, index: found.index };
+}
+function _revokeCommandFor(scope, registry, index, path2) {
+  const entry = _required(registry.tools[index]);
+  const name = _registeredToolName(entry);
+  let argument = _formatLifecyclePathArgument(path2);
+  if (typeof name === "string" && _TOOL_NAME.test(name)) {
+    const requestedPath = scope.normalize(name);
+    if (requestedPath !== null) {
+      const selected = revokeTarget(scope, registry, name, requestedPath);
+      if (selected.ok && selected.index === index && selected.path === path2) argument = name;
+    }
+  }
+  return `toolfab revoke ${argument}${scope.kind === "user" ? " --user" : ""}`;
+}
+function _runRevoke({ rawPath, commit, userScope }) {
+  const resolution = _resolveScope(userScope);
+  if (!resolution.ok) {
+    process.stderr.write(resolution.error);
+    return 1;
+  }
+  const scope = resolution.scope;
+  const requestedPath = scope.normalize(rawPath);
+  if (!requestedPath) {
+    process.stderr.write(scope.invalidPathMessage(rawPath));
+    return 1;
+  }
+  const regPath = scope.regPath;
+  let registry = null;
+  if (existsSync4(regPath)) {
+    registry = _readRegistry(regPath);
+    if (!registry) {
+      process.stderr.write(
+        `Error: ${regPath} is not a valid registry (malformed JSON or missing "tools" array). Nothing written.
+`
+      );
+      return 1;
+    }
+  }
+  const target = revokeTarget(scope, registry, rawPath, requestedPath);
+  if (!target.ok) {
+    process.stderr.write(target.error);
+    return 1;
+  }
+  const { path: path2, index: idx } = target;
+  const entry = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
+  const identity = entry && _registeredToolName(entry);
+  const noRegistryEntryNote = registry ? `No registry entry found for "${path2}"` : `No registry found at ${regPath}`;
+  const liveAbs = scope.scriptAbs(path2);
+  const liveExistsNow = existsSync4(liveAbs);
+  const rule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path2, liveAbs);
+  const settingsFile = scope.settingsFile;
+  const alreadyRetired = entry?.status === "retired";
+  if (!commit) {
+    const settingsPreview = _readSettingsStrict(settingsFile);
+    let ruleGranted2;
+    if (!settingsPreview.ok) {
+      ruleGranted2 = null;
+    } else {
+      const permissions = _isRecord(settingsPreview.value["permissions"]) ? settingsPreview.value["permissions"] : {};
+      const allowList = _isArray(permissions["allow"]) ? permissions["allow"] : null;
+      ruleGranted2 = allowList?.includes(rule) ?? false;
+    }
+    const retained = ruleGranted2 === true && _hasOtherGrantOwner(scope, path2, rule);
+    const granted = retained ? "yes (would be kept for another approval)" : ruleGranted2 ? "yes (would be removed)" : "no (already absent)";
+    const ruleLine = !settingsPreview.ok ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)` : `Permission rule: ${rule}
+Rule currently granted: ${granted}`;
+    process.stdout.write(
+      [
+        entry ? `Tool: ${_metadataText(identity ?? "(unnamed)")}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
+        `Live path: ${scope.displayPath(path2, liveAbs)}`,
+        `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
+        ruleLine,
+        `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
+        !settingsPreview.ok ? "DRY RUN \u2014 nothing written; the commit run would fail closed until settings.json is fixed." : (entry ? alreadyRetired : true) && (ruleGranted2 === false || retained) && !liveExistsNow ? "Already fully retired \u2014 revoke would be a clean no-op." : "DRY RUN \u2014 nothing written; re-run without --dry-run to apply."
+      ].join("\n") + "\n"
+    );
+    return 0;
+  }
+  const settingsCheck = _readSettingsStrict(settingsFile);
+  if (!settingsCheck.ok) {
+    process.stderr.write(`Error: ${settingsCheck.reason} Nothing written.
+`);
+    return 1;
+  }
+  const settingsBefore = settingsCheck.value;
+  const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
+  const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
+  const ruleGranted = allowBefore.includes(rule);
+  const ruleRetained = ruleGranted && _hasOtherGrantOwner(scope, path2, rule);
+  const ruleRemoved = ruleGranted && !ruleRetained;
+  if (ruleRemoved) {
+    const allowAfter = allowBefore.filter((r) => r !== rule);
+    _writeSettings(
+      settingsFile,
+      _toJsonFile({
+        ...settingsBefore,
+        permissions: { ...permissionsBefore, allow: allowAfter }
+      })
+    );
+  }
+  killAfter("revoke-rule");
+  const statusChanged = entry !== null && !alreadyRetired;
+  if (statusChanged && registry) {
+    const retiredEntry = { ...entry, status: "retired" };
+    const toolsRetired = registry.tools.slice();
+    toolsRetired[idx] = retiredEntry;
+    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsRetired }));
+  }
+  killAfter("revoke-registry");
+  let liveRemoved = false;
+  if (liveExistsNow) {
+    if (_chflagsAvailable()) {
+      const nouchgResult = _tryChflags("nouchg", liveAbs);
+      if (!nouchgResult.ok) {
+        process.stderr.write(
+          [
+            `Error: could not clear the immutable flag before removing the live file.`,
+            `  path: ${liveAbs}`,
+            `  flag: uchg (chflags nouchg failed: ${nouchgResult.reason})`,
+            `  State so far: the permission rule and registry registration are already removed \u2014`,
+            `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,
+            `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run revoke.`
+          ].join("\n") + "\n"
+        );
+        return 1;
+      }
+    }
+    try {
+      unlinkSync2(liveAbs);
+      liveRemoved = true;
+    } catch (err) {
+      process.stderr.write(
+        [
+          `Error: could not remove the live file: ${_errorMessage(err)}`,
+          `  path: ${liveAbs}`,
+          `  State so far: the permission rule and registry registration are already removed \u2014`,
+          `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,
+          `  Remedy: remove ${liveAbs} by hand, then re-run revoke to confirm convergence.`
+        ].join("\n") + "\n"
+      );
+      return 1;
+    }
+  }
+  killAfter("revoke-live");
+  if (!ruleRemoved && !statusChanged && !liveRemoved) {
+    process.stdout.write(
+      entry ? `Already retired: ${_metadataText(identity ?? path2)} \u2014 nothing to do.
+` : `${noRegistryEntryNote} \u2014 no stale grant or live file either. Nothing to do.
+`
+    );
+    return 0;
+  }
+  process.stdout.write(
+    [
+      entry ? `Revoked ${_metadataText(identity ?? "(unnamed)")} (${scope.displayPath(path2, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path2, liveAbs)} (no registry entry for this path):`,
+      ruleRemoved ? `Removed rule from ${settingsFile} permissions.allow.` : ruleRetained ? `Kept the rule in ${settingsFile} for another approval.` : `Rule already absent from ${settingsFile} (no-op).`,
+      entry ? statusChanged ? `Registry entry marked status: retired.` : `Registry entry already status: retired (no-op).` : `No registry entry to update.`,
+      liveRemoved ? `Live file removed.` : `Live file already absent (no-op).`
+    ].join("\n") + "\n"
+  );
+  return 0;
+}
+
+// src/lib/replaces.ts
+import { basename as basename2, resolve as resolve3 } from "node:path";
 
 // ../../node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
 var SYNTAX_SCHEMA = {
@@ -2983,8 +3253,8 @@ import { fileURLToPath } from "node:url";
           console.warn("exit code:", code);
         }
       };
-      this._exitPromise = new Promise((resolve3) => {
-        this._resolveExitPromise = resolve3;
+      this._exitPromise = new Promise((resolve5) => {
+        this._resolveExitPromise = resolve5;
       });
       this._pendingEvent = null;
       this._scheduledTimeouts = /* @__PURE__ */ new Map();
@@ -5949,14 +6219,14 @@ function describeWord(word, options) {
   const knownSuffix = resolution.static ? resolution.text : edges && !observation.truncatesWord && !observation.zshParameter && !observation.mkshEquals ? fragment.suffix : "";
   const slash = knownSuffix.lastIndexOf("/");
   const component = resolution.static || slash !== -1 ? knownSuffix.slice(slash + 1) : "";
-  const basename2 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
+  const basename4 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => features.has(reason)),
     fields,
     knownPrefix,
     knownSuffix,
-    basename: basename2,
+    basename: basename4,
     quoted
   };
 }
@@ -6039,14 +6309,14 @@ function combineDeclarationFacts(ordinary, declaration) {
     max: ordinary.fields.max === null || declaration.fields.max === null ? null : Math.max(ordinary.fields.max, declaration.fields.max)
   };
   const atMostOne = fields.max !== null && fields.max <= 1;
-  const basename2 = ordinary.basename;
+  const basename4 = ordinary.basename;
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => reason === resolution.reason || ordinary.features.includes(reason) || declaration.features.includes(reason)),
     fields,
     knownPrefix: atMostOne ? sharedEdge(ordinary.knownPrefix, declaration.knownPrefix) : "",
     knownSuffix: atMostOne ? sharedEdge(ordinary.knownSuffix, declaration.knownSuffix, true) : "",
-    basename: atMostOne && fields.min === 1 && basename2.known && declaration.basename.known && basename2.text === declaration.basename.text ? basename2 : { known: false },
+    basename: atMostOne && fields.min === 1 && basename4.known && declaration.basename.known && basename4.text === declaration.basename.text ? basename4 : { known: false },
     quoted: ordinary.quoted || declaration.quoted
   };
 }
@@ -6968,13 +7238,62 @@ function resolveArgv0(site, options) {
   return { chain, chainIndices, effective, assignmentsSkipped };
 }
 
+// src/lib/legacy-wrapper-options.ts
+var _LEGACY_WRAPPER_OPTIONS = {
+  sudo: [
+    "-u",
+    "-g",
+    "-h",
+    "-p",
+    "-C",
+    "-D",
+    "-r",
+    "-t",
+    "-U",
+    "--user",
+    "--group",
+    "--host",
+    "--prompt",
+    "--chdir",
+    "--role",
+    "--type",
+    "--other-user"
+  ],
+  env: [
+    "-u",
+    "-C",
+    "-S",
+    "--unset",
+    "--chdir",
+    "--split-string",
+    "--block-signal",
+    "--default-signal",
+    "--ignore-signal"
+  ],
+  time: ["-o", "-f", "--output", "--format"],
+  node: ["-r", "--require", "--import", "--loader", "-e", "--eval", "-p", "--print", "--env-file"]
+};
+
 // src/lib/replaces.ts
 var BASH_TRANSPARENT_WRAPPERS = [
-  ...DEFAULT_TRANSPARENT_WRAPPERS,
+  ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
+    const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
+    if (names.includes("sudo")) return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.sudo])] };
+    if (names.includes("env")) {
+      const inherited = _LEGACY_WRAPPER_OPTIONS.env.filter((flag) => !unresolvableFlags.includes(flag));
+      return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ...inherited])] };
+    }
+    if (names.includes("time")) {
+      return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])], noArgFlags: [.../* @__PURE__ */ new Set([...noArgFlags, "-l"])] };
+    }
+    return wrapper;
+  }),
+  // Bash's builtin invokes its operand directly and has no executable-path alias.
   { names: ["builtin"], shellBuiltin: true }
 ];
 var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "source", ".", "node"]);
-var NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set(["-r", "--require", "--import", "--loader", "--env-file"]);
+var NODE_CODE_OPTION = /^(?:-[ep]|--(?:eval|print)(?:=|$))/;
+var NODE_SCRIPT_OPTION_OPERANDS = new Set(_LEGACY_WRAPPER_OPTIONS.node.filter((flag) => !NODE_CODE_OPTION.test(flag)));
 function _readReplaces(value) {
   if (!Array.isArray(value) || value.length === 0) return null;
   const prefixes = [];
@@ -6985,6 +7304,14 @@ function _readReplaces(value) {
     prefixes.push({ text, words: text.trim().split(/\s+/) });
   }
   return prefixes;
+}
+function _invokesApprovedTool(argv, tools, cwd) {
+  const [executable, verb, name] = argv;
+  if (!executable) return false;
+  const leaf = basename2(executable);
+  if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && tools.some((tool) => tool.identity === name)) return true;
+  const absolute = resolve3(cwd, executable);
+  return tools.some((tool) => (executable.includes("/") || executable === tool.path) && _sameFile(absolute, resolve3(tool.root, tool.path)));
 }
 function startsSubshell(node, parent) {
   switch (node.Type) {
@@ -7113,7 +7440,7 @@ function scriptArgv(argv, start, interpreter) {
     if (shell && (shell.operandLongOptions?.includes(word) || /^-[^-]*[sOo]/.test(word) || word.startsWith("+"))) {
       return void 0;
     }
-    if (interpreter === "node" && /^(?:-[ep]|--(?:eval|print)(?:=|$))/.test(word)) return void 0;
+    if (interpreter === "node" && NODE_CODE_OPTION.test(word)) return void 0;
     if (!word.startsWith("-")) return argv.slice(index);
     if (interpreter === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
       if (argv[index + 1] == null) return void 0;
@@ -7122,23 +7449,52 @@ function scriptArgv(argv, start, interpreter) {
   }
   return void 0;
 }
-function _replacementArgv(command) {
+function resolveReplacementArgv0(site) {
+  let remaining = site;
+  let originalIndices = site.argv.map((_word, index) => index);
+  for (; ; ) {
+    const resolution = resolveArgv0(remaining, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+    const { chain, chainIndices, effective } = resolution;
+    const flagIndex = chainIndices.at(-1);
+    const wrapper = chain.at(-2);
+    if (!effective.static && effective.reason === "embedded-command" && wrapper?.static && /(^|\/)env$/.test(wrapper.text) && flagIndex !== void 0) {
+      const flag = remaining.argv[flagIndex];
+      const operand = remaining.argv[flagIndex + 1];
+      const separate = flag?.static && (flag.text === "-S" || flag.text === "--split-string") && operand?.static && operand.text === "";
+      const attached = flag?.static && flag.text === "--split-string=";
+      if (separate || attached) {
+        const end2 = flagIndex + (separate ? 2 : 1);
+        const keep = (_value, index) => index < flagIndex || index >= end2;
+        originalIndices = originalIndices.filter(keep);
+        remaining = {
+          ...remaining,
+          node: { ...remaining.node, Args: (remaining.node.Args ?? []).filter(keep) },
+          argv: remaining.argv.filter(keep),
+          ...remaining.argvFacts ? { argvFacts: remaining.argvFacts.filter(keep) } : {}
+        };
+        continue;
+      }
+    }
+    return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
+  }
+}
+function _replacementArgv(command, exclude) {
   try {
     const dialect = "bash";
     const root = parseSync(command);
     const { commands } = enumerateCommands(root, { dialect });
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices, effective } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+      const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
+      const start = chainIndices.at(-1);
+      const terminal = start !== void 0 && effective.static ? argv.slice(start) : void 0;
+      const script = start !== void 0 && effective.static && SCRIPT_INTERPRETERS.has(effective.text) ? scriptArgv(argv, start, effective.text) : void 0;
+      const execution = script ?? terminal;
+      if (execution && exclude?.(execution)) return [];
       const invocations = chainIndices.flatMap(
         (start2, position2) => chain[position2]?.static ? [argv.slice(start2)] : []
       );
-      const start = chainIndices.at(-1);
-      if (start !== void 0 && effective.static && SCRIPT_INTERPRETERS.has(effective.text)) {
-        const script = scriptArgv(argv, start, effective.text);
-        if (script) return [...invocations, script];
-      }
-      return invocations;
+      return script ? [...invocations, script] : invocations;
     });
   } catch (error) {
     if (error instanceof ParseError) return [];
@@ -7167,8 +7523,8 @@ function _matchReplacement(prefixes, invocations) {
 }
 
 // src/lib/attestation.ts
-import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
-import { dirname as dirname2, join as join3 } from "node:path";
+import { existsSync as existsSync5, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname as dirname3, join as join3 } from "node:path";
 import { spawnSync as spawnSync3 } from "node:child_process";
 var _ADMISSION_GATE_ID = "toolfab-admission";
 var _ADMISSION_SUITE_NAME = "toolfab-admission";
@@ -7180,7 +7536,7 @@ function _signerPinPath(root) {
 }
 function _readSignerPin(root) {
   const path2 = _signerPinPath(root);
-  if (!existsSync3(path2)) return null;
+  if (!existsSync5(path2)) return null;
   try {
     const parsed = JSON.parse(readFileSync4(path2, "utf8"));
     if (_isRecord(parsed) && typeof parsed["slug"] === "string" && typeof parsed["publicKey"] === "string" && typeof parsed["pinnedAt"] === "string") {
@@ -7193,7 +7549,7 @@ function _readSignerPin(root) {
 }
 function _writeSignerPin(root, pin) {
   const path2 = _signerPinPath(root);
-  mkdirSync2(dirname2(path2), { recursive: true });
+  mkdirSync2(dirname3(path2), { recursive: true });
   writeFileSync2(path2, JSON.stringify(pin, null, 2) + "\n", "utf8");
 }
 function _extractTeamPublicKey(yamlText, slug) {
@@ -7218,8 +7574,8 @@ function _extractTeamPublicKey(yamlText, slug) {
 }
 function _isAdmissionConfigured(root) {
   const configPath = _attestItConfigPath(root);
-  if (!existsSync3(configPath)) return false;
-  if (!existsSync3(_signerPinPath(root))) return false;
+  if (!existsSync5(configPath)) return false;
+  if (!existsSync5(_signerPinPath(root))) return false;
   let text;
   try {
     text = readFileSync4(configPath, "utf8");
@@ -7343,7 +7699,7 @@ import { spawnSync as spawnSync4 } from "node:child_process";
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
-function killAfter(step2) {
+function killAfter2(step2) {
   if (process.env["TOOLFAB_APPROVE_KILL_AFTER"] === step2) {
     process.stderr.write(`[toolfab-approve test fault injection] killed after step "${step2}"
 `);
@@ -7372,7 +7728,7 @@ function restoreLive(path2, placed, previous) {
     if (!cleared.ok) throw new Error(cleared.reason);
   }
   if (previous === null) {
-    unlinkSync2(path2);
+    unlinkSync3(path2);
     return;
   }
   _atomicWrite(path2, previous.bytes);
@@ -7381,7 +7737,7 @@ function restoreLive(path2, placed, previous) {
 }
 function restoreGrant(path2, before, written, added, removed) {
   if (before?.equals(Buffer.from(written))) return;
-  if (!existsSync4(path2)) return;
+  if (!existsSync6(path2)) return;
   if (readFileSync5(path2, "utf8") === written) {
     _writeSettings(path2, before);
     return;
@@ -7404,7 +7760,7 @@ function migrateProtection(registry, scope) {
     const normalized = scope.normalizeRegistered(tool.path);
     if (!normalized) continue;
     const abs = scope.scriptAbs(normalized);
-    if (!existsSync4(abs)) continue;
+    if (!existsSync6(abs)) continue;
     let mode;
     try {
       mode = statSync3(abs).mode & 511;
@@ -7438,7 +7794,7 @@ function _runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   const regPath = scope.regPath;
-  if (!existsSync4(regPath)) {
+  if (!existsSync6(regPath)) {
     process.stderr.write(
       `Error: no registry found at ${regPath}. Create a draft entry first \u2014 see skills/toolfab/references/registry-schema.md. Nothing written.
 `
@@ -7470,7 +7826,7 @@ function _runApprove({ rawPath, commit, userScope }) {
   const toolName = _registeredToolName(entry);
   const proposedName = entry.name;
   if (entry.status === "approved" && typeof toolName === "string" && proposedName !== toolName) {
-    const revoke = `toolfab revoke ${_formatPathArgument(path2)}${userScope ? " --user" : ""}`;
+    const revoke = _revokeCommandFor(scope, registry, idx, path2);
     process.stderr.write(
       `Error: "${_metadataText(proposedName)}" was approved as "${toolName}". Run \`${revoke}\` and re-draft. Nothing written.
 `
@@ -7491,7 +7847,7 @@ function _runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   const stagedAbs = scope.stagedAbs(stagedRelPath);
-  if (!existsSync4(stagedAbs)) {
+  if (!existsSync6(stagedAbs)) {
     process.stderr.write(`Error: staged draft not found at ${stagedAbs}. Nothing written.
 `);
     return 1;
@@ -7522,7 +7878,7 @@ function _runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   const liveAbs = scope.scriptAbs(path2);
-  const isRevision = existsSync4(liveAbs);
+  const isRevision = existsSync6(liveAbs);
   let liveTextBefore = "";
   if (isRevision) {
     try {
@@ -7555,12 +7911,13 @@ function _runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   const settingsFile = scope.settingsFile;
-  const settingsExists = existsSync4(settingsFile);
+  const settingsExists = existsSync6(settingsFile);
   const rawSettings = settingsExists ? readRegistrylike(settingsFile) : {};
   const existingSettings = _isRecord(rawSettings) ? rawSettings : null;
   const settingsMalformed = settingsExists && existingSettings === null;
   const allowList = existingSettings && _isRecord(existingSettings["permissions"]) && _isArray(existingSettings["permissions"]["allow"]) ? existingSettings["permissions"]["allow"] : null;
   const alreadyGranted = allowList?.includes(rule) ?? false;
+  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule ? entry.permissionRule : null;
   if (!commit) {
     const reviewSurface = isRevision ? _unifiedLineDiff(liveTextBefore, stagedBytes.toString("utf8")) : stagedBytes.toString("utf8");
     process.stdout.write(
@@ -7573,7 +7930,7 @@ function _runApprove({ rawPath, commit, userScope }) {
         `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
         ...replacements ? ["Replacement prefixes:", ...replacements.map(({ text }) => `  ${text}`)] : [],
-        ...typeof entry.permissionRule === "string" && entry.permissionRule !== rule && allowList?.includes(entry.permissionRule) && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? [`Previous rule to remove: ${_metadataText(entry.permissionRule)}`] : [],
+        ...previousRule !== null && allowList?.includes(previousRule) && !_hasOtherGrantOwner(scope, path2, previousRule) ? [`Previous rule to remove: ${_metadataText(previousRule)}`] : [],
         `Already in settings.json: ${settingsMalformed ? "unknown (settings.json is not valid JSON \u2014 the commit run will refuse until it is fixed)" : alreadyGranted ? "yes" : "no"}`,
         ...lintNotes,
         "",
@@ -7678,7 +8035,6 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   let placedInterpreter;
   let uchgResult;
   let staleRegistryNote = null;
-  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? entry.permissionRule : null;
   try {
     const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync3(liveAbs).mode & 4095 } : null;
     if (isRevision && _chflagsAvailable()) {
@@ -7696,7 +8052,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
         return 1;
       }
     }
-    killAfter("nouchg");
+    killAfter2("nouchg");
     let placed = false;
     rollback.push({ path: liveAbs, undo() {
       if (placed) restoreLive(liveAbs, stagedBytes, previousLive);
@@ -7705,11 +8061,11 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     action = `place the staged script at ${liveAbs}`;
     _atomicWrite(liveAbs, stagedBytes);
     placed = true;
-    killAfter("place");
+    killAfter2("place");
     action = `protect the staged script at ${liveAbs}`;
     chmodSync2(liveAbs, 365);
     uchgResult = _tryChflags("uchg", liveAbs);
-    killAfter("mode");
+    killAfter2("mode");
     action = `pin the staged script at ${liveAbs}`;
     const placedBytes = readFileSync5(liveAbs);
     if (!placedBytes.equals(stagedBytes)) throw new Error("the placed script differs from the reviewed bytes");
@@ -7720,10 +8076,10 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const freshSettings = _readSettingsStrict(settingsFile);
     if (!freshSettings.ok) throw new Error(freshSettings.reason);
     const { value: settingsBefore } = freshSettings;
-    const settingsBeforeBytes = existsSync4(settingsFile) ? readFileSync5(settingsFile) : null;
+    const settingsBeforeBytes = existsSync6(settingsFile) ? readFileSync5(settingsFile) : null;
     const permissions = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
     allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
-    const removed = previousRule !== null && allowBefore.includes(previousRule) ? previousRule : null;
+    const removed = previousRule !== null && allowBefore.includes(previousRule) && !_hasOtherGrantOwner(scope, path2, previousRule) ? previousRule : null;
     const allowKept = removed === null ? allowBefore : allowBefore.filter((grant) => grant !== removed);
     const added = allowKept.includes(rule) ? null : rule;
     const allowAfter = added === null ? allowKept : [...allowKept, added];
@@ -7735,7 +8091,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
         restoreGrant(settingsFile, settingsBeforeBytes, settingsWritten, added, removed);
       }
     });
-    killAfter("rule");
+    killAfter2("rule");
     action = `publish the approval in ${regPath}`;
     maybeCorruptRegistryForTest(regPath);
     const current = _readRegistry(regPath);
@@ -7773,7 +8129,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const migrationNotes = migrateProtection(registry, scope);
   let stagingRemoved = false;
   try {
-    if (existsSync4(stagedAbs)) unlinkSync2(stagedAbs);
+    if (existsSync6(stagedAbs)) unlinkSync3(stagedAbs);
     stagingRemoved = true;
   } catch (err) {
     process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${_errorMessage(err)}
@@ -7805,8 +8161,8 @@ function readRegistrylike(path2) {
 }
 
 // src/commands/approve-setup.ts
-import { existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname3 } from "node:path";
+import { existsSync as existsSync7, mkdirSync as mkdirSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
+import { dirname as dirname4 } from "node:path";
 function defaultConfigYaml() {
   return `version: 1
 settings:
@@ -7904,8 +8260,8 @@ async function _runApproveSetup({ root }) {
     return 1;
   }
   const configPath = _attestItConfigPath(root);
-  mkdirSync3(dirname3(configPath), { recursive: true });
-  let yamlText = existsSync5(configPath) ? readFileSync6(configPath, "utf8") : defaultConfigYaml();
+  mkdirSync3(dirname4(configPath), { recursive: true });
+  let yamlText = existsSync7(configPath) ? readFileSync6(configPath, "utf8") : defaultConfigYaml();
   const notes = [];
   if (!yamlSectionHasEntry(yamlText, "team", identity.name)) {
     yamlText = upsertYamlBlock(
@@ -7986,204 +8342,8 @@ async function _runApproveSetup({ root }) {
   return 0;
 }
 
-// src/commands/revoke.ts
-import { existsSync as existsSync6, unlinkSync as unlinkSync3 } from "node:fs";
-function killAfter2(step2) {
-  if (process.env["TOOLFAB_REVOKE_KILL_AFTER"] === step2) {
-    process.stderr.write(`[toolfab-revoke test fault injection] killed after step "${step2}"
-`);
-    process.exit(9);
-  }
-}
-function revokeTarget(scope, registry, argument, requestedPath) {
-  const tools = registry?.tools ?? [];
-  const name = argument.trim();
-  const byName = _TOOL_NAME.test(name);
-  let path2 = requestedPath;
-  let named2;
-  if (byName) {
-    const eligible = tools.filter((tool) => tool !== null && !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject));
-    let matches = eligible.filter((tool) => _registeredToolName(tool) === name);
-    if (matches.length === 0) {
-      matches = eligible.filter((tool) => {
-        if (!_wasRetiredAs(tool, name)) return false;
-        const retiredPath = scope.normalizeRegistered(tool.path);
-        return retiredPath !== null && existsSync6(scope.scriptAbs(retiredPath));
-      });
-    }
-    if (matches.length > 1) {
-      return { ok: false, error: `Error: more than one ${scope.kind} registry entry is named "${name}". Revoke by its recorded live path. Nothing written.
-` };
-    }
-    [named2] = matches;
-    if (named2 !== void 0) {
-      const storedPath = scope.normalizeRegistered(named2.path);
-      if (storedPath === null) {
-        return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" has an invalid live path. Nothing written.
-` };
-      }
-      path2 = storedPath;
-    }
-  }
-  const found = _findToolEntry(tools, path2);
-  if (found.ambiguous) return { ok: false, error: _ambiguousEntryMessage(path2) };
-  if (named2 !== void 0 && tools[found.index] !== named2) {
-    return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" does not have a unique recorded path. Nothing written.
-` };
-  }
-  if (byName && named2 === void 0 && found.index !== -1) {
-    return { ok: false, error: `Error: "${name}" names a live path but is not the registered tool name. Use its recorded live path. Nothing written.
-` };
-  }
-  return { ok: true, path: path2, index: found.index };
-}
-function _runRevoke({ rawPath, commit, userScope }) {
-  const resolution = _resolveScope(userScope);
-  if (!resolution.ok) {
-    process.stderr.write(resolution.error);
-    return 1;
-  }
-  const scope = resolution.scope;
-  const requestedPath = scope.normalize(rawPath);
-  if (!requestedPath) {
-    process.stderr.write(scope.invalidPathMessage(rawPath));
-    return 1;
-  }
-  const regPath = scope.regPath;
-  let registry = null;
-  if (existsSync6(regPath)) {
-    registry = _readRegistry(regPath);
-    if (!registry) {
-      process.stderr.write(
-        `Error: ${regPath} is not a valid registry (malformed JSON or missing "tools" array). Nothing written.
-`
-      );
-      return 1;
-    }
-  }
-  const target = revokeTarget(scope, registry, rawPath, requestedPath);
-  if (!target.ok) {
-    process.stderr.write(target.error);
-    return 1;
-  }
-  const { path: path2, index: idx } = target;
-  const entry = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
-  const identity = entry && _registeredToolName(entry);
-  const noRegistryEntryNote = registry ? `No registry entry found for "${path2}"` : `No registry found at ${regPath}`;
-  const liveAbs = scope.scriptAbs(path2);
-  const liveExistsNow = existsSync6(liveAbs);
-  const rule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path2, liveAbs);
-  const settingsFile = scope.settingsFile;
-  const alreadyRetired = entry?.status === "retired";
-  if (!commit) {
-    const settingsPreview = _readSettingsStrict(settingsFile);
-    let ruleGranted;
-    if (!settingsPreview.ok) {
-      ruleGranted = null;
-    } else {
-      const permissions = _isRecord(settingsPreview.value["permissions"]) ? settingsPreview.value["permissions"] : {};
-      const allowList = _isArray(permissions["allow"]) ? permissions["allow"] : null;
-      ruleGranted = allowList?.includes(rule) ?? false;
-    }
-    const ruleLine = !settingsPreview.ok ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)` : `Permission rule: ${rule}
-Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
-    process.stdout.write(
-      [
-        entry ? `Tool: ${_metadataText(identity ?? "(unnamed)")}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
-        `Live path: ${scope.displayPath(path2, liveAbs)}`,
-        `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
-        ruleLine,
-        `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
-        !settingsPreview.ok ? "DRY RUN \u2014 nothing written; the commit run would fail closed until settings.json is fixed." : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow ? "Already fully retired \u2014 revoke would be a clean no-op." : "DRY RUN \u2014 nothing written; re-run without --dry-run to apply."
-      ].join("\n") + "\n"
-    );
-    return 0;
-  }
-  const settingsCheck = _readSettingsStrict(settingsFile);
-  if (!settingsCheck.ok) {
-    process.stderr.write(`Error: ${settingsCheck.reason} Nothing written.
-`);
-    return 1;
-  }
-  const settingsBefore = settingsCheck.value;
-  const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
-  const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
-  const ruleRemoved = allowBefore.includes(rule);
-  if (ruleRemoved) {
-    const allowAfter = allowBefore.filter((r) => r !== rule);
-    _writeSettings(
-      settingsFile,
-      _toJsonFile({
-        ...settingsBefore,
-        permissions: { ...permissionsBefore, allow: allowAfter }
-      })
-    );
-  }
-  killAfter2("revoke-rule");
-  const statusChanged = entry !== null && !alreadyRetired;
-  if (statusChanged && registry) {
-    const retiredEntry = { ...entry, status: "retired" };
-    const toolsRetired = registry.tools.slice();
-    toolsRetired[idx] = retiredEntry;
-    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsRetired }));
-  }
-  killAfter2("revoke-registry");
-  let liveRemoved = false;
-  if (liveExistsNow) {
-    if (_chflagsAvailable()) {
-      const nouchgResult = _tryChflags("nouchg", liveAbs);
-      if (!nouchgResult.ok) {
-        process.stderr.write(
-          [
-            `Error: could not clear the immutable flag before removing the live file.`,
-            `  path: ${liveAbs}`,
-            `  flag: uchg (chflags nouchg failed: ${nouchgResult.reason})`,
-            `  State so far: the permission rule and registry registration are already removed \u2014`,
-            `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,
-            `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run revoke.`
-          ].join("\n") + "\n"
-        );
-        return 1;
-      }
-    }
-    try {
-      unlinkSync3(liveAbs);
-      liveRemoved = true;
-    } catch (err) {
-      process.stderr.write(
-        [
-          `Error: could not remove the live file: ${_errorMessage(err)}`,
-          `  path: ${liveAbs}`,
-          `  State so far: the permission rule and registry registration are already removed \u2014`,
-          `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,
-          `  Remedy: remove ${liveAbs} by hand, then re-run revoke to confirm convergence.`
-        ].join("\n") + "\n"
-      );
-      return 1;
-    }
-  }
-  killAfter2("revoke-live");
-  if (!ruleRemoved && !statusChanged && !liveRemoved) {
-    process.stdout.write(
-      entry ? `Already retired: ${_metadataText(identity ?? path2)} \u2014 nothing to do.
-` : `${noRegistryEntryNote} \u2014 no stale grant or live file either. Nothing to do.
-`
-    );
-    return 0;
-  }
-  process.stdout.write(
-    [
-      entry ? `Revoked ${_metadataText(identity ?? "(unnamed)")} (${scope.displayPath(path2, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path2, liveAbs)} (no registry entry for this path):`,
-      ruleRemoved ? `Removed rule from ${settingsFile} permissions.allow.` : `Rule already absent from ${settingsFile} (no-op).`,
-      entry ? statusChanged ? `Registry entry marked status: retired.` : `Registry entry already status: retired (no-op).` : `No registry entry to update.`,
-      liveRemoved ? `Live file removed.` : `Live file already absent (no-op).`
-    ].join("\n") + "\n"
-  );
-  return 0;
-}
-
 // src/commands/verify.ts
-import { existsSync as existsSync7 } from "node:fs";
+import { existsSync as existsSync8 } from "node:fs";
 function _verifyTool(tool, scope) {
   const name = _metadataText((tool ? _registeredToolName(tool) : null) ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
@@ -8198,7 +8358,7 @@ function _verifyTool(tool, scope) {
     return { status: "MISSING", name, path: _metadataText(rawToolPath) };
   }
   const abs = scope.scriptAbs(path2);
-  if (!existsSync7(abs)) {
+  if (!existsSync8(abs)) {
     return { status: "MISSING", name, path: path2 };
   }
   let sha;
@@ -8224,7 +8384,7 @@ function _runVerify({ rawPath, userScope }) {
   }
   const scope = resolution.scope;
   const regPath = scope.regPath;
-  if (!existsSync7(regPath)) {
+  if (!existsSync8(regPath)) {
     process.stderr.write(`Error: no registry found at ${regPath}.
 `);
     return 1;
@@ -8269,10 +8429,10 @@ function _runVerify({ rawPath, userScope }) {
 }
 
 // src/commands/list.ts
-import { existsSync as existsSync8 } from "node:fs";
+import { existsSync as existsSync9 } from "node:fs";
 function buildScopeReport(label, scope) {
   const regPath = scope.regPath;
-  if (!existsSync8(regPath)) {
+  if (!existsSync9(regPath)) {
     return { label, regPath, parseError: false, absent: true, tools: [], drafts: [] };
   }
   const registry = _readRegistry(regPath);
@@ -8293,7 +8453,7 @@ function buildScopeReport(label, scope) {
     const stagedRel = scope.normalizeStaged(staged.path);
     const stagedAbs = stagedRel ? scope.stagedAbs(stagedRel) : null;
     let state;
-    if (!stagedAbs || !existsSync8(stagedAbs)) {
+    if (!stagedAbs || !existsSync9(stagedAbs)) {
       state = "staged-missing";
     } else if (entry.status !== "approved") {
       state = "new";
@@ -8423,7 +8583,7 @@ function _runList() {
 }
 
 // src/commands/analyze.ts
-import { existsSync as existsSync9, readFileSync as readFileSync7 } from "node:fs";
+import { existsSync as existsSync10, readFileSync as readFileSync7 } from "node:fs";
 import { join as join4 } from "node:path";
 
 // src/lib/mining-watchlist.ts
@@ -8537,7 +8697,7 @@ function _runAnalyze() {
   const root = _projectRoot();
   const projectStateDir = join4(root, ".claude", "toolfab");
   const historyPath = join4(projectStateDir, "history.jsonl");
-  if (!existsSync9(historyPath)) {
+  if (!existsSync10(historyPath)) {
     process.stdout.write(
       `# Toolfab usage analysis
 
@@ -8642,8 +8802,8 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync10, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync2, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename, dirname as dirname4, join as join5, relative } from "node:path";
+import { existsSync as existsSync11, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename as basename3, dirname as dirname5, join as join5, relative } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -8722,7 +8882,7 @@ function _runDraft(opts) {
   const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
   const stagedAbs = scope.stagedAbs(stagedPath);
   let registry;
-  if (existsSync10(scope.regPath)) {
+  if (existsSync11(scope.regPath)) {
     const parsed = _readRegistry(scope.regPath);
     if (!parsed) {
       process.stderr.write(
@@ -8746,7 +8906,7 @@ function _runDraft(opts) {
     const proposedName = existing.name;
     if (proposedName !== identity || name !== identity) {
       process.stderr.write(
-        `Error: "${_metadataText(proposedName)}" was approved as "${_metadataText(identity ?? "(unnamed)")}". Run \`toolfab revoke ${_formatPathArgument(livePath)}${userFlag}\` and re-draft. Nothing written.
+        `Error: "${_metadataText(proposedName)}" was approved as "${_metadataText(identity ?? "(unnamed)")}". Run \`${_revokeCommandFor(scope, registry, index, livePath)}\` and re-draft. Nothing written.
 `
       );
       return 1;
@@ -8803,25 +8963,25 @@ function _runDraft(opts) {
   if (index >= 0) tools[index] = entry;
   else tools.push(entry);
   let scriptNote;
-  if (existsSync10(stagedAbs) || lstatExists(stagedAbs)) {
+  if (existsSync11(stagedAbs) || lstatExists(stagedAbs)) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
-    mkdirSync4(dirname4(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join5(realpathSync2(dirname4(scope.stateDir)), basename(scope.stateDir)) : join5(realpathSync2(scope.root), relative(scope.root, scope.stateDir));
+    mkdirSync4(dirname5(stagedAbs), { recursive: true });
+    const expectedState = scope.kind === "user" ? join5(realpathSync3(dirname5(scope.stateDir)), basename3(scope.stateDir)) : join5(realpathSync3(scope.root), relative(scope.root, scope.stateDir));
     const expectedStaging = join5(expectedState, "staging");
-    if (realpathSync2(dirname4(stagedAbs)) !== expectedStaging) {
+    if (realpathSync3(dirname5(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
-        `Error: ${dirname4(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
+        `Error: ${dirname5(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
 `
       );
       return 1;
     }
-    const startFrom = isRevision && existsSync10(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose, opts.args);
+    const startFrom = isRevision && existsSync11(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose, opts.args);
     writeFileSync5(stagedAbs, startFrom, { flag: "wx", mode: 420 });
     scriptNote = isRevision ? `copied the live script to ${stagedPath} so you can edit it` : `wrote a skeleton script to ${stagedPath}`;
   }
   _atomicWrite(scope.regPath, _toJsonFile({ ...registry, tools }));
-  const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : livePath;
+  const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : _formatLifecyclePathArgument(livePath);
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.
@@ -8831,14 +8991,14 @@ Next:
   1. Write the script in ${lintTarget}.
   2. toolfab lint ${_formatPathArgument(lintTarget)}
   3. toolfab check "<a command this tool replaces>"
-  4. toolfab approve ${_formatPathArgument(approveTarget)}${userFlag} --dry-run
+  4. toolfab approve ${approveTarget}${userFlag} --dry-run
 `
   );
   return 0;
 }
 
 // src/commands/check.ts
-import { existsSync as existsSync11 } from "node:fs";
+import { existsSync as existsSync12 } from "node:fs";
 import { join as join6 } from "node:path";
 function hookRegistryEntries(regPath) {
   const parsed = _readJsonOrNull(regPath);
@@ -8856,7 +9016,7 @@ function _runCheck(command) {
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const legacyStateDir = home ? _legacyUserStateDir(home) : null;
-  if (legacyStateDir && userStateDir && existsSync11(join6(legacyStateDir, "registry.json"))) {
+  if (legacyStateDir && userStateDir && existsSync12(join6(legacyStateDir, "registry.json"))) {
     process.stderr.write(
       `Toolfab now reads user state from ${userStateDir}. Files left in ~/.claude/toolfab act as the home directory's project files. Move personal files out of that directory, then re-draft and approve personal tools with --user.
 `
@@ -8866,15 +9026,14 @@ function _runCheck(command) {
   const userRegistryPath = userStateDir ? join6(userStateDir, "registry.json") : null;
   const homeProject = home !== null && _sameFile(root, home);
   const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
-  const invocations = _replacementArgv(command);
   const scopes = [];
   if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
   if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
-  const hits = [];
+  const registrations = [];
   const invalid = [];
   const projectNames = /* @__PURE__ */ new Set();
   for (const s of scopes) {
-    if (!existsSync11(s.regPath)) continue;
+    if (!existsSync12(s.regPath)) continue;
     const entries = hookRegistryEntries(s.regPath);
     if (!entries) {
       invalid.push(`${s.regPath} does not parse or has no "tools" list, so the hook ignores every tool in it.`);
@@ -8917,19 +9076,33 @@ function _runCheck(command) {
         invalid.push(`${name}: replaces must be a non-empty list of one-line prefixes.`);
       }
       if (shadowed) continue;
-      const liveMatch = _matchReplacement(replacements, invocations);
-      const pending = status === "approved" && staged?.replaces !== void 0 ? _matchReplacement(_readReplaces(_pendingReplaces(tool, staged)), invocations) : void 0;
-      for (const [match, state] of [[liveMatch, awaitingApproval ? "draft" : status], [pending, "pending revision"]]) {
-        if (!match) continue;
-        hits.push({
-          name,
-          purpose: _metadataText(tool.purpose || "see the registry"),
-          scopeLabel: s.label,
-          status: state,
-          call: callFor(tool, identity, s.userScope ? userStateDir : null, state === "draft" || state === "pending revision"),
-          prefix: match.text
-        });
-      }
+      registrations.push({
+        tool,
+        identity,
+        path: s.userScope ? _normalizeUserRegistryPath(tool.path) ?? tool.path : tool.path,
+        root: s.userScope ? userStateDir ?? root : root,
+        scopeLabel: s.label,
+        status: awaitingApproval ? "draft" : status,
+        ready: replacements,
+        pending: status === "approved" && staged?.replaces !== void 0 ? _readReplaces(_pendingReplaces(tool, staged)) : null
+      });
+    }
+  }
+  const targets = registrations.filter(({ status }) => status === "approved");
+  const invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, process.cwd()));
+  const hits = [];
+  for (const { tool, identity, scopeLabel, status, ready, pending } of registrations) {
+    for (const [prefixes, state] of [[ready, status], [pending, "pending revision"]]) {
+      const match = _matchReplacement(prefixes, invocations);
+      if (!match) continue;
+      hits.push({
+        name: _metadataText(identity),
+        purpose: _metadataText(tool.purpose || "see the registry"),
+        scopeLabel,
+        status: state,
+        call: callFor(tool, identity, scopeLabel === "user" ? userStateDir : null, state === "draft" || state === "pending revision"),
+        prefix: match.text
+      });
     }
   }
   const lines = [
@@ -8977,7 +9150,7 @@ function callFor(tool, identity, userToolsDir, pendingApproval) {
 // src/commands/run.ts
 import {
   appendFileSync,
-  existsSync as existsSync12,
+  existsSync as existsSync13,
   lstatSync as lstatSync3,
   mkdirSync as mkdirSync5,
   mkdtempSync as mkdtempSync2,
@@ -8989,7 +9162,7 @@ import {
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute, join as join7, resolve as resolve2 } from "node:path";
+import { isAbsolute, join as join7, resolve as resolve4 } from "node:path";
 import { constants } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
@@ -8997,7 +9170,7 @@ var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PR
 function _sessionProjectDir() {
   for (const key of PROJECT_VARIABLES) {
     const dir = process.env[key];
-    if (dir && isAbsolute(dir)) return resolve2(dir);
+    if (dir && isAbsolute(dir)) return resolve4(dir);
   }
   return null;
 }
@@ -9013,7 +9186,7 @@ function select(name, projectDir, home, userStateDir) {
     const regPath = _registryPathFor(projectDir);
     const stateDir = join7(projectDir, ".claude", "toolfab");
     const isUserRegistry = _sameFile(regPath, userRegPath);
-    if (!isUserRegistry && existsSync12(regPath)) {
+    if (!isUserRegistry && existsSync13(regPath)) {
       const registry = _readRegistry(regPath);
       if (!registry) {
         return {
@@ -9038,7 +9211,7 @@ function select(name, projectDir, home, userStateDir) {
       }
     }
   }
-  if (existsSync12(userRegPath)) {
+  if (existsSync13(userRegPath)) {
     const registry = _readRegistry(userRegPath);
     if (!registry) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.
@@ -9068,8 +9241,8 @@ function logRun(stateDir, line) {
     mkdirSync5(stateDir, { recursive: true });
     const gitignore = join7(stateDir, ".gitignore");
     const log = join7(stateDir, "runs.jsonl");
-    if ([gitignore, log].some((path2) => existsSync12(path2) && lstatSync3(path2).isSymbolicLink())) return;
-    const ignored = existsSync12(gitignore) ? readFileSync9(gitignore, "utf8") : "";
+    if ([gitignore, log].some((path2) => existsSync13(path2) && lstatSync3(path2).isSymbolicLink())) return;
+    const ignored = existsSync13(gitignore) ? readFileSync9(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync6(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
 `);
@@ -9131,7 +9304,7 @@ function privateCopy(bytes, name, userStateDir) {
     const root = join7(userStateDir, "run");
     mkdirSync5(root, { recursive: true, mode: 448 });
     const pkg = join7(root, "package.json");
-    if (!existsSync12(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
+    if (!existsSync13(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
       const tmp = mkdtempSync2(join7(root, "p-"));
       writeFileSync6(join7(tmp, "package.json"), "{}\n");
       renameSync2(join7(tmp, "package.json"), pkg);
@@ -9205,7 +9378,7 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_REFUSED;
   }
   const userStateDir = _userStateDir(home, process.env, process.platform);
-  const project = projectDir ? resolve2(projectDir) : sessionProject;
+  const project = projectDir ? resolve4(projectDir) : sessionProject;
   const selection = select(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {

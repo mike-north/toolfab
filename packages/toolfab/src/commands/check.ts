@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
 import { _isPlainObject, _metadataText, _pendingReplaces, _readJsonOrNull, _readStagedDraft, type _ToolEntry } from "../lib/registry.js";
 import { _isLegacyUserRegistryPath, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR, _userStateDir } from "../lib/scope.js";
-import { _matchReplacement, _readReplaces, _replacementArgv } from "../lib/replaces.js";
+import { _invokesApprovedTool, _matchReplacement, _readReplaces, _replacementArgv, type _ReplacementPrefix } from "../lib/replaces.js";
 
 /**
  * The registry's entries as the hook reads them: each entry on its own, so
@@ -46,6 +46,18 @@ interface ReplacementHit {
   prefix: string;
 }
 
+/** Scope and prefixes are resolved before matching any command, including exclusions for approved tools. */
+interface ReplacementRegistration {
+  tool: _ToolEntry;
+  identity: unknown;
+  path: string;
+  root: string;
+  scopeLabel: "project" | "user";
+  status: string;
+  ready: readonly _ReplacementPrefix[] | null;
+  pending: readonly _ReplacementPrefix[] | null;
+}
+
 /** Report the redirect decision for one command; returns the process exit code. @internal */
 export function _runCheck(command: string): number {
   const root = _projectRoot();
@@ -64,13 +76,11 @@ export function _runCheck(command: string): number {
   const homeProject = home !== null && _sameFile(root, home);
   // A configured or symlinked registry shared by both scopes uses user-relative paths.
   const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
-  const invocations = _replacementArgv(command);
-
   const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [];
   if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
   if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
 
-  const hits: ReplacementHit[] = [];
+  const registrations: ReplacementRegistration[] = [];
   const invalid: string[] = [];
   const projectNames = new Set<unknown>();
   for (const s of scopes) {
@@ -123,21 +133,32 @@ export function _runCheck(command: string): number {
         invalid.push(`${name}: replaces must be a non-empty list of one-line prefixes.`);
       }
       if (shadowed) continue;
-      const liveMatch = _matchReplacement(replacements, invocations);
-      const pending = status === "approved" && staged?.replaces !== undefined
-        ? _matchReplacement(_readReplaces(_pendingReplaces(tool, staged)), invocations)
-        : undefined;
-      for (const [match, state] of [[liveMatch, awaitingApproval ? "draft" : status], [pending, "pending revision"]] as const) {
-        if (!match) continue;
-        hits.push({
-          name,
-          purpose: _metadataText(tool.purpose || "see the registry"),
-          scopeLabel: s.label,
-          status: state,
-          call: callFor(tool, identity, s.userScope ? userStateDir : null, state === "draft" || state === "pending revision"),
-          prefix: match.text,
-        });
-      }
+      registrations.push({
+        tool, identity, path: s.userScope ? _normalizeUserRegistryPath(tool.path) ?? tool.path : tool.path,
+        root: s.userScope ? userStateDir ?? root : root,
+        scopeLabel: s.label,
+        status: awaitingApproval ? "draft" : status,
+        ready: replacements,
+        pending: status === "approved" && staged?.replaces !== undefined ? _readReplaces(_pendingReplaces(tool, staged)) : null,
+      });
+    }
+  }
+
+  const targets = registrations.filter(({ status }) => status === "approved");
+  const invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, process.cwd()));
+  const hits: ReplacementHit[] = [];
+  for (const { tool, identity, scopeLabel, status, ready, pending } of registrations) {
+    for (const [prefixes, state] of [[ready, status], [pending, "pending revision"]] as const) {
+      const match = _matchReplacement(prefixes, invocations);
+      if (!match) continue;
+      hits.push({
+        name: _metadataText(identity),
+        purpose: _metadataText(tool.purpose || "see the registry"),
+        scopeLabel,
+        status: state,
+        call: callFor(tool, identity, scopeLabel === "user" ? userStateDir : null, state === "draft" || state === "pending revision"),
+        prefix: match.text,
+      });
     }
   }
 

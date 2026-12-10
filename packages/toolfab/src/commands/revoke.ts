@@ -11,10 +11,9 @@ import { _required } from '../lib/validation.js';
  * the OPPOSITE order from promotion, so the standing capability is always
  * gone before the artifact:
  *
- *   1. remove the permissionRule from the scope's settings.json FIRST — the
- *      capability disappears before anything else changes, so there is
- *      never a window where an allow rule names a path that's about to stop
- *      being live;
+ *   1. remove the permissionRule from the scope's settings.json FIRST
+ *      when no other approval uses it. Shared grants remain available to
+ *      the approvals that still own them;
  *   2. if a registry entry exists, mark it status: "retired" — steering
  *      only ever treats a status:"approved" entry as registered (per the
  *      steering <-> toolfab contract), so flipping status away from
@@ -50,7 +49,8 @@ import { _required } from '../lib/validation.js';
  */
 import { existsSync, unlinkSync } from "node:fs";
 import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags, _writeSettings } from "../lib/fsutil.js";
-import { _formatPathArgument } from "../lib/invocation-path.js";
+import { _hasOtherGrantOwner } from "../lib/grant-ownership.js";
+import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _isQuarantinedRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
 import { _registeredToolName, _TOOL_NAME, _wasRetiredAs } from "../lib/run-rule.js";
@@ -123,6 +123,21 @@ function revokeTarget(scope: _Scope, registry: _Registry | null, argument: strin
     return { ok: false, error: `Error: "${name}" names a live path but is not the registered tool name. Use its recorded live path. Nothing written.\n` };
   }
   return { ok: true, path, index: found.index };
+}
+
+/** Prefer the approved name when revoke resolves it to this entry, otherwise spell its validated path. @internal */
+export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: number, path: string): string {
+  const entry = _required(registry.tools[index]);
+  const name = _registeredToolName(entry);
+  let argument = _formatLifecyclePathArgument(path);
+  if (typeof name === "string" && _TOOL_NAME.test(name)) {
+    const requestedPath = scope.normalize(name);
+    if (requestedPath !== null) {
+      const selected = revokeTarget(scope, registry, name, requestedPath);
+      if (selected.ok && selected.index === index && selected.path === path) argument = name;
+    }
+  }
+  return `toolfab revoke ${argument}${scope.kind === "user" ? " --user" : ""}`;
 }
 
 /** Preview or apply inherited retirement, removing the permission grant before the live artifact disappears. @internal */
@@ -198,9 +213,11 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       const allowList = _isArray(permissions["allow"]) ? (permissions["allow"]) : null;
       ruleGranted = allowList?.includes(rule) ?? false;
     }
+    const retained = ruleGranted === true && _hasOtherGrantOwner(scope, path, rule);
+    const granted = retained ? "yes (would be kept for another approval)" : ruleGranted ? "yes (would be removed)" : "no (already absent)";
     const ruleLine = !settingsPreview.ok
       ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)`
-      : `Permission rule: ${rule}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
+      : `Permission rule: ${rule}\nRule currently granted: ${granted}`;
     process.stdout.write(
       [
         entry ? `Tool: ${_metadataText(identity ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
@@ -210,7 +227,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
           ? "DRY RUN — nothing written; the commit run would fail closed until settings.json is fixed."
-          : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow
+          : (entry ? alreadyRetired : true) && (ruleGranted === false || retained) && !liveExistsNow
             ? "Already fully retired — revoke would be a clean no-op."
             : "DRY RUN — nothing written; re-run without --dry-run to apply.",
       ].join("\n") + "\n",
@@ -220,9 +237,8 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
 
   // --- commit: the apply manifest, executed in safety order ---------------
 
-  // Step 1: remove the permissionRule from settings.json FIRST — the
-  // capability must be gone before the artifact disappears, so there is
-  // never a window where an allow rule grants a path that no longer exists.
+  // Step 1: remove the retiring entry's exclusive grant before touching its
+  // artifact. Another approved entry can still own an identical shared grant.
   // Validate settings.json strictly before any write, same as approve: a
   // malformed settings.json aborts the ENTIRE revoke rather than skipping
   // past it, because we cannot safely prove the rule isn't present without
@@ -238,7 +254,9 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       ? settingsBefore["permissions"]
       : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
-  const ruleRemoved = allowBefore.includes(rule);
+  const ruleGranted = allowBefore.includes(rule);
+  const ruleRetained = ruleGranted && _hasOtherGrantOwner(scope, path, rule);
+  const ruleRemoved = ruleGranted && !ruleRetained;
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
     _writeSettings(
@@ -330,7 +348,9 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
         : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved
         ? `Removed rule from ${settingsFile} permissions.allow.`
-        : `Rule already absent from ${settingsFile} (no-op).`,
+        : ruleRetained
+          ? `Kept the rule in ${settingsFile} for another approval.`
+          : `Rule already absent from ${settingsFile} (no-op).`,
       entry
         ? statusChanged
           ? `Registry entry marked status: retired.`

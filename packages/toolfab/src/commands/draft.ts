@@ -12,7 +12,8 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
-import { _formatPathArgument } from "../lib/invocation-path.js";
+import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
+import { _revokeCommandFor } from "./revoke.js";
 import { _ambiguousEntryMessage, _findToolEntry, _isPlainObject, _metadataText, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _nameReservationError } from "../lib/name-reservation.js";
 import { _readReplaces } from "../lib/replaces.js";
@@ -158,7 +159,7 @@ export function _runDraft(opts: _DraftOptions): number {
     if (proposedName !== identity || name !== identity) {
       process.stderr.write(
         `Error: "${_metadataText(proposedName)}" was approved as "${_metadataText(identity ?? "(unnamed)")}". ` +
-        `Run \`toolfab revoke ${_formatPathArgument(livePath)}${userFlag}\` and re-draft. Nothing written.\n`,
+        `Run \`${_revokeCommandFor(scope, registry, index, livePath)}\` and re-draft. Nothing written.\n`,
       );
       return 1;
     }
@@ -254,7 +255,7 @@ export function _runDraft(opts: _DraftOptions): number {
   }
   _atomicWrite(scope.regPath, _toJsonFile({ ...registry, tools }));
 
-  const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : livePath;
+  const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : _formatLifecyclePathArgument(livePath);
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
@@ -263,7 +264,7 @@ export function _runDraft(opts: _DraftOptions): number {
       `  1. Write the script in ${lintTarget}.\n` +
       `  2. toolfab lint ${_formatPathArgument(lintTarget)}\n` +
       `  3. toolfab check "<a command this tool replaces>"\n` +
-      `  4. toolfab approve ${_formatPathArgument(approveTarget)}${userFlag} --dry-run\n`,
+      `  4. toolfab approve ${approveTarget}${userFlag} --dry-run\n`,
   );
   return 0;
 }

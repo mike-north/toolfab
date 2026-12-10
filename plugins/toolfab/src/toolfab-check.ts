@@ -30,10 +30,12 @@
 import { isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, Tool } from './input.ts';
 import { legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
-import { _formatPathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
-import { _matchReplacement, _readReplaces, _replacementArgv } from '../../../packages/toolfab/src/lib/replaces.ts';
+import { _formatLifecyclePathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
+import { _LEGACY_WRAPPER_NAMES, _LEGACY_WRAPPER_OPTIONS } from '../../../packages/toolfab/src/lib/legacy-wrapper-options.ts';
+import { _findToolEntry, _readRegistry } from '../../../packages/toolfab/src/lib/registry.ts';
+import { _invokesApprovedTool, _matchReplacement, _readReplaces, _replacementArgv } from '../../../packages/toolfab/src/lib/replaces.ts';
 import { _registeredToolName, _runRuleFor, _TOOL_NAME } from '../../../packages/toolfab/src/lib/run-rule.ts';
-import { _hookRegistryPath } from '../../../packages/toolfab/src/lib/scope.ts';
+import { _hookRegistryPath, _normalizePath, _normalizeUserRegistryPath } from '../../../packages/toolfab/src/lib/scope.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -187,7 +189,7 @@ function main() {
       );
       return;
     }
-    const denial = hashDenial(invoked);
+    const denial = hashDenial(invoked, invoked._scope === 'user' ? userRegistryPath : projectRegistryPath);
     if (denial) {
       deny(denial, isCursor);
       return;
@@ -196,13 +198,14 @@ function main() {
 
   // Parse once, and only when an approved entry declares a usable prefix.
   // Separate commands in a compound line still need their own redirect.
+  const approved = tools.filter((tool) => tool.status === 'approved');
+  const targets = approved.map(({ path, _root, identity }) => ({ path, root: _root, identity }));
   let invocations: ReturnType<typeof _replacementArgv> | undefined;
-  for (const tool of tools) {
-    if (tool.status !== 'approved') continue;
+  for (const tool of approved) {
     const prefixes = _readReplaces(tool.replaces);
     if (prefixes === null) continue;
     try {
-      invocations ??= _replacementArgv(command);
+      invocations ??= _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd));
     } catch {
       // Without parser facts the hook has no redirect decision. A nonzero
       // exit would make Cursor's shim deny the call on the hook's behalf.
@@ -454,12 +457,7 @@ function commandSegments(command: string) {
 // executable sits after them — e.g. `sudo -u root <tool>`, `env -i <tool>`,
 // `env -u FOO <tool>`, `time -o out <tool>`. Missing this lets a draft or
 // hash-drifted tool run via a wrapper unchecked, defeating the pin.
-const WRAPPER_ARG_FLAGS: Record<string, Set<string> | undefined> = {
-  sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U', '--user', '--group', '--host', '--prompt', '--chdir', '--role', '--type', '--other-user']),
-  env: new Set(['-u', '-C', '-S', '--unset', '--chdir', '--split-string', '--block-signal', '--default-signal', '--ignore-signal']),
-  time: new Set(['-o', '-f', '--output', '--format']),
-  node: new Set(['-r', '--require', '--import', '--loader', '-e', '--eval', '-p', '--print', '--env-file']),
-};
+const WRAPPER_ARG_FLAGS: Readonly<Record<string, readonly string[] | undefined>> = _LEGACY_WRAPPER_OPTIONS;
 // True only when some segment of the command actually *executes* a committing
 // promotion or retirement — either directly (the script path in executable
 // position) or via `node <path>` — never when a filename merely appears as a
@@ -514,7 +512,7 @@ function invokesCommittingPromotion(command: string) {
 }
 
 /** Inherited wrapper recognition is preserved extraction debt; command-steering owns future invocation matching. */
-const WRAPPERS = new Set(['bash', 'sh', 'env', 'command', 'exec', 'sudo', 'nohup', 'time', 'source', '.', 'node']);
+const WRAPPERS = new Set<string>(_LEGACY_WRAPPER_NAMES);
 
 // The executable token of a simple command: skip leading VAR=val assignments,
 // then any wrapper words together with their option flags (and the operands of
@@ -537,7 +535,7 @@ function firstExecutable(segment: string) {
         i++;
         // A flag that takes a separate-token value consumes the next token too
         // (e.g. `-u root`). `--` (end-of-options) takes none.
-        if (t !== '--' && argFlags && argFlags.has(t) && i < tokens.length) i++;
+        if (t !== '--' && argFlags?.includes(t) && i < tokens.length) i++;
       } else {
         break;
       }
@@ -546,18 +544,31 @@ function firstExecutable(segment: string) {
   return tokens[i] || null;
 }
 
+/** Only print an approval command if the CLI path lookup can select this entry. */
+function approvalCommand(tool: ScopedTool, registryPath: string | null): string | null {
+  const user = tool._scope === 'user';
+  const path = user ? _normalizeUserRegistryPath(tool.path) : _normalizePath(tool.path);
+  const registry = registryPath === null ? null : _readRegistry(registryPath);
+  if (path === null || registry === null) return null;
+  const target = _findToolEntry(registry.tools, path);
+  const entry = registry.tools[target.index];
+  if (!entry || (!user && entry.path !== tool.path)) return null;
+  return `/toolfab:approve ${_formatLifecyclePathArgument(path)}${user ? ' --user' : ''}`;
+}
+
 /** Returns a denial reason if the tool is unapproved or its hash drifted; else null. */
-function hashDenial(tool: ScopedTool) {
+function hashDenial(tool: ScopedTool, registryPath: string | null) {
   const shown = displayPath(tool);
-  // Re-approval takes the normalized registry path and its original scope.
-  const approveCmd =
-    tool._scope === 'user'
-      ? `/toolfab:approve ${_formatPathArgument(tool.path.trim().replace(/^\.\//, ''))} --user`
-      : `/toolfab:approve ${_formatPathArgument(projectRulePath(tool.path))}`;
+  const review = (instruction: (command: string) => string) => {
+    const approve = approvalCommand(tool, registryPath);
+    return approve === null
+      ? 'Repair the registry so the live path identifies exactly one entry before approving.'
+      : instruction(approve);
+  };
   if (tool.status !== 'approved') {
     return (
-      `\`${metadataText(tool.identity)}\` is registered but not yet approved. Have the user proofread it, ` +
-      `then run \`${approveCmd}\` before using it.`
+      `\`${metadataText(tool.identity)}\` is registered but not yet approved. ` +
+      review((approve) => `Have the user proofread it, then run \`${approve}\` before using it.`)
     );
   }
   const abs = isAbsolute(tool.path) ? tool.path : join(tool._root, tool.path);
@@ -567,15 +578,15 @@ function hashDenial(tool: ScopedTool) {
   } catch {
     return (
       `\`${metadataText(tool.identity)}\` is approved in the registry but its file (${shown}) could not be ` +
-      `read. Restore it or re-run \`${approveCmd}\`.`
+      `read. ` + review((approve) => `Restore it or re-run \`${approve}\`.`)
     );
   }
   const sha = createHash('sha256').update(contents).digest('hex');
   if (sha !== tool.approvedSha256) {
     return (
       `\`${metadataText(tool.identity)}\` (${shown}) has changed since it was approved (sha256 mismatch), so ` +
-      `its prior approval no longer applies. Have the user re-review the new contents and run ` +
-      `\`${approveCmd}\` to re-pin it.`
+      `its prior approval no longer applies. ` +
+      review((approve) => `Have the user re-review the new contents and run \`${approve}\` to re-pin it.`)
     );
   }
   return null;

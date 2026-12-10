@@ -111,6 +111,17 @@ Where a lifecycle command finds the entry for a tool path it has already normali
 </td></tr>
 <tr><td>
 
+[\_formatLifecyclePathArgument(path)](./toolfab._formatlifecyclepathargument.md)
+
+
+</td><td>
+
+Mark a project-root artifact as a path so it cannot be read as a tool name or option.
+
+
+</td></tr>
+<tr><td>
+
 [\_formatPathArgument(path)](./toolfab._formatpathargument.md)
 
 
@@ -122,12 +133,34 @@ Format one path argument for a POSIX shell, preserving literal single quotes. Th
 </td></tr>
 <tr><td>
 
+[\_hasOtherGrantOwner(scope, path, rule)](./toolfab._hasothergrantowner.md)
+
+
+</td><td>
+
+Keep a grant used by another approval writing this settings file. Consult current registries at the time of the decision. An unreadable registry sharing those settings cannot establish that its grants are unused.
+
+
+</td></tr>
+<tr><td>
+
 [\_hookRegistryPath(path, kind, homeProject)](./toolfab._hookregistrypath.md)
 
 
 </td><td>
 
 Return the registry path used by the invocation hook, or null when the entry cannot participate in replacement. Name lookup separately retains malformed records so lifecycle commands can refuse their use.
+
+
+</td></tr>
+<tr><td>
+
+[\_invokesApprovedTool(argv, tools, cwd)](./toolfab._invokesapprovedtool.md)
+
+
+</td><td>
+
+Approved invocations are governed by the tool's pin and the host's normal permissions. Exempt the resolved CLI invocation or file itself, without exempting an unrelated script with the same basename.
 
 
 </td></tr>
@@ -540,12 +573,12 @@ Render a lint result as deterministic, relay-friendly text.
 </td></tr>
 <tr><td>
 
-[\_replacementArgv(command)](./toolfab._replacementargv.md)
+[\_replacementArgv(command, exclude)](./toolfab._replacementargv.md)
 
 
 </td><td>
 
-Shell facts identify command positions and terminal interpreter invocations.
+Project wrapper prefixes, omitting a whole site when its resolved invocation is excluded.
 
 
 </td></tr>
@@ -579,6 +612,17 @@ Resolve the user's home directory defensively: `os.homedir()` can throw or retur
 </td><td>
 
 Build the scope descriptor for project or user scope. Fail-closed on the two hard cases: `--user` with an unresolvable home directory, and a project registry that aliases the user registry through configuration or symlinks. The same entries cannot safely be interpreted in both scopes.
+
+
+</td></tr>
+<tr><td>
+
+[\_revokeCommandFor(scope, registry, index, path)](./toolfab._revokecommandfor.md)
+
+
+</td><td>
+
+Prefer the approved name when revoke resolves it to this entry, otherwise spell its validated path.
 
 
 </td></tr>
@@ -1170,6 +1214,28 @@ The inherited gate identity couples setup, verification and human-facing admissi
 </td><td>
 
 The inherited suite name selects the admission checks scaffolded for attest-it.
+
+
+</td></tr>
+<tr><td>
+
+[\_LEGACY\_WRAPPER\_NAMES](./toolfab._legacy_wrapper_names.md)
+
+
+</td><td>
+
+The exact wrapper spellings recognized by the inherited hook.
+
+
+</td></tr>
+<tr><td>
+
+[\_LEGACY\_WRAPPER\_OPTIONS](./toolfab._legacy_wrapper_options.md)
+
+
+</td><td>
+
+Flag spellings the inherited projection treated as taking a separate operand.
 
 
 </td></tr>

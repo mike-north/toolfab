@@ -222,6 +222,52 @@ describe("replacement prefixes", () => {
 });
 
 describe("replacement prefixes inside wrappers", () => {
+  // The wrapper spellings and separate option operands in origin/main's
+  // executable projection. Embedded programs still require separate facts.
+  const legacyOptionOperands = {
+    sudo: [
+      ["-u", "user"], ["-g", "group"], ["-h", "host"], ["-p", "prompt"],
+      ["-C", "3"], ["-D", "/tmp"], ["-r", "role"], ["-t", "type"], ["-U", "user"],
+      ["--user", "user"], ["--group", "group"], ["--host", "host"], ["--prompt", "prompt"],
+      ["--chdir", "/tmp"], ["--role", "role"], ["--type", "type"], ["--other-user", "user"],
+    ],
+    env: [
+      ["-u", "VAR"], ["-C", "/tmp"], ["-S", "''"], ["--unset", "VAR"], ["--chdir", "/tmp"],
+      ["--split-string", "''"], ["--block-signal", "INT"], ["--default-signal", "INT"], ["--ignore-signal", "INT"],
+    ],
+    "command time": [["-o", "log"], ["-f", "%e"], ["--output", "log"], ["--format", "%e"]],
+    node: [
+      ["-r", "./preload.cjs"], ["--require", "./preload.cjs"], ["--import", "./preload.mjs"],
+      ["--loader", "./loader.mjs"], ["--env-file", "./local.env"],
+    ],
+  } as const;
+  const wrappedFileForms = ["bash", "sh", "source", ".", "node"].map((wrapper) => {
+    const path = wrapper === "node" ? "./status.mjs" : "./status.sh";
+    return [`${wrapper} -- ${path} detail`, `${path} detail`] as const;
+  });
+  const wrappedCommandForms = ["env", "command", "exec", "sudo", "nohup", "time", "command time -l", "env time -l"]
+    .map((wrapper) => [`${wrapper} git --version`, "git --version"] as const);
+  const legacyFlags = Object.entries(legacyOptionOperands).flatMap(([wrapper, options]) => options.map(([flag, operand]) => {
+    const prefix = wrapper === "node" ? "./status.mjs detail" : "git --version";
+    return [`${wrapper} ${flag} ${operand} ${prefix}`, prefix] as const;
+  }));
+  const embeddedNodeForms = ([
+    ["-e", "'0'"], ["--eval", "'0'"], ["-p", "'0'"], ["--print", "'0'"],
+  ] as const).map(([flag, operand]) => [`node ${flag} ${operand} ./status.mjs detail`, "./status.mjs detail", false] as const);
+
+  it.each([
+    ...[...wrappedFileForms, ...wrappedCommandForms, ...legacyFlags].map(([command, prefix]) => [command, prefix, true] as const),
+    ...embeddedNodeForms,
+    ["env -S 'printf %s' git --version", "git --version", false],
+  ] as const)("preserves legacy wrapper form %s on all hosts", (command, prefix, matched) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      expect.soft(pre(host, command, proj, home).includes(':"deny"'), host).toBe(matched);
+    }
+  });
+
   it.each(["builtin printf report", "command builtin printf report", "builtin -- printf report"])(
     "matches the command under %s on every host", (command) => {
       const proj = newProj();
@@ -392,6 +438,105 @@ describe("function call sites", () => {
 });
 
 describe("replacement lifecycle", () => {
+  it.each(["claude", "cursor", "codex"] as const)("allows approved replacement advice in %s even when its executable matches a prefix", (host) => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const live = "scripts/use-only-toolfab-to-run/report";
+    const initial = runCli(["draft", "report", "--replaces", "scripts/*/report*", "--replaces", "toolfab run report"], opts);
+    expect(initial.status, initial.stderr).toBe(0);
+    const approved = runCli(["approve", live], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    const raw = "scripts/legacy/report-v1";
+    const advice = host === "claude" ? "toolfab run report" : live;
+    expect(pre(host, raw, proj, home)).toContain(`Run \`${advice}\``);
+    expect.soft(pre(host, advice, proj, home)).not.toContain(':"deny"');
+    expect.soft(pre(host, "toolfab run report", proj, home)).not.toContain(':"deny"');
+    const check = runCli(["check", advice], { ...opts, cwd: proj });
+    expect.soft(check.stdout).not.toContain("would redirect");
+    if (host !== "claude") {
+      expect.soft(pre(host, `env -i bash ${live}`, proj, home)).not.toContain(':"deny"');
+      expect.soft(pre(host, `${live}; ${raw}`, proj, home)).toContain(`Run \`${advice}\``);
+      expect.soft(pre(host, "scripts/legacy/report", proj, home)).toContain(`Run \`${advice}\``);
+    }
+  });
+
+  it.each([false, true])("prints rename recovery for the intended root-level script (ambiguous identity: %s)", (ambiguous) => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const regPath = join(proj, ".claude/toolfab/registry.json");
+    const settings = join(proj, ".claude/settings.json");
+    const other = "scripts/use-only-toolfab-to-run/root-script";
+    const drafted = runCli(["draft", "report", "--replaces", "git status"], opts);
+    expect(drafted.status, drafted.stderr).toBe(0);
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace('"path": "scripts/use-only-toolfab-to-run/report"', '"path": "root-script"'));
+    for (const args of [
+      ["approve", "./root-script"],
+      ["draft", "root-script", "--replaces", "git branch"],
+      ["approve", other],
+    ]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    const edited = readFileSync(regPath, "utf8").replace('"name": "report"', '"name": "edited"');
+    writeFileSync(regPath, ambiguous ? edited.replace('"approvedName": "root-script"', '"approvedName": "report"') : edited);
+
+    const refusal = runCli(["approve", "./root-script", "--dry-run"], opts);
+    const advice = /\x60toolfab revoke ([^\x60]+)\x60/.exec(refusal.stderr)?.[1];
+    expect(refusal.status).toBe(1);
+    expect.soft(advice).toBe(ambiguous ? "./root-script" : "report");
+    expect(advice).toBeDefined();
+    const revoked = runCli(["revoke", advice ?? ""], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect.soft(existsSync(join(proj, "root-script"))).toBe(false);
+    expect.soft(existsSync(join(proj, other))).toBe(true);
+    expect.soft(readFileSync(settings, "utf8")).toContain("Bash(toolfab run root-script:*)");
+    expect.soft(readFileSync(settings, "utf8")).not.toContain("Bash(toolfab run report:*)");
+  });
+
+  it.each(["approve", "revoke"] as const)("keeps the personal grant when operating on a retired home-project tool with %s", (operation) => {
+    const home = newHome();
+    const opts = { proj: home, home };
+    const projectLive = "scripts/use-only-toolfab-to-run/report";
+    const personalLive = "use-only-toolfab-to-run/report";
+    const regPath = join(home, ".claude/toolfab/registry.json");
+    const settings = join(home, ".claude/settings.json");
+    const reportGrant = "Bash(toolfab run report:*)";
+    for (const args of [["draft", "report", "--replaces", "git status"], ["approve", projectLive]]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace('"name": "report"', '"name": "renamed"'));
+    const refusal = runCli(["approve", projectLive], opts);
+    const advice = /\x60toolfab (revoke [^\x60]+)\x60/.exec(refusal.stderr)?.[1];
+    expect(advice).toBeDefined();
+    for (const args of [
+      (advice ?? "").split(" "),
+      ["draft", "report", "--user", "--replaces", "git branch"],
+      ["approve", personalLive, "--user"],
+    ]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    expect(readFileSync(settings, "utf8")).toContain(reportGrant);
+    if (operation === "approve") {
+      const revision = runCli(["draft", "renamed", "--replaces", "git status"], opts);
+      expect(revision.status, revision.stderr).toBe(0);
+    }
+    const preview = runCli([operation, projectLive, "--dry-run"], opts);
+    expect(preview.status, preview.stderr).toBe(0);
+    expect.soft(preview.stdout).not.toContain(`Previous rule to remove: ${reportGrant}`);
+    expect.soft(preview.stdout).not.toContain("yes (would be removed)");
+    const applied = runCli([operation, projectLive], opts);
+    expect(applied.status, applied.stderr).toBe(0);
+    expect.soft(readFileSync(settings, "utf8")).toContain(reportGrant);
+    if (operation === "approve") {
+      expect.soft(readFileSync(settings, "utf8")).toContain("Bash(toolfab run renamed:*)");
+    }
+    expect.soft(runCli(["run", "report", "--help"], opts).stderr).toContain("usage: report");
+  });
+
   it.each(["project", "user"] as const)("enforces a %s replacement through the installed hooks", (scope) => {
     const proj = newProj();
     const home = newHome();
