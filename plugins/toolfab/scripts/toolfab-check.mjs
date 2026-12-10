@@ -117,14 +117,14 @@ function shellWords(command) {
     const c = command[i] ?? "";
     if (c === "\\") {
       const escaped = command[i + 1] ?? "";
-      out += escaped === "\n" ? "" : /[;&|()<>{}!`$]/.test(escaped) ? "_" : escaped;
+      out += /[;&|()<>{}!`$]/.test(escaped) ? "_" : escaped;
       i += 2;
     } else if (c === "'" || c === '"') {
       let span = "";
       let j = i + 1;
       while (j < command.length && command[j] !== c) {
         if (c === '"' && command[j] === "\\") {
-          span += command[j + 1] === "\n" ? "" : command[j + 1] ?? "";
+          span += command[j + 1] ?? "";
           j += 2;
         } else {
           span += command[j] ?? "";
@@ -147,13 +147,13 @@ function invokesToolfabRun(command) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    /\(\s*\)|(?:^|\s)(?:function|alias)\s/.test(words) ? words : words.replace(PACKAGE_SELECTOR, "$1$2_")
+    /\(\s*\)|function|alias/.test(words) ? words : words.replace(PACKAGE_SELECTOR, "$1$2_")
   );
 }
 function runsToolfabRunAlone(command) {
   const words = shellWords(command);
   if (words === null || /[\n\r]/.test(words)) return false;
-  const text = words.replace(/(?<!\d)\d*>&\d+-?/g, " ").replace(/&>>?/g, ">");
+  const text = words.replace(/(?<!\d)\d*>&\d+-?|>&\d+-?/g, " ").replace(/&>>?/g, ">");
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split("|")) {
     if (!invokesToolfabRun(segment)) continue;

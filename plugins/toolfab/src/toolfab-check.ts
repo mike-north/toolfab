@@ -262,17 +262,19 @@ function shellWords(command: string): string | null {
   while (i < command.length) {
     const c = command[i] ?? '';
     if (c === '\\') {
-      // A backslash-newline is removed, joining lines; an escaped
-      // separator is part of a word, so it must not start a command here.
+      // An escaped separator is part of a word, so it must not start a
+      // command here. A backslash-newline keeps its newline: joining lines
+      // would also join a `#` comment onto the next line, which bash does
+      // not, so a continued command fails the single-line check instead.
       const escaped = command[i + 1] ?? '';
-      out += escaped === '\n' ? '' : /[;&|()<>{}!`$]/.test(escaped) ? '_' : escaped;
+      out += /[;&|()<>{}!`$]/.test(escaped) ? '_' : escaped;
       i += 2;
     } else if (c === "'" || c === '"') {
       let span = '';
       let j = i + 1;
       while (j < command.length && command[j] !== c) {
         if (c === '"' && command[j] === '\\') {
-          span += command[j + 1] === '\n' ? '' : (command[j + 1] ?? '');
+          span += command[j + 1] ?? '';
           j += 2;
         } else {
           span += command[j] ?? '';
@@ -301,8 +303,8 @@ function shellWords(command: string): string | null {
  * escaped one into `_`, and `>|` or `>&` is a redirection), each manager is
  * named bare with nothing before it (an assignment could change PATH), and
  * only selectors that take a value are listed (pnpm's `-w` takes none). A
- * command that defines a function or alias could rename the manager, so
- * it gets no exception.
+ * command that may define a function or alias (any `()`, `function` or
+ * `alias` in it) could rename the manager, so it gets no exception.
  */
 const PACKAGE_SELECTOR =
   /(^|\n|(?<![<>])[;&|(]|\$\()([ \t]*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace)|bun[ \t]+(?:--filter|-F|--cwd))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/g;
@@ -320,7 +322,7 @@ function invokesToolfabRun(command: string) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    /\(\s*\)|(?:^|\s)(?:function|alias)\s/.test(words) ? words : words.replace(PACKAGE_SELECTOR, '$1$2_'),
+    /\(\s*\)|function|alias/.test(words) ? words : words.replace(PACKAGE_SELECTOR, '$1$2_'),
   );
 }
 
@@ -337,7 +339,7 @@ function invokesToolfabRun(command: string) {
 function runsToolfabRunAlone(command: string) {
   const words = shellWords(command);
   if (words === null || /[\n\r]/.test(words)) return false;
-  const text = words.replace(/(?<!\d)\d*>&\d+-?/g, ' ').replace(/&>>?/g, '>');
+  const text = words.replace(/(?<!\d)\d*>&\d+-?|>&\d+-?/g, ' ').replace(/&>>?/g, '>');
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split('|')) {
     if (!invokesToolfabRun(segment)) continue;
