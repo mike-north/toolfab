@@ -4,6 +4,8 @@
 
 ## \_ToolEntry.permissionRule property
 
+The exact execution grant. Null means a later approval took over the grant.
+
 **Signature:**
 
 ```typescript

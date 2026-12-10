@@ -7,9 +7,9 @@
  * Project artifacts belong to a repository. User artifacts share one state
  * directory across host installations, while grants remain in host settings.
  */
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix, resolve, win32 } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 
 /** Conservative safe character set for a project-relative path. Anything
  * outside this set (whitespace, `(`, `)`, `:`, shell metacharacters, …) is
@@ -114,9 +114,15 @@ export function _normalizeStagedProjectPath(rawPath: unknown): string | null {
   return normalized;
 }
 
-/** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal*/
-export function _projectRoot(): string {
-  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
+/** Honor the host's project binding, or find the nearest project registry above the working directory. @internal */
+export function _projectRoot(cwd = process.cwd()): string {
+  const named = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"];
+  if (named) return named;
+  const start = resolve(cwd);
+  for (let root = start; ; root = dirname(root)) {
+    if (existsSync(_registryPathFor(root))) return root;
+    if (dirname(root) === root) return start;
+  }
 }
 
 /**

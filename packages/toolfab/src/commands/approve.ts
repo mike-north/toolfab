@@ -35,9 +35,9 @@ import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
-import { _runRuleFor, _runRuleName, _TOOL_NAME } from "../lib/run-rule.js";
+import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _renderReplacementPolicy, _replacementRulesName, _replacementRulesOwnedByPeer, _replacementRulesPath, _replacementRulesRecord, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _pendingReplacementPolicy, _recordedReplacementSoftDenies, _relinquishReplacedPolicy, _renderReplacementPolicy, _replacementRulesOwnedByPeer, _replacementRulesPath, _replacementRulesRecord, _replacementSoftDenyLabel, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -354,40 +354,29 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
   }
-  // An approved name owns its Claude label and grant. Codex cleanup also
-  // checks the recorded location because different Codex homes can coexist.
   const otherApproved = registry.tools.filter((tool, i) => i !== idx && tool?.status === "approved");
-  const previousRulesName = previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath);
-  const previousGrantName = _runRuleName(entry.permissionRule);
   const settingsFile = scope.settingsFile;
   const claudePolicy = scope.homeProject ? [] : policy.claude;
+  const claudeLabel = _replacementSoftDenyLabel(scope.kind, toolName);
+  const previousDenials = [
+    ..._recordedReplacementSoftDenies(scope, entry),
+    ..._pendingReplacementPolicy(scope, entry).softDenies,
+  ];
 
-  /** Current approvals own their grant and label even if a renamed entry still refers to them. */
-  function claudeCleanup(current: _Registry, toolIndex: number): { grant: string | null; names: string[] } {
-    const peerNames = new Set(current.tools
-      .filter((tool, i) => i !== toolIndex && tool?.status === "approved")
-      .map((tool) => tool?.name));
-    const previousGrantShared = previousGrantName === null
-      ? current.tools.some((tool, i) => i !== toolIndex && tool?.permissionRule === entry.permissionRule)
-      : peerNames.has(previousGrantName);
+  /** Withdraw exact old entries unless a peer owns them. Reissuing a label supersedes its prior entries. */
+  function claudeCleanup(current: _Registry, toolIndex: number): { grant: string | null; denials: Set<string> } {
+    const peers = current.tools.filter((tool, i): tool is _ToolEntry => i !== toolIndex && tool?.status === "approved");
+    const peerDenials = new Set(peers.flatMap((tool) => _recordedReplacementSoftDenies(scope, tool)));
+    const previousGrantShared = peers.some((tool) => tool.permissionRule === entry.permissionRule);
     const grant = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !previousGrantShared
       ? entry.permissionRule
       : null;
-    // A retry may have recorded the new Codex path before replacing the old
-    // Claude entries. The published grant still identifies the earlier label.
-    const names = [...new Set([previousRulesName, previousGrantName])]
-      .filter((name) => name !== null)
-      .filter((name) => name !== toolName && !peerNames.has(name));
-    return { grant, names };
-  }
-
-  /** Apply this promotion's own Claude labels to a supplied settings object. */
-  const applyClaudeSoftDenials = (settings: Record<string, unknown>, obsoleteNames: readonly string[]): Record<string, unknown> => {
-    for (const name of obsoleteNames) {
-      settings = _withReplacementSoftDenies(settings, scope.kind, name, []);
+    const denials = new Set([...previousDenials.filter((denial) => !peerDenials.has(denial)), ...claudePolicy]);
+    for (const denial of peerDenials) {
+      if (denial.startsWith(claudeLabel)) denials.add(denial);
     }
-    return _withReplacementSoftDenies(settings, scope.kind, toolName, claudePolicy);
-  };
+    return { grant, denials };
+  }
 
   /** Take a fresh registry view before a write so publishing this tool preserves other approvals. */
   const readCurrentEntry = (): { registry: _Registry; index: number } => {
@@ -474,7 +463,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   try {
-    applyClaudeSoftDenials(settingsCheck.value, initialCleanup.names);
+    _withReplacementSoftDenies(settingsCheck.value, (denial) => initialCleanup.denials.has(denial), claudePolicy);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
@@ -679,6 +668,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     ...entry,
     ...(replacements ? { replaces: replacements.map(({ text }) => text) } : {}),
     codexRulesPath: codexRulesRecord,
+    softDenyRules: claudePolicy,
     path,
     status: "approved",
     approvedSha256: placedSha,
@@ -703,7 +693,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     // read at this write boundary may supply the permissions and labels.
     const freshSettings = _readSettingsStrict(settingsFile);
     if (!freshSettings.ok) throw new Error(freshSettings.reason);
-    const withSoftDenials = applyClaudeSoftDenials(freshSettings.value, cleanup.names);
+    const withSoftDenials = _withReplacementSoftDenies(freshSettings.value, (denial) => cleanup.denials.has(denial), claudePolicy);
     const permissions = _isRecord(withSoftDenials["permissions"]) ? withSoftDenials["permissions"] : {};
     const allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
     removedGrant = cleanup.grant !== null && allowBefore.includes(cleanup.grant) ? cleanup.grant : null;
@@ -723,8 +713,11 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     killAfter("rule");
     action = "publish approval";
     const publication = readCurrentEntry();
-    const toolsWithPin = publication.registry.tools.slice();
-    toolsWithPin[publication.index] = pinnedEntry;
+    const toolsWithPin = publication.registry.tools.map((tool, index) => {
+      if (index === publication.index) return pinnedEntry;
+      if (tool?.status !== "approved") return tool;
+      return _relinquishReplacedPolicy(scope, tool, codexRulesPath, rule, claudeLabel);
+    });
     publishedRegistry = { ...publication.registry, tools: toolsWithPin };
     _atomicWrite(regPath, _toJsonFile(publishedRegistry));
   } catch (error) {

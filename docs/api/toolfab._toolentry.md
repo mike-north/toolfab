@@ -88,7 +88,7 @@ unknown
 
 </td><td>
 
-_(Optional)_ Approval's Codex policy location, relative for a project and absolute for a personal tool. Null means approval writes no Codex policy.
+_(Optional)_ Owned Codex policy location, relative for a project and absolute for a personal tool. Null means no file is owned.
 
 
 </td></tr>
@@ -164,7 +164,7 @@ unknown
 
 </td><td>
 
-_(Optional)_
+_(Optional)_ The exact execution grant. Null means a later approval took over the grant.
 
 
 </td></tr>
@@ -222,6 +222,25 @@ unknown
 </td><td>
 
 _(Optional)_
+
+
+</td></tr>
+<tr><td>
+
+[softDenyRules?](./toolfab._toolentry.softdenyrules.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ Exact Claude classifier entries installed for this approval and still owned by it.
 
 
 </td></tr>

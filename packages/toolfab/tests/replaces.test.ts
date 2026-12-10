@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { _isPlainObject } from "../src/lib/registry.js";
+import { _isPlainObject, _readRegistry } from "../src/lib/registry.js";
 import { _isArray } from "../src/lib/validation.js";
 import { cleanupTmpDirs, makeTmpDir, newHome, newProj, REPO_ROOT, runCli, writeLive } from "./helpers.js";
 
@@ -22,7 +22,7 @@ const GATE = join(REPO_ROOT, "plugins", "toolfab", "scripts", "toolfab-gate.sh")
 const CURSOR_SHIM = join(REPO_ROOT, "plugins", "toolfab", "hooks", "cursor-shim.mjs");
 
 /** Exercise the installed gate with the host's payload and project context. */
-function pre(host: "claude" | "cursor" | "codex", command: string, proj: string, home: string, gate = GATE): string {
+function pre(host: "claude" | "cursor" | "codex", command: string, proj: string, home: string, gate = GATE, cwd = proj): string {
   const cursor = host === "cursor";
   const result = spawnSync(cursor ? process.execPath : "bash", cursor
     ? [CURSOR_SHIM, "preToolUse", "--", `bash "${gate}"`]
@@ -31,12 +31,12 @@ function pre(host: "claude" | "cursor" | "codex", command: string, proj: string,
       hook_event_name: cursor ? "preToolUse" : "PreToolUse",
       tool_name: cursor ? "Shell" : "Bash",
       tool_input: { command },
-      cwd: proj,
+      cwd,
       ...(host === "codex" ? { turn_id: "codex-turn" } : {}),
     }),
     env: {
       ...process.env,
-      CLAUDE_PROJECT_DIR: proj,
+      CLAUDE_PROJECT_DIR: host === "codex" ? undefined : proj,
       CURSOR_PROJECT_DIR: cursor ? proj : undefined,
       CURSOR_PLUGIN_ROOT: undefined,
       CLAUDE_TOOLFAB_HOOK: undefined,
@@ -56,6 +56,21 @@ function registry(proj: string, tools: readonly object[]): void {
 }
 
 describe("replacement prefixes", () => {
+  it("finds the project registry from a Codex session in a subdirectory", () => {
+    const proj = newProj();
+    const home = newHome();
+    const cwd = join(proj, "packages/app");
+    mkdirSync(cwd, { recursive: true });
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: REPLACES }]);
+
+    const hook = pre("codex", "gh pr view", proj, home, GATE, cwd);
+    expect(hook).toContain('"permissionDecision":"deny"');
+    expect(hook).toContain(`Run \`${join(proj, LIVE)}\``);
+    const cli = runCli(["check", "gh pr view"], { cwd, home, env: { CLAUDE_PROJECT_DIR: undefined } });
+    expect(cli.status, cli.stderr).toBe(0);
+    expect(cli.stdout).toContain("would redirect");
+  });
+
   it.each([
     ["gh pr view", true],
     ["gh pr view 42 --json title", true],
@@ -497,6 +512,8 @@ describe("replacement policy lifecycle", () => {
     ["approve", "user", "different"], ["revoke", "user", "different"],
     ["approve", "user", "symlink"], ["revoke", "user", "symlink"],
     ["approve", "user", "hard link"], ["revoke", "user", "hard link"],
+    ["approve", "project", "renamed peer"], ["revoke", "project", "renamed peer"],
+    ["approve", "project", "legacy renamed peer"], ["revoke", "project", "legacy renamed peer"],
   ] as const)("%s preserves %s policy owned by another approved entry (Codex locations: %s)", (verb, scope, locations) => {
     const proj = newProj();
     const home = newHome();
@@ -505,12 +522,14 @@ describe("replacement policy lifecycle", () => {
     const opts = { proj, home };
     const shared = "shared-name";
     const renamed = "first-tool";
+    const peerName = locations.endsWith("renamed peer") ? "second-renamed" : shared;
+    const sameHome = locations === "same" || peerName !== shared;
     const target = (name: string): string => user ? name : `scripts/use-only-toolfab-to-run/${name}`;
     const root = user ? home : proj;
     const regPath = join(root, user ? ".config/toolfab/registry.json" : ".claude/toolfab/registry.json");
     const rules = join(root, ".codex/rules", `toolfab-${scope}-${shared}.rules`);
     const firstCodexHome = join(home, "first-codex");
-    const originalRules = locations === "same" ? rules : join(firstCodexHome, "rules", `toolfab-${scope}-${shared}.rules`);
+    const originalRules = sameHome ? rules : join(firstCodexHome, "rules", `toolfab-${scope}-${shared}.rules`);
     const settings = join(root, ".claude/settings.json");
     if (locations === "symlink") {
       const realHome = join(root, ".codex");
@@ -524,8 +543,9 @@ describe("replacement policy lifecycle", () => {
       expect(drafted.status, drafted.stderr).toBe(0);
     }
     const first = runCli(["approve", target(shared), ...flags],
-      locations === "same" ? opts : { ...opts, env: { CODEX_HOME: firstCodexHome } });
+      sameHome ? opts : { ...opts, env: { CODEX_HOME: firstCodexHome } });
     expect(first.status, first.stderr).toBe(0);
+    const firstApproval = _readRegistry(regPath)?.tools[0];
     expect(readFileSync(originalRules, "utf8")).toContain('["git","status"]');
     if (verb === "approve") {
       const revision = runCli(["draft", shared, ...flags, "--replaces", "git branch"], opts);
@@ -537,6 +557,22 @@ describe("replacement policy lifecycle", () => {
     writeFileSync(regPath, renamedRegistry);
     const second = runCli(["approve", target("second-tool"), ...flags], opts);
     expect(second.status, second.stderr).toBe(0);
+    if (peerName !== shared) {
+      writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"name": "${shared}"`, `"name": "${peerName}"`));
+    }
+    if (locations === "legacy renamed peer") {
+      // Earlier releases left both entries pointing to the same artifacts.
+      const current = _readRegistry(regPath);
+      if (!current || !firstApproval) throw new Error("fixture lost its recorded approvals");
+      current.tools[0] = {
+        ...current.tools[0],
+        codexRulesPath: firstApproval.codexRulesPath,
+        permissionRule: firstApproval.permissionRule,
+        softDenyRules: undefined,
+      };
+      current.tools[1] = { ...current.tools[1], softDenyRules: undefined };
+      writeFileSync(regPath, JSON.stringify(current));
+    }
     const secondRules = readFileSync(rules, "utf8");
     expect(secondRules).toContain('["git","log"]');
     if (locations === "hard link") {
@@ -568,7 +604,7 @@ describe("replacement policy lifecycle", () => {
       expect(readFileSync(originalRules, "utf8")).toBe(secondRules);
     }
     expect(JSON.parse(readFileSync(regPath, "utf8"))).toMatchObject({
-      tools: [{ name: renamed, status: verb === "approve" ? "approved" : "retired" }, { name: shared, status: "approved" }],
+      tools: [{ name: renamed, status: verb === "approve" ? "approved" : "retired" }, { name: peerName, status: "approved" }],
     });
   });
 

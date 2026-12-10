@@ -4,7 +4,7 @@
 
 ## \_replacementRulesOwnedByPeer() function
 
-An approved peer owns an old-name rule only if its recorded destination reaches the same file.
+A peer's recorded Codex destination establishes ownership independently of its current name.
 
 **Signature:**
 

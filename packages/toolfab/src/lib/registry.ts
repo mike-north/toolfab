@@ -28,10 +28,13 @@ export interface _ToolEntry {
   scope?: unknown;
   /** Prefixes for the registered version; only approved entries can redirect. */
   replaces?: unknown;
-  /** Approval's Codex policy location, relative for a project and absolute for a personal tool. Null means approval writes no Codex policy. */
+  /** Owned Codex policy location, relative for a project and absolute for a personal tool. Null means no file is owned. */
   codexRulesPath?: unknown;
+  /** Exact Claude classifier entries installed for this approval and still owned by it. */
+  softDenyRules?: unknown;
   status?: unknown;
   approvedSha256?: unknown;
+  /** The exact execution grant. Null means a later approval took over the grant. */
   permissionRule?: unknown;
   /** The interpreter `toolfab run` hands the verified bytes to; approve pins it from the reviewed shebang. */
   interpreter?: unknown;

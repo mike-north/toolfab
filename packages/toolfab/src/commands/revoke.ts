@@ -48,13 +48,12 @@ import { _required } from '../lib/validation.js';
  * preview with --dry-run.
  */
 import { existsSync, statSync, unlinkSync } from "node:fs";
-import { basename } from "node:path";
 import { _atomicWrite, _chflagsAvailable, _isMissingPath, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
-import { _replacementRulesName, _replacementRulesOwnedByPeer, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
-import { _runRuleFor, _runRuleName, _TOOL_NAME } from "../lib/run-rule.js";
+import { _pendingReplacementPolicy, _recordedReplacementSoftDenies, _replacementRulesOwnedByPeer, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _runRuleFor } from "../lib/run-rule.js";
 
 /**
  * Test-only fault injection: exits immediately after the named apply step,
@@ -128,34 +127,26 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
     : scope.legacyRuleFor(path, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
-  // Drafts normally share their name with the live basename. Only use that
-  // fallback for orphaned policy when no other entry owns the name.
-  const candidate = typeof entry?.name === "string" ? entry.name : basename(path);
-  const policyName = _TOOL_NAME.test(candidate) &&
-    !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
-  const otherApproved = registry?.tools.filter((tool, index) => index !== idx && tool?.status === "approved") ?? [];
-  let recordedCodexRulesPath: string | null;
+  const otherApproved = registry?.tools.filter((tool, index): tool is _ToolEntry =>
+    index !== idx && tool?.status === "approved") ?? [];
   let codexRulesPath: string | null;
   try {
-    recordedCodexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
+    const recordedCodexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
     codexRulesPath = _replacementRulesOwnedByPeer(scope, recordedCodexRulesPath, otherApproved) ? null : recordedCodexRulesPath;
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
   }
-  // The issued filename retains the original Claude label after a rename.
-  const previousName = recordedCodexRulesPath && _replacementRulesName(scope.kind, recordedCodexRulesPath);
   const presentCodexRulesPath = codexRulesPath !== null && existsSync(codexRulesPath) ? codexRulesPath : null;
-  const recordedGrantName = _runRuleName(recordedRule);
-  const policyNames = new Set([policyName, previousName, recordedGrantName]
-    .filter((name) => name !== null)
-    .filter((name) => !otherApproved.some((tool) => tool?.name === name)));
-  // Approval can write the canonical grant before publishing permissionRule.
-  // Canonical grants follow the approved name. Legacy grants follow the
-  // exact recorded rule because they predate name-based invocation.
-  const rules = new Set(entry ? [...policyNames].map(_runRuleFor) : []);
-  if (recordedGrantName === null && !otherApproved.some((tool) => tool?.permissionRule === recordedRule)) {
-    rules.add(recordedRule);
+  // A staged promotion may have written settings before publishing the grant
+  // and exact prose. In either case, the peer's recorded artifacts take precedence.
+  const pending = entry ? _pendingReplacementPolicy(scope, entry) : null;
+  const rules = new Set([recordedRule]);
+  if (pending?.name) rules.add(_runRuleFor(pending.name));
+  const denials = new Set(entry ? [..._recordedReplacementSoftDenies(scope, entry), ...(pending?.softDenies ?? [])] : []);
+  for (const peer of otherApproved) {
+    if (typeof peer.permissionRule === "string") rules.delete(peer.permissionRule);
+    for (const denial of _recordedReplacementSoftDenies(scope, peer)) denials.delete(denial);
   }
 
   if (!commit) {
@@ -186,7 +177,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
         ...(presentCodexRulesPath ? [`Codex rules to remove: ${presentCodexRulesPath}`] : []),
-        ...[...policyNames].map((name) => `Toolfab soft denials for ${name} would be removed from ${settingsFile}, if present.`),
+        ...(denials.size ? [`Toolfab soft denials would be removed from ${settingsFile}, if present.`] : []),
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
           ? "DRY RUN — nothing written; the commit run would fail closed until settings.json is fixed."
@@ -222,9 +213,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   const ruleRemoved = allowAfter.length !== allowBefore.length;
   let replacementSettings = settingsBefore;
   try {
-    for (const name of policyNames) {
-      replacementSettings = _withReplacementSoftDenies(replacementSettings, scope.kind, name, []);
-    }
+    replacementSettings = _withReplacementSoftDenies(settingsBefore, (denial) => denials.has(denial), []);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;

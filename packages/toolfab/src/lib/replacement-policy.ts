@@ -7,9 +7,9 @@ import { rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { _atomicWrite, _isMissingPath } from "./fsutil.js";
 import { _formatPathArgument } from "./invocation-path.js";
-import { _isPlainObject, type _ToolEntry } from "./registry.js";
-import type { _ReplacementPrefix } from "./replaces.js";
-import { _TOOL_NAME } from "./run-rule.js";
+import { _isPlainObject, _readStagedDraft, type _ToolEntry } from "./registry.js";
+import { _readReplaces, type _ReplacementPrefix } from "./replaces.js";
+import { _runRuleName, _TOOL_NAME } from "./run-rule.js";
 import { _sameFile, type _Scope } from "./scope.js";
 
 /** Project paths travel with the registry across checkouts. */
@@ -60,31 +60,85 @@ export function _replacementRulesPath(scope: _Scope, recorded: unknown): string 
   throw new Error('"codexRulesPath" does not name a generated Codex rules file in this scope');
 }
 
-/** An approved peer owns an old-name rule only if its recorded destination reaches the same file. @internal */
+/** A peer's recorded Codex destination establishes ownership independently of its current name. @internal */
 export function _replacementRulesOwnedByPeer(
   scope: _Scope,
   path: string | null,
   approvedPeers: readonly (_ToolEntry | null)[],
 ): boolean {
   if (path === null) return false;
-  const issuedName = _replacementRulesName(scope.kind, path);
   return approvedPeers.some((peer) => {
-    if (peer?.name !== issuedName) return false;
-    const peerPath = _replacementRulesPath(scope, peer.codexRulesPath);
+    const peerPath = _replacementRulesPath(scope, peer?.codexRulesPath);
     return peerPath !== null && _sameFile(path, peerPath);
   });
 }
 
-/** The tool name marks generated prose so it can be replaced independently. */
-function softDenyLabel(scope: _Scope["kind"], name: string): string {
+/** A fresh approval replaces the generated Claude entries issued under this label. @internal */
+export function _replacementSoftDenyLabel(scope: _Scope["kind"], name: string): string {
   return `Toolfab (${scope} tool ${name}): `;
+}
+
+/** Claude entries describe the reviewed prefixes and the invocation that received the grant. */
+function renderSoftDenies(
+  scope: _Scope["kind"], name: string, prefixes: readonly _ReplacementPrefix[], args: unknown,
+): string[] {
+  const suffix = typeof args === "string" && args ? ` ${args}` : "";
+  return prefixes.map(({ text, words }) =>
+    _replacementSoftDenyLabel(scope, name) + `Block shell commands whose leading argument words match ${JSON.stringify(text)}. ` +
+    (words.some((word) => word.includes("*")) ? "Asterisks match within one nonempty, whitespace-free word only. " : "") +
+    `Use toolfab run ${name}${suffix} instead.`,
+  );
+}
+
+/** Older approvals can reconstruct exact prose from the issued artifact and reviewed fields. @internal */
+export function _recordedReplacementSoftDenies(scope: _Scope, tool: _ToolEntry): string[] {
+  if (tool.softDenyRules !== undefined) {
+    return Array.isArray(tool.softDenyRules) && tool.softDenyRules.every((rule) => typeof rule === "string")
+      ? tool.softDenyRules
+      : [];
+  }
+  const name = _runRuleName(tool.permissionRule) ?? recordedRulesName(scope.kind, tool);
+  const prefixes = _readReplaces(tool.replaces);
+  return !scope.homeProject && name !== null && prefixes !== null ? renderSoftDenies(scope.kind, name, prefixes, tool.args) : [];
+}
+
+/** The Codex record retains the planned issue name during an interrupted promotion. */
+function recordedRulesName(scope: _Scope["kind"], tool: _ToolEntry): string | null {
+  return typeof tool.codexRulesPath === "string" ? _replacementRulesName(scope, tool.codexRulesPath) : null;
+}
+
+/** Recover a staged approval's possible additions so revoke can withdraw an interrupted publication. @internal */
+export function _pendingReplacementPolicy(scope: _Scope, tool: _ToolEntry): { name: string | null; softDenies: string[] } {
+  const staged = _readStagedDraft(tool.staged);
+  if (!staged) return { name: null, softDenies: [] };
+  const name = recordedRulesName(scope.kind, tool) ??
+    (scope.homeProject && typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null);
+  const prefixes = _readReplaces(staged.replaces ?? tool.replaces);
+  const softDenies = !scope.homeProject && name !== null && prefixes !== null ? renderSoftDenies(scope.kind, name, prefixes, tool.args) : [];
+  return { name, softDenies };
+}
+
+/** Reissuing a host artifact moves its registry claim to the approval that installed it. @internal */
+export function _relinquishReplacedPolicy(
+  scope: _Scope, peer: _ToolEntry, path: string | null, grant: string, label: string,
+): _ToolEntry {
+  const relinquishCodex = _replacementRulesOwnedByPeer(scope, path, [peer]);
+  const relinquishGrant = peer.permissionRule === grant;
+  const before = _recordedReplacementSoftDenies(scope, peer);
+  const kept = before.filter((denial) => !denial.startsWith(label));
+  if (!relinquishCodex && !relinquishGrant && kept.length === before.length) return peer;
+  return {
+    ...peer,
+    ...(relinquishCodex ? { codexRulesPath: null } : {}),
+    ...(relinquishGrant ? { permissionRule: null } : {}),
+    softDenyRules: kept,
+  };
 }
 
 /** Merge the classifier's prose rules while retaining existing choices and built-in defaults. @internal */
 export function _withReplacementSoftDenies(
   settings: Record<string, unknown>,
-  scope: _Scope["kind"],
-  name: string,
+  remove: (entry: string) => boolean,
   entries: readonly string[],
 ): Record<string, unknown> {
   const autoMode = settings["autoMode"];
@@ -96,7 +150,7 @@ export function _withReplacementSoftDenies(
   if (before !== undefined && (!Array.isArray(before) || !before.every((entry) => typeof entry === "string"))) {
     throw new Error('"autoMode.soft_deny" must be an array of strings');
   }
-  const kept = before?.filter((entry) => !entry.startsWith(softDenyLabel(scope, name))) ?? ["$defaults"];
+  const kept = before?.filter((entry) => !remove(entry)) ?? ["$defaults"];
   if (entries.length === 0 && (before === undefined || before.length === kept.length)) return settings;
   return { ...settings, autoMode: { ...autoMode, soft_deny: [...kept, ...entries] } };
 }
@@ -116,11 +170,7 @@ export function _renderReplacementPolicy(
     // so the approximation can never broaden the forbidden prefix.
     `prefix_rule(pattern = ${JSON.stringify(words)}, decision = "forbidden", justification = ${JSON.stringify(codexReason)})\n`,
   ).join("");
-  const claude = prefixes.map(({ text, words }) =>
-    softDenyLabel(scope, name) + `Block shell commands whose leading argument words match ${JSON.stringify(text)}. ` +
-    (words.some((word) => word.includes("*")) ? "Asterisks match within one nonempty, whitespace-free word only. " : "") +
-    `Use toolfab run ${name}${suffix} instead.`,
-  );
+  const claude = renderSoftDenies(scope, name, prefixes, args);
   return { codex, claude };
 }
 

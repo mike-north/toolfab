@@ -147,7 +147,9 @@ Field reference:
 | `status` | `draft` (registered, not yet approved), `approved`, or `retired` (revoked via `toolfab revoke <path>` — see "Revoke: demotion/retirement" above and the design doc's Rollout/Demotion notes). Only `approved` tools redirect; invoking a `draft`/`retired`/unapproved tool is denied. |
 | `approvedSha256` | sha256 of the **live** script's bytes, recomputed from the bytes actually placed at promotion time (never trusted from `staged.sha256`) and pinned by `/toolfab:approve`. The hook denies execution if the on-disk live file no longer matches. |
 | `interpreter` | `bash` or `node`: what `toolfab run` hands the verified bytes to. Pinned by approve from the reviewed shebang (a script without one is `bash`); `toolfab run` refuses an approved entry without it, or one whose shebang names a different interpreter. |
-| `permissionRule` | The exact allowlist rule added to the scope's `settings.json` at promotion — see the shared-contract table for the exact form per scope. |
+| `permissionRule` | The exact allowlist rule owned by the approval in the scope's `settings.json`. Null means a later approval took over the rule. |
+| `softDenyRules` | Exact entries the approval owns in Claude Code's `autoMode.soft_deny` list. |
+| `codexRulesPath` | Owned Codex rule file, relative to the project for project tools and absolute for personal tools. Null means the entry owns no Codex rule file. |
 | `staged` (optional) | Present iff a draft is pending promotion. `path` — the staging draft's location (see "Staging namespace" above). `sha256` — advisory only, shown by `/toolfab:list`; promotion always recomputes from the placed bytes. `note` — one-line agent-authored summary of the change. `since` — ISO 8601 timestamp of the draft. `replaces` — proposed list for a revision, installed on promotion. |
 
 Supply at least one `--replaces "<prefix>"` when creating a tool. Use additional

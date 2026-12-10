@@ -364,12 +364,23 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
-[\_projectRoot()](./toolfab._projectroot.md)
+[\_pendingReplacementPolicy(scope, tool)](./toolfab._pendingreplacementpolicy.md)
 
 
 </td><td>
 
-Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
+Recover a staged approval's possible additions so revoke can withdraw an interrupted publication.
+
+
+</td></tr>
+<tr><td>
+
+[\_projectRoot(cwd)](./toolfab._projectroot.md)
+
+
+</td><td>
+
+Honor the host's project binding, or find the nearest project registry above the working directory.
 
 
 </td></tr>
@@ -452,6 +463,17 @@ Staged-path consumers establish the path they need without rejecting unrelated o
 </td></tr>
 <tr><td>
 
+[\_recordedReplacementSoftDenies(scope, tool)](./toolfab._recordedreplacementsoftdenies.md)
+
+
+</td><td>
+
+Older approvals can reconstruct exact prose from the issued artifact and reviewed fields.
+
+
+</td></tr>
+<tr><td>
+
 [\_redactSecrets(text)](./toolfab._redactsecrets.md)
 
 
@@ -469,6 +491,17 @@ Redact obvious secret material before anything is emitted. Belt-and- suspenders 
 </td><td>
 
 Project lifecycle metadata belongs under the renamed toolfab namespace only.
+
+
+</td></tr>
+<tr><td>
+
+[\_relinquishReplacedPolicy(scope, peer, path, grant, label)](./toolfab._relinquishreplacedpolicy.md)
+
+
+</td><td>
+
+Reissuing a host artifact moves its registry claim to the approval that installed it.
 
 
 </td></tr>
@@ -523,7 +556,7 @@ Recover the name used in the Claude policy label when the Codex file was issued.
 
 </td><td>
 
-An approved peer owns an old-name rule only if its recorded destination reaches the same file.
+A peer's recorded Codex destination establishes ownership independently of its current name.
 
 
 </td></tr>
@@ -546,6 +579,17 @@ Locate the approval's recorded destination within its scope's generated policy n
 </td><td>
 
 Approval records where its rule belongs. A project rooted at home uses the hook because its .codex directory is personal.
+
+
+</td></tr>
+<tr><td>
+
+[\_replacementSoftDenyLabel(scope, name)](./toolfab._replacementsoftdenylabel.md)
+
+
+</td><td>
+
+A fresh approval replaces the generated Claude entries issued under this label.
 
 
 </td></tr>
@@ -881,7 +925,7 @@ Compute one tool's live-pin verification status. Never throws.
 </td></tr>
 <tr><td>
 
-[\_withReplacementSoftDenies(settings, scope, name, entries)](./toolfab._withreplacementsoftdenies.md)
+[\_withReplacementSoftDenies(settings, remove, entries)](./toolfab._withreplacementsoftdenies.md)
 
 
 </td><td>

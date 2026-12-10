@@ -206,7 +206,13 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 
 // @internal
-export function _projectRoot(): string;
+export function _pendingReplacementPolicy(scope: _Scope, tool: _ToolEntry): {
+    name: string | null;
+    softDenies: string[];
+};
+
+// @internal
+export function _projectRoot(cwd?: string): string;
 
 // @internal
 export function _readJsonOrNull(path: string): unknown;
@@ -230,6 +236,9 @@ export function _readSignerPin(root: string): _SignerPin | null;
 export function _readStagedDraft(value: unknown): _StagedDraft | null;
 
 // @internal
+export function _recordedReplacementSoftDenies(scope: _Scope, tool: _ToolEntry): string[];
+
+// @internal
 export function _redactSecrets(text: string): string;
 
 // @internal
@@ -243,6 +252,9 @@ export interface _Registry {
 
 // @internal
 export function _registryPathFor(root: string): string;
+
+// @internal
+export function _relinquishReplacedPolicy(scope: _Scope, peer: _ToolEntry, path: string | null, grant: string, label: string): _ToolEntry;
 
 // @internal
 export function _renderLintReport(result: _LintResult): string;
@@ -278,6 +290,9 @@ export function _replacementRulesPath(scope: _Scope, recorded: unknown): string 
 
 // @internal
 export function _replacementRulesRecord(scope: _Scope, name: string): string | null;
+
+// @internal
+export function _replacementSoftDenyLabel(scope: _Scope["kind"], name: string): string;
 
 // @internal
 export function _required<T>(value: T): NonNullable<T>;
@@ -479,13 +494,13 @@ export interface _ToolEntry {
     name?: unknown;
     // (undocumented)
     path?: unknown;
-    // (undocumented)
     permissionRule?: unknown;
     // (undocumented)
     purpose?: unknown;
     replaces?: unknown;
     // (undocumented)
     scope?: unknown;
+    softDenyRules?: unknown;
     // (undocumented)
     staged?: unknown;
     // (undocumented)
@@ -541,7 +556,7 @@ export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
 
 // @internal
-export function _withReplacementSoftDenies(settings: Record<string, unknown>, scope: _Scope["kind"], name: string, entries: readonly string[]): Record<string, unknown>;
+export function _withReplacementSoftDenies(settings: Record<string, unknown>, remove: (entry: string) => boolean, entries: readonly string[]): Record<string, unknown>;
 
 // @internal
 export function _writeReplacementRules(path: string, content: string): void;

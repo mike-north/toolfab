@@ -4,13 +4,50 @@
 
 ## \_projectRoot() function
 
-Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
+Honor the host's project binding, or find the nearest project registry above the working directory.
 
 **Signature:**
 
 ```typescript
-export declare function _projectRoot(): string;
+export declare function _projectRoot(cwd?: string): string;
 ```
+
+## Parameters
+
+<table><thead><tr><th>
+
+Parameter
+
+
+</th><th>
+
+Type
+
+
+</th><th>
+
+Description
+
+
+</th></tr></thead>
+<tbody><tr><td>
+
+cwd
+
+
+</td><td>
+
+string
+
+
+</td><td>
+
+_(Optional)_
+
+
+</td></tr>
+</tbody></table>
+
 **Returns:**
 
 string

@@ -2400,8 +2400,8 @@ import { fileURLToPath } from "node:url";
           console.warn("exit code:", code);
         }
       };
-      this._exitPromise = new Promise((resolve3) => {
-        this._resolveExitPromise = resolve3;
+      this._exitPromise = new Promise((resolve4) => {
+        this._resolveExitPromise = resolve4;
       });
       this._pendingEvent = null;
       this._scheduledTimeouts = /* @__PURE__ */ new Map();
@@ -6455,10 +6455,26 @@ function _matchReplacement(prefixes, invocations) {
   );
 }
 
+// packages/toolfab/src/lib/scope.ts
+import { existsSync, realpathSync, statSync as statSync2 } from "node:fs";
+import { dirname, join as join2, posix as posix2, resolve as resolve2, win32 as win322 } from "node:path";
+function _projectRoot(cwd = process.cwd()) {
+  const named = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"];
+  if (named) return named;
+  const start = resolve2(cwd);
+  for (let root = start; ; root = dirname(root)) {
+    if (existsSync(_registryPathFor(root))) return root;
+    if (dirname(root) === root) return start;
+  }
+}
+function _registryPathFor(root) {
+  return join2(root, ".claude", "toolfab", "registry.json");
+}
+
 // plugins/toolfab/src/toolfab-check.ts
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join as join2, isAbsolute as isAbsolute2, basename, resolve as resolve2, sep as sep2 } from "node:path";
+import { join as join3, isAbsolute as isAbsolute2, basename, resolve as resolve3, sep as sep2 } from "node:path";
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
   let input;
@@ -6490,17 +6506,18 @@ function main() {
     );
     return;
   }
-  const root = projectRoot(input);
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : void 0;
+  const root = _projectRoot(cwd);
   const home = resolveHome();
-  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : root;
-  if (home && invokesLegacyUserTool(command, cwd, home)) {
+  const invocationDir = cwd ?? root;
+  if (home && invokesLegacyUserTool(command, invocationDir, home)) {
     deny("This legacy user tool path is unregistered. Re-draft and approve the tool with --user before running it.", isCursor);
     return;
   }
   const userToolsDir = home ? userStateDir(home, process.env, process.platform) : null;
-  const userRegistryPath = userToolsDir ? join2(userToolsDir, "registry.json") : null;
-  const projectStateDir = join2(root, ".claude", "toolfab");
-  const projectRegistryPath = join2(projectStateDir, "registry.json");
+  const userRegistryPath = userToolsDir ? join3(userToolsDir, "registry.json") : null;
+  const projectStateDir = join3(root, ".claude", "toolfab");
+  const projectRegistryPath = join3(projectStateDir, "registry.json");
   const homeProject = home !== null && sameFile(root, home);
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
@@ -6513,7 +6530,7 @@ function main() {
   if (tools.length === 0) return;
   const executables = commandSegments(command).map(firstExecutable);
   const invoked = tools.find(
-    (tool) => typeof tool.path === "string" && executables.some((path2) => path2 !== null && matchesTool(path2, tool, cwd, home))
+    (tool) => typeof tool.path === "string" && executables.some((path2) => path2 !== null && matchesTool(path2, tool, invocationDir, home))
   );
   if (invoked) {
     if (hostUsesRunRule && hasRunRule(invoked)) {
@@ -6542,8 +6559,8 @@ function main() {
       return;
     }
     if (!_matchReplacement(prefixes, invocations)) continue;
-    const path2 = displayPath(tool);
     const userScope = tool._scope === "user";
+    const path2 = userScope || resolve3(invocationDir) === resolve3(root) ? displayPath(tool) : resolve3(root, tool.path);
     const needsQuoting = _needsInvocationPathQuoting(path2);
     const byName = hostUsesRunRule && (hasRunRule(tool) || userScope && needsQuoting && validToolName(tool.name));
     if (!byName && needsQuoting) {
@@ -6638,7 +6655,7 @@ function runsToolfabRunAlone(command) {
   return true;
 }
 function displayPath(tool) {
-  if (tool._scope === "user" && tool._root) return join2(tool._root, tool.path);
+  if (tool._scope === "user" && tool._root) return join3(tool._root, tool.path);
   return projectRulePath(tool.path);
 }
 function projectRulePath(path2) {
@@ -6648,25 +6665,25 @@ function projectRulePath(path2) {
 }
 function invokesLegacyUserTool(command, cwd, home) {
   const state = legacyUserStateDir(home);
-  const directory = join2(state, "tools");
+  const directory = join3(state, "tools");
   const spellings = userStateSpellings(state, home, "tools");
   return commandSegments(command).some((segment) => {
     const word = firstExecutable(segment);
     if (!word) return false;
     if (spellings.some((path2) => word.startsWith(path2 + "/") || word.startsWith(path2 + sep2))) return true;
     if (!word.includes("/") && !word.includes(sep2)) return false;
-    return resolve2(cwd, word).startsWith(directory + sep2);
+    return resolve3(cwd, word).startsWith(directory + sep2);
   });
 }
 function matchesTool(exec, tool, cwd, home) {
   const base = basename(tool.path);
   if (exec === base || exec === tool.name) return true;
   if (tool._scope === "project") return tool.path === exec || tool.path === exec.replace(/^\.\//, "") || basename(exec) === base;
-  const userFile = join2(tool._root, tool.path);
+  const userFile = join3(tool._root, tool.path);
   if (home && userStateSpellings(tool._root, home, tool.path).includes(exec)) return true;
   if (!exec.includes("/") && !exec.includes(sep2)) return false;
   const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
-  return sameFile(resolve2(cwd, expanded), userFile);
+  return sameFile(resolve3(cwd, expanded), userFile);
 }
 function commandSegments(command) {
   return command.split(/\|\||&&|[|;&\n]/);
@@ -6744,7 +6761,7 @@ function hashDenial(tool) {
   if (tool.status !== "approved") {
     return `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
   }
-  const abs = isAbsolute2(tool.path) ? tool.path : join2(tool._root, tool.path);
+  const abs = isAbsolute2(tool.path) ? tool.path : join3(tool._root, tool.path);
   let contents;
   try {
     contents = readFileSync(abs);
@@ -6756,9 +6773,6 @@ function hashDenial(tool) {
     return `\`${metadataText(tool.name)}\` (${shown}) has changed since it was approved (sha256 mismatch), so its prior approval no longer applies. Have the user re-review the new contents and run \`${approveCmd}\` to re-pin it.`;
   }
   return null;
-}
-function projectRoot(input) {
-  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || (typeof input.cwd === "string" ? input.cwd : "") || process.cwd();
 }
 function readJson(path2) {
   try {

@@ -9,7 +9,7 @@ Merge the classifier's prose rules while retaining existing choices and built-in
 **Signature:**
 
 ```typescript
-export declare function _withReplacementSoftDenies(settings: Record<string, unknown>, scope: _Scope["kind"], name: string, entries: readonly string[]): Record<string, unknown>;
+export declare function _withReplacementSoftDenies(settings: Record<string, unknown>, remove: (entry: string) => boolean, entries: readonly string[]): Record<string, unknown>;
 ```
 
 ## Parameters
@@ -46,26 +46,12 @@ Record&lt;string, unknown&gt;
 </td></tr>
 <tr><td>
 
-scope
+remove
 
 
 </td><td>
 
-[\_Scope](./toolfab._scope.md)<!-- -->\["kind"\]
-
-
-</td><td>
-
-
-</td></tr>
-<tr><td>
-
-name
-
-
-</td><td>
-
-string
+(entry: string) =&gt; boolean
 
 
 </td><td>

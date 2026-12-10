@@ -4,7 +4,7 @@
 
 ## \_ToolEntry.codexRulesPath property
 
-Approval's Codex policy location, relative for a project and absolute for a personal tool. Null means approval writes no Codex policy.
+Owned Codex policy location, relative for a project and absolute for a personal tool. Null means no file is owned.
 
 **Signature:**
 

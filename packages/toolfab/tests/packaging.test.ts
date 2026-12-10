@@ -6,8 +6,8 @@ import { record as recordJson } from '../../../tests/json.js';
  * cannot race other suites that rebuild the repository's committed bundle.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { constants, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CLI, REPO_ROOT, cleanupTmpDirs, makeTmpDir } from "./helpers.js";
 
@@ -20,7 +20,7 @@ const retiredBundle = readFileSync(CLI, "utf8")
 /** Reviewed shell bytes need no external service or presence-backed admission fixture. */
 const draft = "#!/bin/bash\nprintf 'packaged tool\\n'\n";
 
-/** Mirror only the build inputs and reuse installed dependencies without fetching or installing. */
+/** Mirror the build inputs and pnpm's dependency layout without sharing mutable module links. */
 function sourceMirror(): string {
   const mirror = makeTmpDir("toolfab-pack-source-");
   const pkg = join(mirror, "packages", "toolfab");
@@ -28,7 +28,11 @@ function sourceMirror(): string {
   for (const input of ["package.json", "README.md", "scripts", "src", "tsconfig.api.json"]) {
     cpSync(join(REPO_ROOT, "packages", "toolfab", input), join(pkg, input), { recursive: true });
   }
-  symlinkSync(join(REPO_ROOT, "packages", "toolfab", "node_modules"), join(pkg, "node_modules"), "dir");
+  // Importer links point at the workspace's virtual store. Copy both sides
+  // at matching relative paths so pnpm can relink only within the fixture.
+  const copyDependencies = { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE };
+  cpSync(join(REPO_ROOT, "node_modules/.pnpm"), join(mirror, "node_modules/.pnpm"), copyDependencies);
+  cpSync(join(REPO_ROOT, "packages/toolfab/node_modules"), join(pkg, "node_modules"), copyDependencies);
   return pkg;
 }
 
@@ -59,12 +63,24 @@ describe("npm artifact with stale pre-rename dist output", () => {
 
   beforeAll(() => {
     pkg = sourceMirror();
+    // Confirm isolation before pnpm starts, since it can rewrite module links.
+    const mirror = realpathSync(dirname(dirname(pkg)));
+    for (const name of ["node_modules", "node_modules/sh-analysis", "node_modules/sh-ast"]) {
+      expect(realpathSync(join(pkg, name))).toContain(`${mirror}${sep}`);
+    }
     seedStaleOutput(pkg);
     const tarball = join(makeTmpDir("toolfab-pack-archive-"), "toolfab.tgz");
     execFileSync("pnpm", ["pack", "--out", tarball], { cwd: pkg, stdio: "pipe" });
     entries = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).trim().split("\n");
     unpacked = makeTmpDir("toolfab-pack-consumer-");
     execFileSync("tar", ["-xzf", tarball, "-C", unpacked]);
+  });
+
+  afterAll(() => {
+    // Build from the checkout without changing the committed plugin artifact.
+    const out = join(makeTmpDir("toolfab-after-pack-"), "toolfab.mjs");
+    execFileSync(process.execPath, [join(REPO_ROOT, "packages/toolfab/scripts/build.ts"), "--out", out], { stdio: "pipe" });
+    expect(existsSync(out)).toBe(true);
   });
 
   it("packs the executable, shell parser and package metadata", () => {
