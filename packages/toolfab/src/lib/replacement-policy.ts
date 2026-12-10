@@ -9,6 +9,7 @@ import { _atomicWrite, _isMissingPath } from "./fsutil.js";
 import { _formatPathArgument } from "./invocation-path.js";
 import { _isPlainObject } from "./registry.js";
 import type { _ReplacementPrefix } from "./replaces.js";
+import { _TOOL_NAME } from "./run-rule.js";
 import type { _Scope } from "./scope.js";
 
 /** Project paths travel with the registry across checkouts. */
@@ -31,25 +32,32 @@ export function _replacementRulesRecord(scope: _Scope, name: string): string | n
   return scope.kind === "project" ? projectRulesRecord(name) : userRulesPath(scope.root, name);
 }
 
-/** Locate the policy named by the approval, validating that the path belongs to this tool. @internal */
-export function _replacementRulesPath(scope: _Scope, name: string, recorded: unknown): string | null {
-  if (recorded === null) {
+/** Recover the name used in the Claude policy label when the Codex file was issued. @internal */
+export function _replacementRulesName(scope: _Scope["kind"], path: string): string | null {
+  const filename = basename(path);
+  const prefix = `toolfab-${scope}-`;
+  if (!filename.startsWith(prefix) || !filename.endsWith(".rules")) return null;
+  const name = filename.slice(prefix.length, -".rules".length);
+  return _TOOL_NAME.test(name) ? name : null;
+}
+
+/** Locate the approval's recorded destination within its scope's generated policy namespace. @internal */
+export function _replacementRulesPath(scope: _Scope, recorded: unknown): string | null {
+  if (recorded === null || recorded === undefined) {
+    // A matching filename alone does not establish ownership of an existing file.
     return null;
   }
-  if (scope.kind === "project") {
-    const local = projectRulesRecord(name);
-    if (recorded === undefined || recorded === local) {
-      return join(scope.root, local);
+  if (typeof recorded === "string" && _replacementRulesName(scope.kind, recorded) !== null) {
+    // The recorded name can predate a rename. Validate the directory and
+    // preserve the original filename, even when CODEX_HOME has changed.
+    if (scope.kind === "project" && recorded === `.codex/rules/${basename(recorded)}`) {
+      return join(scope.root, recorded);
     }
-  } else if (recorded === undefined) {
-    // Older approvals did not retain a destination. Preserve their
-    // environment-based lookup when there is no recorded path to use.
-    return userRulesPath(scope.root, name);
-  } else if (typeof recorded === "string" && isAbsolute(recorded) &&
-    basename(recorded) === `toolfab-user-${name}.rules` && basename(dirname(recorded)) === "rules") {
-    return recorded;
+    if (scope.kind === "user" && isAbsolute(recorded) && basename(dirname(recorded)) === "rules") {
+      return recorded;
+    }
   }
-  throw new Error('"codexRulesPath" does not name this tool\'s Codex rules file');
+  throw new Error('"codexRulesPath" does not name a generated Codex rules file in this scope');
 }
 
 /** The tool name marks generated prose so it can be replaced independently. */

@@ -53,8 +53,8 @@ import { _atomicWrite, _chflagsAvailable, _isMissingPath, _readSettingsStrict, _
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
-import { _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
-import { _TOOL_NAME } from "../lib/run-rule.js";
+import { _replacementRulesName, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _runRuleFor, _runRuleName, _TOOL_NAME } from "../lib/run-rule.js";
 
 /**
  * Test-only fault injection: exits immediately after the named apply step,
@@ -122,11 +122,10 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
 
   const liveAbs = scope.scriptAbs(path);
   const liveExistsNow = existsSync(liveAbs);
-  // With no registry entry there is no trusted permissionRule to read — the
-  // rule is derived the same way promotion computes it, from the path
-  // itself, so a stale grant can still be found and torn down.
-  const rule =
-    typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path, liveAbs);
+  // Older or unrecorded path grants can still be withdrawn, even without a registry.
+  const recordedRule = typeof entry?.permissionRule === "string" && entry.permissionRule
+    ? entry.permissionRule
+    : scope.legacyRuleFor(path, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
   // Drafts normally share their name with the live basename. Only use that
@@ -134,14 +133,21 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   const candidate = typeof entry?.name === "string" ? entry.name : basename(path);
   const policyName = _TOOL_NAME.test(candidate) &&
     !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
+  // Approval can write the canonical grant before publishing permissionRule.
+  const rules = new Set([recordedRule]);
+  if (entry && policyName) rules.add(_runRuleFor(policyName));
   let codexRulesPath: string | null;
   try {
-    codexRulesPath = policyName ? _replacementRulesPath(scope, policyName, entry?.codexRulesPath) : null;
+    codexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
   }
   const presentCodexRulesPath = codexRulesPath !== null && existsSync(codexRulesPath) ? codexRulesPath : null;
+  // The issued filename retains the original soft-denial label after a rename.
+  const previousName = codexRulesPath && _replacementRulesName(scope.kind, codexRulesPath);
+  if (previousName) rules.add(_runRuleFor(previousName));
+  const policyNames = new Set([policyName, previousName, _runRuleName(entry?.permissionRule)].filter((name) => name !== null));
 
   if (!commit) {
     // Preview only, but it must not overclaim what it can determine: a
@@ -159,11 +165,11 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       ? settingsPreview.value["permissions"]
           : {};
       const allowList = _isArray(permissions["allow"]) ? (permissions["allow"]) : null;
-      ruleGranted = allowList?.includes(rule) ?? false;
+      ruleGranted = allowList?.some((rule) => typeof rule === "string" && rules.has(rule)) ?? false;
     }
     const ruleLine = !settingsPreview.ok
       ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)`
-      : `Permission rule: ${rule}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
+      : `Permission rule: ${[...rules].join(", ")}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
         entry ? `Tool: ${_metadataText(entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
@@ -171,7 +177,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
         ...(presentCodexRulesPath ? [`Codex rules to remove: ${presentCodexRulesPath}`] : []),
-        ...(policyName ? [`Toolfab soft denials for ${policyName} would be removed from ${settingsFile}, if present.`] : []),
+        ...[...policyNames].map((name) => `Toolfab soft denials for ${name} would be removed from ${settingsFile}, if present.`),
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
           ? "DRY RUN — nothing written; the commit run would fail closed until settings.json is fixed."
@@ -203,10 +209,13 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       ? settingsBefore["permissions"]
       : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
-  const ruleRemoved = allowBefore.includes(rule);
+  const allowAfter = allowBefore.filter((rule) => typeof rule !== "string" || !rules.has(rule));
+  const ruleRemoved = allowAfter.length !== allowBefore.length;
   let replacementSettings = settingsBefore;
   try {
-    if (policyName) replacementSettings = _withReplacementSoftDenies(settingsBefore, scope.kind, policyName, []);
+    for (const name of policyNames) {
+      replacementSettings = _withReplacementSoftDenies(replacementSettings, scope.kind, name, []);
+    }
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
@@ -215,7 +224,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   try {
     if (ruleRemoved || softDeniesRemoved) {
       const settingsAfter = ruleRemoved
-        ? { ...replacementSettings, permissions: { ...permissionsBefore, allow: allowBefore.filter((r) => r !== rule) } }
+        ? { ...replacementSettings, permissions: { ...permissionsBefore, allow: allowAfter } }
         : replacementSettings;
       try {
         statSync(settingsFile);

@@ -235,19 +235,21 @@ Bash/`PreToolUse` dialect (Claude, Codex) and the Shell/`preToolUse` dialect
 
 ## Where this is heading
 
-The inherited behavior includes invocation hooks, staged/live promotion,
-SHA-256 pins and optional attest-it admission. The hook and replacement prefixes
-ship with the local lifecycle, which remains extraction debt. The
-[product principles](https://github.com/mike-north/toolfab/blob/main/docs/product-principles.md)
+You can review a staged script and its replacement prefixes before approving
+it locally. Approval promotes the script, records its SHA-256 pin, and installs
+the applicable host rules. When a shell command matches an approved prefix, the
+hook directs you to the tool. Revocation withdraws the rules and retires the
+tool. Projects can also require an attest-it admission seal. Verifying that
+admission requires the owner's presence is a manual test.
+
+The [product principles](https://github.com/mike-north/toolfab/blob/main/docs/product-principles.md)
 and [integration guide](https://github.com/mike-north/toolfab/blob/main/docs/integration-guide.md)
 describe the direction and are drafts; the
 [ecosystem map](https://github.com/mike-north/toolfab/blob/main/AGENTS.md#ecosystem-map) says
 which project owns what.
 
 
-This README describes inherited local promotion and hash pins. Optional project
-attest-it admission is present; real presence guarantees still need the manual
-test. The [extracted design references](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/README.md) are
+The [extracted design references](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/README.md) are
 historical and do not govern the founding toolbox-project model. PR/merge
 approval, registry commit pins, revert revocation, shell and TypeScript toolbox
 scaffolding, toolprep assessment and external command-steering registration

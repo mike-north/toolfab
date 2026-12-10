@@ -585,6 +585,11 @@ var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 function _runRuleFor(name) {
   return `Bash(toolfab run ${name}:*)`;
 }
+function _runRuleName(rule) {
+  if (typeof rule !== "string") return null;
+  const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(rule)?.[1];
+  return name && _TOOL_NAME.test(name) && _runRuleFor(name) === rule ? name : null;
+}
 
 // ../../node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
 var SYNTAX_SCHEMA = {
@@ -6973,21 +6978,26 @@ function _replacementRulesRecord(scope, name) {
   }
   return scope.kind === "project" ? projectRulesRecord(name) : userRulesPath(scope.root, name);
 }
-function _replacementRulesPath(scope, name, recorded) {
-  if (recorded === null) {
+function _replacementRulesName(scope, path2) {
+  const filename = basename(path2);
+  const prefix = `toolfab-${scope}-`;
+  if (!filename.startsWith(prefix) || !filename.endsWith(".rules")) return null;
+  const name = filename.slice(prefix.length, -".rules".length);
+  return _TOOL_NAME.test(name) ? name : null;
+}
+function _replacementRulesPath(scope, recorded) {
+  if (recorded === null || recorded === void 0) {
     return null;
   }
-  if (scope.kind === "project") {
-    const local = projectRulesRecord(name);
-    if (recorded === void 0 || recorded === local) {
-      return join3(scope.root, local);
+  if (typeof recorded === "string" && _replacementRulesName(scope.kind, recorded) !== null) {
+    if (scope.kind === "project" && recorded === `.codex/rules/${basename(recorded)}`) {
+      return join3(scope.root, recorded);
     }
-  } else if (recorded === void 0) {
-    return userRulesPath(scope.root, name);
-  } else if (typeof recorded === "string" && isAbsolute(recorded) && basename(recorded) === `toolfab-user-${name}.rules` && basename(dirname2(recorded)) === "rules") {
-    return recorded;
+    if (scope.kind === "user" && isAbsolute(recorded) && basename(dirname2(recorded)) === "rules") {
+      return recorded;
+    }
   }
-  throw new Error(`"codexRulesPath" does not name this tool's Codex rules file`);
+  throw new Error('"codexRulesPath" does not name a generated Codex rules file in this scope');
 }
 function softDenyLabel(scope, name) {
   return `Toolfab (${scope} tool ${name}): `;
@@ -7223,6 +7233,36 @@ function maybeCorruptRegistryForTest(regPath) {
     writeFileSync3(regPath, "not valid json {{{ this simulates corruption", "utf8");
   }
 }
+function writeHostPolicy(path2, content, rollback) {
+  let before = null;
+  if (rollback) {
+    try {
+      before = readFileSync5(path2);
+    } catch (error) {
+      if (!_isMissingPath(error)) throw error;
+    }
+  }
+  _atomicWrite(path2, content);
+  rollback?.push({ path: path2, before });
+}
+function restoreHostPolicy(rollback) {
+  for (const { path: path2, before } of rollback.reverse()) {
+    try {
+      if (before === null) {
+        try {
+          unlinkSync(path2);
+        } catch (error) {
+          if (!_isMissingPath(error)) throw error;
+        }
+      } else {
+        _atomicWrite(path2, before);
+      }
+    } catch (error) {
+      process.stderr.write(`Error: could not restore host policy at ${path2}: ${_errorMessage(error)}.
+`);
+    }
+  }
+}
 function migrateProtection(registry, scope) {
   const notes = [];
   for (const tool of registry.tools) {
@@ -7375,11 +7415,10 @@ function _runApprove({ rawPath, commit, userScope }) {
   }
   const policy = _renderReplacementPolicy(scope.kind, toolName, replacements ?? [], scope.displayPath(path2, liveAbs), entry.args);
   const codexRulesRecord = replacements ? _replacementRulesRecord(scope, toolName) : null;
-  const codexRulesPath = _replacementRulesPath(scope, toolName, codexRulesRecord);
-  const previousRecord = entry.codexRulesPath !== void 0 || entry.status === "approved" ? entry.codexRulesPath : null;
+  const codexRulesPath = _replacementRulesPath(scope, codexRulesRecord);
   let previousCodexRulesPath;
   try {
-    previousCodexRulesPath = _replacementRulesPath(scope, toolName, previousRecord);
+    previousCodexRulesPath = _replacementRulesPath(scope, entry.codexRulesPath);
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.
 `);
@@ -7431,7 +7470,17 @@ function _runApprove({ rawPath, commit, userScope }) {
   }
   let settingsBefore;
   try {
-    settingsBefore = _withReplacementSoftDenies(settingsCheck.value, scope.kind, toolName, scope.homeProject ? [] : policy.claude);
+    const previousNames = /* @__PURE__ */ new Set([
+      previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath),
+      _runRuleName(entry.permissionRule)
+    ]);
+    settingsBefore = settingsCheck.value;
+    for (const name of previousNames) {
+      if (name !== null && name !== toolName) {
+        settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, name, []);
+      }
+    }
+    settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, toolName, scope.homeProject ? [] : policy.claude);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.
 `);
@@ -7604,24 +7653,29 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? entry.permissionRule : null;
   const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
   const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
+  const rollback = entry.status === "approved" ? void 0 : [];
+  let action = "apply host policy";
   try {
     if (codexRulesPath !== null) {
-      _writeReplacementRules(codexRulesPath, policy.codex);
+      writeHostPolicy(codexRulesPath, policy.codex, rollback);
     }
-    _atomicWrite(
+    writeHostPolicy(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,
         permissions: { ...permissionsBefore, allow: allowAfter }
-      })
+      }),
+      rollback
     );
+    killAfter("rule");
+    action = "publish approval";
+    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
   } catch (error) {
-    process.stderr.write(`Error: could not apply host policy: ${_errorMessage(error)}. The draft is still staged; re-run approve.
+    process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged; re-run approve.
 `);
+    if (rollback) restoreHostPolicy(rollback);
     return 1;
   }
-  killAfter("rule");
-  _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
   killAfter("pin");
   maybeCorruptRegistryForTest(regPath);
   let registryAfterRule = _readRegistry(regPath);
@@ -7894,20 +7948,25 @@ function _runRevoke({ rawPath, commit, userScope }) {
   const noRegistryEntryNote = registry ? `No registry entry found for "${path2}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path2);
   const liveExistsNow = existsSync5(liveAbs);
-  const rule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path2, liveAbs);
+  const recordedRule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path2, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
   const candidate = typeof entry?.name === "string" ? entry.name : basename2(path2);
   const policyName = _TOOL_NAME.test(candidate) && !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
+  const rules = /* @__PURE__ */ new Set([recordedRule]);
+  if (entry && policyName) rules.add(_runRuleFor(policyName));
   let codexRulesPath;
   try {
-    codexRulesPath = policyName ? _replacementRulesPath(scope, policyName, entry?.codexRulesPath) : null;
+    codexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.
 `);
     return 1;
   }
   const presentCodexRulesPath = codexRulesPath !== null && existsSync5(codexRulesPath) ? codexRulesPath : null;
+  const previousName = codexRulesPath && _replacementRulesName(scope.kind, codexRulesPath);
+  if (previousName) rules.add(_runRuleFor(previousName));
+  const policyNames = new Set([policyName, previousName, _runRuleName(entry?.permissionRule)].filter((name) => name !== null));
   if (!commit) {
     const settingsPreview = _readSettingsStrict(settingsFile);
     let ruleGranted;
@@ -7916,9 +7975,9 @@ function _runRevoke({ rawPath, commit, userScope }) {
     } else {
       const permissions = _isRecord(settingsPreview.value["permissions"]) ? settingsPreview.value["permissions"] : {};
       const allowList = _isArray(permissions["allow"]) ? permissions["allow"] : null;
-      ruleGranted = allowList?.includes(rule) ?? false;
+      ruleGranted = allowList?.some((rule) => typeof rule === "string" && rules.has(rule)) ?? false;
     }
-    const ruleLine = !settingsPreview.ok ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)` : `Permission rule: ${rule}
+    const ruleLine = !settingsPreview.ok ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)` : `Permission rule: ${[...rules].join(", ")}
 Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
@@ -7927,7 +7986,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
         ...presentCodexRulesPath ? [`Codex rules to remove: ${presentCodexRulesPath}`] : [],
-        ...policyName ? [`Toolfab soft denials for ${policyName} would be removed from ${settingsFile}, if present.`] : [],
+        ...[...policyNames].map((name) => `Toolfab soft denials for ${name} would be removed from ${settingsFile}, if present.`),
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok ? "DRY RUN \u2014 nothing written; the commit run would fail closed until settings.json is fixed." : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow && !presentCodexRulesPath ? "Already fully retired \u2014 revoke would be a clean no-op." : "DRY RUN \u2014 nothing written; re-run without --dry-run to apply."
       ].join("\n") + "\n"
@@ -7943,10 +8002,13 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   const settingsBefore = settingsCheck.value;
   const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
-  const ruleRemoved = allowBefore.includes(rule);
+  const allowAfter = allowBefore.filter((rule) => typeof rule !== "string" || !rules.has(rule));
+  const ruleRemoved = allowAfter.length !== allowBefore.length;
   let replacementSettings = settingsBefore;
   try {
-    if (policyName) replacementSettings = _withReplacementSoftDenies(settingsBefore, scope.kind, policyName, []);
+    for (const name of policyNames) {
+      replacementSettings = _withReplacementSoftDenies(replacementSettings, scope.kind, name, []);
+    }
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.
 `);
@@ -7955,7 +8017,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   const softDeniesRemoved = replacementSettings !== settingsBefore;
   try {
     if (ruleRemoved || softDeniesRemoved) {
-      const settingsAfter = ruleRemoved ? { ...replacementSettings, permissions: { ...permissionsBefore, allow: allowBefore.filter((r) => r !== rule) } } : replacementSettings;
+      const settingsAfter = ruleRemoved ? { ...replacementSettings, permissions: { ...permissionsBefore, allow: allowAfter } } : replacementSettings;
       try {
         statSync3(settingsFile);
         _atomicWrite(settingsFile, _toJsonFile(settingsAfter));

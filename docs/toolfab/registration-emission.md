@@ -68,8 +68,11 @@ to [command-steering’s external rule registration](https://github.com/mike-nor
   [sh-analysis to report the xargs command](https://github.com/mike-north/sh-analysis/issues/38).
 - The hook can match shell invocations such as `bash -c` and `sh -c`.
   Checking the script they run requires [sh-analysis to report the embedded program operand](https://github.com/mike-north/sh-analysis/issues/32).
-- The hook cannot resolve the target of `sudo --non-interactive` or Zsh's
-  `noglob`. [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
+- The hook cannot resolve the target of `sudo --non-interactive`, Zsh's
+  `noglob`, `stdbuf`, or a command string passed to `env -S`.
+  [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
+- If a shell function is redefined before it is called, the hook can deny the
+  call based on a replacement prefix in an earlier definition.
 - When a project tool shadows a personal tool of the same name, the hook uses
   the project tool. The personal tool's native Codex rule can still fire in
   that project.
@@ -84,15 +87,18 @@ both lists and the staged script. `toolfab approve --dry-run` shows the
 prefixes to be installed.
 
 Approval derives the host policy from the pending list and publishes approval
-after the policy and execution grant are installed. A first approval with a
-failed host write stays draft, with the staged script available for retry.
+after the policy and execution grant are installed. If a first approval
+returns an error before publication, it rolls back the native policy writes it
+completed and leaves the staged script ready for retry.
 Approval records the Codex rules location before attempting the native write.
 The registry's `codexRulesPath` is relative to the project for project
 tools and absolute for personal tools. A null value means approval writes no
-Codex policy. Revocation uses the recorded location even when `CODEX_HOME`
-has changed. Older approvals without a recorded destination use the legacy
-location lookup. Missing policy files count as already removed. Other rules
-in the same settings or rules directory are preserved.
+Codex policy. Re-approval and revocation remove the earlier rules at the recorded
+location, including after a tool rename or a change to `CODEX_HOME`. Cleanup
+requires a recorded location. Missing policy files count as already removed.
+Revocation also removes the tool's
+canonical execution grant if approval was interrupted before recording it.
+Other rules in the same settings or rules directory are preserved.
 
 Approved entries without `replaces` remain runnable and contribute no
 replacement rules. `toolfab check` identifies those entries and reports any

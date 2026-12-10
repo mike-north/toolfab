@@ -4,12 +4,12 @@
 
 ## \_replacementRulesPath() function
 
-Locate the policy named by the approval, validating that the path belongs to this tool.
+Locate the approval's recorded destination within its scope's generated policy namespace.
 
 **Signature:**
 
 ```typescript
-export declare function _replacementRulesPath(scope: _Scope, name: string, recorded: unknown): string | null;
+export declare function _replacementRulesPath(scope: _Scope, recorded: unknown): string | null;
 ```
 
 ## Parameters
@@ -38,20 +38,6 @@ scope
 </td><td>
 
 [\_Scope](./toolfab._scope.md)
-
-
-</td><td>
-
-
-</td></tr>
-<tr><td>
-
-name
-
-
-</td><td>
-
-string
 
 
 </td><td>

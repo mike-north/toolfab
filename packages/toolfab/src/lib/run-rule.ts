@@ -19,3 +19,10 @@ export const _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 export function _runRuleFor(name: string): string {
   return `Bash(toolfab run ${name}:*)`;
 }
+
+/** A recorded canonical grant retains the name under which the tool was published. @internal */
+export function _runRuleName(rule: unknown): string | null {
+  if (typeof rule !== "string") return null;
+  const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(rule)?.[1];
+  return name && _TOOL_NAME.test(name) && _runRuleFor(name) === rule ? name : null;
+}

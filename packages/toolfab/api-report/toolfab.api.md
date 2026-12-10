@@ -268,7 +268,10 @@ export interface _ReplacementPrefix {
 }
 
 // @internal
-export function _replacementRulesPath(scope: _Scope, name: string, recorded: unknown): string | null;
+export function _replacementRulesName(scope: _Scope["kind"], path: string): string | null;
+
+// @internal
+export function _replacementRulesPath(scope: _Scope, recorded: unknown): string | null;
 
 // @internal
 export function _replacementRulesRecord(scope: _Scope, name: string): string | null;
@@ -328,6 +331,9 @@ export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
 export function _runRuleFor(name: string): string;
+
+// @internal
+export function _runRuleName(rule: unknown): string | null;
 
 // @internal
 export function _runTool(input: _RunOptions): Promise<number>;

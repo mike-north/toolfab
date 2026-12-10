@@ -15,12 +15,14 @@ import { _required } from '../lib/validation.js';
  * Fail-closed: any validation failure before the apply begins exits non-zero
  * and writes nothing; a failure mid-apply leaves live refused-closed (its pin
  * won't match) until a re-run, and the apply is idempotent so a re-run
- * converges rather than double-applying.
+ * converges rather than double-applying. A failed first approval restores host
+ * policy writes made before the approval was published.
  */
 import { chmodSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import {
   _atomicWrite,
   _chflagsAvailable,
+  _isMissingPath,
   _readSettingsStrict,
   _sha256OfBytes,
   _toJsonFile,
@@ -32,9 +34,9 @@ import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
-import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
+import { _runRuleFor, _runRuleName, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _renderReplacementPolicy, _replacementRulesPath, _replacementRulesRecord, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _renderReplacementPolicy, _replacementRulesName, _replacementRulesPath, _replacementRulesRecord, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -74,6 +76,45 @@ function killAfter(step: string): void {
 function maybeCorruptRegistryForTest(regPath: string): void {
   if (process.env["TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6"] === "1") {
     writeFileSync(regPath, "not valid json {{{ this simulates corruption", "utf8");
+  }
+}
+
+/** An inverse for a completed native write. A null snapshot means approval created the file. */
+interface HostPolicySnapshot {
+  readonly path: string;
+  readonly before: Buffer | null;
+}
+
+/** Retain the prior bytes for first approval until the registry publishes its pin. */
+function writeHostPolicy(path: string, content: string, rollback: HostPolicySnapshot[] | undefined): void {
+  let before: Buffer | null = null;
+  if (rollback) {
+    try {
+      before = readFileSync(path);
+    } catch (error) {
+      if (!_isMissingPath(error)) throw error;
+    }
+  }
+  _atomicWrite(path, content);
+  rollback?.push({ path, before });
+}
+
+/** Restore all completed writes independently so one unavailable host cannot strand the other. */
+function restoreHostPolicy(rollback: HostPolicySnapshot[]): void {
+  for (const { path, before } of rollback.reverse()) {
+    try {
+      if (before === null) {
+        try {
+          unlinkSync(path);
+        } catch (error) {
+          if (!_isMissingPath(error)) throw error;
+        }
+      } else {
+        _atomicWrite(path, before);
+      }
+    } catch (error) {
+      process.stderr.write(`Error: could not restore host policy at ${path}: ${_errorMessage(error)}.\n`);
+    }
   }
 }
 
@@ -266,13 +307,10 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   }
   const policy = _renderReplacementPolicy(scope.kind, toolName, replacements ?? [], scope.displayPath(path, liveAbs), entry.args);
   const codexRulesRecord = replacements ? _replacementRulesRecord(scope, toolName) : null;
-  const codexRulesPath = _replacementRulesPath(scope, toolName, codexRulesRecord);
-  const previousRecord = entry.codexRulesPath !== undefined || entry.status === "approved"
-    ? entry.codexRulesPath
-    : null;
+  const codexRulesPath = _replacementRulesPath(scope, codexRulesRecord);
   let previousCodexRulesPath: string | null;
   try {
-    previousCodexRulesPath = _replacementRulesPath(scope, toolName, previousRecord);
+    previousCodexRulesPath = _replacementRulesPath(scope, entry.codexRulesPath);
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
@@ -356,7 +394,19 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   }
   let settingsBefore: Record<string, unknown>;
   try {
-    settingsBefore = _withReplacementSoftDenies(settingsCheck.value, scope.kind, toolName, scope.homeProject ? [] : policy.claude);
+    // A retry may have recorded the new Codex path before replacing the old
+    // Claude entries. The published grant still identifies the earlier label.
+    const previousNames = new Set([
+      previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath),
+      _runRuleName(entry.permissionRule),
+    ]);
+    settingsBefore = settingsCheck.value;
+    for (const name of previousNames) {
+      if (name !== null && name !== toolName) {
+        settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, name, []);
+      }
+    }
+    settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, toolName, scope.homeProject ? [] : policy.claude);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
@@ -569,8 +619,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   toolsWithPin[idx] = pinnedEntry;
 
   // Step 5: apply native policies before publishing the new approval.
-  // Until publication, the run command still requires the prior valid
-  // pin; a new tool remains a draft even if only the grant has been written.
+  // Until publication, a new tool is still a draft. Roll back the host writes
+  // on failure so they cannot direct callers to a tool that cannot run.
   const permissionsBefore =
     _isRecord(settingsBefore["permissions"])
       ? settingsBefore["permissions"]
@@ -587,23 +637,28 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       : null;
   const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
   const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
+  const rollback: HostPolicySnapshot[] | undefined = entry.status === "approved" ? undefined : [];
+  let action = "apply host policy";
   try {
     if (codexRulesPath !== null) {
-      _writeReplacementRules(codexRulesPath, policy.codex);
+      writeHostPolicy(codexRulesPath, policy.codex, rollback);
     }
-    _atomicWrite(
+    writeHostPolicy(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,
         permissions: { ...permissionsBefore, allow: allowAfter },
       }),
+      rollback,
     );
+    killAfter("rule");
+    action = "publish approval";
+    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
   } catch (error) {
-    process.stderr.write(`Error: could not apply host policy: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
+    process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
+    if (rollback) restoreHostPolicy(rollback);
     return 1;
   }
-  killAfter("rule");
-  _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
   killAfter("pin");
 
   // Step 6: clear "staged" from the registry entry (a second registry write)

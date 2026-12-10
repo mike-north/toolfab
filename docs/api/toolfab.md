@@ -507,12 +507,23 @@ Shell facts identify each statically known command position in a wrapper chain.
 </td></tr>
 <tr><td>
 
-[\_replacementRulesPath(scope, name, recorded)](./toolfab._replacementrulespath.md)
+[\_replacementRulesName(scope, path)](./toolfab._replacementrulesname.md)
 
 
 </td><td>
 
-Locate the policy named by the approval, validating that the path belongs to this tool.
+Recover the name used in the Claude policy label when the Codex file was issued.
+
+
+</td></tr>
+<tr><td>
+
+[\_replacementRulesPath(scope, recorded)](./toolfab._replacementrulespath.md)
+
+
+</td><td>
+
+Locate the approval's recorded destination within its scope's generated policy namespace.
 
 
 </td></tr>
@@ -656,6 +667,17 @@ Preview or apply inherited retirement, removing the permission grant before the 
 </td><td>
 
 The allow rule for running one tool by name.
+
+
+</td></tr>
+<tr><td>
+
+[\_runRuleName(rule)](./toolfab._runrulename.md)
+
+
+</td><td>
+
+A recorded canonical grant retains the name under which the tool was published.
 
 
 </td></tr>
