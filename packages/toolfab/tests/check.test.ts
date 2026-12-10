@@ -26,8 +26,8 @@ const PR_LIST = "gh pr list";
 const HOOK = join(REPO_ROOT, "plugins", "toolfab", "scripts", "toolfab-check.mjs");
 
 /** What the hook tells the agent to run instead of `command`, or null when it lets the command through. */
-function hookRedirect(command: string, proj: string, home: string): string | null {
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: "", APPDATA: "", CLAUDE_PROJECT_DIR: proj, CLAUDE_TOOLFAB_HOOK: undefined };
+function hookRedirect(command: string, proj: string, home: string, overrides: NodeJS.ProcessEnv = {}): string | null {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: "", APPDATA: "", CLAUDE_PROJECT_DIR: proj, CLAUDE_TOOLFAB_HOOK: undefined, ...overrides };
   const input = JSON.stringify({ tool_name: "Bash", hook_event_name: "PreToolUse", tool_input: { command } });
   const r = spawnSync(process.execPath, [HOOK], { input, env, encoding: "utf8" });
   if (r.error) throw r.error;
@@ -35,8 +35,8 @@ function hookRedirect(command: string, proj: string, home: string): string | nul
 }
 
 /** What `check` says the hook would redirect `command` to, or null when it says the command passes through. */
-function checkRedirect(command: string, proj: string, home: string): string | null {
-  const r = runCli(["check", command], { proj, home });
+function checkRedirect(command: string, proj: string, home: string, env: NodeJS.ProcessEnv = {}): string | null {
+  const r = runCli(["check", command], { proj, home, env });
   return /Result: the hook would redirect this command to `([^`]*)`/.exec(r.stdout)?.[1] ?? null;
 }
 
@@ -177,14 +177,19 @@ describe("toolfab check", () => {
     });
   });
 
-  it("prints toolfab run <name> for a tool approved with that rule, as the hook does", () => {
+  it.each([false, true])("prints the Claude hook's run advice with CODEX_HOME set: %s", (hasCodexHome) => {
     const proj = newProj();
     const home = newHome();
     writeProjectRegistry(proj, [
       { name: "foo", path: "use-only-toolfab-to-run/foo", status: "approved", replaces: [PR_LIST], args: "--open", permissionRule: "Bash(toolfab run foo:*)" },
     ]);
-    expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run foo --open");
-    expect(checkRedirect("gh pr list", proj, home)).toBe("toolfab run foo --open");
+    const env = {
+      CODEX_HOME: hasCodexHome ? join(home, ".codex") : undefined,
+      CURSOR_PROJECT_DIR: undefined,
+      CURSOR_PLUGIN_ROOT: undefined,
+    };
+    expect(hookRedirect(PR_LIST, proj, home, env)).toBe("toolfab run foo --open");
+    expect(checkRedirect(PR_LIST, proj, home, env)).toBe("toolfab run foo --open");
   });
 
   it("tells the agent to run a project tool by the path its allowlist rule names", () => {

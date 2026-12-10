@@ -182,9 +182,10 @@ export function _runCheck(command: string): number {
 function callFor(tool: _ToolEntry, userToolsDir: string | null): string | null {
   const raw = typeof tool.path === "string" ? tool.path : "";
   const path = userToolsDir ? join(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
+  // CODEX_HOME selects a config directory. The hook identifies a Codex
+  // invocation by its event payload, so this variable does not override a Claude session binding.
   const hostUsesRunRule =
     !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) &&
-    !process.env["CODEX_HOME"] &&
     !process.env["CURSOR_PROJECT_DIR"] &&
     !process.env["CURSOR_PLUGIN_ROOT"];
   const needsQuoting = _needsInvocationPathQuoting(path);
