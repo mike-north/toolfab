@@ -137,7 +137,13 @@ function sessionCommand(host: string, plugin: string): string {
 
 describe('host installation paths', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-  it.each(['space config', 'config&more'])('advertises run by name for the user directory %s', (base) => {
+  it.each([
+    ['cursor', 'space config'],
+    ['cursor', 'config&more'],
+    ['codex', 'config&more'],
+    ['claude', 'space config'],
+    ['claude', 'config&more'],
+  ])('%s advertises the host invocation for the user directory %s', (host, base) => {
     const { project, home } = fixture();
     const plugin = resolve('plugins/toolfab');
     const xdg = join(home, base);
@@ -148,29 +154,36 @@ describe('host installation paths', () => {
     mkdirSync(join(state, 'use-only-toolfab-to-run'), { recursive: true });
     writeFileSync(live, bytes);
     writeFileSync(join(state, 'registry.json'), JSON.stringify({ tools: [{
-      ...tool, covers: ['^gh api'], interpreter: 'bash', permissionRule: 'Bash(toolfab run personal:*)',
+      ...tool, covers: ['^gh api'], interpreter: 'bash', permissionRule: `Bash(${live}:*)`,
       approvedSha256: createHash('sha256').update(bytes).digest('hex'),
     }] }));
-    const env = { ...hostEnvironment('cursor', plugin, project, home), XDG_CONFIG_HOME: xdg };
-    const context = spawnSync('/bin/sh', ['-c', sessionCommand('cursor', plugin)], { env, encoding: 'utf8', input: JSON.stringify({ cwd: project, hook_event_name: 'sessionStart' }) });
-    const invocation = 'toolfab run personal --help';
-    expect(parseRecord(context.stdout)['additional_context']).toContain('run: ' + invocation);
+    const env = { ...hostEnvironment(host, plugin, project, home), XDG_CONFIG_HOME: xdg };
+    const context = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { env, encoding: 'utf8', input: JSON.stringify({ cwd: project, hook_event_name: 'sessionStart' }) });
+    expect(context.status, context.stderr).toBe(0);
+    const inventory = host === 'cursor' ? parseRecord(context.stdout)['additional_context'] : context.stdout;
+    const invocation = host === 'claude' ? 'toolfab run personal --help' : `${live} --help`;
+    expect(inventory).toContain(`run: ${invocation}`);
     const check = spawnSync(process.execPath, [join(plugin, 'scripts/toolfab.mjs'), 'check', 'gh api'], { cwd: project, env, encoding: 'utf8' });
+    expect(check.status, check.stderr).toBe(0);
     expect(check.stdout).toContain(invocation);
-    expect(cursorPreToolUse(plugin, project, env, 'gh api')['agent_message']).toContain(invocation);
-    expect(cursorPreToolUse(plugin, project, env, invocation)['permission']).toBe('allow');
-    const runByName = () => spawnSync(process.execPath, [join(plugin, 'scripts/toolfab.mjs'), 'run', 'personal', '--help'], { cwd: project, env, encoding: 'utf8' });
-    const ran = runByName();
-    expect(ran.status, ran.stderr).toBe(0);
-    expect(ran.stdout).toBe('personal\n');
-    writeFileSync(live, bytes + 'echo changed\n');
-    expect(cursorPreToolUse(plugin, project, env, "'" + live + "' --help")['permission']).toBe('allow');
-    const drifted = runByName();
-    expect(drifted.status).toBe(126);
-    expect(drifted.stdout).toBe('');
+    if (host === 'cursor') {
+      const redirect = cursorPreToolUse(plugin, project, env, 'gh api');
+      expect(redirect['permission']).toBe('deny');
+      expect(redirect['agent_message']).toContain(`Run \`${invocation}\``);
+    } else {
+      const redirect = spawnSync('bash', [join(plugin, 'scripts/toolfab-gate.sh')], {
+        env, encoding: 'utf8',
+        input: JSON.stringify({ cwd: project, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'gh api' } }),
+      });
+      expect(redirect.status, redirect.stderr).toBe(0);
+      const decision = parseRecord(redirect.stdout)['hookSpecificOutput'];
+      if (!isRecord(decision)) throw new Error('missing shell gate decision');
+      expect(decision['permissionDecision']).toBe('deny');
+      expect(decision['permissionDecisionReason']).toContain(`Run \`${invocation}\``);
+    }
   });
 
-  it('steers an interpreter wrapper back to toolfab run through the installed Cursor gate', () => {
+  it('checks the pin through an interpreter wrapper in the installed Cursor gate', () => {
     const { project, home } = fixture();
     const plugin = resolve('plugins/toolfab');
     const tool = userEntry('node-tool');
@@ -184,11 +197,15 @@ describe('host installation paths', () => {
     }] }), 'user');
     const env = hostEnvironment('cursor', plugin, project, home);
     expect(cursorPreToolUse(plugin, project, env, live)['permission']).toBe('allow');
-    const wrapped = cursorPreToolUse(plugin, project, env, 'bash ' + live);
-    expect(wrapped['permission']).toBe('deny');
-    expect(wrapped['agent_message']).toContain('toolfab run node-tool');
+    const wrapped = `bash ${live}`;
+    expect(cursorPreToolUse(plugin, project, env, wrapped)['permission']).toBe('allow');
     writeFileSync(live, bytes + 'console.log("changed");\n');
-    expect(cursorPreToolUse(plugin, project, env, live)['agent_message']).toContain('prior approval no longer applies');
+    for (const command of [live, wrapped]) {
+      const decision = cursorPreToolUse(plugin, project, env, command);
+      expect(decision['permission']).toBe('deny');
+      expect(decision['agent_message']).toContain('prior approval no longer applies');
+      expect(decision['agent_message']).not.toContain('toolfab run');
+    }
   });
 
   it.each(['claude', 'codex', 'cursor'])('%s delivers project inventory from an installation path with spaces', (host) => {

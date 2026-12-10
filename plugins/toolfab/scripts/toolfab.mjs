@@ -2340,10 +2340,10 @@ function _runCheck(command) {
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
   const path = userToolsDir ? join7(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
-  const requiresRun = userToolsDir !== null && !/^[-A-Za-z0-9_./:+]+$/.test(path);
+  const hostUsesRunRule = !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"];
+  const requiresRun = hostUsesRunRule && userToolsDir !== null && !/^[-A-Za-z0-9_./:+]+$/.test(path);
   const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
   if (requiresRun && !name) return null;
-  const hostUsesRunRule = !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"];
   const shown = name && (requiresRun || hostUsesRunRule && tool.permissionRule === _runRuleFor(name)) ? `toolfab run ${name}` : path;
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;

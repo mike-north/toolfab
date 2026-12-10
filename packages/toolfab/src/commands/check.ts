@@ -190,21 +190,20 @@ export function _runCheck(command: string): number {
 }
 
 /**
- * Mirror the redirect's invocation: a run rule on hosts that set up the CLI,
- * a direct path when the hook can recognize it, or a run by name when a user
- * tool's path needs quoting.
+ * Mirror the redirect's invocation: run by name when the host sets up the
+ * CLI and a run rule applies or the user path needs quoting. Other hosts
+ * display the path.
  */
 function callFor(tool: _ToolEntry, userToolsDir: string | null): string | null {
   const raw = typeof tool.path === "string" ? tool.path : "";
   const path = userToolsDir ? join(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
-  // Match the hook's spelling contract: a user path requiring quoting has no direct invocation.
-  const requiresRun = userToolsDir !== null && !/^[-A-Za-z0-9_./:+]+$/.test(path);
-  const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
-  if (requiresRun && !name) return null;
   const hostUsesRunRule =
     !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) &&
     !process.env["CURSOR_PROJECT_DIR"] &&
     !process.env["CURSOR_PLUGIN_ROOT"];
+  const requiresRun = hostUsesRunRule && userToolsDir !== null && !/^[-A-Za-z0-9_./:+]+$/.test(path);
+  const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+  if (requiresRun && !name) return null;
   const shown = name && (requiresRun || (hostUsesRunRule && tool.permissionRule === _runRuleFor(name)))
       ? `toolfab run ${name}`
       : path;

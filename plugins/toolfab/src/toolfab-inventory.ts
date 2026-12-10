@@ -17,18 +17,17 @@ function warningPath(path: string): string {
   return chars.length <= 500 ? chars.join('') : `${chars.slice(0, 240).join('')}...${chars.slice(-257).join('')}`;
 }
 /**
- * Use the run rule on hosts that set up project context for it. A user tool
- * whose path requires quoting is always shown by name because the path has
- * no direct invocation spelling that the hook recognizes.
+ * Use the run rule and the fallback for user paths that need quoting when
+ * the host session sets up the CLI. Other hosts show the path as stored or resolved.
  */
 function invocation(entry: { name: string; path: string; args: string; permissionRule: string }, stateDir?: string): string | null {
   const directPath = stateDir ? join(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
-  const requiresRun = stateDir !== undefined && !isDirectInvocationPath(directPath);
+  const hostUsesRunRule = !process.argv.includes('--cursor') && !!process.env['CLAUDE_PROJECT_DIR'];
+  const requiresRun = hostUsesRunRule && stateDir !== undefined && !isDirectInvocationPath(directPath);
   if (requiresRun && !validName) return null;
   const byName = requiresRun || (
-    !process.argv.includes('--cursor') &&
-    !!process.env['CLAUDE_PROJECT_DIR'] &&
+    hostUsesRunRule &&
     validName &&
     entry.permissionRule === `Bash(toolfab run ${entry.name}:*)`
   );

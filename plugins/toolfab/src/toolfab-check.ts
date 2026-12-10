@@ -83,6 +83,8 @@ function main() {
   // The installed shim speaks the Claude wire format to this hook, while
   // the calling host still uses direct-path tool instructions.
   const cursorHost = isCursor || !!(process.env['CURSOR_PROJECT_DIR'] || process.env['CURSOR_PLUGIN_ROOT']);
+  // Claude Code's session setup puts the CLI on PATH and binds it to the project.
+  const hostUsesRunRule = !cursorHost && !!process.env['CLAUDE_PROJECT_DIR'];
 
   const command = input.tool_input?.['command'];
   if (typeof command !== 'string' || !command.trim()) return;
@@ -177,14 +179,14 @@ function main() {
   // governs the decision (allow or deny); never fall through to redirect.
   // Project tools are listed first, so a basename collision resolves in the
   // project's favor (project precedence).
-  const executables = commandSegments(command).flatMap((segment) => firstExecutable(segment) ?? []);
-  for (const invoked of tools) {
-    if (typeof invoked.path !== 'string') continue;
-    const matches = executables.filter(({ path }) => matchesTool(path, invoked, cwd, home));
-    if (matches.length === 0) continue;
-    // A wrapper can select the wrong interpreter on any host. Use the
-    // approved run rule even where a directly executable path is advertised.
-    if (hasRunRule(invoked) && ((!cursorHost && !!process.env['CLAUDE_PROJECT_DIR']) || matches.some(({ interpreted }) => interpreted))) {
+  const executables = commandSegments(command).map(firstExecutable);
+  const invoked = tools.find((tool) =>
+    typeof tool.path === 'string' && executables.some((path) => path !== null && matchesTool(path, tool, cwd, home))
+  );
+  if (invoked) {
+    // A run-rule approval delegates interpreter selection and pin checks to
+    // the CLI where session setup provides it. Path-based hosts check the pin here.
+    if (hostUsesRunRule && hasRunRule(invoked)) {
       deny(
         `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}` +
           `${typeof invoked.args === 'string' && invoked.args ? ' ' + invoked.args : ''}\`, on its own, ` +
@@ -217,16 +219,12 @@ function main() {
       return typeof pattern === 'string' && safeTest(toRegExp(pattern), command);
     });
     if (!hit) continue;
-    // A tool approved with the `toolfab run <name>` rule is run that way, in
-    // Claude Code, whose SessionStart hook gives `toolfab run` its project
-    // and PATH. Anywhere else, or for a tool an older approve granted by
-    // path, the path is what runs without a prompt. Only a string `args` is
-    // documentation the agent can type; any other JSON would print as
-    // `[object Object]` or a comma-joined list.
+    // A user path that needs quoting falls back to the CLI where the session
+    // provides it. Path-based hosts retain the registry's path display.
     const path = displayPath(tool);
-    const requiresRun = tool._scope === 'user' && !isDirectInvocationPath(path);
+    const requiresRun = hostUsesRunRule && tool._scope === 'user' && !isDirectInvocationPath(path);
     if (requiresRun && !validToolName(tool.name)) continue;
-    const runnable = requiresRun || (!cursorHost && process.env['CLAUDE_PROJECT_DIR'] && hasRunRule(tool))
+    const runnable = requiresRun || (hostUsesRunRule && hasRunRule(tool))
       ? `toolfab run ${String(tool.name)}`
       : path;
     const call = `${runnable}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
@@ -422,7 +420,7 @@ function invokesLegacyUserTool(command: string, cwd: string, home: string): bool
   const directory = join(state, 'tools');
   const spellings = userStateSpellings(state, home, 'tools');
   return commandSegments(command).some((segment) => {
-    const word = firstExecutable(segment)?.path;
+    const word = firstExecutable(segment);
     if (!word) return false;
     if (spellings.some((path) => word.startsWith(path + '/') || word.startsWith(path + sep))) return true;
     // A bare command uses PATH. The current directory only binds explicit paths.
@@ -478,7 +476,7 @@ function invokesCommittingPromotion(command: string) {
   const isLegacyPath = (t: string) => /(^|\/)toolfab-approve\.mjs$/.test(unquote(t));
   const isCliPath = (t: string) => /(^|\/)toolfab(\.mjs)?$/.test(unquote(t));
   for (const segment of commandSegments(command)) {
-    const exe = firstExecutable(segment)?.path;
+    const exe = firstExecutable(segment);
     if (!exe) continue;
     const tokens = segment.trim().split(/\s+/).filter(Boolean).map(unquote);
     // Resolve the script token: the executable itself, or — when the
@@ -514,10 +512,8 @@ function invokesCommittingPromotion(command: string) {
   return false;
 }
 
-/** These inherited wrappers can select how to interpret the executable's bytes. */
-const INTERPRETERS = new Set(['bash', 'sh', 'source', '.', 'node']);
 /** Inherited wrapper recognition is preserved extraction debt; command-steering owns future invocation matching. */
-const WRAPPERS = new Set([...INTERPRETERS, 'env', 'command', 'exec', 'sudo', 'nohup', 'time']);
+const WRAPPERS = new Set(['bash', 'sh', 'env', 'command', 'exec', 'sudo', 'nohup', 'time', 'source', '.', 'node']);
 
 // The executable token of a simple command: skip leading VAR=val assignments,
 // then any wrapper words together with their option flags (and the operands of
@@ -526,10 +522,8 @@ function firstExecutable(segment: string) {
   const tokens = segment.trim().split(/\s+/).filter(Boolean);
   const isAssignment = (t: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
   let i = 0;
-  let interpreted = false;
   while (i < tokens.length && isAssignment(tokens[i] ?? '')) i++;
   while (i < tokens.length && WRAPPERS.has(tokens[i] ?? '')) {
-    interpreted ||= INTERPRETERS.has(tokens[i] ?? '');
     const argFlags = WRAPPER_ARG_FLAGS[tokens[i] ?? ''];
     i++;
     // Consume this wrapper's options / assignments before its target command.
@@ -548,8 +542,7 @@ function firstExecutable(segment: string) {
       }
     }
   }
-  const path = tokens[i];
-  return path ? { path, interpreted } : null;
+  return tokens[i] || null;
 }
 
 /** Returns a denial reason if the tool is unapproved or its hash drifted; else null. */

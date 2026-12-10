@@ -103,6 +103,7 @@ function main() {
   if (evt && evt !== "PreToolUse" && evt !== "preToolUse") return;
   const isCursor = input.tool_name === "Shell";
   const cursorHost = isCursor || !!(process.env["CURSOR_PROJECT_DIR"] || process.env["CURSOR_PLUGIN_ROOT"]);
+  const hostUsesRunRule = !cursorHost && !!process.env["CLAUDE_PROJECT_DIR"];
   const command = input.tool_input?.["command"];
   if (typeof command !== "string" || !command.trim()) return;
   if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
@@ -140,12 +141,12 @@ function main() {
   const userTools = rawUserTools.filter((t) => typeof t.path === "string" && isUserToolPath(t.path)).filter((t) => !projectNames.has(t.name)).map((t) => ({ ...t, path: t.path.trim().replace(/^\.\//, ""), _scope: "user", _root: userToolsDir ?? root }));
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
   if (tools.length === 0) return;
-  const executables = commandSegments(command).flatMap((segment) => firstExecutable(segment) ?? []);
-  for (const invoked of tools) {
-    if (typeof invoked.path !== "string") continue;
-    const matches = executables.filter(({ path }) => matchesTool(path, invoked, cwd, home));
-    if (matches.length === 0) continue;
-    if (hasRunRule(invoked) && (!cursorHost && !!process.env["CLAUDE_PROJECT_DIR"] || matches.some(({ interpreted }) => interpreted))) {
+  const executables = commandSegments(command).map(firstExecutable);
+  const invoked = tools.find(
+    (tool) => typeof tool.path === "string" && executables.some((path) => path !== null && matchesTool(path, tool, cwd, home))
+  );
+  if (invoked) {
+    if (hostUsesRunRule && hasRunRule(invoked)) {
       deny(
         `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}${typeof invoked.args === "string" && invoked.args ? " " + invoked.args : ""}\`, on its own, not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.`,
         isCursor
@@ -172,9 +173,9 @@ function main() {
     });
     if (!hit) continue;
     const path = displayPath(tool);
-    const requiresRun = tool._scope === "user" && !isDirectInvocationPath(path);
+    const requiresRun = hostUsesRunRule && tool._scope === "user" && !isDirectInvocationPath(path);
     if (requiresRun && !validToolName(tool.name)) continue;
-    const runnable = requiresRun || !cursorHost && process.env["CLAUDE_PROJECT_DIR"] && hasRunRule(tool) ? `toolfab run ${String(tool.name)}` : path;
+    const runnable = requiresRun || hostUsesRunRule && hasRunRule(tool) ? `toolfab run ${String(tool.name)}` : path;
     const call = `${runnable}${typeof tool.args === "string" && tool.args ? " " + tool.args : ""}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved \`${metadataText(tool.name)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
@@ -272,7 +273,7 @@ function invokesLegacyUserTool(command, cwd, home) {
   const directory = join2(state, "tools");
   const spellings = userStateSpellings(state, home, "tools");
   return commandSegments(command).some((segment) => {
-    const word = firstExecutable(segment)?.path;
+    const word = firstExecutable(segment);
     if (!word) return false;
     if (spellings.some((path) => word.startsWith(path + "/") || word.startsWith(path + sep2))) return true;
     if (!word.includes("/") && !word.includes(sep2)) return false;
@@ -303,7 +304,7 @@ function invokesCommittingPromotion(command) {
   const isLegacyPath = (t) => /(^|\/)toolfab-approve\.mjs$/.test(unquote(t));
   const isCliPath = (t) => /(^|\/)toolfab(\.mjs)?$/.test(unquote(t));
   for (const segment of commandSegments(command)) {
-    const exe = firstExecutable(segment)?.path;
+    const exe = firstExecutable(segment);
     if (!exe) continue;
     const tokens = segment.trim().split(/\s+/).filter(Boolean).map(unquote);
     let scriptIdx = tokens.indexOf(unquote(exe));
@@ -335,16 +336,13 @@ function invokesCommittingPromotion(command) {
   }
   return false;
 }
-var INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "source", ".", "node"]);
-var WRAPPERS = /* @__PURE__ */ new Set([...INTERPRETERS, "env", "command", "exec", "sudo", "nohup", "time"]);
+var WRAPPERS = /* @__PURE__ */ new Set(["bash", "sh", "env", "command", "exec", "sudo", "nohup", "time", "source", ".", "node"]);
 function firstExecutable(segment) {
   const tokens = segment.trim().split(/\s+/).filter(Boolean);
   const isAssignment = (t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
   let i = 0;
-  let interpreted = false;
   while (i < tokens.length && isAssignment(tokens[i] ?? "")) i++;
   while (i < tokens.length && WRAPPERS.has(tokens[i] ?? "")) {
-    interpreted ||= INTERPRETERS.has(tokens[i] ?? "");
     const argFlags = WRAPPER_ARG_FLAGS[tokens[i] ?? ""];
     i++;
     while (i < tokens.length) {
@@ -360,8 +358,7 @@ function firstExecutable(segment) {
       }
     }
   }
-  const path = tokens[i];
-  return path ? { path, interpreted } : null;
+  return tokens[i] || null;
 }
 function hashDenial(tool) {
   const shown = displayPath(tool);

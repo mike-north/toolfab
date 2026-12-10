@@ -101,9 +101,10 @@ function warningPath(path) {
 function invocation(entry, stateDir) {
   const directPath = stateDir ? join3(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
-  const requiresRun = stateDir !== void 0 && !isDirectInvocationPath(directPath);
+  const hostUsesRunRule = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
+  const requiresRun = hostUsesRunRule && stateDir !== void 0 && !isDirectInvocationPath(directPath);
   if (requiresRun && !validName) return null;
-  const byName = requiresRun || !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"] && validName && entry.permissionRule === `Bash(toolfab run ${entry.name}:*)`;
+  const byName = requiresRun || hostUsesRunRule && validName && entry.permissionRule === `Bash(toolfab run ${entry.name}:*)`;
   const path = byName ? `toolfab run ${entry.name}` : clean(directPath, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
