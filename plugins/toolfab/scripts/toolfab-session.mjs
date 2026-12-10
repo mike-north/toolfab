@@ -2,7 +2,7 @@
 
 // plugins/toolfab/src/toolfab-session.ts
 import { appendFileSync, readFileSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 // plugins/toolfab/src/input.ts
 function isRecord(value) {
@@ -25,8 +25,15 @@ function main() {
   const input = parseRecord(readFileSync(0, "utf8"));
   const startingCwd = input["source"] === "startup" && typeof input["cwd"] === "string" ? input["cwd"] : "";
   const project = process.env["CLAUDE_PROJECT_DIR"] || startingCwd;
-  if (!project || !isAbsolute(project) || project.includes("\n")) return;
-  appendFileSync(envFile, `export TOOLFAB_PROJECT_DIR=${shellQuote(project)}
+  const pluginRoot = process.env["CLAUDE_PLUGIN_ROOT"];
+  const lines = [];
+  if (project && isAbsolute(project) && !project.includes("\n")) {
+    lines.push(`export TOOLFAB_PROJECT_DIR=${shellQuote(project)}`);
+  }
+  if (pluginRoot && isAbsolute(pluginRoot) && !pluginRoot.includes("\n")) {
+    lines.push(`export PATH="$PATH":${shellQuote(join(pluginRoot, "bin"))}`);
+  }
+  if (lines.length > 0) appendFileSync(envFile, `${lines.join("\n")}
 `);
 }
 try {

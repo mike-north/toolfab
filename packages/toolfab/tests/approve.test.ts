@@ -45,6 +45,9 @@ import {
   writeUserStaged,
 } from "./helpers.js";
 
+/** The rule approve grants the test tool: the CLI running it by name. */
+const RULE_MYTOOL = "Bash(toolfab run mytool:*)";
+
 afterAll(cleanupTmpDirs);
 
 const DRAFT = "#!/bin/bash\necho hi\n";
@@ -144,7 +147,7 @@ describe("AC5 (new-tool flow e2e): draft -> staged -> approve -> live+granted", 
     expect(commitOut.status).toBe(0);
     expect(entry["status"]).toBe("approved");
     expect(entry["approvedSha256"]).toBe(expectSha);
-    expect(entry["permissionRule"]).toBe("Bash(scripts/agent-tools/mytool:*)");
+    expect(entry["permissionRule"]).toBe(RULE_MYTOOL);
   });
 
   it("AC5: 'staged' cleared from the entry after promotion", () => {
@@ -165,7 +168,7 @@ describe("AC5 (new-tool flow e2e): draft -> staged -> approve -> live+granted", 
 
   it("AC5: promote creates settings.json with the rule", () => {
     const settings = readSettingsFile(settingsPathOf(proj));
-    expect(settings.permissions?.allow).toEqual(["Bash(scripts/agent-tools/mytool:*)"]);
+    expect(settings.permissions?.allow).toEqual([RULE_MYTOOL]);
   });
 });
 
@@ -272,7 +275,7 @@ describe("AC4 (promotion atomicity + idempotence): kill-mid-apply then converge"
     expect(convergeOut.status).toBe(0);
     expect(registryAfter["status"]).toBe("approved");
     expect(registryAfter["approvedSha256"]).toBe(expectSha);
-    expect(ruleCount(settingsPathOf(proj), "Bash(scripts/agent-tools/mytool:*)")).toBe(1);
+    expect(ruleCount(settingsPathOf(proj), RULE_MYTOOL)).toBe(1);
   });
 });
 
@@ -287,10 +290,10 @@ describe("AC4 (continued): a second re-run after full success is a clean no-op",
   writeStaged(proj, "mytool", DRAFT);
   writeProjectRegistry(proj, [newDraftTool("mytool")]);
   runCli(["approve", "scripts/agent-tools/mytool"], { proj });
-  const ruleBefore = ruleCount(settingsPathOf(proj), "Bash(scripts/agent-tools/mytool:*)");
+  const ruleBefore = ruleCount(settingsPathOf(proj), RULE_MYTOOL);
 
   const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
-  const ruleAfter = ruleCount(settingsPathOf(proj), "Bash(scripts/agent-tools/mytool:*)");
+  const ruleAfter = ruleCount(settingsPathOf(proj), RULE_MYTOOL);
 
   it('AC4: re-running after full success refuses cleanly (nothing left to promote), no duplicate rule', () => {
     expect(out.status).not.toBe(0);
@@ -437,7 +440,7 @@ describe("settings.json with pre-existing rules is preserved through promotion",
 
   it("existing allow rules + other keys preserved through promotion", () => {
     expect(settings.permissions?.allow).toEqual(
-      expect.arrayContaining(["Bash(git status:*)", "Bash(ls:*)", "Bash(scripts/agent-tools/mytool:*)"]),
+      expect.arrayContaining(["Bash(git status:*)", "Bash(ls:*)", RULE_MYTOOL]),
     );
     expect(settings["someOtherKey"]).toBe("untouched");
   });
@@ -582,7 +585,7 @@ describe("user scope: full new-tool promotion (AC5)", () => {
   writeUserRegistry(home, [newUserDraftTool("mytool")]);
   const absScript = userLiveAbsOf(home, "mytool");
   const expectSha = sha256Hex(DRAFT);
-  const expectRule = `Bash(${absScript}:*)`;
+  const expectRule = RULE_MYTOOL;
 
   const dryOut = runCli(["approve", "mytool", "--user", "--dry-run"], { proj: NO_PROJ, home });
 
@@ -669,7 +672,7 @@ describe("project scope stays the default without --user", () => {
 
   it("default (no --user) still previews the project-relative rule", () => {
     expect(out.status).toBe(0);
-    expect(out.stdout).toContain("Bash(scripts/agent-tools/mytool:*)");
+    expect(out.stdout).toContain(RULE_MYTOOL);
   });
 });
 
@@ -747,7 +750,7 @@ describe("hand-edited registry path: approve finds the entry by its normalized p
       const entry = _required(readRegistryFile(regPathOf(proj)).tools[0]);
       expect(entry["status"]).toBe("approved");
       expect(entry["path"]).toBe("scripts/agent-tools/mytool");
-      expect(entry["permissionRule"]).toBe("Bash(scripts/agent-tools/mytool:*)");
+      expect(entry["permissionRule"]).toBe(RULE_MYTOOL);
       expect(Object.hasOwn(entry, "staged")).toBe(false);
     },
   );
@@ -834,5 +837,71 @@ describe("approve pins the interpreter that toolfab run uses", () => {
     expect(_required(readRegistryFile(regPathOf(proj)).tools[0])["interpreter"]).toBe(interpreter);
     const ran = runCli(["run", "pinned"], { proj, home });
     expect(ran.stdout).toBe("hi\n");
+  });
+});
+
+// ============================================================================
+// The rule runs the tool by name through toolfab run, never by its path
+// ============================================================================
+describe("the granted rule runs the tool by name", () => {
+  it("grants toolfab run <name> for a user tool too, never its absolute path", () => {
+    const home = newHome();
+    writeUserStaged(home, "mytool", DRAFT);
+    writeUserRegistry(home, [
+      { name: "mytool", path: "tools/mytool", status: "draft", staged: { path: "staging/mytool", note: "n", since: SINCE } },
+    ]);
+    const out = runCli(["approve", "mytool", "--user"], { home, proj: newProj() });
+    expect(out.status, out.stderr).toBe(0);
+    const settings = settingsJson(readFileSync(userSettingsPathOf(home), "utf8"));
+    expect(settings.permissions?.allow).toEqual([RULE_MYTOOL]);
+  });
+
+  it.each([["-x"], ["has space"], [".hidden"], ["a/b"]])("refuses an entry named %j, which toolfab run can't take", (name) => {
+    const proj = newProj();
+    writeStaged(proj, "mytool", DRAFT);
+    writeProjectRegistry(proj, [{ ...newDraftTool("mytool"), name }]);
+    const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain("toolfab run");
+    expect(out.stderr).toContain("Nothing written");
+    expect(existsSync(liveAbsOf(proj, "mytool"))).toBe(false);
+    expect(existsSync(settingsPathOf(proj))).toBe(false);
+  });
+});
+
+describe("approving under the run rule cleans up and keeps names unique", () => {
+  it("drops the path rule an earlier approve granted when a revision is approved", () => {
+    const proj = newProj();
+    writeStaged(proj, "mytool", DRAFT);
+    writeProjectRegistry(proj, [newDraftTool("mytool")]);
+    expect(runCli(["approve", "scripts/agent-tools/mytool"], { proj }).status).toBe(0);
+    // Pretend an older approve granted the path rule.
+    const regFile = regPathOf(proj);
+    const reg = readRegistryFile(regFile);
+    const tool = _required(reg.tools[0]);
+    tool["permissionRule"] = "Bash(scripts/agent-tools/mytool:*)";
+    writeFileSync(regFile, JSON.stringify(reg));
+    writeFileSync(settingsPathOf(proj), JSON.stringify({ permissions: { allow: ["Bash(ls:*)", "Bash(scripts/agent-tools/mytool:*)"] } }));
+    writeStaged(proj, "mytool", DRAFT.replace("echo hi", "echo hello"));
+    tool["staged"] = { path: ".claude/toolfab/staging/mytool", note: "rev", since: SINCE };
+    writeFileSync(regFile, JSON.stringify(reg));
+    const preview = runCli(["approve", "scripts/agent-tools/mytool", "--dry-run"], { proj });
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain("Previous rule to remove: Bash(scripts/agent-tools/mytool:*)");
+    const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
+    expect(out.status, out.stderr).toBe(0);
+    expect(out.stdout).toContain("Removed the previous rule Bash(scripts/agent-tools/mytool:*)");
+    const settings = settingsJson(readFileSync(settingsPathOf(proj), "utf8"));
+    expect(settings.permissions?.allow).toEqual(["Bash(ls:*)", RULE_MYTOOL]);
+  });
+
+  it("refuses a second entry with the same name in the same registry", () => {
+    const proj = newProj();
+    writeStaged(proj, "mytool", DRAFT);
+    writeProjectRegistry(proj, [newDraftTool("mytool"), { ...newDraftTool("other"), name: "mytool" }]);
+    const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('also named "mytool"');
+    expect(existsSync(settingsPathOf(proj))).toBe(false);
   });
 });

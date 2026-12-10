@@ -220,14 +220,14 @@ function main() {
       return typeof pattern === 'string' && safeTest(toRegExp(pattern), command);
     });
     if (!hit) continue;
-    // The runnable command MUST be the path form (relative for a project
-    // tool, fully-expanded absolute for a user tool) because that is what
-    // the allowlist's `Bash(<path>:*)` rule actually matches. Telling the
-    // agent to "use `<name>`" would run the bare name, miss the rule, and
-    // still trigger a permission prompt — defeating the whole redirect.
-    // Only a string `args` is documentation the agent can type; any other
-    // JSON would print as `[object Object]` or a comma-joined list.
-    const call = `${displayPath(tool)}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
+    // A tool approved with the `toolfab run <name>` rule is run that way, in
+    // Claude Code, whose SessionStart hook gives `toolfab run` its project
+    // and PATH. Anywhere else, or for a tool an older approve granted by
+    // path, the path is what runs without a prompt. Only a string `args` is
+    // documentation the agent can type; any other JSON would print as
+    // `[object Object]` or a comma-joined list.
+    const runnable = !isCursor && runsByName(tool) ? `toolfab run ${String(tool.name)}` : displayPath(tool);
+    const call = `${runnable}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +
         `\`${metadataText(tool.name)}\` tool) instead of a one-off command — ${metadataText(tool.purpose || 'see the registry')}. ` +
@@ -239,6 +239,19 @@ function main() {
     return;
   }
   // Watched but uncovered → allow through to the normal permission flow.
+}
+
+/**
+ * True when approve granted the tool `Bash(toolfab run <name>:*)` and the
+ * host is Claude Code (its hooks get CLAUDE_PROJECT_DIR; Codex's don't).
+ */
+function runsByName(tool: { name?: unknown; permissionRule?: unknown }) {
+  return (
+    !!process.env['CLAUDE_PROJECT_DIR'] &&
+    typeof tool.name === 'string' &&
+    /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(tool.name) &&
+    tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`
+  );
 }
 
 /** The toolfab CLI as an executable token: `toolfab`, a path ending in it, or its `.mjs` bundle. */

@@ -47,6 +47,16 @@ describe('SessionStart registry inventory', () => {
     expect(result.stdout).toContain(`mine [user] — Purpose mine; run: ${join(home, '.claude', 'toolfab', 'tools', 'mine')} --help`);
     expect(result.stdout).not.toMatch(/args: *$/m);
   });
+  it('shows toolfab run <name> for a tool approved with that rule, in Claude Code only', () => {
+    const { project, home } = fixture();
+    const byName = { ...entry('fresh'), permissionRule: 'Bash(toolfab run fresh:*)' };
+    registry(project, JSON.stringify({ tools: [byName, { ...entry('older'), permissionRule: 'Bash(tools/older:*)' }] }));
+    const result = run(project, home);
+    expect(result.stdout).toContain('fresh [project] — Purpose fresh; run: toolfab run fresh --help');
+    expect(result.stdout).toContain('older [project] — Purpose older; run: tools/older --help');
+    const cursor = spawnSync(process.execPath, [executable, '--cursor'], { input: JSON.stringify({ hook_event_name: 'sessionStart', cwd: project }), encoding: 'utf8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project } });
+    expect(cursor.stdout).toContain('run: tools/fresh --help');
+  });
   it('preserves usable entries when optional display metadata is malformed', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [{ ...entry('usable'), args: 42 }] })); const result = run(project, home); expect(result.stdout).toContain('usable'); expect(result.stdout).not.toMatch(/warning/i); });
   it('accepts inherited null slots silently', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [null] })); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
   it('preserves the registry filename in a long warning path', () => { const { project, home } = fixture(); const deep = join(project, ...Array.from({ length: 8 }, () => 'a'.repeat(80))); mkdirSync(deep, { recursive: true }); registry(deep, '{'); const result = run(deep, home); expect(result.stdout).toContain('registry.json'); expect(result.stdout).toContain('project'); });

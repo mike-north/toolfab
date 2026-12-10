@@ -166,6 +166,17 @@ describe("toolfab check", () => {
     });
   });
 
+  it("prints toolfab run <name> for a tool approved with that rule, as the hook does", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeProjectRegistry(proj, [
+      { name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST], args: "--open", permissionRule: "Bash(toolfab run foo:*)" },
+    ]);
+    expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run foo --open");
+    expect(checkRedirect("gh pr list", proj, home)).toBe("toolfab run foo --open");
+  });
+
   it("tells the agent to run a project tool by the path its allowlist rule names", () => {
     // approve writes Bash(<normalized path>:*), so a hand-edited ./tools/foo
     // must be printed as tools/foo or running it would still prompt.

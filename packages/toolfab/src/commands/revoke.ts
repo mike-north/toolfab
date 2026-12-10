@@ -123,7 +123,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   // rule is derived the same way promotion computes it, from the path
   // itself, so a stale grant can still be found and torn down.
   const rule =
-    typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.ruleFor(path, liveAbs);
+    typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
 

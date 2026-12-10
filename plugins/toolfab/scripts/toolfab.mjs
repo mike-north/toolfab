@@ -132,7 +132,7 @@ function _resolveScope(userScope) {
         settingsFile: _settingsPathFor(root),
         scriptAbs: (path) => join(root, path),
         stagedAbs: (stagedPath) => join(root, stagedPath),
-        ruleFor: (path) => `Bash(${path}:*)`,
+        legacyRuleFor: (path) => `Bash(${path}:*)`,
         displayPath: (path) => path,
         invalidPathMessage: (rawPath) => `Error: invalid path "${rawPath}". Paths must be project-relative, contain no ".." segments, and use forward slashes only. Nothing written.
 `,
@@ -157,7 +157,7 @@ function _resolveScope(userScope) {
       settingsFile: _userSettingsPath(home),
       scriptAbs: (path) => resolve(home, ".claude", "toolfab", path),
       stagedAbs: (stagedPath) => resolve(home, ".claude", "toolfab", stagedPath),
-      ruleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
+      legacyRuleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
       displayPath: (_path, scriptAbs) => scriptAbs,
       invalidPathMessage: (rawPath) => `Error: invalid tool "${rawPath}". Expected a bare tool name or "tools/<name>", with no ".." segments, resolving under ~/.claude/toolfab/tools/. Nothing written.
 `,
@@ -533,6 +533,12 @@ Not checked yet: ${String(result.pending.length)} planned rules, coming with too
   return result.errors.length ? 1 : 0;
 }
 
+// src/lib/run-rule.ts
+var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+function _runRuleFor(name) {
+  return `Bash(toolfab run ${name}:*)`;
+}
+
 // src/lib/attestation.ts
 import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
 import { dirname as dirname2, join as join3 } from "node:path";
@@ -846,7 +852,22 @@ function _runApprove({ rawPath, commit, userScope }) {
       liveTextBefore = "";
     }
   }
-  const rule = scope.ruleFor(path, liveAbs);
+  const toolName = entry.name;
+  if (typeof toolName !== "string" || !_TOOL_NAME.test(toolName)) {
+    process.stderr.write(
+      `Error: registry entry "${path}" needs a "name" of letters, digits, ".", "_" or "-" (not starting with "." or "-"): it is the name \`toolfab run\` runs the tool by. Nothing written.
+`
+    );
+    return 1;
+  }
+  if (registry.tools.some((t, i) => i !== idx && t?.name === toolName)) {
+    process.stderr.write(
+      `Error: another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by name, so each name must be unique. Rename one. Nothing written.
+`
+    );
+    return 1;
+  }
+  const rule = _runRuleFor(toolName);
   const settingsFile = scope.settingsFile;
   const settingsExists = existsSync4(settingsFile);
   const rawSettings = settingsExists ? readRegistrylike(settingsFile) : {};
@@ -865,6 +886,7 @@ function _runApprove({ rawPath, commit, userScope }) {
         `Computed sha256 (staged): ${stagedSha}`,
         `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
+        ...typeof entry.permissionRule === "string" && entry.permissionRule !== rule && allowList?.includes(entry.permissionRule) && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? [`Previous rule to remove: ${_metadataText(entry.permissionRule)}`] : [],
         `Already in settings.json: ${settingsMalformed ? "unknown (settings.json is not valid JSON \u2014 the commit run will refuse until it is fixed)" : alreadyGranted ? "yes" : "no"}`,
         ...lintNotes,
         "",
@@ -1034,7 +1056,9 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const settingsBefore = settingsCheck.value;
   const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
-  const allowAfter = allowBefore.includes(rule) ? allowBefore : [...allowBefore, rule];
+  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? entry.permissionRule : null;
+  const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
+  const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
   _atomicWrite(
     settingsFile,
     _toJsonFile({
@@ -1073,6 +1097,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
       allowBefore.includes(rule) ? `Rule already present in ${settingsFile} (no-op).` : `Added rule to ${settingsFile} permissions.allow.`,
+      ...previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : [],
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
       `Staging draft removed.`
     ].join("\n") + "\n"
@@ -1312,7 +1337,7 @@ function _runRevoke({ rawPath, commit, userScope }) {
   const noRegistryEntryNote = registry ? `No registry entry found for "${path}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path);
   const liveExistsNow = existsSync6(liveAbs);
-  const rule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.ruleFor(path, liveAbs);
+  const rule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
   if (!commit) {
@@ -2268,7 +2293,7 @@ function _runCheck(command) {
 }
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown = userToolsDir ? join7(userToolsDir, raw) : hookProjectDisplayPath(raw);
+  const shown = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) && tool.permissionRule === _runRuleFor(tool.name) && !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] ? `toolfab run ${tool.name}` : userToolsDir ? join7(userToolsDir, raw) : hookProjectDisplayPath(raw);
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
 }
@@ -2290,7 +2315,6 @@ import {
 import { spawn } from "node:child_process";
 import { isAbsolute, join as join8, resolve as resolve2 } from "node:path";
 import { constants } from "node:os";
-var TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
 var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
@@ -2485,7 +2509,7 @@ function runInterpreter(program, file, args) {
   });
 }
 async function _runTool({ name, args, projectDir }) {
-  if (!TOOL_NAME.test(name)) {
+  if (!_TOOL_NAME.test(name)) {
     process.stderr.write(`Error: "${name}" is not a tool name. Pass the name from the registry, not a path.
 `);
     return EXIT_NOT_FOUND;

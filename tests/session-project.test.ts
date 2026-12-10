@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isArray, isRecord, parseRecord } from '../plugins/toolfab/src/input.ts';
 
@@ -60,6 +60,14 @@ describe('SessionStart exports the session project', () => {
     expect(existsSync(later.envFile)).toBe(false);
   });
 
+  it('appends the plugin bin folder to PATH, after any global install', () => {
+    const { project, home, envFile, root } = fixture();
+    const plugin = join(root, "my plugin");
+    runHook({ hook_event_name: 'SessionStart', source: 'startup' }, { HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_ENV_FILE: envFile, CLAUDE_PLUGIN_ROOT: plugin });
+    const r = spawnSync('bash', ['-c', 'PATH=/global/bin; source "$1"; printf %s "$PATH"', 'x', envFile], { encoding: 'utf8' });
+    expect(r.stdout).toBe(`/global/bin:${join(plugin, 'bin')}`);
+  });
+
   it('does nothing without an env file', () => {
     const { project, home } = fixture();
     const r = runHook({ hook_event_name: 'SessionStart', source: 'startup' }, { HOME: home, CLAUDE_PROJECT_DIR: project });
@@ -93,5 +101,11 @@ describe('SessionStart exports the session project', () => {
     const r = spawnSync('bash', ['-c', 'source "$1"; cd "$2" && node "$3" run hello', 'x', envFile, other, cli], { encoding: 'utf8', env: { PATH: process.env['PATH'], HOME: home } });
     expect(r.stderr).toBe('');
     expect(r.stdout).toBe('from-session-project\n');
+    // With no global install, the plugin's own toolfab is on PATH, so the
+    // command the allow rule names runs as typed.
+    const path = `${dirname(process.execPath)}:/usr/bin:/bin`;
+    const bare = spawnSync('bash', ['-c', 'source "$1"; command -v toolfab; toolfab run hello', 'x', envFile], { encoding: 'utf8', env: { PATH: path, HOME: home } });
+    expect(bare.stderr).toBe('');
+    expect(bare.stdout).toBe(`${join(plugin, 'bin', 'toolfab')}\nfrom-session-project\n`);
   });
 });

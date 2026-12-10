@@ -17,11 +17,19 @@ function warningPath(path: string): string {
   return chars.length <= 500 ? chars.join('') : `${chars.slice(0, 240).join('')}...${chars.slice(-257).join('')}`;
 }
 /**
- * The command an agent types: a project tool by its project-relative path, a user tool by the
- * absolute path its allowlist rule names, followed by the argument summary when there is one.
+ * The command an agent types: `toolfab run <name>` when approve granted that rule and the host
+ * is Claude Code (whose session hook sets up `toolfab run`), otherwise the path an older rule
+ * names, followed by the argument summary when there is one.
  */
-function invocation(entry: { path: string; args: string }, scope: string, home: string): string {
-  const path = clean(scope === 'user' ? resolve(home, '.claude', 'toolfab', entry.path) : entry.path, 500);
+function invocation(entry: { name: string; path: string; args: string; permissionRule: string }, scope: string, home: string): string {
+  const byName =
+    !process.argv.includes('--cursor') &&
+    !!process.env['CLAUDE_PROJECT_DIR'] &&
+    /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name) &&
+    entry.permissionRule === `Bash(toolfab run ${entry.name}:*)`;
+  const path = byName
+    ? `toolfab run ${entry.name}`
+    : clean(scope === 'user' ? resolve(home, '.claude', 'toolfab', entry.path) : entry.path, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
 }

@@ -1486,3 +1486,29 @@ describe("toolfab run must run on its own, in the session's project", () => {
     expectAllow(pre(command));
   });
 });
+
+// --- tools approved with the `toolfab run <name>` rule ------------------------
+describe("a tool approved with the toolfab run rule", () => {
+  beforeEach(() => {
+    writeRegistry(SHA, "approved");
+    const file = join(PROJ, ".claude", "toolfab", "registry.json");
+    const registry = registryJson(readFileSync(file, "utf8"));
+    const tool = _required(registry.tools[0]);
+    tool["permissionRule"] = `Bash(toolfab run ${TOOL_NAME}:*)`;
+    writeFileSync(file, JSON.stringify(registry));
+  });
+
+  it("is redirected to as toolfab run <name> in Claude Code", () => {
+    expectDeny(pre("gh api repos/o/r/pulls/1/comments"), `Run \`toolfab run ${TOOL_NAME} <pr-number>\``);
+  });
+
+  it("is still redirected to by path in Cursor, which has no session hook for toolfab run", () => {
+    expectDenyCursor(preCursor("gh api repos/o/r/pulls/1/comments"), "scripts/agent-tools/gh-pr-reactions");
+  });
+
+  it("is still redirected to by path on a host that gives no CLAUDE_PROJECT_DIR", () => {
+    const out = pre("gh api repos/o/r/pulls/1/comments", { projectDir: "" });
+    expectDeny(out, "scripts/agent-tools/gh-pr-reactions");
+    expect(out).not.toContain("toolfab run");
+  });
+});

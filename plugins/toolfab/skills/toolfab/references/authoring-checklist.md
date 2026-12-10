@@ -27,9 +27,9 @@ If a script satisfies none of these, don't build it — use the native command.
 - **Scope is baked in, not passed in.** Hardcode the repo/org allowlist,
   read-only method, region, etc. Validate every argument; reject anything
   outside the intended shape with a clear error and non-zero exit.
-- **Stable bare name.** Install/reference it by a stable name (e.g.
-  `scripts/agent-tools/<name>`) so the allowlist entry `Bash(<path>:*)`
-  doesn't drift with paths or versions.
+- **Stable name.** The registry `name` is how it runs in Claude Code
+  (`toolfab run <name>`) and what the allowlist entry `Bash(toolfab run <name>:*)` names, so keep it
+  stable: letters, digits, `.`, `_` and `-`, not starting with `.` or `-`.
 - **`--help` and meaningful exit codes.** Make it self-describing and scriptable.
 - **Fail closed.** On any validation failure, exit non-zero and print why.
 - **Return complete results.** List endpoints page their results (`gh api`
@@ -78,8 +78,7 @@ rules where configured, both assume every write lands in staging first.
    the live file to `0555` + the BSD immutable flag where available, pins the
    sha256 recomputed from the placed bytes, flips `status` to `approved`,
    clears the entry's `staged` field, removes the staging file, and adds
-   `Bash(<path>:*)` (project) or `Bash(<absolute-path>:*)` (user/global) to
-   the corresponding `settings.json`.
+   `Bash(toolfab run <name>:*)` to the corresponding `settings.json`.
 4. To change an already-approved tool, author the revision in staging again
    (same draft location) and repeat from step 2 — the previous live version
    keeps running the whole time the revision is pending. Any later edit to

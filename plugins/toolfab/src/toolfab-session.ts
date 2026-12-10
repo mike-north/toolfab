@@ -13,9 +13,13 @@
  * directory is used, but only while the session is starting: after a resume,
  * compact or clear the shell may have moved, and an older export stays in
  * force. Any failure leaves the file alone; it never blocks a session.
+ *
+ * Approved tools run as `toolfab run <name>`, so the hook also appends the
+ * plugin's own `bin` folder to the END of PATH: a globally installed toolfab
+ * is still found first, and a session without one can still run its tools.
  */
 import { appendFileSync, readFileSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { parseRecord } from './input.ts';
 
 /** Quote a value for a POSIX shell, so any path reaches the variable unchanged. */
@@ -31,8 +35,15 @@ function main(): void {
   const input = parseRecord(readFileSync(0, 'utf8'));
   const startingCwd = input['source'] === 'startup' && typeof input['cwd'] === 'string' ? input['cwd'] : '';
   const project = process.env['CLAUDE_PROJECT_DIR'] || startingCwd;
-  if (!project || !isAbsolute(project) || project.includes('\n')) return;
-  appendFileSync(envFile, `export TOOLFAB_PROJECT_DIR=${shellQuote(project)}\n`);
+  const pluginRoot = process.env['CLAUDE_PLUGIN_ROOT'];
+  const lines: string[] = [];
+  if (project && isAbsolute(project) && !project.includes('\n')) {
+    lines.push(`export TOOLFAB_PROJECT_DIR=${shellQuote(project)}`);
+  }
+  if (pluginRoot && isAbsolute(pluginRoot) && !pluginRoot.includes('\n')) {
+    lines.push(`export PATH="$PATH":${shellQuote(join(pluginRoot, 'bin'))}`);
+  }
+  if (lines.length > 0) appendFileSync(envFile, `${lines.join('\n')}\n`);
 }
 
 try { main(); } catch { /* A session must start even when this record cannot be written. */ }

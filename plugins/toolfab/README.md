@@ -127,8 +127,14 @@ Building and testing locally does not install the plugin or modify user registri
 - **User/global scope** — personal, reused across every project, **not**
   committed. Script at `~/.claude/toolfab/tools/<name>`, registry at
   `~/.claude/toolfab/registry.json`, grant in `~/.claude/settings.json`,
-  approved via `--user`, invoked by its fully-expanded absolute path. A
-  project tool shadows a same-named user tool.
+  approved via `--user`. A project tool shadows a same-named user tool.
+
+Either way, in Claude Code an approved tool runs as `toolfab run <name> [args]`,
+which checks its hash before running it (other hosts, and tools approved
+before the run rule, use the path the redirect or session inventory prints). The SessionStart hook adds the plugin's own
+`bin/toolfab` to the end of `PATH`, so this works without a global install;
+a global install is found first, so keep it current (`toolfab run` needs a
+toolfab release that has the `run` verb).
 
 ## SessionStart inventory
 
@@ -197,7 +203,7 @@ Purpose-built project scripts live at `scripts/agent-tools/<name>`. The
 `<absolute-plugin-root>/scripts/toolfab.mjs approve <path> --dry-run`. It gives
 the expanded committing command to the human to run in their own terminal:
 `<absolute-plugin-root>/scripts/toolfab.mjs approve <path>`. That committing
-run pins the sha256 and adds `Bash(<path>:*)` to `.claude/settings.json`.
+run pins the sha256 and adds `Bash(toolfab run <name>:*)` to `.claude/settings.json`.
 
 Under `~/.claude/toolfab/` (same registry schema):
 
@@ -212,7 +218,7 @@ Global scripts are approved via `/toolfab:approve <name>`, which runs only the `
 preview, using `<absolute-plugin-root>/scripts/toolfab.mjs approve <name> --user --dry-run`.
 It gives the expanded committing command to the human to run in their own terminal:
 `<absolute-plugin-root>/scripts/toolfab.mjs approve <name> --user`. That
-committing run pins the sha256 and adds `Bash(<absolute-path>:*)` to
+committing run pins the sha256 and adds `Bash(toolfab run <name>:*)` to
 `~/.claude/settings.json`.
 
 ## Escape hatch & posture

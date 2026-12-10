@@ -8,6 +8,7 @@
  * tool → redirect; otherwise the normal permission flow) so an author can
  * test a covers pattern before asking for approval. It is read-only.
  */
+import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _isPlainObject, _metadataText, _readJsonOrNull, type _ToolEntry } from "../lib/registry.js";
@@ -201,14 +202,25 @@ export function _runCheck(command: string): number {
 }
 
 /**
- * The runnable form the hook prints, built the way the hook builds it: a
- * project tool's registry path in the form its allowlist rule names, or a
- * personal tool's path joined onto ~/.claude/toolfab/, followed by its
- * documented args when they are a string (the hook prints no other args).
+ * The runnable form the hook prints, built the way the hook builds it:
+ * `toolfab run <name>` in a Claude Code session for a tool approve granted
+ * that rule, otherwise a
+ * project tool's registry path or a personal tool's path joined onto
+ * ~/.claude/toolfab/, followed by its documented args when they are a
+ * string (the hook prints no other args).
  */
 function callFor(tool: _ToolEntry, userToolsDir: string | null): string {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown = userToolsDir ? join(userToolsDir, raw) : hookProjectDisplayPath(raw);
+  const shown =
+    typeof tool.name === "string" &&
+    _TOOL_NAME.test(tool.name) &&
+    tool.permissionRule === _runRuleFor(tool.name) &&
+    !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) &&
+    !process.env["CURSOR_PROJECT_DIR"]
+      ? `toolfab run ${tool.name}`
+      : userToolsDir
+        ? join(userToolsDir, raw)
+        : hookProjectDisplayPath(raw);
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
 }

@@ -56,9 +56,8 @@ import {
   _userRegistryPath,
 } from "../lib/scope.js";
 import { _errorMessage } from "../lib/validation.js";
+import { _TOOL_NAME as TOOL_NAME } from "../lib/run-rule.js";
 
-/** A tool name is one path segment that cannot be read as an option. */
-const TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
 /** Exit status when run refuses to start a tool it found, as a shell does for a file it cannot execute. */
 const EXIT_REFUSED = 126;

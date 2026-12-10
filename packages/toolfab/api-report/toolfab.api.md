@@ -288,6 +288,9 @@ export interface _RunOptions {
 export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
+export function _runRuleFor(name: string): string;
+
+// @internal
 export function _runTool(input: _RunOptions): Promise<number>;
 
 // @internal
@@ -309,6 +312,7 @@ export interface _Scope {
     invalidStagedPathMessage: (rawPath: string) => string;
     // (undocumented)
     kind: "project" | "user";
+    legacyRuleFor: (path: string, scriptAbs: string) => string;
     // (undocumented)
     normalize: (rawPath: unknown) => string | null;
     // (undocumented)
@@ -316,8 +320,6 @@ export interface _Scope {
     // (undocumented)
     regPath: string;
     root: string;
-    // (undocumented)
-    ruleFor: (path: string, scriptAbs: string) => string;
     // (undocumented)
     scriptAbs: (path: string) => string;
     // (undocumented)
@@ -417,6 +419,9 @@ export interface _StagedDraft {
 
 // @internal
 export function _toJsonFile(obj: unknown): string;
+
+// @internal
+export const _TOOL_NAME: RegExp;
 
 // @internal
 export interface _ToolEntry {

@@ -551,6 +551,17 @@ Preview or apply inherited retirement, removing the permission grant before the 
 </td></tr>
 <tr><td>
 
+[\_runRuleFor(name)](./toolfab._runrulefor.md)
+
+
+</td><td>
+
+The allow rule for running one tool by name.
+
+
+</td></tr>
+<tr><td>
+
 [\_runTool({ name, args, projectDir }, input)](./toolfab._runtool.md)
 
 
@@ -1027,6 +1038,17 @@ The inherited suite name selects the admission checks scaffolded for attest-it.
 </td><td>
 
 The oldest supported version as \[major, minor\], matching package.json `engines`<!-- -->.
+
+
+</td></tr>
+<tr><td>
+
+[\_TOOL\_NAME](./toolfab._tool_name.md)
+
+
+</td><td>
+
+A tool name is one path segment that cannot be read as an option.
 
 
 </td></tr>
