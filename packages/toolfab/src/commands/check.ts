@@ -97,7 +97,6 @@ export function _runCheck(command: string): number {
   if (!projectIsUser) scopes.push({ label: "project", regPath: _registryPathFor(root), userScope: false });
   if (home) scopes.push({ label: "user", regPath: _userRegistryPath(home), userScope: true });
 
-  // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   const hits: CoverHit[] = [];
   const invalid: string[] = [];
   const projectNames = new Set<unknown>();

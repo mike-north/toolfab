@@ -284,7 +284,6 @@ export function _verifyAdmissionSeal(root: string, pin: _SignerPin): _SealCheckR
           : `could not run attest-it: ${spawned.error.message}`,
     };
   }
-  // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   let parsed: AttestItGateVerifyResult[];
   try {
     const value: unknown = JSON.parse(spawned.stdout);

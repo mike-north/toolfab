@@ -198,7 +198,6 @@ export function _runList(): number {
   // rather than double-reporting the same file under both labels.
   const conflated = Boolean(home) && _sameFile(_registryPathFor(root), _userRegistryPath(_required(home)));
 
-  // eslint-disable-next-line @api-extractor-tools/forgotten-export -- a local variable's type is not part of the exported signature
   const reports: ScopeReport[] = [];
   if (!conflated) {
     const projectScope = _resolveScope(false);
