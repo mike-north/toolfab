@@ -188,14 +188,12 @@ function summaryLine(label: string, report: ScopeReport): string {
   );
 }
 
-/** Report both registries and drift while avoiding double-reporting when project root equals the user home. @internal */
+/** Report registries and drift, with one user report for a registry shared by both scopes. @internal */
 export function _runList(): number {
   const root = _projectRoot();
   const home = _resolveHome();
 
-  // When the session's project root IS the home directory, the "project"
-  // registry is the user registry (issue #36) — report user scope only
-  // rather than double-reporting the same file under both labels.
+  // A shared registry stores user-relative paths and belongs in the user report.
   const conflated = Boolean(home) && _sameFile(_registryPathFor(root), _userRegistryPath(_required(home)));
 
   const reports: ScopeReport[] = [];
@@ -216,8 +214,7 @@ export function _runList(): number {
   const lines: string[] = ["# Toolfab registry", ""];
   if (conflated) {
     lines.push(
-      `_This session's project root is the home directory, so the project and user registries ` +
-        `are the same file — reported once, as user scope._`,
+      `_The project and user registry paths resolve to the same file. It is reported once as user scope._`,
       "",
     );
   }

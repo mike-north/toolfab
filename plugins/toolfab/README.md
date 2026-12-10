@@ -130,9 +130,14 @@ Building and testing locally does not install the plugin or modify user registri
   `<repo>/.claude/toolfab/registry.json`, grant in
   `<repo>/.claude/settings.json`.
 - **User/global scope** — personal, reused across every project, **not**
-  committed. Script at `~/.claude/toolfab/tools/<name>`, registry at
-  `~/.claude/toolfab/registry.json`, grant in `~/.claude/settings.json`,
+  committed. Script at `<user-state-dir>/use-only-toolfab-to-run/<name>`, registry at
+  `<user-state-dir>/registry.json`, grant in `~/.claude/settings.json`,
   approved via `--user`. A project tool shadows a same-named user tool.
+
+`<user-state-dir>` is shared across supported hosts. Toolfab
+uses `$XDG_CONFIG_HOME/toolfab` when `XDG_CONFIG_HOME` is absolute. On Windows,
+the next choice is `%APPDATA%\toolfab` when `APPDATA` is absolute. Otherwise
+it uses `~/.config/toolfab`. Use the same environment settings in each host.
 
 Either way, in Claude Code an approved tool runs as `toolfab run <name> [args]`,
 which checks its hash before running it (other hosts, and tools approved
@@ -210,14 +215,18 @@ the expanded committing command to the human to run in their own terminal:
 `<absolute-plugin-root>/scripts/toolfab.mjs approve <path>`. That committing
 run pins the sha256 and adds `Bash(toolfab run <name>:*)` to `.claude/settings.json`.
 
-Under `~/.claude/toolfab/` (same registry schema):
+Under `<user-state-dir>/` (same registry schema):
 
 - `registry.json` — the user's global tools and their approval state (not
   committed).
 - `config.json` — optional watchlist overrides that apply to every project
   (layered under a project's own `config.json`; see
   `skills/toolfab/references/registry-schema.md`).
-- `tools/<name>` — the global scripts themselves.
+- `use-only-toolfab-to-run/<name>` — the global scripts themselves.
+- `staging/` — pending drafts and revisions.
+- `runs.jsonl` — user-tool run outcomes, and `run/` — private execution copies.
+- `history.jsonl` — user history, when present. Read it through
+  `scripts/toolfab-history.mjs --user`.
 
 Global scripts are approved via `/toolfab:approve <name>`, which runs only the `--dry-run`
 preview, using `<absolute-plugin-root>/scripts/toolfab.mjs approve <name> --user --dry-run`.

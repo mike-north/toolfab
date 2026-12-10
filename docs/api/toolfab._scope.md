@@ -243,4 +243,23 @@ string
 
 
 </td></tr>
+<tr><td>
+
+[stateDir](./toolfab._scope.statedir.md)
+
+
+</td><td>
+
+
+</td><td>
+
+string
+
+
+</td><td>
+
+Directory containing this scope's registry, configuration and staging area. User live paths are relative to this directory.
+
+
+</td></tr>
 </tbody></table>

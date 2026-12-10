@@ -25,7 +25,7 @@ function fixture(): { project: string; home: string } {
 function run(file: string, args: string[], project: string, home: string, input?: string, extra: Record<string, string> = {}) {
   return spawnSync(file, args, {
     encoding: "utf8", ...(input === undefined ? {} : { input }),
-    env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_TOOLFAB_HOOK: "", ...extra },
+    env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: "", APPDATA: "", CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_TOOLFAB_HOOK: "", ...extra },
   });
 }
 /** Flatten product files to detect residual installed identifiers, including generated adapters. */
@@ -58,9 +58,9 @@ describe("standalone hard namespace break", () => {
       mkdirSync(join(dir, ".claude", oldName));
       writeFileSync(join(dir, ".claude", oldName, "registry.json"), '{"version":1,"tools":[{"name":"OLD_SENTINEL","path":"x","status":"draft"}]}');
     }
-    for (const dir of [project, home]) {
-      mkdirSync(join(dir, ".claude", "toolfab"));
-      writeFileSync(join(dir, ".claude", "toolfab", "registry.json"), '{"version":1,"tools":[]}');
+    for (const dir of [join(project, ".claude", "toolfab"), join(home, ".config", "toolfab")]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "registry.json"), '{"version":1,"tools":[]}');
     }
     const result = run(process.execPath, [join(plugin, "scripts", `${artifactName}.mjs`), user ? "verify" : "list", ...(user ? ["--user"] : [])], project, home);
     expect(result.status).toBe(0);
@@ -160,7 +160,7 @@ describe("inherited plugin documentation", () => {
     expect(withoutMigrationGuideLink(content).toLowerCase()).not.toContain(oldName);
   });
   it.each([
-    ["project", "Purpose-built project scripts live", "Under `~/.claude/toolfab/`", false],
+    ["project", "Purpose-built project scripts live", "Under `<user-state-dir>/`", false],
     ["user", "Global scripts are approved", "## Escape hatch", true],
   ])("describes the %s approval handoff", (_scope, start, end, user) => {
     const readme = readFileSync(join(plugin, "README.md"), "utf8");

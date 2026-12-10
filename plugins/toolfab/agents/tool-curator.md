@@ -31,7 +31,7 @@ The plugin's hooks enforce your write boundaries — when a denial fires, follow
 ## Procedure
 
 1. **Safer-alternative check, first.** Search for an existing, appropriately narrow mechanism that already carries out the task — a porcelain subcommand of the CLI being wrapped (`gh <topic> --help`, `gh help -a`, `aws <svc> help`), a different installed CLI, or a script the project already ships; WebSearch/WebFetch official docs when `--help` output is ambiguous. If one covers the capability and is itself narrow enough to allowlist or reasonable to prompt on once, verdict is **no-tool-needed** with the exact command and its usage.
-2. **Authoritative registry re-check.** Read both `.claude/toolfab/registry.json` and `~/.claude/toolfab/registry.json`, including pending `draft`/`staged` entries — this prevents duplicate forges. A project entry shadows a same-named user entry. If an approved tool already covers it, verdict is **use-existing-tool** with the exact invocation.
+2. **Check both registries.** Read `.claude/toolfab/registry.json` and `<user-state-dir>/registry.json`, including drafts and staged revisions. See `toolfab --help` for the user state location rule. A project entry shadows a same-named user entry. If an approved tool already covers the command, return **use-existing-tool** with the exact invocation.
 3. **Curate, if the toolbox should change.** Decide how:
    - **Extend** an existing tool — author a revision into staging per the SKILL.md revision flow, widening `covers` if detection should track it.
    - **Refactor/consolidate** overlapping tools — this may stage revisions to several entries at once.

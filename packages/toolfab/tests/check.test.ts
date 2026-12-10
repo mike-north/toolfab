@@ -4,7 +4,7 @@
  * covers match it, and whether it is redirected. Read-only.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -28,7 +28,7 @@ const HOOK = join(REPO_ROOT, "plugins", "toolfab", "scripts", "toolfab-check.mjs
 
 /** What the hook tells the agent to run instead of `command`, or null when it lets the command through. */
 function hookRedirect(command: string, proj: string, home: string): string | null {
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: proj, CLAUDE_TOOLFAB_HOOK: undefined };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: "", APPDATA: "", CLAUDE_PROJECT_DIR: proj, CLAUDE_TOOLFAB_HOOK: undefined };
   const input = JSON.stringify({ tool_name: "Bash", hook_event_name: "PreToolUse", tool_input: { command } });
   const r = spawnSync(process.execPath, [HOOK], { input, env, encoding: "utf8" });
   if (r.error) throw r.error;
@@ -48,6 +48,27 @@ function watchInProject(proj: string, patterns: string[]): void {
 }
 
 describe("toolfab check", () => {
+  it("reports the legacy registry once and continues using the configured user state", () => {
+    const proj = newProj();
+    const home = newHome();
+    const configHome = join(home, "custom-config");
+    const env = { XDG_CONFIG_HOME: configHome };
+    const legacyDir = join(home, ".claude", "toolfab");
+    const prior = runCli(["check", "gh pr list"], { proj, home, env });
+    mkdirSync(legacyDir, { recursive: true });
+    writeFileSync(join(legacyDir, "registry.json"), JSON.stringify({ version: 1, tools: [
+      { name: "legacy-prs", path: "tools/legacy-prs", status: "approved", covers: [PR_LIST] },
+    ] }));
+    const result = runCli(["check", "gh pr list"], { proj, home, env });
+    expect(result.status).toBe(prior.status);
+    expect(result.status).toBe(0);
+    const output = `${result.stdout}\n${result.stderr}`;
+    const notices = output.split("\n").filter(line => line.includes(join(configHome, "toolfab")));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatch(/re-draft.*approv.*--user/i);
+    expect(output).not.toContain("legacy-prs");
+  });
+
   it("reports a watched command with no covering tool as passing through", () => {
     const r = runCli(["check", "curl https://example.com"], { proj: newProj(), home: newHome() });
     expect(r.status).toBe(0);
@@ -116,11 +137,11 @@ describe("toolfab check", () => {
 
   it("in a session rooted at $HOME, reports user tools with the absolute path the hook prints", () => {
     const home = newHome();
-    writeFileSync(join(home, ".claude", "toolfab", "config.json"), JSON.stringify({ watchlist: { add: [PR_LIST] } }));
-    writeUserRegistry(home, [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }]);
+    writeFileSync(join(home, ".config", "toolfab", "config.json"), JSON.stringify({ watchlist: { add: [PR_LIST] } }));
+    writeUserRegistry(home, [{ name: "foo", path: "use-only-toolfab-to-run/foo", status: "approved", covers: [PR_LIST] }]);
     const r = runCli(["check", "gh pr list"], { proj: home, home });
     expect(r.stdout).toContain("(user config)");
-    expect(r.stdout).toContain(join(home, ".claude", "toolfab", "tools", "foo"));
+    expect(r.stdout).toContain(join(home, ".config", "toolfab", "use-only-toolfab-to-run", "foo"));
     expect(r.stdout).toContain("foo (user, approved)");
   });
 
@@ -129,7 +150,7 @@ describe("toolfab check", () => {
     const home = newHome();
     watchInProject(proj, [PR_LIST]);
     writeProjectRegistry(proj, [newDraftTool("foo")]);
-    writeUserRegistry(home, [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }]);
+    writeUserRegistry(home, [{ name: "foo", path: "use-only-toolfab-to-run/foo", status: "approved", covers: [PR_LIST] }]);
     const r = runCli(["check", "gh pr list"], { proj, home });
     expect(r.stdout).not.toContain("redirect this command");
     expect(r.stdout).toContain("No tool's covers match");
@@ -140,19 +161,21 @@ describe("toolfab check", () => {
   // the redirect the hook actually performs, including when the hook ignores
   // the tool.
   describe.each([
-    ["tools/foo"],
-    ["./tools/foo"],
+    ["use-only-toolfab-to-run/foo"],
+    ["./use-only-toolfab-to-run/foo"],
     ["foo"],
-    [" tools/foo "],
-    ["tools//foo"],
-    ["tools/../tools/foo"],
-    ["/opt/tools/foo"],
+    [" use-only-toolfab-to-run/foo "],
+    ["use-only-toolfab-to-run//foo"],
+    ["use-only-toolfab-to-run/../use-only-toolfab-to-run/foo"],
+    ["/opt/use-only-toolfab-to-run/foo"],
     ["tools"],
-    ["tools/foo/"],
-    ["tools/./foo"],
-    ["./ tools/foo"],
+    ["use-only-toolfab-to-run/foo/"],
+    ["use-only-toolfab-to-run/./foo"],
+    ["./ use-only-toolfab-to-run/foo"],
     ["./foo"],
-    [".//tools/foo"],
+    [".//use-only-toolfab-to-run/foo"],
+    ["tools/foo"],
+    ["use-only-toolfab-to-run"],
   ])("with a hand-edited path %j", (path) => {
     it.each([["project"], ["user"]])("agrees with the hook for a %s tool", (scope) => {
       const proj = newProj();
@@ -171,7 +194,7 @@ describe("toolfab check", () => {
     const home = newHome();
     watchInProject(proj, [PR_LIST]);
     writeProjectRegistry(proj, [
-      { name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST], args: "--open", permissionRule: "Bash(toolfab run foo:*)" },
+      { name: "foo", path: "use-only-toolfab-to-run/foo", status: "approved", covers: [PR_LIST], args: "--open", permissionRule: "Bash(toolfab run foo:*)" },
     ]);
     expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run foo --open");
     expect(checkRedirect("gh pr list", proj, home)).toBe("toolfab run foo --open");
@@ -202,7 +225,7 @@ describe("toolfab check", () => {
       const proj = newProj();
       const home = newHome();
       watchInProject(proj, [PR_LIST]);
-      const file = scope === "user" ? join(home, ".claude", "toolfab", "registry.json") : join(proj, ".claude", "toolfab", "registry.json");
+      const file = scope === "user" ? join(home, ".config", "toolfab", "registry.json") : join(proj, ".claude", "toolfab", "registry.json");
       writeFileSync(file, JSON.stringify({ version: 1, tools }));
       const command = "gh pr list";
       expect(checkRedirect(command, proj, home)).toBe(hookRedirect(command, proj, home));
@@ -233,17 +256,17 @@ describe("toolfab check", () => {
     expect(hookRedirect("gh pr list", proj, home)).toBe("tools/foo");
   });
 
-  it("reads the project config when only the registry file is shared with the user scope", () => {
+  it.each([['symlink', symlinkSync], ['hard link', linkSync]] as const)("reads the project config when the registry is shared by %s", (_kind, link) => {
     const proj = newProj();
     const home = newHome();
     watchInProject(proj, [PR_LIST]);
     writeFileSync(
-      join(home, ".claude", "toolfab", "registry.json"),
-      JSON.stringify({ version: 1, tools: [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }] }),
+      join(home, ".config", "toolfab", "registry.json"),
+      JSON.stringify({ version: 1, tools: [{ name: "foo", path: "use-only-toolfab-to-run/foo", status: "approved", covers: [PR_LIST] }] }),
     );
-    symlinkSync(join(home, ".claude", "toolfab", "registry.json"), join(proj, ".claude", "toolfab", "registry.json"));
+    link(join(home, ".config", "toolfab", "registry.json"), join(proj, ".claude", "toolfab", "registry.json"));
     const command = "gh pr list";
-    expect(hookRedirect(command, proj, home)).toBe(join(home, ".claude", "toolfab", "tools", "foo"));
+    expect(hookRedirect(command, proj, home)).toBe(join(home, ".config", "toolfab", "use-only-toolfab-to-run", "foo"));
     expect(checkRedirect(command, proj, home)).toBe(hookRedirect(command, proj, home));
   });
 
@@ -251,23 +274,23 @@ describe("toolfab check", () => {
   // to run; it must name the tool the way approve finds it and grants it.
   it.each([
     ["project", "./scripts/agent-tools/mytool", "/toolfab:approve scripts/agent-tools/mytool`"],
-    ["user", "./tools/mytool", "/toolfab:approve tools/mytool --user`"],
+    ["user", "./use-only-toolfab-to-run/mytool", "/toolfab:approve use-only-toolfab-to-run/mytool --user`"],
   ])("the re-approve hint for a %s tool written as %s names its normalized path", (scope, path, hint) => {
     const proj = newProj();
     const home = newHome();
     const tool = { name: "mytool", path, status: "approved", approvedSha256: "0".repeat(64) };
     let command: string;
     if (scope === "user") {
-      mkdirSync(join(home, ".claude", "toolfab", "tools"), { recursive: true });
-      writeFileSync(join(home, ".claude", "toolfab", "tools", "mytool"), "#!/bin/sh\n");
-      writeFileSync(join(home, ".claude", "toolfab", "registry.json"), JSON.stringify({ version: 1, tools: [tool] }));
-      command = join(home, ".claude", "toolfab", "tools", "mytool");
+      mkdirSync(join(home, ".config", "toolfab", "use-only-toolfab-to-run"), { recursive: true });
+      writeFileSync(join(home, ".config", "toolfab", "use-only-toolfab-to-run", "mytool"), "#!/bin/sh\n");
+      writeFileSync(join(home, ".config", "toolfab", "registry.json"), JSON.stringify({ version: 1, tools: [tool] }));
+      command = join(home, ".config", "toolfab", "use-only-toolfab-to-run", "mytool");
     } else {
       writeLive(proj, "mytool", "#!/bin/sh\n");
       writeFileSync(join(proj, ".claude", "toolfab", "registry.json"), JSON.stringify({ version: 1, tools: [tool] }));
       command = "scripts/agent-tools/mytool";
     }
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: proj, CLAUDE_TOOLFAB_HOOK: undefined };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: "", APPDATA: "", CLAUDE_PROJECT_DIR: proj, CLAUDE_TOOLFAB_HOOK: undefined };
     const input = JSON.stringify({ tool_name: "Bash", hook_event_name: "PreToolUse", tool_input: { command } });
     const r = spawnSync(process.execPath, [HOOK], { input, env, encoding: "utf8" });
     expect(r.stdout).toContain(hint);
@@ -280,6 +303,6 @@ describe("toolfab check", () => {
     writeUserRegistry(home, [{ name: "foo", path: "foo", status: "approved", covers: [PR_LIST] }]);
     const r = runCli(["check", "gh pr list"], { proj, home });
     expect(r.stdout).toContain("No tool's covers match");
-    expect(r.stdout).toMatch(/Warning: foo: .*"foo".*tools\/<name>/);
+    expect(r.stdout).toMatch(/Warning: foo: .*"foo".*use-only-toolfab-to-run\/<name>/);
   });
 });

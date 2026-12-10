@@ -4,7 +4,7 @@
 
 ## \_normalizeUserPath() function
 
-User live artifacts must stay within the inherited tools namespace.
+User live artifacts resolve inside the live namespace of the selected state directory.
 
 **Signature:**
 

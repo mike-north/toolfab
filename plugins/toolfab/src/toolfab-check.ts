@@ -1,10 +1,8 @@
 /**
  * toolfab-check: PreToolUse "brain" for the toolfab plugin.
  *
- * Spawned by toolfab-gate.sh only when a Bash command is a plausible
- * candidate (references a registered tool, hits a coarse watch token, a
- * project config exists, or the command mentions the toolfab CLI or the
- * legacy toolfab-approve.mjs). It makes the precise decision:
+ * The shell launcher passes through the original payload. This hook owns
+ * registry lookup as well as the invocation decision:
  *
  *   0. Approve-guard — best-effort nudge against an agent running a
  *      committing promotion (`toolfab approve` without --dry-run, or the
@@ -19,7 +17,7 @@
  *      user's `Bash(path:*)` allowlist rule auto-approves it).
  *
  *   2. Redirect — if the command matches the effective watchlist (shipped
- *      defaults ± project config) and an approved tool's `covers` pattern
+ *      defaults with user and project overrides) and an approved tool's `covers` pattern
  *      matches it, DENY and name the tool to use instead. A watched command
  *      with no covering tool is ALLOWED (never block novel uses).
  *
@@ -33,11 +31,11 @@
  */
 import { isRecord, isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, JsonRecord, Tool } from './input.ts';
-import { readFileSync, realpathSync } from 'node:fs';
+import { isUserToolPath, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname, join, isAbsolute, basename, resolve } from 'node:path';
+import { dirname, join, isAbsolute, basename, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { homedir } from 'node:os';
 
 /** Registry location context is ephemeral and is never persisted as registry data. */
 interface ScopedTool extends Tool { _scope: string; _root: string }
@@ -81,18 +79,6 @@ function main() {
   // so we still need to detect it and emit Cursor's own deny contract for
   // those installs. Keep this branch until pre-shim installs are plausibly
   // gone.
-  //
-  // This IS the kind of hand-rolled Shell/Bash harness-detection branching
-  // #34 wants handlers to stop doing in favor of payload-adapter's normalized
-  // `harness.name`/`is_subagent` fields. It is a deliberate, benchmarked
-  // exception for the PreToolUse Bash hot path specifically: #38 measured
-  // that piping the adapter (sh + jq) ahead of toolfab-gate.sh roughly
-  // doubles the cost of the not-opted-in no-op path (the one path whose
-  // entire reason for existing is that it's ~free for shells that never
-  // opted into toolfab), so adoption was declined here and #34 was updated
-  // to scope its criterion around this exception rather than re-litigate it
-  // per PR. The PostToolUse logger and dream's Stop hook are not on a hot
-  // path and are unaffected — see #38.
   const isCursor = input.tool_name === 'Shell';
 
   const command = input.tool_input?.['command'];
@@ -150,26 +136,13 @@ function main() {
 
   const root = projectRoot(input);
 
-  // User scope: tools defined once in ~/.claude/toolfab/registry.json and
-  // reused across every project. Resolved defensively — if the home
-  // directory can't be determined, the user scope is simply empty (never
-  // crash the fail-open hook over it).
   const home = resolveHome();
-  const userToolsDir = home ? join(home, '.claude', 'toolfab') : null;
+  const userToolsDir = home ? userStateDir(home, process.env, process.platform) : null;
   const userRegistryPath = userToolsDir ? join(userToolsDir, 'registry.json') : null;
   const projectRegistryPath = join(root, '.claude', 'toolfab', 'registry.json');
 
-  // The project registry path and the user registry path resolve to the same
-  // file when the session's project root IS the home directory (a session
-  // rooted at `~`, or at a path that resolves to it via symlink). Ingesting that
-  // file a second time as "project scope" mis-tags every entry: a user
-  // tool's `path` is relative to `<home>/.claude/toolfab/`, not to `root`,
-  // so hashDenial() resolves the wrong on-disk file (false "could not be
-  // read" denials) and displayPath() emits the relative `tools/<name>` form,
-  // which can't match the user's absolute `Bash(<abs>:*)` allowlist rule.
-  // The fix is to treat the project registry as empty in that case and let
-  // the genuine user-scope ingestion below (which resolves paths correctly)
-  // handle everything — issue #36.
+  // An override or symlink can make the scopes share a registry. Interpret it
+  // once as user scope so its stored paths resolve against the state directory.
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
 
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
@@ -183,15 +156,17 @@ function main() {
   const userTools = rawUserTools
     .filter((t) => typeof t.path === 'string' && isUserToolPath(t.path))
     .filter((t) => !projectNames.has(t.name))
-    .map((t) => ({ ...t, _scope: 'user', _root: userToolsDir ?? root }));
+    .map((t) => ({ ...t, path: t.path.trim().replace(/^\.\//, ''), _scope: 'user', _root: userToolsDir ?? root }));
 
   const tools = [...projectTools.map((t) => ({ ...t, _scope: 'project', _root: root })), ...userTools];
+  if (tools.length === 0) return;
 
   // Step 1 — hash-pin. If the command invokes a registered tool, that fully
   // governs the decision (allow or deny); never fall through to redirect.
   // Project tools are listed first, so a basename collision resolves in the
   // project's favor (project precedence).
-  const invoked = tools.find((t) => typeof t.path === 'string' && invokesTool(command, t));
+  const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : root;
+  const invoked = tools.find((t) => typeof t.path === 'string' && invokesTool(command, t, cwd, home));
   if (invoked) {
     // A tool approved with the `toolfab run <name>` rule runs only that way
     // in Claude Code: its file sits in a use-only-toolfab-to-run folder and is not
@@ -215,11 +190,8 @@ function main() {
   // Step 2 — redirect. Only meaningful if the command is watched.
   const projectConfigPath = join(root, '.claude', 'toolfab', 'config.json');
   const userConfigPath = userToolsDir ? join(userToolsDir, 'config.json') : null;
-  // Same $HOME-rooted-session conflation as the registry (issue #36): when the
-  // project root IS the home dir, the user and project config files are the
-  // same file. Reading it as both layers would apply its `add`/`remove`
-  // twice, which is a no-op for `add` (union) but is exactly the kind of
-  // double-application the acceptance criteria call out — so read it once.
+  // Resolve config aliases independently of registry aliases. A shared
+  // config contributes a single watchlist layer.
   const projectIsUserConfig = userConfigPath !== null && sameFile(projectConfigPath, userConfigPath);
   const userConfig = !projectIsUserConfig && userConfigPath ? readJson(userConfigPath) : null;
   const projectConfig = readJson(projectConfigPath);
@@ -409,55 +381,6 @@ function runsToolfabRunAlone(command: string) {
   return true;
 }
 
-/** Resolve os.homedir() defensively: never let a homedir failure crash the fail-open hook. */
-function resolveHome() {
-  try {
-    const h = homedir();
-    return typeof h === 'string' && h ? h : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * True if two paths name the same file on disk. Used to detect the $HOME-
- * rooted-session conflation (issue #36) — see the call site's comment.
- * Prefers realpath so a symlinked $HOME is still caught; if either path
- * doesn't exist yet (realpath throws — e.g. neither registry has been
- * created), falls back to a plain resolved-path string comparison. Never
- * throws: this hook is fail-open.
- */
-function sameFile(a: string, b: string) {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return resolve(a) === resolve(b);
-  }
-}
-
-// Conservative safe character set — mirrors the toolfab CLI's
-// normalizePath so a registry's `path` field can't smuggle traversal or
-// shell-metacharacter noise into a resolved filesystem path.
-const SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
-
-/**
- * A user-tool registry entry's `path` MUST be `tools/<name>` (relative to
- * `<home>/.claude/toolfab/`), with no traversal/absolute/unsafe segments —
- * anything else is rejected outright and the entry is treated as absent
- * rather than resolved onto an unintended filesystem location.
- */
-function isUserToolPath(rawPath: unknown) {
-  if (typeof rawPath !== 'string') return false;
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes('\\') || trimmed.startsWith('/')) return false;
-  if (/^[A-Za-z]:/.test(trimmed)) return false;
-  const stripped = trimmed.startsWith('./') ? trimmed.slice(2) : trimmed;
-  if (!stripped || stripped.startsWith('/') || !SAFE_PATH_CHARS.test(stripped)) return false;
-  const segments = stripped.split('/');
-  if (segments.some((seg) => seg === '..' || seg === '.' || seg === '')) return false;
-  return segments[0] === 'tools';
-}
-
 /**
  * The path to surface in a deny message: absolute for a user tool,
  * project-relative otherwise. A project tool's allowlist rule is written for
@@ -488,23 +411,25 @@ function projectRulePath(path: string) {
  * worst, the `shasum -a 256 <path>` step in the re-approval flow, deadlocking
  * the plugin's own lifecycle.
  */
-function invokesTool(command: string, tool: ScopedTool) {
+function invokesTool(command: string, tool: ScopedTool, cwd: string, home: string | null) {
   const base = basename(tool.path);
-  const names = new Set([tool.path, base]);
+  const names = new Set([base]);
   if (typeof tool.name === 'string') names.add(tool.name);
-  // A user tool is invoked by its fully-expanded absolute path (the form the
-  // approve tool prints and the allowlist rule matches), or the equivalent
-  // `~/`/`$HOME/`-prefixed shorthand a human/agent might type instead.
-  if (tool._scope === 'user' && tool._root) {
-    names.add(join(tool._root, tool.path));
-    names.add(`~/.claude/toolfab/${tool.path}`);
-    names.add(`$HOME/.claude/toolfab/${tool.path}`);
-  }
+  const userFile = tool._scope === 'user' ? join(tool._root, tool.path) : null;
+  const spellings = userFile && home
+    ? userStateSpellings(tool._root, home, tool.path)
+    : [];
+  if (!userFile) names.add(tool.path);
   return commandSegments(command).some((seg) => {
-    const exec = firstExecutable(seg);
+    const exec = firstExecutable(seg, spellings);
     if (!exec) return false;
-    const norm = exec.replace(/^\.\//, '');
-    return names.has(exec) || names.has(norm) || basename(norm) === base;
+    if (!userFile) return names.has(exec) || names.has(exec.replace(/^\.\//, '')) || basename(exec) === base;
+    if (names.has(exec) || spellings.includes(exec)) return true;
+    if (!exec.includes('/') && !exec.includes(sep)) return false;
+    // Directory-qualified invocations must identify the managed file. A
+    // basename alone cannot distinguish an unrelated file with the same name.
+    const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
+    return sameFile(resolve(cwd, expanded), userFile);
   });
 }
 
@@ -584,8 +509,9 @@ const WRAPPERS = new Set(['bash', 'sh', 'env', 'command', 'exec', 'sudo', 'nohup
 // The executable token of a simple command: skip leading VAR=val assignments,
 // then any wrapper words together with their option flags (and the operands of
 // arg-taking flags) and env assignments, until the first real command token.
-function firstExecutable(segment: string) {
-  const tokens = segment.trim().split(/\s+/).filter(Boolean);
+function firstExecutable(segment: string, literalPaths: readonly string[] = []) {
+  const words = [...segment.matchAll(/\S+/g)];
+  const tokens = words.map(([word]) => word);
   const isAssignment = (t: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
   let i = 0;
   while (i < tokens.length && isAssignment(tokens[i] ?? '')) i++;
@@ -608,15 +534,22 @@ function firstExecutable(segment: string) {
       }
     }
   }
+  const remainder = segment.slice(words[i]?.index ?? segment.length);
+  for (const path of literalPaths) {
+    // The selected state directory may contain spaces. Recognize its exact
+    // quoted spelling at the position the inherited wrapper matcher found.
+    for (const quote of ['"', "'"]) {
+      const quoted = `${quote}${path}${quote}`;
+      if (remainder.startsWith(quoted) && /^(?:\s|$)/.test(remainder.slice(quoted.length))) return path;
+    }
+  }
   return tokens[i] || null;
 }
 
 /** Returns a denial reason if the tool is unapproved or its hash drifted; else null. */
 function hashDenial(tool: ScopedTool) {
   const shown = displayPath(tool);
-  // Name the tool the way approve's rule does: a personal tool as tools/<name>
-  // (the hook only reads `tools/...` or `./tools/...`), a project tool as its
-  // redirect text shows it.
+  // Re-approval takes the normalized registry path and its original scope.
   const approveCmd =
     tool._scope === 'user'
       ? `/toolfab:approve ${tool.path.trim().replace(/^\.\//, '')} --user`

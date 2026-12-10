@@ -30,7 +30,7 @@ the user can read once, approve, and never be asked about again. The script
    It shows inherited approval status only; pins and host permissions are not verified.
    If there is no inventory in context or it says it was truncated, read
    `.claude/toolfab/registry.json` (project)
-   and `~/.claude/toolfab/registry.json` (user/global). If an
+   and `<user-state-dir>/registry.json` (user/global). If an
    approved tool in either covers what you need, use it — that is why it
    exists. (The PreToolUse hook will block a watched command and name the
    tool if one covers it, but reach for the tool first rather than getting
@@ -97,10 +97,13 @@ redacted results; use the redacting reader to inspect entries, never the raw log
 
 Two scopes coexist:
 
+Resolve `<user-state-dir>` using the
+[user state location rule](references/registry-schema.md#user-state-directory).
+
 | | Project scope | User/global scope |
 |---|---|---|
-| Script location | `<project>/scripts/use-only-toolfab-to-run/<name>` | `~/.claude/toolfab/tools/<name>` |
-| Registry | `<project>/.claude/toolfab/registry.json` | `~/.claude/toolfab/registry.json` |
+| Script location | `<project>/scripts/use-only-toolfab-to-run/<name>` | `<user-state-dir>/use-only-toolfab-to-run/<name>` |
+| Registry | `<project>/.claude/toolfab/registry.json` | `<user-state-dir>/registry.json` |
 | Settings grant | `<project>/.claude/settings.json` | `~/.claude/settings.json` |
 | Permission rule | `Bash(toolfab run <name>:*)` | `Bash(toolfab run <name>:*)` |
 | Committed to git? | Yes — reviewed in PRs | No — personal, not committed |
@@ -110,7 +113,7 @@ Default to **project scope** when the tool is specific to this repo (bakes in
 this repo/org, only useful here) — it's reviewable in PRs and travels with the
 codebase. Use **user/global scope** when the tool is personal and reused
 across many projects (e.g. a `gh`/`aws` helper you'd otherwise recreate in
-every repo) — it lives once under `~/.claude/toolfab/tools/` and is
+every repo) — it lives once under `<user-state-dir>/use-only-toolfab-to-run/` and is
 approved once, for every project you work in.
 
 In Claude Code, a tool approved with the `Bash(toolfab run <name>:*)` rule
@@ -134,11 +137,11 @@ validate narrow arguments, stable bare name, `--help`, fail closed.
 
 **Always write to staging, never to the live path.** Put the draft at
 `.claude/toolfab/staging/<name>` (project) or
-`~/.claude/toolfab/staging/<name>` (user/global) and add a `draft` entry to
+`<user-state-dir>/staging/<name>` (user/global) and add a `draft` entry to
 the corresponding registry with a `staged` field pointing at it
 (`references/registry-schema.md`). Nothing in staging is executable or known
 to steering — iterate there freely. The tool's eventual live location
-(`scripts/use-only-toolfab-to-run/<name>` / `~/.claude/toolfab/tools/<name>`) is where
+(`scripts/use-only-toolfab-to-run/<name>` / `<user-state-dir>/use-only-toolfab-to-run/<name>`) is where
 `/toolfab:approve` will place it; you never write there directly.
 
 Start the draft with the CLI (how to run `toolfab` is under "Handing a draft
@@ -287,7 +290,7 @@ staging draft) → pin it as `approvedSha256` → flip `status` to `approved` �
 grant exactly one `Bash(toolfab run <name>:*)` rule in `.claude/settings.json` → clear the
 entry's `staged` field → remove the staging file. For a user/global tool, the
 same command runs `toolfab approve --user`, reading/writing
-`~/.claude/toolfab/registry.json` and `~/.claude/settings.json` instead, and
+`<user-state-dir>/registry.json` and `~/.claude/settings.json` instead, and
 grants the same `Bash(toolfab run <name>:*)` rule there. From then on, in
 Claude Code, `toolfab run <name>` runs the tool without a prompt; elsewhere,
 use the command the redirect or session inventory prints.

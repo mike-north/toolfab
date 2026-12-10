@@ -88,11 +88,11 @@ export function _metadataText(value: unknown): string {
 /**
  * Where a lifecycle command finds the entry for a tool path it has already
  * normalized. Operators edit registries by hand, so an entry may spell the
- * same path differently (`./scripts/x`, or `./tools/x` in the user scope);
+ * same path differently (`./scripts/x`, or `./use-only-toolfab-to-run/x` in the user scope);
  * the hook and its messages accept those forms, so lookups do too. Only the
  * spelling is forgiven: an entry matches when its own path, normalized
  * without any scope prefix, equals `path`, so a personal entry written as a
- * bare `x` (which the hook ignores) is not activated as `tools/x`. A path
+ * bare `x` (which the hook ignores) is not activated as `use-only-toolfab-to-run/x`. A path
  * with no directory (`x`) only matches an entry spelled exactly so: its rule
  * `Bash(x:*)` would also allow whatever `x` is on PATH, so an entry written
  * as `./x` must never be found, rewritten and granted under that name.

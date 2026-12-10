@@ -14,10 +14,36 @@ function parseInput(text) {
   return { tool_name: record["tool_name"], hook_event_name: record["hook_event_name"], cwd: record["cwd"], ...isRecord(record["tool_input"]) ? { tool_input: record["tool_input"] } : {} };
 }
 
+// plugins/toolfab/src/user-state-dir.ts
+import { homedir } from "node:os";
+import { isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+var USER_LIVE_DIR = "use-only-toolfab-to-run";
+function userStateDir(home, env, platform) {
+  const path = platform === "win32" ? win32 : posix;
+  const xdg = env["XDG_CONFIG_HOME"];
+  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const appData = env["APPDATA"];
+  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  return path.join(home, ".config", "toolfab");
+}
+function resolveHome() {
+  try {
+    return homedir() || null;
+  } catch {
+    return null;
+  }
+}
+function userStateSpellings(stateDir, home, path) {
+  const absolute = join(stateDir, path);
+  const insideHome = relative(home, stateDir);
+  if (isAbsolute(insideHome) || insideHome === ".." || insideHome.startsWith(`..${sep}`)) return [absolute];
+  const suffix = posix.join(insideHome.split(sep).join("/"), path);
+  return [absolute, `~/${suffix}`, `$HOME/${suffix}`];
+}
+
 // plugins/toolfab/src/toolfab-write-check.ts
 import { readFileSync, realpathSync, existsSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
-import { homedir } from "node:os";
+import { dirname, join as join2, resolve as resolve2, sep as sep2 } from "node:path";
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
   let input;
@@ -34,16 +60,17 @@ function main() {
   if (typeof rawPath !== "string" || !rawPath.trim()) return;
   const root = projectRoot(input);
   const home = resolveHome();
+  const userDir = home ? userStateDir(home, process.env, process.platform) : null;
   const target = resolvePath(rawPath, root, home);
   if (!target) return;
   const historyPaths = [
-    join(root, ".claude", "toolfab", "history.jsonl"),
-    ...home ? [join(home, ".claude", "toolfab", "history.jsonl")] : []
+    { path: join2(root, ".claude", "toolfab", "history.jsonl"), user: false },
+    ...userDir ? [{ path: join2(userDir, "history.jsonl"), user: true }] : []
   ];
-  for (const historyPath of historyPaths) {
+  for (const { path: historyPath, user } of historyPaths) {
     if (samePath(target, resolveExistingOrLexical(historyPath))) {
       deny(
-        `history.jsonl stores commands verbatim and can contain inline secrets \u2014 never read it raw. Use the redacting reader instead: \`node <plugin>/scripts/toolfab-history.mjs [--grep <regex>] [--limit <N>]\` (it redacts secret-like values before printing or matching).`,
+        `history.jsonl stores commands verbatim and can contain inline secrets \u2014 never read it raw. Use the redacting reader instead: \`node <plugin>/scripts/toolfab-history.mjs${user ? " --user" : ""} [--grep <regex>] [--limit <N>]\` (it redacts secret-like values before printing or matching).`,
         isCursor
       );
       return;
@@ -51,26 +78,27 @@ function main() {
   }
   if (input.tool_name === "Read") return;
   const liveDirs = [
-    { dir: join(root, "scripts", "use-only-toolfab-to-run"), scope: "project" },
-    { dir: join(root, "scripts", "agent-tools"), scope: "project" },
-    ...home ? [{ dir: join(home, ".claude", "toolfab", "tools"), scope: "user" }] : []
+    { dir: join2(root, "scripts", "use-only-toolfab-to-run"), staging: ".claude/toolfab/staging/" },
+    { dir: join2(root, "scripts", "agent-tools"), staging: ".claude/toolfab/staging/" },
+    ...userDir ? [{ dir: join2(userDir, USER_LIVE_DIR), staging: join2(userDir, "staging") }] : []
   ];
-  for (const { dir } of liveDirs) {
+  for (const { dir, staging } of liveDirs) {
     if (isUnder(target, resolveExistingOrLexical(dir))) {
       deny(
-        `Live toolfab tools are write-protected (staged/live split \u2014 docs/toolfab/staged-live-split.md). Author your change under the matching staging directory (\`.claude/toolfab/staging/\` for a project tool, \`~/.claude/toolfab/staging/\` for a user tool) instead, then have the user run \`/toolfab:approve\` to promote it.`,
+        `Live toolfab tools are write-protected (staged/live split \u2014 docs/toolfab/staged-live-split.md). Author your change under the matching staging directory (\`${staging}\`) instead, then have the user run \`/toolfab:approve\` to promote it.`,
         isCursor
       );
       return;
     }
   }
   const settingsPaths = [
-    join(root, ".claude", "settings.json"),
-    ...home ? [join(home, ".claude", "settings.json")] : []
+    join2(root, ".claude", "settings.json"),
+    ...home ? [join2(home, ".claude", "settings.json")] : []
   ];
   for (const settingsPath of settingsPaths) {
     if (samePath(target, resolveExistingOrLexical(settingsPath))) {
-      if (introducesToolfabGrant(input, target)) {
+      const userLivePaths = userDir && home ? userStateSpellings(userDir, home, USER_LIVE_DIR) : [];
+      if (introducesToolfabGrant(input, target, userLivePaths)) {
         deny(
           `Permission rules for toolfab live tool paths are only granted by the promotion handshake (\`/toolfab:approve\`), never by a direct settings.json edit. Stage the tool and have the user run \`/toolfab:approve\` \u2014 the grant is coupled to the reviewed, content-addressed script version.`,
           isCursor
@@ -80,12 +108,17 @@ function main() {
     }
   }
 }
-var TOOLFAB_RULE_RE = /Bash\([^)"']*(?:scripts\/agent-tools\/|scripts\/use-only-toolfab-to-run\/|\.claude\/toolfab\/tools\/)[^)"']*\)/g;
-function toolfabGrants(text) {
-  if (typeof text !== "string") return [];
-  return text.match(TOOLFAB_RULE_RE) ?? [];
+function toolfabGrantPattern(userLivePaths) {
+  const project = String.raw`[^)"']*scripts/(?:agent-tools|use-only-toolfab-to-run)/`;
+  const user = userLivePaths.flatMap((dir) => {
+    const prefixes = process.platform === "win32" ? [`${dir}\\`, `${dir.replaceAll("\\", "/")}/`] : [`${dir}/`];
+    return prefixes.flatMap((prefix) => [prefix, JSON.stringify(prefix).slice(1, -1)]);
+  });
+  const escaped = [...new Set(user)].map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const paths = [project, ...escaped.map((prefix) => String.raw`(?:[^)"']*\s)?${prefix}`)];
+  return new RegExp(String.raw`Bash\((?:${paths.join("|")})[^)"']*\)`, "g");
 }
-function introducesToolfabGrant(input, settingsFile) {
+function introducesToolfabGrant(input, settingsFile, userLivePaths) {
   try {
     const ti = input.tool_input ?? {};
     let before;
@@ -97,18 +130,11 @@ function introducesToolfabGrant(input, settingsFile) {
       after = ti["new_string"] ?? ti["new_source"];
       before = ti["old_string"] ?? ti["old_source"] ?? "";
     }
-    const existing = new Set(toolfabGrants(before));
-    return toolfabGrants(after).some((rule) => !existing.has(rule));
+    const pattern = toolfabGrantPattern(userLivePaths);
+    const existing = new Set(typeof before === "string" ? before.match(pattern) : []);
+    return typeof after === "string" && (after.match(pattern) ?? []).some((rule) => !existing.has(rule));
   } catch {
     return false;
-  }
-}
-function resolveHome() {
-  try {
-    const h = homedir();
-    return typeof h === "string" && h ? h : null;
-  } catch {
-    return null;
   }
 }
 function projectRoot(input) {
@@ -120,23 +146,23 @@ function resolvePath(rawPath, root, home) {
     if (expanded === "~") {
       expanded = home || expanded;
     } else if (expanded.startsWith("~/")) {
-      expanded = home ? join(home, expanded.slice(2)) : expanded;
+      expanded = home ? join2(home, expanded.slice(2)) : expanded;
     }
-    const absolute = resolve(root, expanded);
+    const absolute = resolve2(root, expanded);
     return resolveExistingOrLexical(absolute);
   } catch {
     return null;
   }
 }
 function resolveExistingOrLexical(p) {
-  const target = resolve(p);
+  const target = resolve2(p);
   const segments = [];
   let cur = target;
   for (; ; ) {
     if (existsSync(cur)) {
       try {
         const real = realpathSync(cur);
-        return segments.length ? join(real, ...segments) : real;
+        return segments.length ? join2(real, ...segments) : real;
       } catch {
         break;
       }
@@ -149,12 +175,12 @@ function resolveExistingOrLexical(p) {
   return target;
 }
 function samePath(a, b) {
-  return resolve(a) === resolve(b);
+  return resolve2(a) === resolve2(b);
 }
 function isUnder(target, dir) {
-  const t = resolve(target);
-  const d = resolve(dir);
-  return t === d || t.startsWith(d + sep);
+  const t = resolve2(target);
+  const d = resolve2(dir);
+  return t === d || t.startsWith(d + sep2);
 }
 function deny(reason, isCursor) {
   const payload = isCursor ? { permission: "deny", user_message: reason, agent_message: reason } : {

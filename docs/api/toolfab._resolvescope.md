@@ -4,7 +4,7 @@
 
 ## \_resolveScope() function
 
-Build the scope descriptor for project or user scope. Fail-closed on the two hard cases: `--user` with an unresolvable home directory, and a "project" registry that is actually the user registry because the session's project root IS the home directory (issue \#36).
+Build the scope descriptor for project or user scope. Fail-closed on the two hard cases: `--user` with an unresolvable home directory, and a project registry that aliases the user registry through configuration or symlinks. The same entries cannot safely be interpreted in both scopes.
 
 **Signature:**
 

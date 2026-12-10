@@ -127,7 +127,7 @@ semantics**, it declares the existing ones part of the read contract:
   (`registry-schema.md` shared-contract table).
 - Config layering is defaults → user → project (#68/#69, toolfab 0.4.0).
 - Path resolution is scope-relative exactly as the shared-contract table specifies (project-relative;
-  user entries relative to `<home>/.claude/toolfab/` with the `tools/` prefix rule).
+  user entries relative to `<user-state-dir>/` with the `use-only-toolfab-to-run/` prefix rule).
 - `$HOME`-rooted sessions resolve the two registries to one file and read it **once**
   (`projectIsUserRegistry`, #36/#45).
 - Malformed registry in either scope = absent **for that scope only**, fail-open (that scope's

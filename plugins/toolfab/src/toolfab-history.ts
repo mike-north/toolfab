@@ -1,5 +1,5 @@
 /**
- * toolfab-history: the sanctioned reader for .claude/toolfab/history.jsonl.
+ * toolfab-history: the redacting reader for project and user history.jsonl.
  *
  * The history log stores Bash commands verbatim, so it can contain inline
  * secrets (tokens pasted into a command, Authorization headers, URL basic
@@ -10,7 +10,7 @@
  * prevents using match/no-match as an oracle to reconstruct a secret.
  *
  * Usage:
- *   toolfab-history [--grep <regex>] [--limit <N>] [--project <dir>] [--help]
+ *   toolfab-history [--grep <regex>] [--limit <N>] [--project <dir> | --user] [--help]
  *
  * Output: history JSONL lines ({ts, cwd, command, exitCode}) with secret-like
  * spans in `command` replaced by [REDACTED]. Malformed lines are redacted as
@@ -25,6 +25,7 @@
  * @see ../skills/toolfab/references/registry-schema.md (history.jsonl schema)
  */
 import { parseRecord } from './input.ts';
+import { resolveHome, userStateDir } from './user-state-dir.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -32,12 +33,13 @@ import { join } from 'node:path';
 const HELP = `toolfab-history — read history.jsonl with secret-like values redacted
 
 Usage:
-  toolfab-history [--grep <regex>] [--limit <N>] [--project <dir>]
+  toolfab-history [--grep <regex>] [--limit <N>] [--project <dir> | --user]
 
 Options:
   --grep <regex>    Only print lines whose REDACTED command matches <regex> (JS regex, case-insensitive)
   --limit <N>       Only the most recent N lines
   --project <dir>   Project root (default: CLAUDE_PROJECT_DIR / CURSOR_PROJECT_DIR / cwd)
+  --user            Read history from the user state directory
   --help            Show this help
 `;
 
@@ -113,7 +115,20 @@ function main() {
     return 1;
   }
 
-  const historyPath = join(projectRoot(flag('--project')), '.claude', 'toolfab', 'history.jsonl');
+  const user = args.includes('--user');
+  if (user && args.includes('--project')) {
+    process.stderr.write('Error: select either --user or --project.\n');
+    return 1;
+  }
+  const home = user ? resolveHome() : null;
+  if (user && !home) {
+    process.stderr.write('Error: could not resolve the home directory for --user.\n');
+    return 1;
+  }
+  const stateDir = home
+    ? userStateDir(home, process.env, process.platform)
+    : join(projectRoot(flag('--project')), '.claude', 'toolfab');
+  const historyPath = join(stateDir, 'history.jsonl');
   let raw;
   try {
     raw = readFileSync(historyPath, 'utf8');

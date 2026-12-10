@@ -22,7 +22,7 @@ import { _required } from '../lib/validation.js';
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { _readRegistry, _isPlainObject } from "../lib/registry.js";
-import { _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath } from "../lib/scope.js";
+import { _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath, _userStateDir } from "../lib/scope.js";
 import { _effectiveWatchlistPatterns, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
@@ -117,7 +117,7 @@ function parseHistory(historyPath: string): HistoryEntry[] {
   return entries;
 }
 
-/** Collect inherited coverage expressions from both scopes, respecting home-root scope conflation. */
+/** Collect coverage expressions from both scopes, reading a shared registry only once. */
 function approvedTools(): { name: string; covers: RegExp[] }[] {
   const root = _projectRoot();
   const home = _resolveHome();
@@ -165,7 +165,7 @@ export function _runAnalyze(): number {
 
   const home = _resolveHome();
   const watchlist = _effectiveWatchlistPatterns(
-    home ? join(home, ".claude", "toolfab", "config.json") : null,
+    home ? join(_userStateDir(home, process.env, process.platform), "config.json") : null,
     join(root, ".claude", "toolfab", "config.json"),
   )
     .map((p) => _toRegExp(p, "m"))

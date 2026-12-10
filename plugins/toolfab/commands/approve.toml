@@ -10,14 +10,16 @@ permission rule — are performed by the deterministic `toolfab` CLI, never
 freehanded in prose. The commit run is a human act: you only ever run the
 read-only preview.
 
+Use toolfab --help to identify the location rule for <user-state-dir>.
+
 1. Decide the scope. If the argument is (or normalizes to) a path meant to live
-   under ~/.claude/toolfab/tools/ — i.e. a bare name or a tools/<name> path
+   under <user-state-dir>/use-only-toolfab-to-run/ — i.e. a bare name or a use-only-toolfab-to-run/<name> path
    that does not exist inside this project — this is a user-scope (global)
    tool: use --user on every CLI invocation below. Otherwise this is a
    project-scope tool: no --user flag.
 
 2. Locate the registry entry. Read the registry for the chosen scope —
-   .claude/toolfab/registry.json (project) or ~/.claude/toolfab/registry.json
+   .claude/toolfab/registry.json (project) or <user-state-dir>/registry.json
    (user). Find the entry whose (live) `path` matches the argument. The CLI
    refuses to run against a path with no registry entry, or against an entry
    with no `staged` field — it never invents name/purpose/args/scope/covers/staged
@@ -106,7 +108,7 @@ promotion — never run it without the user's explicit confirmation in this
 turn.
 
 1. Decide the scope, same as promotion (step 1 above): --user for a bare name
-   or tools/<name> path resolving under ~/.claude/toolfab/tools/, otherwise
+   or use-only-toolfab-to-run/<name> path resolving under <user-state-dir>/use-only-toolfab-to-run/, otherwise
    project scope.
 
 2. Preview. Run:

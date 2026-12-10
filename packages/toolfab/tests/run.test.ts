@@ -40,10 +40,10 @@ function liveProjectTool(proj: string, name: string, content: string, extra: Par
 
 /** Place a live user tool file without the execute bit and return its registry entry. */
 function liveUserTool(home: string, name: string, content: string): RegistryToolInit {
-  const abs = join(home, ".claude", "toolfab", "tools", name);
+  const abs = join(home, ".config", "toolfab", "use-only-toolfab-to-run", name);
   writeFileSync(abs, content);
   chmodSync(abs, 0o444);
-  return { name, path: `tools/${name}`, status: "approved", approvedSha256: sha256Hex(content), interpreter: "bash" };
+  return { name, path: `use-only-toolfab-to-run/${name}`, status: "approved", approvedSha256: sha256Hex(content), interpreter: "bash" };
 }
 
 const ECHO_ARGS = '#!/bin/bash\nprintf "%s|" "$(basename "$0")" "$@"\necho\n';
@@ -374,7 +374,7 @@ describe("toolfab run", () => {
     const home = newHome();
     writeProjectRegistry(proj, [liveProjectTool(proj, "tidy", "#!/bin/bash\necho ok\n")]);
     runCli(["run", "tidy"], { proj, home });
-    const runRoot = join(home, ".claude", "toolfab", "run");
+    const runRoot = join(home, ".config", "toolfab", "run");
     expect(readdirSync(runRoot).filter((entry) => entry.startsWith("r-"))).toEqual([]);
   });
 

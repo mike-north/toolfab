@@ -326,6 +326,7 @@ export interface _Scope {
     settingsFile: string;
     // (undocumented)
     stagedAbs: (stagedPath: string) => string;
+    stateDir: string;
 }
 
 // @internal
@@ -459,10 +460,16 @@ export function _tryChflags(flag: "uchg" | "nouchg", absPath: string): _ChflagsR
 export function _unifiedLineDiff(oldText: string, newText: string): string;
 
 // @internal
+export const _USER_LIVE_DIR = "use-only-toolfab-to-run";
+
+// @internal
 export function _userRegistryPath(home: string): string;
 
 // @internal
 export function _userSettingsPath(home: string): string;
+
+// @internal
+export function _userStateDir(home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string;
 
 // @internal
 export function _verifyAdmissionSeal(root: string, pin: _SignerPin): _SealCheckResult;

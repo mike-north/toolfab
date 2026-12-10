@@ -20,6 +20,7 @@ USERHOME=$(mktemp -d)
 trap 'rm -rf "$PROJ" "$USERHOME"' EXIT
 export CLAUDE_PROJECT_DIR="$PROJ"
 export HOME="$USERHOME"
+export XDG_CONFIG_HOME="$USERHOME/.config"
 
 pass=0
 fail=0

@@ -23,14 +23,56 @@ function metadataText(value) {
   return String(value);
 }
 
-// plugins/toolfab/src/toolfab-check.ts
-import { readFileSync, realpathSync } from "node:fs";
-import { createHash } from "node:crypto";
-import { dirname, join, isAbsolute, basename, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+// plugins/toolfab/src/user-state-dir.ts
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
+import { isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+var USER_LIVE_DIR = "use-only-toolfab-to-run";
+function userStateDir(home, env, platform) {
+  const path = platform === "win32" ? win32 : posix;
+  const xdg = env["XDG_CONFIG_HOME"];
+  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const appData = env["APPDATA"];
+  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  return path.join(home, ".config", "toolfab");
+}
+function resolveHome() {
+  try {
+    return homedir() || null;
+  } catch {
+    return null;
+  }
+}
+function sameFile(a, b) {
+  try {
+    const left = statSync(a);
+    const right = statSync(b);
+    return left.dev === right.dev && left.ino === right.ino;
+  } catch {
+    return resolve(a) === resolve(b);
+  }
+}
+function isUserToolPath(rawPath) {
+  if (typeof rawPath !== "string") return false;
+  const path = rawPath.trim().replace(/^\.\//, "");
+  if (!path.startsWith(`${USER_LIVE_DIR}/`) || !/^[A-Za-z0-9._/-]+$/.test(path)) return false;
+  return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+function userStateSpellings(stateDir, home, path) {
+  const absolute = join(stateDir, path);
+  const insideHome = relative(home, stateDir);
+  if (isAbsolute(insideHome) || insideHome === ".." || insideHome.startsWith(`..${sep}`)) return [absolute];
+  const suffix = posix.join(insideHome.split(sep).join("/"), path);
+  return [absolute, `~/${suffix}`, `$HOME/${suffix}`];
+}
+
+// plugins/toolfab/src/toolfab-check.ts
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { dirname, join as join2, isAbsolute as isAbsolute2, basename, resolve as resolve2, sep as sep2 } from "node:path";
+import { fileURLToPath } from "node:url";
 var SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-var DEFAULT_WATCHLIST_PATH = join(
+var DEFAULT_WATCHLIST_PATH = join2(
   SCRIPT_DIR,
   "..",
   "skills",
@@ -68,18 +110,20 @@ function main() {
   }
   const root = projectRoot(input);
   const home = resolveHome();
-  const userToolsDir = home ? join(home, ".claude", "toolfab") : null;
-  const userRegistryPath = userToolsDir ? join(userToolsDir, "registry.json") : null;
-  const projectRegistryPath = join(root, ".claude", "toolfab", "registry.json");
+  const userToolsDir = home ? userStateDir(home, process.env, process.platform) : null;
+  const userRegistryPath = userToolsDir ? join2(userToolsDir, "registry.json") : null;
+  const projectRegistryPath = join2(root, ".claude", "toolfab", "registry.json");
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
   const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool);
   const projectNames = new Set(projectTools.filter((t) => typeof t.path === "string").map((t) => t.name));
   const userRegistry = userToolsDir ? readJson(userRegistryPath) : null;
   const rawUserTools = (isArray(userRegistry?.["tools"]) ? userRegistry["tools"] : []).filter(isTool);
-  const userTools = rawUserTools.filter((t) => typeof t.path === "string" && isUserToolPath(t.path)).filter((t) => !projectNames.has(t.name)).map((t) => ({ ...t, _scope: "user", _root: userToolsDir ?? root }));
+  const userTools = rawUserTools.filter((t) => typeof t.path === "string" && isUserToolPath(t.path)).filter((t) => !projectNames.has(t.name)).map((t) => ({ ...t, path: t.path.trim().replace(/^\.\//, ""), _scope: "user", _root: userToolsDir ?? root }));
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
-  const invoked = tools.find((t) => typeof t.path === "string" && invokesTool(command, t));
+  if (tools.length === 0) return;
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : root;
+  const invoked = tools.find((t) => typeof t.path === "string" && invokesTool(command, t, cwd, home));
   if (invoked) {
     if (!isCursor && runsByName(invoked)) {
       deny(
@@ -92,8 +136,8 @@ function main() {
     if (denial) deny(denial, isCursor);
     return;
   }
-  const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
-  const userConfigPath = userToolsDir ? join(userToolsDir, "config.json") : null;
+  const projectConfigPath = join2(root, ".claude", "toolfab", "config.json");
+  const userConfigPath = userToolsDir ? join2(userToolsDir, "config.json") : null;
   const projectIsUserConfig = userConfigPath !== null && sameFile(projectConfigPath, userConfigPath);
   const userConfig = !projectIsUserConfig && userConfigPath ? readJson(userConfigPath) : null;
   const projectConfig = readJson(projectConfigPath);
@@ -188,35 +232,8 @@ function runsToolfabRunAlone(command) {
   }
   return true;
 }
-function resolveHome() {
-  try {
-    const h = homedir();
-    return typeof h === "string" && h ? h : null;
-  } catch {
-    return null;
-  }
-}
-function sameFile(a, b) {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return resolve(a) === resolve(b);
-  }
-}
-var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
-function isUserToolPath(rawPath) {
-  if (typeof rawPath !== "string") return false;
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes("\\") || trimmed.startsWith("/")) return false;
-  if (/^[A-Za-z]:/.test(trimmed)) return false;
-  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
-  if (!stripped || stripped.startsWith("/") || !SAFE_PATH_CHARS.test(stripped)) return false;
-  const segments = stripped.split("/");
-  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return false;
-  return segments[0] === "tools";
-}
 function displayPath(tool) {
-  if (tool._scope === "user" && tool._root) return join(tool._root, tool.path);
+  if (tool._scope === "user" && tool._root) return join2(tool._root, tool.path);
   return projectRulePath(tool.path);
 }
 function projectRulePath(path) {
@@ -224,20 +241,21 @@ function projectRulePath(path) {
   const rest = path.slice(2);
   return rest.includes("/") && !rest.startsWith("/") ? rest : path;
 }
-function invokesTool(command, tool) {
+function invokesTool(command, tool, cwd, home) {
   const base = basename(tool.path);
-  const names = /* @__PURE__ */ new Set([tool.path, base]);
+  const names = /* @__PURE__ */ new Set([base]);
   if (typeof tool.name === "string") names.add(tool.name);
-  if (tool._scope === "user" && tool._root) {
-    names.add(join(tool._root, tool.path));
-    names.add(`~/.claude/toolfab/${tool.path}`);
-    names.add(`$HOME/.claude/toolfab/${tool.path}`);
-  }
+  const userFile = tool._scope === "user" ? join2(tool._root, tool.path) : null;
+  const spellings = userFile && home ? userStateSpellings(tool._root, home, tool.path) : [];
+  if (!userFile) names.add(tool.path);
   return commandSegments(command).some((seg) => {
-    const exec = firstExecutable(seg);
+    const exec = firstExecutable(seg, spellings);
     if (!exec) return false;
-    const norm = exec.replace(/^\.\//, "");
-    return names.has(exec) || names.has(norm) || basename(norm) === base;
+    if (!userFile) return names.has(exec) || names.has(exec.replace(/^\.\//, "")) || basename(exec) === base;
+    if (names.has(exec) || spellings.includes(exec)) return true;
+    if (!exec.includes("/") && !exec.includes(sep2)) return false;
+    const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
+    return sameFile(resolve2(cwd, expanded), userFile);
   });
 }
 function commandSegments(command) {
@@ -287,8 +305,9 @@ function invokesCommittingPromotion(command) {
   return false;
 }
 var WRAPPERS = /* @__PURE__ */ new Set(["bash", "sh", "env", "command", "exec", "sudo", "nohup", "time", "source", ".", "node"]);
-function firstExecutable(segment) {
-  const tokens = segment.trim().split(/\s+/).filter(Boolean);
+function firstExecutable(segment, literalPaths = []) {
+  const words = [...segment.matchAll(/\S+/g)];
+  const tokens = words.map(([word]) => word);
   const isAssignment = (t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
   let i = 0;
   while (i < tokens.length && isAssignment(tokens[i] ?? "")) i++;
@@ -308,6 +327,13 @@ function firstExecutable(segment) {
       }
     }
   }
+  const remainder = segment.slice(words[i]?.index ?? segment.length);
+  for (const path of literalPaths) {
+    for (const quote of ['"', "'"]) {
+      const quoted = `${quote}${path}${quote}`;
+      if (remainder.startsWith(quoted) && /^(?:\s|$)/.test(remainder.slice(quoted.length))) return path;
+    }
+  }
   return tokens[i] || null;
 }
 function hashDenial(tool) {
@@ -316,7 +342,7 @@ function hashDenial(tool) {
   if (tool.status !== "approved") {
     return `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
   }
-  const abs = isAbsolute(tool.path) ? tool.path : join(tool._root, tool.path);
+  const abs = isAbsolute2(tool.path) ? tool.path : join2(tool._root, tool.path);
   let contents;
   try {
     contents = readFileSync(abs);

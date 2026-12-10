@@ -12,7 +12,7 @@ import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _isPlainObject, _metadataText, _readJsonOrNull, type _ToolEntry } from "../lib/registry.js";
-import { _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath } from "../lib/scope.js";
+import { _normalizePath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR, _userStateDir } from "../lib/scope.js";
 import { _effectiveWatchlist, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A covers entry is a bare pattern string or a `{pattern}` record, as the hook reads it. */
@@ -22,27 +22,12 @@ function coverPattern(entry: unknown): string | null {
   return null;
 }
 
-/** Characters the hook accepts in a personal tool's path. */
-const SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
-
 /**
- * Whether the hook reads a personal (user registry) tool at all: its path
- * must be `tools/<name>` relative to ~/.claude/toolfab/, optionally with a
- * leading `./`, and the hook drops every other form without a word. This is
- * deliberately the hook's own rule (isUserToolPath in toolfab-check), not the
- * CLI's more forgiving path normalization, because check reports what the
- * hook does; the parity tests in check.test.ts hold the two together.
+ * A registry path must explicitly name the live namespace inside the user
+ * state directory. Bare names are shorthand for CLI arguments only.
  */
 function hookReadsUserToolPath(rawPath: unknown): boolean {
-  if (typeof rawPath !== "string") return false;
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes("\\") || trimmed.startsWith("/")) return false;
-  if (/^[A-Za-z]:/.test(trimmed)) return false;
-  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
-  if (!stripped || stripped.startsWith("/") || !SAFE_PATH_CHARS.test(stripped)) return false;
-  const segments = stripped.split("/");
-  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return false;
-  return segments[0] === "tools";
+  return _normalizePath(rawPath)?.startsWith(`${_USER_LIVE_DIR}/`) ?? false;
 }
 
 /**
@@ -83,20 +68,25 @@ interface CoverHit {
 export function _runCheck(command: string): number {
   const root = _projectRoot();
   const home = _resolveHome();
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
+  if (home && userStateDir && existsSync(join(home, ".claude", "toolfab", "registry.json"))) {
+    process.stderr.write(`Toolfab now reads user state from ${userStateDir}. Re-draft and approve those tools with --user.\n`);
+  }
+  const projectRegistryPath = _registryPathFor(root);
+  const userRegistryPath = userStateDir ? join(userStateDir, "registry.json") : null;
   const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
-  const userConfigPath = home ? join(home, ".claude", "toolfab", "config.json") : null;
-  // Same rule as the hook: in a session rooted at $HOME the project registry
-  // IS the user one, so it is read once, as the user layer.
-  const projectIsUser = home !== null && _sameFile(_registryPathFor(root), _userRegistryPath(home));
+  const userConfigPath = userStateDir ? join(userStateDir, "config.json") : null;
+  // A configured or symlinked registry shared by both scopes uses user-relative paths.
+  const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
   // The hook decides this for the config files on their own, so a project
   // that shares only its registry file with the user scope keeps its config.
   const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
-  const watchlist = _effectiveWatchlist(userConfigPath, projectConfigIsUser ? null : projectConfigPath);
+  const watchlist = _effectiveWatchlist(projectConfigIsUser ? null : userConfigPath, projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
 
   const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [];
-  if (!projectIsUser) scopes.push({ label: "project", regPath: _registryPathFor(root), userScope: false });
-  if (home) scopes.push({ label: "user", regPath: _userRegistryPath(home), userScope: true });
+  if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
+  if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
 
   const hits: CoverHit[] = [];
   const invalid: string[] = [];
@@ -121,11 +111,11 @@ export function _runCheck(command: string): number {
         continue;
       }
       if (s.label === "user") {
-        // The hook ignores a user tool whose path is not under tools/, and one
+        // The hook ignores a user tool whose path is outside the live namespace, and one
         // that a project tool of the same name shadows.
         if (!hookReadsUserToolPath(tool.path)) {
           invalid.push(
-            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not tools/<name>, ` +
+            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, ` +
               `so the hook ignores this tool.`,
           );
           continue;
@@ -148,7 +138,7 @@ export function _runCheck(command: string): number {
           name: _metadataText(tool.name),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
-          call: callFor(tool, s.userScope && home ? join(home, ".claude", "toolfab") : null),
+          call: callFor(tool, s.userScope ? userStateDir : null),
           pattern,
         });
         break;
@@ -206,7 +196,7 @@ export function _runCheck(command: string): number {
  * `toolfab run <name>` in a Claude Code session for a tool approve granted
  * that rule, otherwise a
  * project tool's registry path or a personal tool's path joined onto
- * ~/.claude/toolfab/, followed by its documented args when they are a
+ * the user state directory, followed by its documented args when they are a
  * string (the hook prints no other args).
  */
 function callFor(tool: _ToolEntry, userToolsDir: string | null): string {
@@ -219,7 +209,7 @@ function callFor(tool: _ToolEntry, userToolsDir: string | null): string {
     !process.env["CURSOR_PROJECT_DIR"]
       ? `toolfab run ${tool.name}`
       : userToolsDir
-        ? join(userToolsDir, raw)
+        ? join(userToolsDir, raw.trim())
         : hookProjectDisplayPath(raw);
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;

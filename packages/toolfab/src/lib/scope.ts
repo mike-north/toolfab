@@ -4,19 +4,31 @@
  * the shared-contract table in
  * plugins/toolfab/skills/toolfab/references/registry-schema.md.
  *
- * Ported from plugins/toolfab/scripts/toolfab-approve.mjs — behavior is
- * intentionally identical (same validation rules, same error strings' intent)
- * so the vitest port of test-approve.sh passes against the CLI unchanged.
+ * Project artifacts belong to a repository. User artifacts share one state
+ * directory across host installations, while grants remain in host settings.
  */
-import { realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
+import { join, posix, resolve, win32 } from "node:path";
 
 /** Conservative safe character set for a project-relative path. Anything
  * outside this set (whitespace, `(`, `)`, `:`, shell metacharacters, …) is
  * rejected outright: such characters would corrupt the generated
  * `Bash(<path>:*)` rule string or fail to round-trip as a registry match. */
 const SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
+
+/** The registry namespace for approved user tools, relative to the user state directory. @internal */
+export const _USER_LIVE_DIR = "use-only-toolfab-to-run";
+
+/** Locate user state independently of the host. Relative overrides cannot move state with the working directory. @internal */
+export function _userStateDir(home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  const path = platform === "win32" ? win32 : posix;
+  const xdg = env["XDG_CONFIG_HOME"];
+  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const appData = env["APPDATA"];
+  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  return path.join(home, ".config", "toolfab");
+}
 
 /**
  * Validate a project-relative path: reject absolute paths, `..`/`.` traversal
@@ -46,16 +58,16 @@ export function _normalizePath(rawPath: unknown): string | null {
  * normalize the bare form to "<prefix>/<name>", validate with the same strict
  * _normalizePath() used for project paths, and additionally require the first
  * path segment to be exactly `prefix` — so the result can only ever resolve
- * under `<home>/.claude/toolfab/<prefix>/`.
+ * under the corresponding namespace in the user state directory.
  * @internal
  */
 export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null {
   if (typeof rawPath !== "string") return null;
-  // `./tools/x` names the same file as `tools/x` (the hook reads both), so
+  // `./<prefix>/x` names the same file as `<prefix>/x`, so
   // one leading `./` is dropped before the prefix is checked.
   const trimmed = rawPath.trim().replace(/^\.\//, "");
-  if (!trimmed) return null;
-  const candidate = trimmed.startsWith(`${prefix}/`) ? trimmed : `${prefix}/${trimmed}`;
+  if (!trimmed || trimmed === prefix) return null;
+  const candidate = trimmed.includes("/") ? trimmed : `${prefix}/${trimmed}`;
   const normalized = _normalizePath(candidate);
   if (!normalized) return null;
   const segments = normalized.split("/");
@@ -63,11 +75,11 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
   return normalized;
 }
 
-/** User live artifacts must stay within the inherited tools namespace.
+/** User live artifacts resolve inside the live namespace of the selected state directory.
  * @internal
  */
 export function _normalizeUserPath(rawPath: unknown): string | null {
-  return _normalizeUserScopedPath(rawPath, "tools");
+  return _normalizeUserScopedPath(rawPath, _USER_LIVE_DIR);
 }
 
 /** User pending artifacts must stay within the staging namespace and remain distinct from live tools.
@@ -114,15 +126,15 @@ export function _resolveHome(): string | null {
 }
 
 /**
- * True if two paths name the same file on disk. Used to detect the
- * project-root-IS-home-directory conflation (issue #36). Prefers realpath so
- * a symlinked $HOME is still caught; if either path doesn't exist yet
- * (realpath throws), falls back to a plain resolved-path string comparison.
+ * Detect project and user state reached through the same path or a link.
+ * A lexical comparison also catches a shared location before the file exists.
 
  * @internal*/
 export function _sameFile(a: string, b: string): boolean {
   try {
-    return realpathSync(a) === realpathSync(b);
+    const left = statSync(a);
+    const right = statSync(b);
+    return left.dev === right.dev && left.ino === right.ino;
   } catch {
     return resolve(a) === resolve(b);
   }
@@ -140,9 +152,9 @@ export function _settingsPathFor(root: string): string {
   return join(root, ".claude", "settings.json");
 }
 
-/** User lifecycle metadata belongs under the renamed home registry only. @internal*/
+/** Resolve the user registry from the same state directory as its artifacts. @internal*/
 export function _userRegistryPath(home: string): string {
-  return join(home, ".claude", "toolfab", "registry.json");
+  return join(_userStateDir(home, process.env, process.platform), "registry.json");
 }
 
 /** User grants share the host's home settings document rather than a separate toolfab permission store.
@@ -161,6 +173,8 @@ export interface _Scope {
    * "project" scope, the home directory for "user" scope. Used by the
    * attest-it admission gate (project scope only, D-018). */
   root: string;
+  /** Directory containing this scope's registry, configuration and staging area. User live paths are relative to this directory. */
+  stateDir: string;
   normalize: (rawPath: unknown) => string | null;
   normalizeStaged: (rawPath: unknown) => string | null;
   regPath: string;
@@ -181,22 +195,22 @@ export type _ScopeResolution = { ok: true; scope: _Scope } | { ok: false; error:
 /**
  * Build the scope descriptor for project or user scope. Fail-closed on the
  * two hard cases: `--user` with an unresolvable home directory, and a
- * "project" registry that is actually the user registry because the session's
- * project root IS the home directory (issue #36).
+ * project registry that aliases the user registry through configuration or
+ * symlinks. The same entries cannot safely be interpreted in both scopes.
 
  * @internal*/
 export function _resolveScope(userScope: boolean): _ScopeResolution {
   if (!userScope) {
     const root = _projectRoot();
+    const stateDir = join(root, ".claude", "toolfab");
     const regPath = _registryPathFor(root);
     const home = _resolveHome();
     if (home && _sameFile(regPath, _userRegistryPath(home))) {
       return {
         ok: false,
         error:
-          `Error: this session's project root is the home directory, so the "project" registry ` +
-          `(${regPath}) is actually the user-scope registry. Re-run with --user so paths resolve ` +
-          `against ~/.claude/toolfab/ correctly.\n`,
+          `Error: the project registry (${regPath}) resolves to the user registry. Re-run with --user ` +
+          `so paths resolve against the user state directory.\n`,
       };
     }
     return {
@@ -204,6 +218,7 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
       scope: {
         kind: "project",
         root,
+        stateDir,
         normalize: _normalizePath,
         normalizeStaged: _normalizeStagedProjectPath,
         regPath,
@@ -225,25 +240,27 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
   if (!home) {
     return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.\n` };
   }
+  const stateDir = _userStateDir(home, process.env, process.platform);
   return {
     ok: true,
     scope: {
       kind: "user",
       root: home,
+      stateDir,
       normalize: _normalizeUserPath,
       normalizeStaged: _normalizeUserStagedPath,
-      regPath: _userRegistryPath(home),
+      regPath: join(stateDir, "registry.json"),
       settingsFile: _userSettingsPath(home),
-      scriptAbs: (path) => resolve(home, ".claude", "toolfab", path),
-      stagedAbs: (stagedPath) => resolve(home, ".claude", "toolfab", stagedPath),
+      scriptAbs: (path) => resolve(stateDir, path),
+      stagedAbs: (stagedPath) => resolve(stateDir, stagedPath),
       legacyRuleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
       displayPath: (_path, scriptAbs) => scriptAbs,
       invalidPathMessage: (rawPath) =>
-        `Error: invalid tool "${rawPath}". Expected a bare tool name or "tools/<name>", with no ` +
-        `".." segments, resolving under ~/.claude/toolfab/tools/. Nothing written.\n`,
+        `Error: invalid tool "${rawPath}". Expected a bare tool name or "${_USER_LIVE_DIR}/<name>", with no ` +
+        `".." segments, resolving under ${join(stateDir, _USER_LIVE_DIR)}. Nothing written.\n`,
       invalidStagedPathMessage: (rawPath) =>
         `Error: invalid staged tool "${rawPath}" in the registry entry. Expected "staging/<name>", ` +
-        `with no ".." segments, resolving under ~/.claude/toolfab/staging/. Nothing written.\n`,
+        `with no ".." segments, resolving under ${join(stateDir, "staging")}. Nothing written.\n`,
     },
   };
 }

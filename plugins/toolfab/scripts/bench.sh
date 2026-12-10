@@ -5,7 +5,7 @@
 # approximation of the gate's logic.
 #
 # Measures wall-clock latency (p50/p95) for three cases:
-#   not-opted-in  -- no registry anywhere; gate stat-exits, no node spawn.
+#   not-opted-in  -- neither scope has a registry; the hook returns silently.
 #   opted-in-miss -- a registry exists, command is watched but uncovered;
 #                    the node brain runs and returns no redirect.
 #   opted-in-hit  -- a registry exists, command hits an approved tool's
@@ -52,10 +52,9 @@ USERHOME=$(mktemp -d)
 SAMPLES_FILE=$(mktemp)
 trap 'rm -rf "$PROJ" "$USERHOME" "$SAMPLES_FILE"' EXIT
 export CLAUDE_PROJECT_DIR="$PROJ"
-# Mirrors the hook test suite: the gate resolves user-scope tools via os.homedir(), which
-# honors $HOME on unix -- isolate it so this never touches the real
-# ~/.claude/toolfab on the machine running the benchmark.
+# Keep user state isolated from the machine running the benchmark.
 export HOME="$USERHOME"
+export XDG_CONFIG_HOME="$USERHOME/.config"
 
 # --- high-resolution wall clock --------------------------------------------
 # bash 3.2 (macOS default /bin/bash) has no $EPOCHREALTIME (bash 5+ only), so
@@ -100,7 +99,7 @@ write_registry() {
 EOF
 }
 clear_registries() {
-  rm -f "$PROJ/.claude/toolfab/registry.json" "$USERHOME/.claude/toolfab/registry.json"
+  rm -f "$PROJ/.claude/toolfab/registry.json" "$XDG_CONFIG_HOME/toolfab/registry.json"
 }
 
 payload() { # $1 = command

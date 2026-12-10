@@ -41,6 +41,8 @@ export const SINCE = "2024-01-15T10:30:00.000Z";
 
 /** Every temporary project/home created by these helpers must be removed after the suite. */
 const cleanupDirs: string[] = [];
+/** Commands that do not set up user state share an empty, test-owned home. */
+let emptyHome: string | undefined;
 
 /** mktemp -d equivalent, tracked for cleanup. */
 export function makeTmpDir(prefix: string): string {
@@ -52,6 +54,7 @@ export function makeTmpDir(prefix: string): string {
 /** Remove all tracked temp dirs, clearing the BSD immutable flag first so
  * uchg'd live files (a successful promotion sets it) don't survive rmSync. */
 export function cleanupTmpDirs(): void {
+  emptyHome = undefined;
   while (cleanupDirs.length > 0) {
     const dir = cleanupDirs.pop();
     if (!dir) continue;
@@ -75,8 +78,9 @@ export function newProj(): string {
 /** A fresh isolated HOME with the user-scope toolfab namespace in place. */
 export function newHome(): string {
   const home = makeTmpDir("toolfab-home-");
-  mkdirSync(join(home, ".claude", "toolfab", "staging"), { recursive: true });
-  mkdirSync(join(home, ".claude", "toolfab", "tools"), { recursive: true });
+  mkdirSync(join(home, ".claude"));
+  mkdirSync(join(home, ".config", "toolfab", "staging"), { recursive: true });
+  mkdirSync(join(home, ".config", "toolfab", "use-only-toolfab-to-run"), { recursive: true });
   return home;
 }
 
@@ -87,7 +91,7 @@ export function writeStaged(proj: string, name: string, content: string): void {
 
 /** Write pending user-scope bytes into the isolated test home only. @internal */
 export function writeUserStaged(home: string, name: string, content: string): void {
-  writeFileSync(join(home, ".claude", "toolfab", "staging", name), content);
+  writeFileSync(join(home, ".config", "toolfab", "staging", name), content);
 }
 
 /** Fixture metadata supplies the explicit lifecycle state and optional pending/live pins under test. @internal */
@@ -112,7 +116,7 @@ export function writeProjectRegistry(proj: string, tools: RegistryToolInit[]): v
 
 /** Persist only the fixture home registry, independent from the project scope. @internal */
 export function writeUserRegistry(home: string, tools: RegistryToolInit[]): void {
-  writeFileSync(join(home, ".claude", "toolfab", "registry.json"), registryJson(tools));
+  writeFileSync(join(home, ".config", "toolfab", "registry.json"), registryJson(tools));
 }
 
 /** A brand-new project tool: draft status, only "staged" populated. */
@@ -185,12 +189,16 @@ const TOOLFAB_BIN_DIR = join(REPO_ROOT, "packages", "toolfab", "node_modules", "
 
 /** Run the actual built executable with isolated state roots; optional setup uses the npm artifact. @internal */
 export function runCli(args: string[], opts: RunCliOptions = {}): CliResult {
+  const home = opts.home ?? (emptyHome ??= makeTmpDir("toolfab-empty-home-"));
   const env: Record<string, string | undefined> = {
     ...process.env,
     PATH: `${TOOLFAB_BIN_DIR}:${process.env["PATH"] ?? ""}`,
     CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT,
     ...(opts.proj ? { CLAUDE_PROJECT_DIR: opts.proj } : {}),
-    ...(opts.home ? { HOME: opts.home } : {}),
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: "",
+    APPDATA: "",
     ...opts.env,
   };
   // A Claude Code session with the toolfab plugin exports its own project
@@ -214,12 +222,16 @@ export function runCli(args: string[], opts: RunCliOptions = {}): CliResult {
 /** Same as `runCli`, but against the npm-package build (`DIST_CLI`) instead
  * of the committed plugin copy — see `DIST_CLI`'s doc comment. */
 export function runDistCli(args: string[], opts: RunCliOptions = {}): CliResult {
+  const home = opts.home ?? (emptyHome ??= makeTmpDir("toolfab-empty-home-"));
   const env: Record<string, string | undefined> = {
     ...process.env,
     PATH: `${TOOLFAB_BIN_DIR}:${process.env["PATH"] ?? ""}`,
     CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT,
     ...(opts.proj ? { CLAUDE_PROJECT_DIR: opts.proj } : {}),
-    ...(opts.home ? { HOME: opts.home } : {}),
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: "",
+    APPDATA: "",
     ...opts.env,
   };
   const r = spawnSync(process.execPath, [DIST_CLI, ...args], { env, encoding: "utf8" });

@@ -10,18 +10,38 @@ function parseRecord(text) {
   return value;
 }
 
+// plugins/toolfab/src/user-state-dir.ts
+import { homedir } from "node:os";
+import { isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+function userStateDir(home, env, platform) {
+  const path = platform === "win32" ? win32 : posix;
+  const xdg = env["XDG_CONFIG_HOME"];
+  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const appData = env["APPDATA"];
+  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  return path.join(home, ".config", "toolfab");
+}
+function resolveHome() {
+  try {
+    return homedir() || null;
+  } catch {
+    return null;
+  }
+}
+
 // plugins/toolfab/src/toolfab-history.ts
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 var HELP = `toolfab-history \u2014 read history.jsonl with secret-like values redacted
 
 Usage:
-  toolfab-history [--grep <regex>] [--limit <N>] [--project <dir>]
+  toolfab-history [--grep <regex>] [--limit <N>] [--project <dir> | --user]
 
 Options:
   --grep <regex>    Only print lines whose REDACTED command matches <regex> (JS regex, case-insensitive)
   --limit <N>       Only the most recent N lines
   --project <dir>   Project root (default: CLAUDE_PROJECT_DIR / CURSOR_PROJECT_DIR / cwd)
+  --user            Read history from the user state directory
   --help            Show this help
 `;
 var SECRET_PATTERNS = [
@@ -86,7 +106,18 @@ function main() {
     process.stderr.write("Error: --limit must be a positive integer.\n");
     return 1;
   }
-  const historyPath = join(projectRoot(flag("--project")), ".claude", "toolfab", "history.jsonl");
+  const user = args.includes("--user");
+  if (user && args.includes("--project")) {
+    process.stderr.write("Error: select either --user or --project.\n");
+    return 1;
+  }
+  const home = user ? resolveHome() : null;
+  if (user && !home) {
+    process.stderr.write("Error: could not resolve the home directory for --user.\n");
+    return 1;
+  }
+  const stateDir = home ? userStateDir(home, process.env, process.platform) : join2(projectRoot(flag("--project")), ".claude", "toolfab");
+  const historyPath = join2(stateDir, "history.jsonl");
   let raw;
   try {
     raw = readFileSync(historyPath, "utf8");

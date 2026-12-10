@@ -235,14 +235,24 @@ tool that takes no arguments.
 
 | | Project tool | Personal tool |
 |---|---|---|
-| Script | `scripts/use-only-toolfab-to-run/<name>` | `~/.claude/toolfab/tools/<name>` |
-| Registry | `.claude/toolfab/registry.json` | `~/.claude/toolfab/registry.json` |
+| Script | `scripts/use-only-toolfab-to-run/<name>` | `<user-state-dir>/use-only-toolfab-to-run/<name>` |
+| Registry | `.claude/toolfab/registry.json` | `<user-state-dir>/registry.json` |
 | Allowlist rule | `.claude/settings.json` | `~/.claude/settings.json` |
 | Committed to git | Yes | No |
 | Approve with | `npx toolfab approve scripts/use-only-toolfab-to-run/<name>` | `npx toolfab approve <name> --user` |
 
 Use a project tool when it is specific to the repository. Use a personal tool for a helper you
 want in every project.
+
+The CLI and plugin hooks share one user state directory (`<user-state-dir>`). If
+`XDG_CONFIG_HOME` is an absolute path, toolfab uses its `toolfab` subdirectory.
+On Windows, the next choice is `%APPDATA%\toolfab` when `APPDATA` is absolute.
+Otherwise toolfab uses `~/.config/toolfab`. This directory holds personal
+registries, configuration, drafts, live scripts, and run and history files.
+
+If `toolfab check` finds a registry at `~/.claude/toolfab/registry.json`, it
+prints the active user state directory. Use `toolfab draft <name> --user` and
+`toolfab approve <name> --user` to approve those tools in the new location.
 
 ## Commands
 

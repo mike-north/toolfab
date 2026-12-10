@@ -35,6 +35,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,11 +75,15 @@ function hookEnv(
   delete env["CLAUDE_TOOLFAB_HOOK"];
   env["CLAUDE_PROJECT_DIR"] = projectDir;
   env["HOME"] = home;
+  env["USERPROFILE"] = home;
+  env["XDG_CONFIG_HOME"] = "";
+  env["APPDATA"] = "";
   Object.assign(env, extra);
   return env;
 }
 
 interface GateOptions {
+  home?: string;
   toolName?: string;
   hookEventName?: string;
   cwd?: string;
@@ -100,7 +105,7 @@ function pre(command: string, opts: GateOptions = {}): string {
   });
   const r = spawnSync("bash", [GATE], {
     input: payload,
-    env: hookEnv(opts.projectDir ?? PROJ, USERHOME, opts.extraEnv),
+    env: hookEnv(opts.projectDir ?? PROJ, opts.home ?? USERHOME, opts.extraEnv),
     encoding: "utf8",
   });
   return r.stdout;
@@ -241,7 +246,7 @@ function writeUserRegistry(sha: string, status: string): void {
     tools: [
       {
         name: "gh-user-tool",
-        path: "tools/gh-user-tool",
+        path: "use-only-toolfab-to-run/gh-user-tool",
         purpose: "User-level test tool",
         args: "",
         scope: "repo (read-only)",
@@ -252,7 +257,7 @@ function writeUserRegistry(sha: string, status: string): void {
       },
     ],
   };
-  writeFileSync(join(USERHOME, ".claude", "toolfab", "registry.json"), JSON.stringify(registry));
+  writeFileSync(join(USERHOME, ".config", "toolfab", "registry.json"), JSON.stringify(registry));
 }
 
 /** Append a `covers` pattern to a registry's first tool entry. */
@@ -266,9 +271,9 @@ function addCover(registryPath: string, pattern: string): void {
 }
 
 const registryPath = () => join(PROJ, ".claude", "toolfab", "registry.json");
-const userRegistryPath = () => join(USERHOME, ".claude", "toolfab", "registry.json");
+const userRegistryPath = () => join(USERHOME, ".config", "toolfab", "registry.json");
 const configPath = () => join(PROJ, ".claude", "toolfab", "config.json");
-const userConfigPath = () => join(USERHOME, ".claude", "toolfab", "config.json");
+const userConfigPath = () => join(USERHOME, ".config", "toolfab", "config.json");
 const historyPath = () => join(PROJ, ".claude", "toolfab", "history.jsonl");
 
 function rmIfExists(path: string): void {
@@ -556,12 +561,12 @@ describe("gate fast paths", () => {
   });
 });
 
-// --- user scope: ~/.claude/toolfab (no project registry present) --------
+// --- user scope: ~/.config/toolfab (no project registry present) --------
 
-describe("user scope: ~/.claude/toolfab", () => {
+describe("user scope: ~/.config/toolfab", () => {
   beforeAll(() => {
-    mkdirSync(join(USERHOME, ".claude", "toolfab", "tools"), { recursive: true });
-    UTOOL = join(USERHOME, ".claude", "toolfab", "tools", "gh-user-tool");
+    mkdirSync(join(USERHOME, ".config", "toolfab", "use-only-toolfab-to-run"), { recursive: true });
+    UTOOL = join(USERHOME, ".config", "toolfab", "use-only-toolfab-to-run", "gh-user-tool");
     USHA = writeExecutable(UTOOL, "#!/bin/bash\necho user-tool\n");
     writeUserRegistry(USHA, "approved");
   });
@@ -598,18 +603,41 @@ describe("user scope: ~/.claude/toolfab", () => {
   });
 });
 
-// --- $HOME-rooted session: CLAUDE_PROJECT_DIR IS the home directory --------
-// When a session's project root is $HOME, the "project" registry path
-// (<root>/.claude/toolfab/registry.json) IS the user registry file. Before
-// the issue #36 fix, toolfab-check.mjs ingested that file a second time as
-// project scope, mis-tagging every user-tool entry (their `path` is relative
-// to `<home>/.claude/toolfab/`, not to `root`) -- breaking both hash-pin
-// ("could not be read" on a perfectly valid approved tool) and redirect
-// (suggesting a bare `tools/<name>` path that can't match the user's
-// absolute `Bash(<abs>:*)` allowlist rule). No project registry.json exists
-// at this point in the run, matching the real-world repro (a session rooted
-// at ~).
-describe("$HOME-rooted session (issue #36)", () => {
+describe("user tool invocation paths", () => {
+  it.each([false, true])("pins paths in the selected state directory (XDG override: %s)", (custom) => {
+    const home = mkdtempSync(join(USERHOME, "invocation-"));
+    const configHome = join(home, custom ? "toolfab custom config" : ".config");
+    const state = join(configHome, "toolfab");
+    const prefix = "use-only-toolfab-to-run";
+    const name = "personal-path-test";
+    const live = join(state, prefix, name);
+    mkdirSync(join(state, prefix), { recursive: true });
+    writeExecutable(live, "#!/bin/bash\necho edited\n");
+    const registry = join(state, "registry.json");
+    const opts = { home, extraEnv: { XDG_CONFIG_HOME: custom ? configHome : "", APPDATA: "" } };
+    try {
+      writeFileSync(registry, JSON.stringify({ version: 1, tools: [
+        { name, path: `${prefix}/${name}`, status: "approved", approvedSha256: "0".repeat(64) },
+      ] }));
+      expectDeny(pre(`"${live}"`, opts), "prior approval no longer applies");
+      expectDenyCursor(pre(`"${live}"`, { ...opts, toolName: "Shell", hookEventName: "preToolUse" }), "prior approval no longer applies");
+      for (const spelling of ["~", "$HOME"]) {
+        const defaultPath = `${spelling}/.config/toolfab/${prefix}/${name}`;
+        if (custom) expectAllow(pre(defaultPath, opts));
+        else expectDeny(pre(defaultPath, opts), "prior approval no longer applies");
+        expectAllow(pre(`${spelling}/.claude/toolfab/tools/${name}`, opts));
+      }
+      expectAllow(pre(join(home, ".claude", "toolfab", "tools", name), opts));
+      expectAllow(pre(join(configHome, "other", prefix, name), opts));
+      expectDeny(pre(`bash "${live}"`, opts), "prior approval no longer applies");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+// A session started in the home directory still discovers the personal registry.
+describe("session rooted at home", () => {
   it("approved user tool invoked by absolute path is allowed", () => {
     expectAllow(preHomeroot(UTOOL));
   });
@@ -618,7 +646,7 @@ describe("$HOME-rooted session (issue #36)", () => {
     const out = preHomeroot("gh api repos/o/r/orgs");
     expectDeny(out, "gh-user-tool");
     expect(out).toContain(`Run \`${UTOOL}`);
-    expect(out).not.toContain("Run `tools/gh-user-tool");
+    expect(out).not.toContain("Run `use-only-toolfab-to-run/gh-user-tool");
   });
 });
 
@@ -768,23 +796,18 @@ describe("user-global watchlist layer (issue #68)", () => {
     writeRegistry(SHA, "approved");
   });
 
-  // 5. home-rooted-no-double-apply: when the session root IS $HOME, the
-  //    "project" config.json path and the user config.json path resolve to
-  //    the SAME file (mirrors the registry's projectIsUserRegistry guard,
-  //    issue #36). It must be applied once, not twice: a user add still
-  //    redirects (proving the layer is actually applied) and the hook emits
-  //    exactly one well-formed deny -- not a doubled/duplicated result.
-  it("home-rooted-no-double-apply: user config (== project config here) applies exactly once", () => {
+  it("uses the watchlist when the project and user config paths share a file", () => {
     writeUserRegistry(USHA, "approved");
     writeFileSync(userConfigPath(), JSON.stringify({ watchlist: { add: ["zzhomeadd"] } }));
     addCover(userRegistryPath(), "zzhomeadd");
-
-    const out = preHomeroot("echo zzhomeadd");
-    expectDeny(out, "gh-user-tool");
-    expect(() => { const value: unknown = JSON.parse(out); return value; }).not.toThrow(); // single well-formed JSON object
-
-    rmIfExists(userConfigPath());
-    rmIfExists(userRegistryPath());
+    symlinkSync(userConfigPath(), configPath());
+    try {
+      expectDeny(pre("echo zzhomeadd"), "gh-user-tool");
+    } finally {
+      rmIfExists(configPath());
+      rmIfExists(userConfigPath());
+      rmIfExists(userRegistryPath());
+    }
   });
 });
 
@@ -1007,7 +1030,7 @@ describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
     rmIfExists(configPath());
     mkdirSync(join(PROJ, "scripts", "agent-tools"), { recursive: true });
     mkdirSync(join(PROJ, ".claude", "toolfab", "staging"), { recursive: true });
-    mkdirSync(join(USERHOME, ".claude", "toolfab", "tools"), { recursive: true });
+    mkdirSync(join(USERHOME, ".config", "toolfab", "use-only-toolfab-to-run"), { recursive: true });
   });
 
   it("Write to a project live path is denied", () => {
@@ -1103,7 +1126,7 @@ describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
         preWrite("Edit", {
           file_path: userSettings(),
           old_string: '"allow": [',
-          new_string: `"allow": ["Bash(${USERHOME}/.claude/toolfab/tools/y:*)",`,
+          new_string: `"allow": ["Bash(${USERHOME}/.config/toolfab/use-only-toolfab-to-run/y:*)",`,
         }),
         "/toolfab:approve",
       );
@@ -1123,7 +1146,7 @@ describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
   it("NotebookEdit of a user live path is denied", () => {
     expectDeny(
       preWrite("NotebookEdit", {
-        notebook_path: join(USERHOME, ".claude", "toolfab", "tools", "nb.ipynb"),
+        notebook_path: join(USERHOME, ".config", "toolfab", "use-only-toolfab-to-run", "nb.ipynb"),
       }),
       "write-protected",
     );
@@ -1147,6 +1170,30 @@ describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
 // --- history.jsonl: raw Read denied, redacting reader works ----------------
 
 describe("history.jsonl: raw Read denied, redacting reader works", () => {
+  it("protects and redacts user history from the configured state directory", () => {
+    const configHome = join(USERHOME, "history-config");
+    const stateDir = join(configHome, "toolfab");
+    const file = join(stateDir, "history.jsonl");
+    const liveDir = join(stateDir, "use-only-toolfab-to-run");
+    const extraEnv = { XDG_CONFIG_HOME: configHome };
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(file, JSON.stringify({ command: "API_KEY=verysecret ls" }) + "\n");
+    expectDeny(preWrite("Read", { file_path: file }, extraEnv), "toolfab-history");
+    expectDeny(preWrite("Write", { file_path: join(liveDir, "mine"), content: "" }, extraEnv), "write-protected");
+    const settings = join(USERHOME, ".claude", "settings.json");
+    for (const [dir, denied] of [[liveDir, true], [join(configHome, "unrelated", "use-only-toolfab-to-run"), false]] as const) {
+      const out = preWrite("Edit", { file_path: settings, new_string: JSON.stringify(`Bash(${join(dir, "mine")}:*)`) }, extraEnv);
+      if (denied) expectDeny(out, "only granted");
+      else expectAllow(out);
+    }
+    const read = spawnSync(process.execPath, [HISTORY_READER, "--user"], {
+      env: hookEnv(PROJ, USERHOME, extraEnv), encoding: "utf8",
+    });
+    expect(read.status).toBe(0);
+    expect(read.stdout).toContain("API_KEY=[REDACTED] ls");
+    expect(read.stdout).not.toContain("verysecret");
+  });
+
   afterAll(() => {
     rmIfExists(historyPath());
   });

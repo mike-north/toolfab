@@ -27,13 +27,13 @@ mechanism and its honest limits, the promotion step, and the registry/schema cha
 
 1. **Existing tool locations *become* live — no path migration.** Live is not a new
    directory; it is the write-protection + promotion discipline applied to the paths that
-   already exist (`<home>/.claude/toolfab/tools/` for user scope,
+   already exist (`<user-state-dir>/use-only-toolfab-to-run/` for user scope,
    `<projectRoot>/scripts/use-only-toolfab-to-run/`, or the older `scripts/agent-tools/`, for project scope). Rationale: every approved tool's
    `permissionRule` embeds its path (`Bash(<path>:*)`); relocating live would void every
    grant and force a global re-approval — maximal churn for zero security gain. The split is
    a *state machine*, not a re-homing.
 2. **Staging is a sibling namespace, mirrored by scope**:
-   `<home>/.claude/toolfab/staging/<name>` and
+   `<user-state-dir>/staging/<name>` and
    `<projectRoot>/.claude/toolfab/staging/<name>`. One file per tool draft — a new tool or
    a proposed revision of a live one, distinguished only by whether a live entry with that
    name exists.
@@ -129,8 +129,8 @@ Additions to a tool entry (all optional; absent = today's semantics):
 (the shared-contract table in `registry-schema.md`): in a **project** registry it is
 project-root-relative (`.claude/toolfab/staging/<name>`, resolving to
 `<projectRoot>/.claude/toolfab/staging/<name>`); in a **user** registry it is relative to
-`<home>/.claude/toolfab/` (`staging/<name>`, resolving to
-`<home>/.claude/toolfab/staging/<name>`), validated with the same strict `normalizePath`
+`<user-state-dir>/` (`staging/<name>`, resolving to
+`<user-state-dir>/staging/<name>`), validated with the same strict `normalizePath`
 rules with `staging` required as the first segment (mirroring the `tools`-prefix rule for
 user `path`).
 

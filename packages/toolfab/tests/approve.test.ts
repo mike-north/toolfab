@@ -23,7 +23,7 @@ import { _required } from '../src/lib/validation.js';
  * @see docs/toolfab/staged-live-split.md
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -96,15 +96,15 @@ const stagedAbsOf = (proj: string, name: string): string => join(proj, ".claude"
 function newUserDraftTool(name: string, note = "initial draft"): RegistryToolInit {
   return {
     name,
-    path: `tools/${name}`,
+    path: `use-only-toolfab-to-run/${name}`,
     status: "draft",
     staged: { path: `staging/${name}`, sha256: "advisory-only-not-trusted", note, since: SINCE },
   };
 }
 
-const userLiveAbsOf = (home: string, name: string): string => join(home, ".claude", "toolfab", "tools", name);
-const userStagingAbsOf = (home: string, name: string): string => join(home, ".claude", "toolfab", "staging", name);
-const userRegPathOf = (home: string): string => join(home, ".claude", "toolfab", "registry.json");
+const userLiveAbsOf = (home: string, name: string): string => join(home, ".config", "toolfab", "use-only-toolfab-to-run", name);
+const userStagingAbsOf = (home: string, name: string): string => join(home, ".config", "toolfab", "staging", name);
+const userRegPathOf = (home: string): string => join(home, ".config", "toolfab", "registry.json");
 const userSettingsPathOf = (home: string): string => join(home, ".claude", "settings.json");
 
 // A fake project dir so --user runs never fall back to the real cwd project.
@@ -577,7 +577,7 @@ describe("finding #1: chflags nouchg failure aborts before any write", () => {
 
 // ============================================================================
 // user scope: full new-tool promotion (AC5) — staged/staging namespace, live
-// tools/ path, fully-expanded absolute rule in $HOME/.claude/settings.json.
+// use-only-toolfab-to-run/ path, fully-expanded absolute rule in $HOME/.claude/settings.json.
 // ============================================================================
 describe("user scope: full new-tool promotion (AC5)", () => {
   const home = newHome();
@@ -624,7 +624,7 @@ describe("user scope: staged.path escaping staging/ is rejected", () => {
   const home = newHome();
   writeFileSync(userLiveAbsOf(home, "evil-staged"), DRAFT);
   writeUserRegistry(home, [
-    { name: "mytool", path: "tools/mytool", status: "draft", staged: { path: "tools/evil-staged", since: SINCE } },
+    { name: "mytool", path: "use-only-toolfab-to-run/mytool", status: "draft", staged: { path: "use-only-toolfab-to-run/evil-staged", since: SINCE } },
   ]);
 
   const out = runCli(["approve", "mytool", "--user"], { proj: NO_PROJ, home });
@@ -677,34 +677,34 @@ describe("project scope stays the default without --user", () => {
 });
 
 // ============================================================================
-// $HOME-rooted session (issue #36): approving/verifying WITHOUT --user must
-// refuse with a clear pointer to --user (fail-closed); WITH --user still
-// works normally, now through the staged/live promotion path.
+// A project registry symlink must not cause user-relative paths to be approved as project paths.
 // ============================================================================
-describe("$HOME-rooted session (issue #36): approve without/with --user", () => {
+describe("approval when both scope paths share one registry", () => {
   const home = newHome();
+  const proj = newProj();
   writeUserStaged(home, "mytool", DRAFT);
   writeUserRegistry(home, [newUserDraftTool("mytool")]);
+  symlinkSync(userRegPathOf(home), regPathOf(proj));
   const regBefore = readFileSync(userRegPathOf(home), "utf8");
 
-  const withoutUserOut = runCli(["approve", "tools/mytool"], { proj: home, home });
+  const withoutUserOut = runCli(["approve", "use-only-toolfab-to-run/mytool"], { proj, home });
   const regAfter = readFileSync(userRegPathOf(home), "utf8");
   // Captured immediately after the refused run (not inside `it`): a real
   // --user commit happens later in this block, so a lazy existsSync() inside
   // `it` would observe post-commit state instead of the pre-commit state.
   const liveExistsAfterRefusal = existsSync(userLiveAbsOf(home, "mytool"));
 
-  it("$HOME-rooted approve without --user refuses (fail-closed), nothing written", () => {
+  it("project approval refuses the shared registry without writing", () => {
     expect(withoutUserOut.status).not.toBe(0);
     expect(withoutUserOut.stderr.toLowerCase()).toContain("--user");
     expect(regBefore).toBe(regAfter);
     expect(liveExistsAfterRefusal).toBe(false);
   });
 
-  const withUserOut = runCli(["approve", "mytool", "--user"], { proj: home, home });
+  const withUserOut = runCli(["approve", "mytool", "--user"], { proj, home });
   const statusAfter = _required(readRegistryFile(userRegPathOf(home)).tools[0])["status"];
 
-  it("$HOME-rooted approve WITH --user still works normally (staged promotion)", () => {
+  it("user approval promotes the draft", () => {
     expect(withUserOut.status).toBe(0);
     expect(statusAfter).toBe("approved");
   });
@@ -733,7 +733,7 @@ describe("dry-run preview with malformed settings.json ('Already in settings.jso
 
 // ============================================================================
 // Hand-edited registry paths: an operator may write `./scripts/...` (or, in
-// the user scope, `./tools/<name>`). approve looks the entry up by the same
+// the user scope, `./use-only-toolfab-to-run/<name>`). approve looks the entry up by the same
 // normalized path it grants the rule for, so the command the hook suggests
 // after a pin mismatch works, and it rewrites the entry's path to that
 // normalized form so the registry and the allowlist rule name one path.
@@ -803,20 +803,20 @@ describe("hand-edited registry path: approve finds the entry by its normalized p
     const home = newHome();
     writeUserStaged(home, "mytool", DRAFT);
     writeUserRegistry(home, [{ ...newUserDraftTool("mytool"), path: "mytool" }]);
-    const out = runCli(["approve", "tools/mytool", "--user"], { proj: NO_PROJ, home });
+    const out = runCli(["approve", "use-only-toolfab-to-run/mytool", "--user"], { proj: NO_PROJ, home });
     expect(out.status).toBe(1);
     expect(out.stderr).toContain("no registry entry found");
     expect(existsSync(userLiveAbsOf(home, "mytool"))).toBe(false);
   });
 
-  it.each([["./tools/mytool"], ["tools/mytool"]])("approve %s --user finds a personal tool written as ./tools/mytool", (arg) => {
+  it.each([["./use-only-toolfab-to-run/mytool"], ["use-only-toolfab-to-run/mytool"]])("approve %s --user finds a personal tool written as ./use-only-toolfab-to-run/mytool", (arg) => {
     const home = newHome();
     writeUserStaged(home, "mytool", DRAFT);
-    writeUserRegistry(home, [{ ...newUserDraftTool("mytool"), path: "./tools/mytool" }]);
+    writeUserRegistry(home, [{ ...newUserDraftTool("mytool"), path: "./use-only-toolfab-to-run/mytool" }]);
     const out = runCli(["approve", arg, "--user"], { proj: NO_PROJ, home });
     expect(out.status).toBe(0);
     const entry = _required(readRegistryFile(userRegPathOf(home)).tools[0]);
-    expect(entry["path"]).toBe("tools/mytool");
+    expect(entry["path"]).toBe("use-only-toolfab-to-run/mytool");
     expect(entry["status"]).toBe("approved");
   });
 });
@@ -848,7 +848,7 @@ describe("the granted rule runs the tool by name", () => {
     const home = newHome();
     writeUserStaged(home, "mytool", DRAFT);
     writeUserRegistry(home, [
-      { name: "mytool", path: "tools/mytool", status: "draft", staged: { path: "staging/mytool", note: "n", since: SINCE } },
+      { name: "mytool", path: "use-only-toolfab-to-run/mytool", status: "draft", staged: { path: "staging/mytool", note: "n", since: SINCE } },
     ]);
     const out = runCli(["approve", "mytool", "--user"], { home, proj: newProj() });
     expect(out.status, out.stderr).toBe(0);

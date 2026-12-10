@@ -16,7 +16,7 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync, existsSync as existsSync4, readFileSync as readFileSync5, statSync, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync, existsSync as existsSync4, readFileSync as readFileSync5, statSync as statSync2, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
 
 // src/lib/fsutil.ts
 import {
@@ -36,10 +36,19 @@ import { dirname, join as join2 } from "node:path";
 import { readFileSync } from "node:fs";
 
 // src/lib/scope.ts
-import { realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
+import { join, posix, resolve, win32 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
+var _USER_LIVE_DIR = "use-only-toolfab-to-run";
+function _userStateDir(home, env, platform) {
+  const path = platform === "win32" ? win32 : posix;
+  const xdg = env["XDG_CONFIG_HOME"];
+  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const appData = env["APPDATA"];
+  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  return path.join(home, ".config", "toolfab");
+}
 function _normalizePath(rawPath) {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim();
@@ -57,8 +66,8 @@ function _normalizePath(rawPath) {
 function _normalizeUserScopedPath(rawPath, prefix) {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim().replace(/^\.\//, "");
-  if (!trimmed) return null;
-  const candidate = trimmed.startsWith(`${prefix}/`) ? trimmed : `${prefix}/${trimmed}`;
+  if (!trimmed || trimmed === prefix) return null;
+  const candidate = trimmed.includes("/") ? trimmed : `${prefix}/${trimmed}`;
   const normalized = _normalizePath(candidate);
   if (!normalized) return null;
   const segments = normalized.split("/");
@@ -66,7 +75,7 @@ function _normalizeUserScopedPath(rawPath, prefix) {
   return normalized;
 }
 function _normalizeUserPath(rawPath) {
-  return _normalizeUserScopedPath(rawPath, "tools");
+  return _normalizeUserScopedPath(rawPath, _USER_LIVE_DIR);
 }
 function _normalizeUserStagedPath(rawPath) {
   return _normalizeUserScopedPath(rawPath, "staging");
@@ -92,7 +101,9 @@ function _resolveHome() {
 }
 function _sameFile(a, b) {
   try {
-    return realpathSync(a) === realpathSync(b);
+    const left = statSync(a);
+    const right = statSync(b);
+    return left.dev === right.dev && left.ino === right.ino;
   } catch {
     return resolve(a) === resolve(b);
   }
@@ -104,7 +115,7 @@ function _settingsPathFor(root) {
   return join(root, ".claude", "settings.json");
 }
 function _userRegistryPath(home) {
-  return join(home, ".claude", "toolfab", "registry.json");
+  return join(_userStateDir(home, process.env, process.platform), "registry.json");
 }
 function _userSettingsPath(home) {
   return join(home, ".claude", "settings.json");
@@ -112,12 +123,13 @@ function _userSettingsPath(home) {
 function _resolveScope(userScope) {
   if (!userScope) {
     const root = _projectRoot();
+    const stateDir2 = join(root, ".claude", "toolfab");
     const regPath = _registryPathFor(root);
     const home2 = _resolveHome();
     if (home2 && _sameFile(regPath, _userRegistryPath(home2))) {
       return {
         ok: false,
-        error: `Error: this session's project root is the home directory, so the "project" registry (${regPath}) is actually the user-scope registry. Re-run with --user so paths resolve against ~/.claude/toolfab/ correctly.
+        error: `Error: the project registry (${regPath}) resolves to the user registry. Re-run with --user so paths resolve against the user state directory.
 `
       };
     }
@@ -126,6 +138,7 @@ function _resolveScope(userScope) {
       scope: {
         kind: "project",
         root,
+        stateDir: stateDir2,
         normalize: _normalizePath,
         normalizeStaged: _normalizeStagedProjectPath,
         regPath,
@@ -146,22 +159,24 @@ function _resolveScope(userScope) {
     return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.
 ` };
   }
+  const stateDir = _userStateDir(home, process.env, process.platform);
   return {
     ok: true,
     scope: {
       kind: "user",
       root: home,
+      stateDir,
       normalize: _normalizeUserPath,
       normalizeStaged: _normalizeUserStagedPath,
-      regPath: _userRegistryPath(home),
+      regPath: join(stateDir, "registry.json"),
       settingsFile: _userSettingsPath(home),
-      scriptAbs: (path) => resolve(home, ".claude", "toolfab", path),
-      stagedAbs: (stagedPath) => resolve(home, ".claude", "toolfab", stagedPath),
+      scriptAbs: (path) => resolve(stateDir, path),
+      stagedAbs: (stagedPath) => resolve(stateDir, stagedPath),
       legacyRuleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
       displayPath: (_path, scriptAbs) => scriptAbs,
-      invalidPathMessage: (rawPath) => `Error: invalid tool "${rawPath}". Expected a bare tool name or "tools/<name>", with no ".." segments, resolving under ~/.claude/toolfab/tools/. Nothing written.
+      invalidPathMessage: (rawPath) => `Error: invalid tool "${rawPath}". Expected a bare tool name or "${_USER_LIVE_DIR}/<name>", with no ".." segments, resolving under ${join(stateDir, _USER_LIVE_DIR)}. Nothing written.
 `,
-      invalidStagedPathMessage: (rawPath) => `Error: invalid staged tool "${rawPath}" in the registry entry. Expected "staging/<name>", with no ".." segments, resolving under ~/.claude/toolfab/staging/. Nothing written.
+      invalidStagedPathMessage: (rawPath) => `Error: invalid staged tool "${rawPath}" in the registry entry. Expected "staging/<name>", with no ".." segments, resolving under ${join(stateDir, "staging")}. Nothing written.
 `
     }
   };
@@ -738,7 +753,7 @@ function migrateProtection(registry, scope) {
     if (!existsSync4(abs)) continue;
     let mode;
     try {
-      mode = statSync(abs).mode & 511;
+      mode = statSync2(abs).mode & 511;
     } catch {
       continue;
     }
@@ -1658,7 +1673,7 @@ function _runList() {
   const lines = ["# Toolfab registry", ""];
   if (conflated) {
     lines.push(
-      `_This session's project root is the home directory, so the project and user registries are the same file \u2014 reported once, as user scope._`,
+      `_The project and user registry paths resolve to the same file. It is reported once as user scope._`,
       ""
     );
   }
@@ -1690,12 +1705,12 @@ import { existsSync as existsSync9, readFileSync as readFileSync7 } from "node:f
 import { join as join5 } from "node:path";
 
 // src/lib/watchlist.ts
-import { realpathSync as realpathSync2 } from "node:fs";
+import { realpathSync } from "node:fs";
 import { dirname as dirname4, join as join4 } from "node:path";
 function bundledDefaults() {
   try {
     return true ? JSON.parse(`{
-  "_comment": "Default watchlist for the toolfab PreToolUse redirect hook. Each 'pattern' is a JavaScript RegExp (tested against the raw Bash command string). A watched command is only ever DENIED when an approved registry tool's 'covers' pattern also matches it; a watched command with no covering tool passes through to the normal permission flow. This set is overridden via .claude/toolfab/config.json ({\\"watchlist\\": {\\"add\\": [...], \\"remove\\": [...]}}), layered broad->specific: these shipped defaults, then the user-scope config (~/.claude/toolfab/config.json), then the project-scope config (<projectRoot>/.claude/toolfab/config.json) -- 'add' unions in and 'remove' subtracts at each layer, so a project can remove a pattern the user config added, and a user config can remove one of these shipped defaults globally. 'remove' entries must match verbatim a pattern string already present at that point in the merge (a default here, or a broader layer's 'add'), not only these shipped defaults.",
+  "_comment": "Default watchlist for the toolfab PreToolUse redirect hook. Each 'pattern' is a JavaScript RegExp (tested against the raw Bash command string). A watched command is only ever DENIED when an approved registry tool's 'covers' pattern also matches it; a watched command with no covering tool passes through to the normal permission flow. This set is overridden via .claude/toolfab/config.json ({\\"watchlist\\": {\\"add\\": [...], \\"remove\\": [...]}}), layered broad->specific: these shipped defaults, then the user-scope config (<user-state-dir>/config.json), then the project-scope config (<projectRoot>/.claude/toolfab/config.json) -- 'add' unions in and 'remove' subtracts at each layer, so a project can remove a pattern the user config added, and a user config can remove one of these shipped defaults globally. 'remove' entries must match verbatim a pattern string already present at that point in the merge (a default here, or a broader layer's 'add'), not only these shipped defaults.",
   "watchlist": [
     {
       "pattern": "(^|[|&;( ])gh(_\\\\w+)?\\\\s+api\\\\b",
@@ -1743,7 +1758,7 @@ function _defaultWatchlistPath() {
   const argv1 = process.argv[1];
   if (!argv1) return null;
   try {
-    return join4(dirname4(realpathSync2(argv1)), "..", ...rel);
+    return join4(dirname4(realpathSync(argv1)), "..", ...rel);
   } catch {
     return join4(dirname4(argv1), "..", ...rel);
   }
@@ -1882,7 +1897,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
   }
   const home = _resolveHome();
   const watchlist = _effectiveWatchlistPatterns(
-    home ? join5(home, ".claude", "toolfab", "config.json") : null,
+    home ? join5(_userStateDir(home, process.env, process.platform), "config.json") : null,
     join5(root, ".claude", "toolfab", "config.json")
   ).map((p) => _toRegExp(p, "m")).filter((r) => r !== null);
   const tools = approvedTools();
@@ -1963,8 +1978,8 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync10, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
-import { dirname as dirname5, join as join6 } from "node:path";
+import { existsSync as existsSync10, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync2, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename, dirname as dirname5, join as join6, relative } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -2014,7 +2029,7 @@ function _runDraft(opts) {
     return 1;
   }
   const scope = resolution.scope;
-  const defaultPath = scope.kind === "user" ? `tools/${name}` : `scripts/use-only-toolfab-to-run/${name}`;
+  const defaultPath = scope.kind === "user" ? `${_USER_LIVE_DIR}/${name}` : `scripts/use-only-toolfab-to-run/${name}`;
   const previousPath = scope.kind === "user" ? defaultPath : `scripts/agent-tools/${name}`;
   const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
   const stagedAbs = scope.stagedAbs(stagedPath);
@@ -2032,7 +2047,7 @@ function _runDraft(opts) {
   } else {
     registry = { version: 1, tools: [] };
   }
-  const configPath = join6(scope.root, ".claude", "toolfab", "config.json");
+  const configPath = join6(scope.stateDir, "config.json");
   let config = null;
   if (opts.watch && opts.watch.length > 0) {
     const raw = existsSync10(configPath) ? _readJsonOrNull(configPath) : {};
@@ -2122,10 +2137,11 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname5(stagedAbs), { recursive: true });
-    const expectedStaging = join6(realpathSync3(scope.root), ".claude", "toolfab", "staging");
-    if (realpathSync3(dirname5(stagedAbs)) !== expectedStaging) {
+    const expectedState = scope.kind === "user" ? join6(realpathSync2(dirname5(scope.stateDir)), basename(scope.stateDir)) : join6(realpathSync2(scope.root), relative(scope.root, scope.stateDir));
+    const expectedStaging = join6(expectedState, "staging");
+    if (realpathSync2(dirname5(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
-        `Error: ${dirname5(stagedAbs)} is not a plain directory under ${scope.root} (is it a symlink?). Nothing written.
+        `Error: ${dirname5(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
 `
       );
       return 1;
@@ -2167,17 +2183,8 @@ function coverPattern(entry) {
   if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
   return null;
 }
-var SAFE_PATH_CHARS2 = /^[A-Za-z0-9._/-]+$/;
 function hookReadsUserToolPath(rawPath) {
-  if (typeof rawPath !== "string") return false;
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes("\\") || trimmed.startsWith("/")) return false;
-  if (/^[A-Za-z]:/.test(trimmed)) return false;
-  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
-  if (!stripped || stripped.startsWith("/") || !SAFE_PATH_CHARS2.test(stripped)) return false;
-  const segments = stripped.split("/");
-  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return false;
-  return segments[0] === "tools";
+  return _normalizePath(rawPath)?.startsWith(`${_USER_LIVE_DIR}/`) ?? false;
 }
 function hookRegistryEntries(regPath) {
   const parsed = _readJsonOrNull(regPath);
@@ -2193,15 +2200,22 @@ function hookProjectDisplayPath(path) {
 function _runCheck(command) {
   const root = _projectRoot();
   const home = _resolveHome();
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
+  if (home && userStateDir && existsSync11(join7(home, ".claude", "toolfab", "registry.json"))) {
+    process.stderr.write(`Toolfab now reads user state from ${userStateDir}. Re-draft and approve those tools with --user.
+`);
+  }
+  const projectRegistryPath = _registryPathFor(root);
+  const userRegistryPath = userStateDir ? join7(userStateDir, "registry.json") : null;
   const projectConfigPath = join7(root, ".claude", "toolfab", "config.json");
-  const userConfigPath = home ? join7(home, ".claude", "toolfab", "config.json") : null;
-  const projectIsUser = home !== null && _sameFile(_registryPathFor(root), _userRegistryPath(home));
+  const userConfigPath = userStateDir ? join7(userStateDir, "config.json") : null;
+  const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
   const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
-  const watchlist = _effectiveWatchlist(userConfigPath, projectConfigIsUser ? null : projectConfigPath);
+  const watchlist = _effectiveWatchlist(projectConfigIsUser ? null : userConfigPath, projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
   const scopes = [];
-  if (!projectIsUser) scopes.push({ label: "project", regPath: _registryPathFor(root), userScope: false });
-  if (home) scopes.push({ label: "user", regPath: _userRegistryPath(home), userScope: true });
+  if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
+  if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
   const hits = [];
   const invalid = [];
   const projectNames = /* @__PURE__ */ new Set();
@@ -2225,7 +2239,7 @@ function _runCheck(command) {
       if (s.label === "user") {
         if (!hookReadsUserToolPath(tool.path)) {
           invalid.push(
-            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not tools/<name>, so the hook ignores this tool.`
+            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, so the hook ignores this tool.`
           );
           continue;
         }
@@ -2247,7 +2261,7 @@ function _runCheck(command) {
           name: _metadataText(tool.name),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
-          call: callFor(tool, s.userScope && home ? join7(home, ".claude", "toolfab") : null),
+          call: callFor(tool, s.userScope ? userStateDir : null),
           pattern
         });
         break;
@@ -2295,7 +2309,7 @@ function _runCheck(command) {
 }
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) && tool.permissionRule === _runRuleFor(tool.name) && !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] ? `toolfab run ${tool.name}` : userToolsDir ? join7(userToolsDir, raw) : hookProjectDisplayPath(raw);
+  const shown = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) && tool.permissionRule === _runRuleFor(tool.name) && !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] ? `toolfab run ${tool.name}` : userToolsDir ? join7(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
 }
@@ -2311,7 +2325,7 @@ import {
   readFileSync as readFileSync9,
   renameSync as renameSync2,
   rmSync as rmSync2,
-  statSync as statSync2,
+  statSync as statSync3,
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
@@ -2334,7 +2348,8 @@ function named(tools, name) {
   return tools.filter((t) => t !== null && t.name === name);
 }
 function select(name, projectDir, home) {
-  const userRegPath = home ? _userRegistryPath(home) : null;
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
+  const userRegPath = userStateDir ? join8(userStateDir, "registry.json") : null;
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
     const stateDir = join8(projectDir, ".claude", "toolfab");
@@ -2363,8 +2378,7 @@ function select(name, projectDir, home) {
       }
     }
   }
-  if (home && userRegPath && existsSync12(userRegPath)) {
-    const stateDir = join8(home, ".claude", "toolfab");
+  if (userStateDir && userRegPath && existsSync12(userRegPath)) {
     const registry = _readRegistry(userRegPath);
     if (!registry) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.
@@ -2380,7 +2394,7 @@ function select(name, projectDir, home) {
       const path = _normalizeUserPath(entry.path);
       if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.
 ` };
-      return { ok: true, tool: { entry, scope: "user", abs: resolve2(home, ".claude", "toolfab", path), stateDir } };
+      return { ok: true, tool: { entry, scope: "user", abs: join8(userStateDir, path), stateDir: userStateDir } };
     }
   }
   const where = projectDir ? `the project registry (${_registryPathFor(projectDir)}) or the user registry` : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. When you run a tool yourself in a terminal, pass --project <dir> before the name`;
@@ -2451,10 +2465,10 @@ function check(tool, name) {
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
 var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
-function privateCopy(bytes, name, home) {
+function privateCopy(bytes, name, userStateDir) {
   let dir;
   try {
-    const root = join8(home, ".claude", "toolfab", "run");
+    const root = join8(userStateDir, "run");
     mkdirSync5(root, { recursive: true, mode: 448 });
     const pkg = join8(root, "package.json");
     if (!existsSync12(pkg) || lstatSync2(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
@@ -2483,7 +2497,7 @@ function sweepStaleCopies(root) {
     if (!entry.startsWith("r-")) continue;
     const path = join8(root, entry);
     try {
-      if (now - statSync2(path).mtimeMs > STALE_COPY_MS) rmSync2(path, { recursive: true, force: true });
+      if (now - statSync3(path).mtimeMs > STALE_COPY_MS) rmSync2(path, { recursive: true, force: true });
     } catch {
     }
   }
@@ -2556,7 +2570,7 @@ async function _runTool({ name, args, projectDir }) {
     process.stderr.write(checked.error);
     return EXIT_REFUSED;
   }
-  const copy = privateCopy(checked.bytes, name, home);
+  const copy = privateCopy(checked.bytes, name, _userStateDir(home, process.env, process.platform));
   if (typeof copy === "string") {
     record("refused", null, checked.sha256);
     process.stderr.write(`Error: could not prepare "${name}" to run: ${copy}.
@@ -2614,6 +2628,10 @@ commit run is the same human act, in reverse. Agents may run run, draft,
 check, lint, verify, list, analyze and the --dry-run forms; none of those
 grant anything.
 
+User state (<user-state-dir>) uses $XDG_CONFIG_HOME/toolfab when
+XDG_CONFIG_HOME is absolute. On Windows, an absolute APPDATA is the second
+choice (%APPDATA%\\toolfab). The fallback is ~/.config/toolfab.
+
 Run \`toolfab <verb> --help\` for verb details.
 `;
 var APPROVE_HELP = `toolfab approve \u2014 the staged/live promotion handshake (write side)
@@ -2656,7 +2674,7 @@ What the commit run does (deterministic, idempotent):
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
-"tools/<name>", resolved against ~/.claude/toolfab/.
+"use-only-toolfab-to-run/<name>", relative to the user state directory.
 
 Fail-closed: any validation failure before placement writes nothing. If
 interrupted mid-apply, live is refused-closed (its pin won't match) until you
@@ -2686,7 +2704,7 @@ hash, the rule it held) stays auditable.
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
-"tools/<name>", resolved against ~/.claude/toolfab/.
+"use-only-toolfab-to-run/<name>", relative to the user state directory.
 
 Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
@@ -2730,11 +2748,11 @@ Usage:
                 [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
                 [--note "<text>"]
 
-Creates the registry if it is missing, then adds (or updates) the entry for
-<name> with status "draft", the live path it will get on approval
-(scripts/use-only-toolfab-to-run/<name>, or ~/.claude/toolfab/tools/<name> with --user),
-and a "staged" field pointing at .claude/toolfab/staging/<name>
-(~/.claude/toolfab/staging/<name>). If no staged script exists it writes a
+Creates the registry if it is missing and adds or updates the draft entry.
+Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
+to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
+use-only-toolfab-to-run/<name> are under the user state directory.
+If no staged script exists it writes a
 skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
@@ -2745,8 +2763,8 @@ replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:
 test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
 --watch "<regex>" to add a pattern to watchlist.add in the scope's
-config.json (.claude/toolfab/config.json, or ~/.claude/toolfab/config.json
-with --user). Watching a command only makes the hook stricter.
+config.json (.claude/toolfab/config.json, or <user-state-dir>/config.json
+with --user). See toolfab --help for the user state location.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs \`toolfab approve\`.
@@ -2757,7 +2775,7 @@ Usage:
   toolfab check "<command>"
 
 Prints which effective watchlist pattern watches the command (shipped
-defaults, then ~/.claude/toolfab/config.json, then the project's
+defaults, then <user-state-dir>/config.json, then the project's
 .claude/toolfab/config.json), which registered tools' covers match it (both
 scopes, any status), and the result: redirected to an approved tool, will be
 redirected once a draft is approved, or passed through to the normal
@@ -2770,7 +2788,7 @@ Usage:
   toolfab list
 
 Reads both registries (.claude/toolfab/registry.json and
-~/.claude/toolfab/registry.json), verifies every live pin, and renders
+<user-state-dir>/registry.json), verifies every live pin, and renders
 per-scope tables plus pending staged drafts with a three-way drift state
 (pending / live-drifted-too / staged-missing / new). A retired tool (revoked
 via \`toolfab revoke\`) is reported distinctly from draft \u2014 it was live once
@@ -2803,7 +2821,7 @@ Usage:
 Everything after <name> goes to the tool unchanged, flags included.
 
 run finds <name> in the session's project registry, then in
-~/.claude/toolfab/registry.json; a project entry shadows a user entry of the
+<user-state-dir>/registry.json; a project entry shadows a user entry of the
 same name. The project is the one the session started in (TOOLFAB_PROJECT_DIR,
 which the toolfab SessionStart hook exports, or the host's CLAUDE_PROJECT_DIR
 or CURSOR_PROJECT_DIR), never the

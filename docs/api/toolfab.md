@@ -138,7 +138,7 @@ Extract `team.<slug>.publicKey` from the config.yaml text with a narrow, line-or
 
 </td><td>
 
-Where a lifecycle command finds the entry for a tool path it has already normalized. Operators edit registries by hand, so an entry may spell the same path differently (`./scripts/x`<!-- -->, or `./tools/x` in the user scope); the hook and its messages accept those forms, so lookups do too. Only the spelling is forgiven: an entry matches when its own path, normalized without any scope prefix, equals `path`<!-- -->, so a personal entry written as a bare `x` (which the hook ignores) is not activated as `tools/x`<!-- -->. A path with no directory (`x`<!-- -->) only matches an entry spelled exactly so: its rule `Bash(x:*)` would also allow whatever `x` is on PATH, so an entry written as `./x` must never be found, rewritten and granted under that name. More than one matching entry is ambiguous, even when one is spelled exactly, and the caller refuses rather than guess which tool to grant or revoke: the hook would keep reading the other one.
+Where a lifecycle command finds the entry for a tool path it has already normalized. Operators edit registries by hand, so an entry may spell the same path differently (`./scripts/x`<!-- -->, or `./use-only-toolfab-to-run/x` in the user scope); the hook and its messages accept those forms, so lookups do too. Only the spelling is forgiven: an entry matches when its own path, normalized without any scope prefix, equals `path`<!-- -->, so a personal entry written as a bare `x` (which the hook ignores) is not activated as `use-only-toolfab-to-run/x`<!-- -->. A path with no directory (`x`<!-- -->) only matches an entry spelled exactly so: its rule `Bash(x:*)` would also allow whatever `x` is on PATH, so an entry written as `./x` must never be found, rewritten and granted under that name. More than one matching entry is ambiguous, even when one is spelled exactly, and the caller refuses rather than guess which tool to grant or revoke: the hook would keep reading the other one.
 
 
 </td></tr>
@@ -292,7 +292,7 @@ A project-scope entry's `staged.path` must resolve strictly under `.claude/toolf
 
 </td><td>
 
-User live artifacts must stay within the inherited tools namespace.
+User live artifacts resolve inside the live namespace of the selected state directory.
 
 
 </td></tr>
@@ -303,7 +303,7 @@ User live artifacts must stay within the inherited tools namespace.
 
 </td><td>
 
-Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path, normalize the bare form to "<prefix>/<name>", validate with the same strict \_normalizePath() used for project paths, and additionally require the first path segment to be exactly `prefix` — so the result can only ever resolve under `<home>/.claude/toolfab/<prefix>/`<!-- -->.
+Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path, normalize the bare form to "<prefix>/<name>", validate with the same strict \_normalizePath() used for project paths, and additionally require the first path segment to be exactly `prefix` — so the result can only ever resolve under the corresponding namespace in the user state directory.
 
 
 </td></tr>
@@ -457,7 +457,7 @@ Resolve the user's home directory defensively: `os.homedir()` can throw or retur
 
 </td><td>
 
-Build the scope descriptor for project or user scope. Fail-closed on the two hard cases: `--user` with an unresolvable home directory, and a "project" registry that is actually the user registry because the session's project root IS the home directory (issue \#36).
+Build the scope descriptor for project or user scope. Fail-closed on the two hard cases: `--user` with an unresolvable home directory, and a project registry that aliases the user registry through configuration or symlinks. The same entries cannot safely be interpreted in both scopes.
 
 
 </td></tr>
@@ -534,7 +534,7 @@ Create or update a draft; returns the process exit code.
 
 </td><td>
 
-Report both registries and drift while avoiding double-reporting when project root equals the user home.
+Report registries and drift, with one user report for a registry shared by both scopes.
 
 
 </td></tr>
@@ -600,7 +600,7 @@ A missing or unusable inherited matcher never produces a positive match.
 
 </td><td>
 
-True if two paths name the same file on disk. Used to detect the project-root-IS-home-directory conflation (issue \#36). Prefers realpath so a symlinked $HOME is still caught; if either path doesn't exist yet (realpath throws), falls back to a plain resolved-path string comparison.
+Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
 
 
 </td></tr>
@@ -710,7 +710,7 @@ Minimal unified-style line diff (old to new), no external dependency. Standard L
 
 </td><td>
 
-User lifecycle metadata belongs under the renamed home registry only.
+Resolve the user registry from the same state directory as its artifacts.
 
 
 </td></tr>
@@ -722,6 +722,17 @@ User lifecycle metadata belongs under the renamed home registry only.
 </td><td>
 
 User grants share the host's home settings document rather than a separate toolfab permission store.
+
+
+</td></tr>
+<tr><td>
+
+[\_userStateDir(home, env, platform)](./toolfab._userstatedir.md)
+
+
+</td><td>
+
+Locate user state independently of the host. Relative overrides cannot move state with the working directory.
 
 
 </td></tr>
@@ -1049,6 +1060,17 @@ The oldest supported version as \[major, minor\], matching package.json `engines
 </td><td>
 
 A tool name is one path segment that cannot be read as an option.
+
+
+</td></tr>
+<tr><td>
+
+[\_USER\_LIVE\_DIR](./toolfab._user_live_dir.md)
+
+
+</td><td>
+
+The registry namespace for approved user tools, relative to the user state directory.
 
 
 </td></tr>
