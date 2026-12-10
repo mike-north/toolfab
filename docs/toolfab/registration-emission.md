@@ -44,6 +44,11 @@ to [command-steering’s external rule registration](https://github.com/mike-nor
   prints `toolfab run <name>` in Claude Code where the run rule applies.
   Cursor and Codex get the tool's path. If the parser fails, the hook returns
   without a replacement decision.
+- Without a host-supplied project directory, the hook and CLI look for a
+  project registry from the working directory up to the nearest Git root,
+  including linked worktrees. If the repository has no registry, its root
+  is the project directory. Outside a Git repository, project state stays
+  in the working directory.
 - Codex gets one `prefix_rule` per declaration, with decision `forbidden`
   and a justification naming the tool and its invocation. Native rules
   support literal argv positions and finite lists of alternatives. Asterisks

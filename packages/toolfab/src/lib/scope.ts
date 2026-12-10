@@ -114,13 +114,24 @@ export function _normalizeStagedProjectPath(rawPath: unknown): string | null {
   return normalized;
 }
 
-/** Honor the host's project binding, or find the nearest project registry above the working directory. @internal */
+/** Honor the host's project binding, or resolve project state within the nearest Git repository. @internal */
 export function _projectRoot(cwd = process.cwd()): string {
   const named = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"];
   if (named) return named;
   const start = resolve(cwd);
+  let registryRoot: string | undefined;
   for (let root = start; ; root = dirname(root)) {
-    if (existsSync(_registryPathFor(root))) return root;
+    // A registry found during the walk is eligible only once the walk
+    // establishes a repository boundary. Outside Git, the cwd owns its state.
+    if (registryRoot === undefined && existsSync(_registryPathFor(root))) registryRoot = root;
+    try {
+      const git = statSync(join(root, ".git"), { throwIfNoEntry: false });
+      // Linked worktrees and submodules have a gitfile instead of a directory.
+      if (git?.isFile() || git?.isDirectory()) return registryRoot ?? root;
+    } catch {
+      // Without a readable boundary, keep the caller's original scope.
+      return start;
+    }
     if (dirname(root) === root) return start;
   }
 }

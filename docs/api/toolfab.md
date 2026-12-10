@@ -380,7 +380,7 @@ Recover a staged approval's possible additions so revoke can withdraw an interru
 
 </td><td>
 
-Honor the host's project binding, or find the nearest project registry above the working directory.
+Honor the host's project binding, or resolve project state within the nearest Git repository.
 
 
 </td></tr>

@@ -60,6 +60,7 @@ describe("replacement prefixes", () => {
     const proj = newProj();
     const home = newHome();
     const cwd = join(proj, "packages/app");
+    mkdirSync(join(proj, ".git"));
     mkdirSync(cwd, { recursive: true });
     registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: REPLACES }]);
 
@@ -70,6 +71,33 @@ describe("replacement prefixes", () => {
     expect(cli.status, cli.stderr).toBe(0);
     expect(cli.stdout).toContain("would redirect");
   });
+
+  it.each(["directory", "gitdir file", "absent"] as const)(
+    "keeps the hook and draft out of a home registry above a cwd with a %s repository marker",
+    (marker) => {
+      const home = newHome();
+      const repo = join(home, "independent");
+      const cwd = join(repo, "packages/app");
+      mkdirSync(cwd, { recursive: true });
+      mkdirSync(join(home, ".claude/toolfab"), { recursive: true });
+      if (marker === "directory") mkdirSync(join(repo, ".git"));
+      if (marker === "gitdir file") writeFileSync(join(repo, ".git"), "gitdir: ../worktrees/independent\n");
+      registry(home, [{ name: TOOL, path: LIVE, status: "approved", replaces: REPLACES }]);
+      const homeRegistry = join(home, ".claude/toolfab/registry.json");
+      const original = readFileSync(homeRegistry, "utf8");
+
+      const hook = pre("codex", "gh pr view", repo, home, GATE, cwd);
+      const drafted = runCli(["draft", "local-tool", "--replaces", "git status"], {
+        cwd, home, env: { CLAUDE_PROJECT_DIR: undefined, CURSOR_PROJECT_DIR: undefined },
+      });
+      const localRegistry = join(marker === "absent" ? cwd : repo, ".claude/toolfab/registry.json");
+      expect.soft(hook).toBe("");
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect.soft(existsSync(localRegistry)).toBe(true);
+      expect.soft(readFileSync(homeRegistry, "utf8")).toBe(original);
+      if (existsSync(localRegistry)) expect(readFileSync(localRegistry, "utf8")).toContain('"name": "local-tool"');
+    },
+  );
 
   it.each([
     ["gh pr view", true],

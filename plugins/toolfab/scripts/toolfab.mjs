@@ -97,8 +97,15 @@ function _projectRoot(cwd = process.cwd()) {
   const named2 = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"];
   if (named2) return named2;
   const start = resolve(cwd);
+  let registryRoot;
   for (let root = start; ; root = dirname(root)) {
-    if (existsSync(_registryPathFor(root))) return root;
+    if (registryRoot === void 0 && existsSync(_registryPathFor(root))) registryRoot = root;
+    try {
+      const git = statSync(join(root, ".git"), { throwIfNoEntry: false });
+      if (git?.isFile() || git?.isDirectory()) return registryRoot ?? root;
+    } catch {
+      return start;
+    }
     if (dirname(root) === root) return start;
   }
 }
