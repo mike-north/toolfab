@@ -78,39 +78,6 @@ Discover the optional BSD filesystem flag utility; other platforms keep the docu
 </td></tr>
 <tr><td>
 
-[\_defaultWatchlistPath()](./toolfab._defaultwatchlistpath.md)
-
-
-</td><td>
-
-Locate the shipped watchlist defaults. The CLI bundle lives at `<plugin>/scripts/toolfab`<!-- -->, so the defaults sit at `../skills/toolfab/references/watchlist-defaults.json` relative to the executable; CLAUDE\_PLUGIN\_ROOT (set by the host when commands run) wins when present.
-
-
-</td></tr>
-<tr><td>
-
-[\_effectiveWatchlist(userConfigPath, projectConfigPath)](./toolfab._effectivewatchlist.md)
-
-
-</td><td>
-
-The effective watchlist with each pattern's source, defaults ± user ± project config. Defaults resolution: the plugin's on-disk watchlist-defaults.json when one is reachable (CLAUDE\_PLUGIN\_ROOT, or relative to the executable inside the plugin), falling back to the copy bundled at build time — so a bare npm install still classifies against the real shipped defaults.
-
-
-</td></tr>
-<tr><td>
-
-[\_effectiveWatchlistPatterns(userConfigPath, projectConfigPath)](./toolfab._effectivewatchlistpatterns.md)
-
-
-</td><td>
-
-The effective watchlist pattern strings, defaults ± user ± project config.
-
-
-</td></tr>
-<tr><td>
-
 [\_errorMessage(value)](./toolfab._errormessage.md)
 
 
@@ -265,6 +232,17 @@ Load the signer pin (and confirm the gate/suite are still present), fail-closed 
 </td></tr>
 <tr><td>
 
+[\_matchReplacement(prefixes, invocations)](./toolfab._matchreplacement.md)
+
+
+</td><td>
+
+Find the first declared prefix satisfied by a represented invocation.
+
+
+</td></tr>
+<tr><td>
+
 [\_metadataText(value)](./toolfab._metadatatext.md)
 
 
@@ -408,6 +386,17 @@ Read the registry envelope and record entries without validating optional metada
 </td></tr>
 <tr><td>
 
+[\_readReplaces(value)](./toolfab._readreplaces.md)
+
+
+</td><td>
+
+Read a nonempty list of nonempty, whitespace-separated declarations.
+
+
+</td></tr>
+<tr><td>
+
 [\_readSettingsStrict(path)](./toolfab._readsettingsstrict.md)
 
 
@@ -480,6 +469,39 @@ Project lifecycle metadata belongs under the renamed toolfab namespace only.
 </td><td>
 
 Render a lint result as deterministic, relay-friendly text.
+
+
+</td></tr>
+<tr><td>
+
+[\_renderReplacementPolicy(scope, name, prefixes, path, args)](./toolfab._renderreplacementpolicy.md)
+
+
+</td><td>
+
+Render the two native formats from the same prefixes and the appropriate host invocations.
+
+
+</td></tr>
+<tr><td>
+
+[\_replacementArgv(command)](./toolfab._replacementargv.md)
+
+
+</td><td>
+
+Shell facts give the original command and, when known, its wrapper's target.
+
+
+</td></tr>
+<tr><td>
+
+[\_replacementRulesPath(scope, name)](./toolfab._replacementrulespath.md)
+
+
+</td><td>
+
+Location of the tool-owned Codex policy within the active scope.
 
 
 </td></tr>
@@ -639,17 +661,6 @@ Check live artifact pins and signal missing or drifted approved files with a fai
 </td></tr>
 <tr><td>
 
-[\_safeTest(re, s)](./toolfab._safetest.md)
-
-
-</td><td>
-
-A missing or unusable inherited matcher never produces a positive match.
-
-
-</td></tr>
-<tr><td>
-
 [\_sameFile(a, b)](./toolfab._samefile.md)
 
 
@@ -722,17 +733,6 @@ Toolfab's own signer-fingerprint pin (canon §Trust boundaries item 2). Delibera
 </td><td>
 
 Serialize registry/settings records consistently for atomic replacement and reviewable diffs.
-
-
-</td></tr>
-<tr><td>
-
-[\_toRegExp(pattern, flags)](./toolfab._toregexp.md)
-
-
-</td><td>
-
-Malformed user patterns contribute no match rather than breaking the caller's hook or report.
 
 
 </td></tr>
@@ -821,6 +821,28 @@ VERIFY (canon §Promotion integration step 4): `attest-it verify --json` (signat
 </td><td>
 
 Compute one tool's live-pin verification status. Never throws.
+
+
+</td></tr>
+<tr><td>
+
+[\_withReplacementSoftDenies(settings, scope, name, entries)](./toolfab._withreplacementsoftdenies.md)
+
+
+</td><td>
+
+Merge the classifier's prose rules while retaining existing choices and built-in defaults.
+
+
+</td></tr>
+<tr><td>
+
+[\_writeReplacementRules(path, content)](./toolfab._writereplacementrules.md)
+
+
+</td><td>
+
+Install or withdraw only the selected tool's Codex policy.
 
 
 </td></tr>
@@ -940,6 +962,17 @@ The tool list is required; unrelated metadata survives lifecycle writes.
 </td></tr>
 <tr><td>
 
+[\_ReplacementPrefix](./toolfab._replacementprefix.md)
+
+
+</td><td>
+
+A reviewed spelling and the argv positions it constrains.
+
+
+</td></tr>
+<tr><td>
+
 [\_RevokeOptions](./toolfab._revokeoptions.md)
 
 
@@ -1012,17 +1045,6 @@ What a script's first line says about how it must be run.
 </td><td>
 
 A local human signer identity pins a slug and Ed25519 public key for inherited admission verification.
-
-
-</td></tr>
-<tr><td>
-
-[\_SourcedPattern](./toolfab._sourcedpattern.md)
-
-
-</td><td>
-
-One effective watchlist pattern with the layer that contributed it.
 
 
 </td></tr>
@@ -1190,6 +1212,17 @@ Interpreters `toolfab run` knows how to hand exact bytes to.
 </td></tr>
 <tr><td>
 
+[\_ReplacementArgv](./toolfab._replacementargv.md)
+
+
+</td><td>
+
+Unresolved words retain their position so a prefix cannot match across an expansion.
+
+
+</td></tr>
+<tr><td>
+
 [\_ScopeResolution](./toolfab._scoperesolution.md)
 
 
@@ -1229,17 +1262,6 @@ Settings failures remain distinguishable from an empty settings object so mutati
 </td><td>
 
 Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts.
-
-
-</td></tr>
-<tr><td>
-
-[\_WatchlistSource](./toolfab._watchlistsource.md)
-
-
-</td><td>
-
-Where an effective watchlist pattern came from, so a report can say which file to edit.
 
 
 </td></tr>

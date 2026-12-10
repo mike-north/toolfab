@@ -102,7 +102,7 @@ export interface RegistryToolInit {
   approvedSha256?: string;
   permissionRule?: string;
   staged?: { path: string; sha256?: string; note?: string; since?: string } | undefined;
-  covers?: string[];
+  replaces?: string[];
   purpose?: string;
   args?: string;
   scope?: string;
@@ -199,6 +199,7 @@ export function runCli(args: string[], opts: RunCliOptions = {}): CliResult {
     USERPROFILE: home,
     XDG_CONFIG_HOME: "",
     APPDATA: "",
+    CODEX_HOME: "",
     ...opts.env,
   };
   // A Claude Code session with the toolfab plugin exports its own project
@@ -232,6 +233,7 @@ export function runDistCli(args: string[], opts: RunCliOptions = {}): CliResult 
     USERPROFILE: home,
     XDG_CONFIG_HOME: "",
     APPDATA: "",
+    CODEX_HOME: "",
     ...opts.env,
   };
   const r = spawnSync(process.execPath, [DIST_CLI, ...args], { env, encoding: "utf8" });
@@ -353,7 +355,7 @@ export function sealAdmission(proj: string, fixture: AdmissionFixture): string {
   return fp.fingerprint;
 }
 
-/** The fixture plugin root supplies shipped defaults and hook assets from this worktree. */
+/** The fixture plugin root supplies hook assets from this worktree. */
 const PLUGIN_ROOT = join(REPO_ROOT, "plugins", "toolfab");
 
 /** The npm-package build (packages/toolfab/dist/), which — unlike the
@@ -377,7 +379,7 @@ function registryJson(tools: RegistryToolInit[]): string {
           purpose: t.purpose ?? "Do a narrow thing",
           args: t.args ?? "<foo>",
           scope: t.scope ?? "repo (read-only)",
-          covers: t.covers ?? ["some\\s+pattern"],
+          ...(t.replaces ? { replaces: t.replaces } : {}),
           status: t.status,
           approvedSha256: t.approvedSha256 ?? "",
           permissionRule: t.permissionRule ?? "",

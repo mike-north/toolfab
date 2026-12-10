@@ -4,7 +4,7 @@
  * Writing registry JSON by hand was the most common place a first tool went
  * wrong, so this verb does the bookkeeping: it creates the registry when it
  * is missing, adds or updates the tool's draft entry (name, live path,
- * purpose, args, scope, covers, staged path and time), and writes a skeleton
+ * purpose, args, scope, replacement prefixes, staged path and time), and writes a skeleton
  * script to staging when none exists yet. It never writes a live path or a
  * permission rule, so nothing it produces is executable or granted: the
  * trust boundary stays `toolfab approve`, run by a human.
@@ -13,9 +13,9 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { basename, dirname, join, relative } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
-import { _isPlainObject, _readJsonOrNull, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _isPlainObject, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _readReplaces } from "../lib/replaces.js";
 import { _resolveHome, _resolveScope, _USER_LIVE_DIR, _userRegistryPath } from "../lib/scope.js";
-import { _toRegExp } from "../lib/watchlist.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
 export interface _DraftOptions {
@@ -24,9 +24,8 @@ export interface _DraftOptions {
   purpose?: string | undefined;
   args?: string | undefined;
   scope?: string | undefined;
-  covers?: string[] | undefined;
-  /** Patterns to add to the scope's watchlist (config.json watchlist.add); watching only narrows what passes. */
-  watch?: string[] | undefined;
+  /** Commands the proposed version replaces, published only by approval. */
+  replaces?: readonly string[] | undefined;
   note?: string | undefined;
 }
 
@@ -70,15 +69,9 @@ export function _runDraft(opts: _DraftOptions): number {
     );
     return 1;
   }
-  for (const [flag, patterns] of [["--covers", opts.covers], ["--watch", opts.watch]] as const) {
-    for (const pattern of patterns ?? []) {
-      if (!_toRegExp(pattern)) {
-        process.stderr.write(
-          `Error: ${flag} "${pattern}" is not a valid JavaScript regular expression. Nothing written.\n`,
-        );
-        return 1;
-      }
-    }
+  if (opts.replaces !== undefined && !_readReplaces(opts.replaces)) {
+    process.stderr.write('Error: each --replaces value must be a non-empty command prefix on one line. Nothing written.\n');
+    return 1;
   }
 
   const resolution = _resolveScope(opts.userScope);
@@ -88,9 +81,8 @@ export function _runDraft(opts: _DraftOptions): number {
   }
   const scope = resolution.scope;
   // A project tool's folder tells an agent that lists it how its tools run.
-  // A tool an older draft placed in scripts/agent-tools/ keeps its path.
+  // A registered tool keeps its live path when it is re-drafted.
   const defaultPath = scope.kind === "user" ? `${_USER_LIVE_DIR}/${name}` : `scripts/use-only-toolfab-to-run/${name}`;
-  const previousPath = scope.kind === "user" ? defaultPath : `scripts/agent-tools/${name}`;
   const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
   const stagedAbs = scope.stagedAbs(stagedPath);
 
@@ -109,58 +101,29 @@ export function _runDraft(opts: _DraftOptions): number {
     registry = { version: 1, tools: [] };
   }
 
-  const configPath = join(scope.stateDir, "config.json");
-  let config: Record<string, unknown> | null = null;
-  if (opts.watch && opts.watch.length > 0) {
-    const raw = existsSync(configPath) ? _readJsonOrNull(configPath) : {};
-    if (!_isPlainObject(raw)) {
-      process.stderr.write(`Error: ${configPath} exists but does not parse as a JSON object. Fix it first; nothing written.\n`);
-      return 1;
-    }
-    if (existsSync(configPath) && lstatSync(configPath).isSymbolicLink()) {
-      process.stderr.write(`Error: ${configPath} is a symlink; edit the file it points to by hand. Nothing written.\n`);
-      return 1;
-    }
-    if (raw["watchlist"] !== undefined && !_isPlainObject(raw["watchlist"])) {
-      process.stderr.write(`Error: "watchlist" in ${configPath} is not an object. Fix it first; nothing written.\n`);
-      return 1;
-    }
-    const watchlist = _isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
-    if (watchlist["add"] !== undefined && !Array.isArray(watchlist["add"])) {
-      process.stderr.write(`Error: "watchlist.add" in ${configPath} is not an array. Fix it first; nothing written.\n`);
-      return 1;
-    }
-    const add: unknown[] = Array.isArray(watchlist["add"]) ? watchlist["add"] : [];
-    const merged = [...add, ...opts.watch.filter((p) => !add.includes(p))];
-    config = { ...raw, watchlist: { ...watchlist, add: merged } };
-  }
-
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing: _ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
-  const livePath =
-    existing && typeof existing.path === "string" && scope.normalizeRegistered(existing.path) === scope.normalize(previousPath)
-      ? existing.path
-      : defaultPath;
-  const liveAbs = scope.scriptAbs(livePath);
-  if (existing && typeof existing.path === "string" && scope.normalizeRegistered(existing.path) !== scope.normalize(livePath)) {
-    process.stderr.write(
-      `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". ` +
-        `Edit that entry by hand or pick another name. Nothing written.\n`,
-    );
+  if (!existing && !opts.replaces) {
+    process.stderr.write('Error: a new tool requires at least one --replaces "<prefix>". Nothing written.\n');
     return 1;
   }
+  const livePath = existing ? scope.normalizeRegistered(existing.path) : defaultPath;
+  if (livePath === null) {
+    process.stderr.write(`Error: the registry path for "${name}" is invalid. Nothing written.\n`);
+    return 1;
+  }
+  const liveAbs = scope.scriptAbs(livePath);
 
   const metadataFlags = (
     [
       ["--purpose", opts.purpose],
       ["--args", opts.args],
       ["--scope", opts.scope],
-      ["--covers", opts.covers],
     ] as const
   ).filter(([, value]) => value !== undefined);
   if (existing?.status === "approved" && metadataFlags.length > 0) {
-    // An approved entry's metadata is live: the hook redirects with its covers and args at once.
-    // draft only stages a script revision, which a human reviews with approve --dry-run.
+    // These fields are live metadata. Replacement prefixes have a separate
+    // pending field, so their edits can wait for approval.
     process.stderr.write(
       `Error: "${name}" is approved, and its ${metadataFlags.map(([flag]) => flag.slice(2)).join(", ")} ` +
         `take effect as soon as they change, without approval. toolfab draft only stages a new script for an ` +
@@ -191,11 +154,12 @@ export function _runDraft(opts: _DraftOptions): number {
     ...(opts.purpose !== undefined ? { purpose: opts.purpose } : existing?.purpose !== undefined ? {} : { purpose: "" }),
     ...(opts.args !== undefined ? { args: opts.args } : existing?.args !== undefined ? {} : { args: "" }),
     ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
-    ...(opts.covers !== undefined ? { covers: opts.covers } : existing?.covers !== undefined ? {} : { covers: [] }),
+    ...(!isRevision && opts.replaces !== undefined ? { replaces: opts.replaces } : {}),
     status: existing?.status ?? "draft",
     // The staged hash is advisory bookkeeping that approve never trusts; a stale one is dropped.
     staged: {
       ...Object.fromEntries(Object.entries(previousStaged).filter(([key]) => key !== "sha256")),
+      ...(isRevision && opts.replaces !== undefined ? { replaces: opts.replaces } : {}),
       path: stagedPath,
       note: opts.note ?? (typeof previousStaged["note"] === "string" ? previousStaged["note"] : isRevision ? "proposed revision" : "new tool"),
       since,
@@ -231,27 +195,19 @@ export function _runDraft(opts: _DraftOptions): number {
       : `wrote a skeleton script to ${stagedPath}`;
   }
   _atomicWrite(scope.regPath, _toJsonFile({ ...registry, tools }));
-  if (config) _atomicWrite(configPath, _toJsonFile(config));
 
   const userFlag = scope.kind === "user" ? " --user" : "";
   const approveTarget = scope.kind === "user" ? name : livePath;
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
-  const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
       shadowNote +
-      (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.\n` : "") +
-      `Nothing is live or granted until a human runs \`toolfab approve\`.\n\n` +
+      `Staged changes take effect on approval.\n\n` +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +
       `  2. toolfab lint ${_formatPathArgument(lintTarget)}\n` +
-      (entryCovers.length > 0
-        ? `  3. toolfab check "<a command this tool replaces>"\n` +
-          `     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:\n` +
-          `     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.\n`
-        : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it\n` +
-          `     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").\n`) +
-      `  4. toolfab approve ${_formatPathArgument(approveTarget)}${userFlag} --dry-run   # what your operator will review\n`,
+      `  3. toolfab check "<a command this tool replaces>"\n` +
+      `  4. toolfab approve ${_formatPathArgument(approveTarget)}${userFlag} --dry-run\n`,
   );
   return 0;
 }

@@ -4,11 +4,10 @@
  * rubric judgment). History contents are sensitive: raw commands must never be
  * reproduced — only normalized, secret-redacted shapes.
  */
-import { copyFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CLI, cleanupTmpDirs, makeTmpDir, newHome, newProj, runCli, writeLive, writeProjectRegistry } from "./helpers.js";
+import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegistry } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -50,16 +49,7 @@ describe("toolfab analyze", () => {
     expect(r.stdout).not.toContain("101"); // volatile args masked
   });
 
-  it("marks watched commands and lists watched-but-uncovered candidates", () => {
-    const proj = newProj();
-    // `gh api` is on the shipped watchlist (watchlist-defaults.json).
-    writeHistory(proj, [historyLine("gh api repos/o/r/pulls/1/comments")]);
-    const r = runCli(["analyze"], { proj, home: newHome() });
-    expect(r.stdout).toContain("| yes |");
-    expect(r.stdout).toContain("primary candidates for forging");
-  });
-
-  it("credits an approved tool whose covers pattern matches", () => {
+  it("credits an approved tool whose replacement prefix matches", () => {
     const proj = newProj();
     const sha = writeLive(proj, "gh-pr-comments", "#!/bin/bash\necho c\n");
     writeProjectRegistry(proj, [
@@ -68,7 +58,7 @@ describe("toolfab analyze", () => {
         path: "scripts/agent-tools/gh-pr-comments",
         status: "approved",
         approvedSha256: sha,
-        covers: ["gh\\s+api\\b.*comments"],
+        replaces: ["gh api repos/*/pulls/*/comments"],
       },
     ]);
     writeHistory(proj, [historyLine("gh api repos/o/r/pulls/1/comments")]);
@@ -100,31 +90,6 @@ describe("toolfab analyze", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain("wJalrXUtnFEMI");
     expect(r.stdout).toContain("AWS_SECRET_ACCESS_KEY=<redacted>");
-  });
-
-  it("classifies against the bundled shipped defaults when no plugin dir is reachable (npm install had an empty watchlist)", () => {
-    // Copy the bundle out of the repo entirely and run it with
-    // CLAUDE_PLUGIN_ROOT unset — the argv-relative plugin lookup fails, so
-    // only the build-time-bundled defaults can classify `gh api` as watched.
-    const bindir = makeTmpDir("toolfab-npm-sim-");
-    const bin = join(bindir, "toolfab.mjs");
-    copyFileSync(CLI, bin);
-    const proj = newProj();
-    writeHistory(proj, [historyLine("gh api repos/o/r/pulls/1/comments")]);
-    const home = newHome();
-    const env: Record<string, string | undefined> = {
-      ...process.env,
-      CLAUDE_PROJECT_DIR: proj,
-      HOME: home,
-      USERPROFILE: home,
-      XDG_CONFIG_HOME: "",
-      APPDATA: "",
-    };
-    delete env["CLAUDE_PLUGIN_ROOT"];
-    const r = spawnSync(process.execPath, [bin, "analyze"], { env, encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("| yes |");
-    expect(r.stdout).toContain("primary candidates for forging");
   });
 
   it("output is deterministic across runs (byte-identical)", () => {

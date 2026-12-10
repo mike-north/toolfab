@@ -46,12 +46,13 @@ The **sealed surface** is exactly what contract §1 calls the reviewed surface �
 covers, atomically:
 
 - the tool's staged bytes (what promotion will place live),
-- its registry entry's registration data: `covers` patterns, invocation template, `purpose`,
+- its registry entry's registration data: `replaces` prefixes (including pending `staged.replaces`), `purpose`,
   grant tuples, `permissionRule`.
 
 Sealing them together closes a gap pins never covered: today `approvedSha256` binds only the
-script; a post-approval edit to `covers` or the grant surface is invisible to the hash. Under
-attest-it, fingerprinting spans the whole surface — change any of it and the seal voids.
+script; a post-approval edit to `replaces` or the grant surface is invisible to the hash. Under
+attest-it, fingerprinting spans the whole surface. An edit after sealing invalidates the seal
+used to authorize promotion.
 
 ## Mechanics (attest-it primitives, nothing custom)
 
@@ -182,7 +183,7 @@ deleted (history is the audit trail) — the registry state and live placement a
    sequence of agent actions (including editing `policy.yaml` and re-sealing with a
    self-created identity) yields a promotable tool — the signer-fingerprint pin rejects it.
    Test with a synthetic second identity.
-2. **Seal spans the full surface**: editing `covers` (or grants, or the script) after
+2. **Seal spans the full surface**: editing `replaces` (or grants, or the script) after
    sealing voids the admission — promotion refuses. Test each element.
 3. **Presence moment is real**: `run --suite toolfab-admission` prompts (no `--yes` path
    in the promotion flow); non-interactive invocation fails fast rather than sealing.

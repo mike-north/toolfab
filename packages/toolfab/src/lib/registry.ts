@@ -15,6 +15,8 @@ export interface _StagedDraft {
   sha256?: unknown;
   note?: unknown;
   since?: unknown;
+  /** Proposed replacement prefixes; promotion installs them with the staged script. */
+  replaces?: unknown;
 }
 
 /** Registry fields remain untrusted until consumed; optional display metadata must not erase independent path/status/pin evidence. @internal */
@@ -24,8 +26,8 @@ export interface _ToolEntry {
   purpose?: unknown;
   args?: unknown;
   scope?: unknown;
-  /** Preserve inherited records verbatim; mining consumes string covers only, while hooks also accept objects. */
-  covers?: unknown;
+  /** Prefixes for the registered version; only approved entries can redirect. */
+  replaces?: unknown;
   status?: unknown;
   approvedSha256?: unknown;
   permissionRule?: unknown;

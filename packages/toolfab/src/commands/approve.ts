@@ -33,6 +33,8 @@ import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
 import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
+import { _readReplaces } from "../lib/replaces.js";
+import { _renderReplacementPolicy, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -161,7 +163,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and ` +
-        `grants the permission — it does not invent name/purpose/args/scope/covers. Author a ` +
+        `grants the permission — it does not invent name/purpose/args/scope/replaces. Author a ` +
         `draft entry first (see skills/toolfab/references/registry-schema.md). Nothing written.\n`,
     );
     return 1;
@@ -252,6 +254,14 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const rule = _runRuleFor(toolName);
+  const declaration = staged.replaces === undefined ? entry.replaces : staged.replaces;
+  const replacements = _readReplaces(declaration);
+  if (declaration !== undefined && replacements === null) {
+    process.stderr.write('Error: "replaces" must be a non-empty list of one-line command prefixes. Nothing written.\n');
+    return 1;
+  }
+  const policy = _renderReplacementPolicy(scope.kind, toolName, replacements ?? [], scope.displayPath(path, liveAbs), entry.args);
+  const codexRulesPath = _replacementRulesPath(scope, toolName);
   const settingsFile = scope.settingsFile;
   // Tri-state for the preview: "yes"/"no" when settings.json is readable (or
   // absent), "unknown" when it exists but is malformed — the commit run will
@@ -280,6 +290,12 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
         `Computed sha256 (staged): ${stagedSha}`,
         `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
+        ...(replacements ? [
+          "Replacement prefixes:",
+          ...replacements.map(({ text }) => `  ${text}`),
+          `Codex rules: ${codexRulesPath}`,
+          `Claude Code soft denials: ${settingsFile}`,
+        ] : []),
         ...(typeof entry.permissionRule === "string" &&
         entry.permissionRule !== rule &&
         allowList?.includes(entry.permissionRule) &&
@@ -312,6 +328,13 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   const settingsCheck = _readSettingsStrict(settingsFile);
   if (!settingsCheck.ok) {
     process.stderr.write(`Error: ${settingsCheck.reason} Nothing written.\n`);
+    return 1;
+  }
+  let settingsBefore: Record<string, unknown>;
+  try {
+    settingsBefore = _withReplacementSoftDenies(settingsCheck.value, scope.kind, toolName, policy.claude);
+  } catch (error) {
+    process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
   }
 
@@ -491,6 +514,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   // registry and the allowlist agree from here on.
   const pinnedEntry: _ToolEntry = {
     ...entry,
+    ...(replacements ? { replaces: replacements.map(({ text }) => text) } : {}),
     path,
     status: "approved",
     approvedSha256: placedSha,
@@ -502,8 +526,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
   killAfter("pin");
 
-  // Step 5: ensure the permission rule is granted in the scope's settings.json.
-  const settingsBefore = settingsCheck.value;
+  // Step 5: apply the scope's native policies before clearing the pending
+  // draft. Any failed output leaves the draft available for a retry.
   const permissionsBefore =
     _isRecord(settingsBefore["permissions"])
       ? settingsBefore["permissions"]
@@ -520,13 +544,19 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       : null;
   const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
   const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
-  _atomicWrite(
-    settingsFile,
-    _toJsonFile({
-      ...settingsBefore,
-      permissions: { ...permissionsBefore, allow: allowAfter },
-    }),
-  );
+  try {
+    _writeReplacementRules(codexRulesPath, policy.codex);
+    _atomicWrite(
+      settingsFile,
+      _toJsonFile({
+        ...settingsBefore,
+        permissions: { ...permissionsBefore, allow: allowAfter },
+      }),
+    );
+  } catch (error) {
+    process.stderr.write(`Error: could not apply host policy: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
+    return 1;
+  }
   killAfter("rule");
 
   // Step 6: clear "staged" from the registry entry (a second registry write)

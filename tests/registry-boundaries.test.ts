@@ -68,11 +68,11 @@ interface InventoryControl {
 const mutations: {label: string; fields: Record<string, unknown>; failure: 'status' | 'pin' | null; inventory: InventoryControl}[] = [
   {label: 'valid control', fields: {}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
   {label: 'numeric purpose', fields: {purpose: 42}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: '42'}},
-  {label: 'nonarray covers', fields: {covers: 'unused-for-hash'}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
+  {label: 'nonarray replaces', fields: {replaces: 'unused-for-hash'}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
   {label: 'null status', fields: {status: null}, failure: 'status', inventory: {integrity: 'draft', status: '', purpose: ''}},
   {label: 'null pin', fields: {approvedSha256: null}, failure: 'pin', inventory: {integrity: 'DRIFTED', status: 'approved', purpose: ''}},
   {label: 'empty purpose and args', fields: {purpose: '', args: ''}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
-  {label: 'empty covers', fields: {covers: ''}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
+  {label: 'empty replaces', fields: {replaces: ''}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
   {label: 'empty status', fields: {status: ''}, failure: 'status', inventory: {integrity: 'draft', status: '', purpose: ''}},
   {label: 'empty pin', fields: {approvedSha256: ''}, failure: 'pin', inventory: {integrity: 'DRIFTED', status: 'approved', purpose: ''}},
 ];
@@ -107,7 +107,7 @@ for (const scope of ['project', 'user'] as const) {
         expect(row).toBe(inventoryRow(state, mutation.inventory));
       });
     }
-    for (const fields of [{purpose: 42}, {covers: 'unused'}, {status: null}, {approvedSha256: null}]) {
+    for (const fields of [{purpose: 42}, {replaces: 'unused'}, {status: null}, {approvedSha256: null}]) {
       for (const drifted of [false, true]) {
         it(`unrelated metadata ${JSON.stringify(fields)}, drifted=${String(drifted)} cannot hide CLI inventory`, () => {
           const state = fixture(scope);
@@ -126,10 +126,9 @@ for (const scope of ['project', 'user'] as const) {
 it('redirect formatting retains inherited truthy and empty-string purpose/argument semantics', () => {
   for (const {purpose, description} of [{purpose: 42, description: '42'}, {purpose: '', description: 'see the registry'}, {purpose: 'explanation', description: 'explanation'}]) {
     const state = fixture('project');
-    writeFileSync(join(state.project, '.claude/toolfab/config.json'), JSON.stringify({watchlist: {add: ['^watched-command$']}}));
-    writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, covers: ['^watched-command$'], purpose, args: ''}]}));
-    const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab-check.mjs'), state, [], 'watched-command');
-    expect(after).toEqual(denial('A purpose-built, pre-approved tool already covers this. Run ' +
+    writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, replaces: ['replaced-command'], purpose, args: ''}]}));
+    const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab-check.mjs'), state, [], 'replaced-command');
+    expect(after).toEqual(denial('A purpose-built, pre-approved tool replaces this command. Run ' +
       `\`${state.entry.path}\` (the approved \`protected\` tool) instead of a one-off command — ${description}. ` +
       'It exists precisely so this narrow operation is allowlisted while the broad command stays gated. ' +
       'If it genuinely does not fit, tell the user why and ask them to run the raw command.'));

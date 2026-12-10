@@ -16,10 +16,8 @@
  *      approved tool is ALLOWED through to the normal permission flow (the
  *      user's `Bash(path:*)` allowlist rule auto-approves it).
  *
- *   2. Redirect — if the command matches the effective watchlist (shipped
- *      defaults with user and project overrides) and an approved tool's `covers` pattern
- *      matches it, DENY and name the tool to use instead. A watched command
- *      with no covering tool is ALLOWED (never block novel uses).
+ *   2. Redirect — if a shell invocation matches an approved tool's
+ *      replacement prefix, deny and name the tool to use instead.
  *
  * Fail-open: any infrastructure error (bad stdin, unreadable files) exits 0
  * so a hook bug can never brick the user's shell. The permission system, not
@@ -29,29 +27,17 @@
  *
  * @see https://code.claude.com/docs/en/hooks.md
  */
-import { isRecord, isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
-import type { HookInput, JsonRecord, Tool } from './input.ts';
+import { isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
+import type { HookInput, Tool } from './input.ts';
 import { isLegacyUserRegistryPath, isUserToolPath, legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
 import { _formatPathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
+import { _matchReplacement, _readReplaces, _replacementArgv } from '../../../packages/toolfab/src/lib/replaces.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname, join, isAbsolute, basename, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, isAbsolute, basename, resolve, sep } from 'node:path';
 
 /** Registry location context is ephemeral and is never persisted as registry data. */
 interface ScopedTool extends Tool { _scope: string; _root: string }
-
-/** Installed executable location anchors shipped defaults without requiring a workspace checkout. */
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-/** The installed plugin's defaults remain the source of inherited redirect patterns. */
-const DEFAULT_WATCHLIST_PATH = join(
-  SCRIPT_DIR,
-  '..',
-  'skills',
-  'toolfab',
-  'references',
-  'watchlist-defaults.json',
-);
 
 /** Apply inherited promotion, integrity and redirect guards without expanding command matching responsibilities. */
 function main() {
@@ -85,7 +71,8 @@ function main() {
   // the calling host still uses direct-path tool instructions.
   const cursorHost = isCursor || !!(process.env['CURSOR_PROJECT_DIR'] || process.env['CURSOR_PLUGIN_ROOT']);
   // Claude Code's session setup puts the CLI on PATH and binds it to the project.
-  const hostUsesRunRule = !cursorHost && !!process.env['CLAUDE_PROJECT_DIR'];
+  const codexHost = typeof input.turn_id === 'string';
+  const hostUsesRunRule = !cursorHost && !codexHost && !!process.env['CLAUDE_PROJECT_DIR'];
 
   const command = input.tool_input?.['command'];
   if (typeof command !== 'string' || !command.trim()) return;
@@ -176,8 +163,8 @@ function main() {
   const tools = [...projectTools.map((t) => ({ ...t, _scope: 'project', _root: root })), ...userTools];
   if (tools.length === 0) return;
 
-  // Step 1 — hash-pin. If the command invokes a registered tool, that fully
-  // governs the decision (allow or deny); never fall through to redirect.
+  // Step 1 — hash-pin. A registered invocation must pass the integrity
+  // guard, even when it is part of a larger shell command.
   // Project tools are listed first, so a basename collision resolves in the
   // project's favor (project precedence).
   const executables = commandSegments(command).map(firstExecutable);
@@ -197,29 +184,21 @@ function main() {
       return;
     }
     const denial = hashDenial(invoked);
-    if (denial) deny(denial, isCursor);
-    return; // approved + matching hash → allow through untouched
+    if (denial) {
+      deny(denial, isCursor);
+      return;
+    }
   }
 
-  // Step 2 — redirect. Only meaningful if the command is watched.
-  const projectConfigPath = join(projectStateDir, 'config.json');
-  const userConfigPath = userToolsDir ? join(userToolsDir, 'config.json') : null;
-  // Resolve config aliases independently of registry aliases. A shared
-  // config contributes a single watchlist layer.
-  const projectIsUserConfig = userConfigPath !== null && sameFile(projectConfigPath, userConfigPath);
-  const userConfig = !projectIsUserConfig && userConfigPath ? readJson(userConfigPath) : null;
-  const projectConfig = readJson(projectConfigPath);
-  const watchlist = effectiveWatchlist(userConfig, projectConfig);
-  if (!watchlist.some((re) => safeTest(re, command))) return;
-
+  // Parse once, and only when an approved entry declares a usable prefix.
+  // Separate commands in a compound line still need their own redirect.
+  let invocations: ReturnType<typeof _replacementArgv> | undefined;
   for (const tool of tools) {
     if (tool.status !== 'approved') continue;
-    const covers = isArray(tool.covers) ? tool.covers : [];
-    const hit = covers.some((entry) => {
-      const pattern = coverPattern(entry);
-      return typeof pattern === 'string' && safeTest(toRegExp(pattern), command);
-    });
-    if (!hit) continue;
+    const prefixes = _readReplaces(tool.replaces);
+    if (prefixes === null) continue;
+    invocations ??= _replacementArgv(command);
+    if (!_matchReplacement(prefixes, invocations)) continue;
     // User tools can fall back to a known CLI name where the host provides it.
     // A covering approval still governs the raw command if its path is withheld.
     const path = displayPath(tool);
@@ -228,7 +207,7 @@ function main() {
     const byName = hostUsesRunRule && (hasRunRule(tool) || (userScope && needsQuoting && validToolName(tool.name)));
     if (!byName && needsQuoting) {
       deny(
-        `The approved tool \`${metadataText(tool.name)}\` covers this command — ${metadataText(tool.purpose || 'see the registry')}. ` +
+        `The approved tool \`${metadataText(tool.name)}\` replaces this command — ${metadataText(tool.purpose || 'see the registry')}. ` +
           _unsupportedInvocationPathNote(userScope),
         isCursor,
       );
@@ -237,7 +216,7 @@ function main() {
     const runnable = byName ? `toolfab run ${String(tool.name)}` : path;
     const call = `${runnable}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
     deny(
-      `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +
+      `A purpose-built, pre-approved tool replaces this command. Run \`${call}\` (the approved ` +
         `\`${metadataText(tool.name)}\` tool) instead of a one-off command — ${metadataText(tool.purpose || 'see the registry')}. ` +
         `It exists precisely so this narrow operation is allowlisted while the broad ` +
         `command stays gated. ` +
@@ -246,7 +225,6 @@ function main() {
     );
     return;
   }
-  // Watched but uncovered → allow through to the normal permission flow.
 }
 
 /** A registry name can be printed as an argument to the CLI only in its supported syntax. */
@@ -588,40 +566,6 @@ function hashDenial(tool: ScopedTool) {
   return null;
 }
 
-/**
- * Effective watchlist = shipped defaults, then the user-scope config, then the
- * project-scope config, applied broad→specific: at each layer, `add` unions
- * in new patterns and `remove` subtracts a pattern present so far (a default,
- * or an `add` from a broader layer already applied) — so a project `remove`
- * can drop a pattern the user config just added, and a user `remove` can drop
- * a shipped default for every project.
- */
-function effectiveWatchlist(userConfig: JsonRecord | null, projectConfig: JsonRecord | null) {
-  const defaults = readJson(DEFAULT_WATCHLIST_PATH);
-  const defaultPatterns = isArray(defaults?.['watchlist'])
-    ? defaults['watchlist'].map((e) => isRecord(e) ? e['pattern'] : undefined).filter((p) => typeof p === 'string')
-    : [];
-  let patterns = defaultPatterns;
-  for (const config of [userConfig, projectConfig]) {
-    patterns = applyWatchlistLayer(patterns, config);
-  }
-  // Multiline so a `^`-anchored pattern still matches a watched command that
-  // appears on a later line of a multi-line command string.
-  return patterns.map((p) => toRegExp(p, 'm')).filter((value): value is RegExp => value !== null);
-}
-
-/**
- * Apply one config layer's `remove` (verbatim match against patterns so far)
- * then union in its `add`: non-string entries are dropped and duplicates of a
- * pattern already present are not re-added, preserving insertion order.
- */
-function applyWatchlistLayer(patterns: string[], config: JsonRecord | null) {
-  const watchlist = config?.['watchlist'];
-  const remove = new Set(isRecord(watchlist) && isArray(watchlist['remove']) ? watchlist['remove'] : []);
-  const add = isRecord(watchlist) && isArray(watchlist['add']) ? watchlist['add'].filter((p): p is string => typeof p === 'string') : [];
-  return [...new Set([...patterns.filter((p) => !remove.has(p)), ...add])];
-}
-
 /** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. */
 function projectRoot(input: HookInput) {
   return (
@@ -638,41 +582,6 @@ function readJson(path: string | null) {
     return parseRecord(readFileSync(path ?? '', 'utf8'));
   } catch {
     return null;
-  }
-}
-
-// Normalize a `covers` entry to its matcher pattern, per
-// docs/toolfab/registration-emission.md §"The registration record" ("`covers`
-// migrates from bare strings to `{pattern, matcherVersion}` objects"): a bare
-// string `S` is read as `{pattern: S, matcherVersion: "1.0.0"}` (the
-// extraction baseline); an object entry is used as-is, matched on `.pattern`.
-// The reader never consumes `matcherVersion` itself (stamping/enforcing it is
-// #74-gated, out of scope here) — only `.pattern` feeds the match below.
-// Anything else (a malformed entry) yields no usable pattern, which the
-// caller treats as "doesn't match" — fail-closed toward the normal
-// permission flow, never toward a silent match.
-function coverPattern(entry: unknown) {
-  if (typeof entry === 'string') return entry;
-  if (isRecord(entry) && typeof entry['pattern'] === 'string') return entry['pattern'];
-  return null;
-}
-
-/** Malformed user patterns contribute no match rather than breaking the caller's hook or report. */
-function toRegExp(pattern: string, flags?: string) {
-  try {
-    return new RegExp(pattern, flags);
-  } catch {
-    return null;
-  }
-}
-
-/** A missing or unusable inherited matcher never produces a positive match. */
-function safeTest(re: RegExp | null, s: string) {
-  if (!re) return false;
-  try {
-    return re.test(s);
-  } catch {
-    return false;
   }
 }
 

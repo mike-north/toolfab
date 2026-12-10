@@ -17,9 +17,8 @@ import { _required } from '../lib/validation.js';
  *      being live;
  *   2. if a registry entry exists, mark it status: "retired" — steering
  *      only ever treats a status:"approved" entry as registered (per the
- *      steering <-> toolfab contract), so flipping status away from
- *      "approved" IS the de-registration; there is no separate
- *      registration artifact to touch, and no second write for it;
+ *      steering <-> toolfab contract), so changing status withdraws the
+ *      registry prefixes after native policy has been removed;
  *   3. clear the BSD immutable flag where available and remove the live
  *      file.
  *
@@ -41,7 +40,7 @@ import { _required } from '../lib/validation.js';
  * either way.
  *
  * Retired entries are KEPT, not deleted — approvedSha256/permissionRule/
- * covers/etc. all survive so a tool's history stays auditable.
+ * replaces and other registration metadata survive so a tool's history stays auditable.
  *
  * Like approve, the commit run is a HUMAN act, run in the human's own
  * terminal — the toolfab PreToolUse hook denies agent-run commit
@@ -49,10 +48,13 @@ import { _required } from '../lib/validation.js';
  * preview with --dry-run.
  */
 import { existsSync, unlinkSync } from "node:fs";
+import { basename } from "node:path";
 import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
+import { _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _TOOL_NAME } from "../lib/run-rule.js";
 
 /**
  * Test-only fault injection: exits immediately after the named apply step,
@@ -127,6 +129,13 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
     typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
+  // Drafts normally share their name with the live basename. Only use that
+  // fallback for orphaned policy when no other entry owns the name.
+  const candidate = typeof entry?.name === "string" ? entry.name : basename(path);
+  const policyName = _TOOL_NAME.test(candidate) &&
+    !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
+  const codexRulesPath = policyName ? _replacementRulesPath(scope, policyName) : null;
+  const hadCodexRules = codexRulesPath !== null && existsSync(codexRulesPath);
 
   if (!commit) {
     // Preview only, but it must not overclaim what it can determine: a
@@ -155,10 +164,12 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
+        ...(hadCodexRules ? [`Codex rules to remove: ${codexRulesPath}`] : []),
+        ...(policyName ? [`Toolfab soft denials for ${policyName} would be removed from ${settingsFile}, if present.`] : []),
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
           ? "DRY RUN — nothing written; the commit run would fail closed until settings.json is fixed."
-          : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow
+          : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow && !hadCodexRules
             ? "Already fully retired — revoke would be a clean no-op."
             : "DRY RUN — nothing written; re-run without --dry-run to apply.",
       ].join("\n") + "\n",
@@ -187,24 +198,33 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
   const ruleRemoved = allowBefore.includes(rule);
-  if (ruleRemoved) {
-    const allowAfter = allowBefore.filter((r) => r !== rule);
-    _atomicWrite(
-      settingsFile,
-      _toJsonFile({
-        ...settingsBefore,
-        permissions: { ...permissionsBefore, allow: allowAfter },
-      }),
-    );
+  let replacementSettings = settingsBefore;
+  try {
+    if (policyName) replacementSettings = _withReplacementSoftDenies(settingsBefore, scope.kind, policyName, []);
+  } catch (error) {
+    process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
+    return 1;
+  }
+  const softDeniesRemoved = replacementSettings !== settingsBefore;
+  try {
+    if (ruleRemoved || softDeniesRemoved) {
+      const settingsAfter = ruleRemoved
+        ? { ...replacementSettings, permissions: { ...permissionsBefore, allow: allowBefore.filter((r) => r !== rule) } }
+        : replacementSettings;
+      _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
+    }
+    if (codexRulesPath) _writeReplacementRules(codexRulesPath, "");
+  } catch (error) {
+    process.stderr.write(`Error: could not remove host policy: ${_errorMessage(error)}. Re-run revoke to finish.\n`);
+    return 1;
   }
   killAfter("revoke-rule");
 
   // Step 2: de-register + mark retired — only when there's a registry entry
   // to change. Per the steering <-> toolfab contract, steering only ever
-  // treats a status:"approved" entry as registered, so flipping status away
-  // from "approved" IS the de-registration — there is no separate
-  // registration artifact to touch, and thus no second write for it.
-  // Provenance is kept, not scrubbed (approvedSha256/permissionRule/covers/
+  // treats a status:"approved" entry as registered, so changing the status
+  // withdraws the entry from hook matching.
+  // Provenance is kept, not scrubbed (approvedSha256/permissionRule/replaces/
   // etc. all survive) — a retired entry's history remains auditable. With no
   // entry at all (orphaned grant/file, no registry record), this step is a
   // no-op by construction: there is nothing to retire, only the grant and
@@ -262,7 +282,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   }
   killAfter("revoke-live");
 
-  if (!ruleRemoved && !statusChanged && !liveRemoved) {
+  if (!ruleRemoved && !softDeniesRemoved && !hadCodexRules && !statusChanged && !liveRemoved) {
     process.stdout.write(
       entry
         ? `Already retired: ${_metadataText(entry.name ?? path)} — nothing to do.\n`
@@ -279,6 +299,8 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       ruleRemoved
         ? `Removed rule from ${settingsFile} permissions.allow.`
         : `Rule already absent from ${settingsFile} (no-op).`,
+      ...(softDeniesRemoved ? [`Removed soft denials from ${settingsFile}.`] : []),
+      ...(hadCodexRules ? [`Removed Codex rules from ${codexRulesPath}.`] : []),
       entry
         ? statusChanged
           ? `Registry entry marked status: retired.`

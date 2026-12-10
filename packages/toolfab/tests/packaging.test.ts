@@ -7,7 +7,7 @@ import { record as recordJson } from '../../../tests/json.js';
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CLI, REPO_ROOT, cleanupTmpDirs, makeTmpDir } from "./helpers.js";
 
@@ -29,9 +29,6 @@ function sourceMirror(): string {
     cpSync(join(REPO_ROOT, "packages", "toolfab", input), join(pkg, input), { recursive: true });
   }
   symlinkSync(join(REPO_ROOT, "packages", "toolfab", "node_modules"), join(pkg, "node_modules"), "dir");
-  const defaults = "plugins/toolfab/skills/toolfab/references/watchlist-defaults.json";
-  mkdirSync(dirname(join(mirror, defaults)), { recursive: true });
-  cpSync(join(REPO_ROOT, defaults), join(mirror, defaults));
   return pkg;
 }
 
@@ -70,13 +67,13 @@ describe("npm artifact with stale pre-rename dist output", () => {
     execFileSync("tar", ["-xzf", tarball, "-C", unpacked]);
   });
 
-  it("packs only the intended executable, manifest and README", () => {
+  it("packs the executable, shell parser and package metadata", () => {
     expect([...entries].sort()).toEqual([
-      "package/README.md", "package/dist/toolfab.mjs", "package/package.json",
+      "package/README.md", "package/dist/sh-ast-NOTICES.md", "package/dist/sh-ast.wasm", "package/dist/toolfab.mjs", "package/package.json",
     ]);
     for (const entry of entries) {
       expect(entry.toLowerCase()).not.toContain(retiredName);
-      expect(readFileSync(join(unpacked, entry), "utf8").toLowerCase()).not.toContain(retiredName);
+      if (!entry.endsWith(".wasm")) expect(readFileSync(join(unpacked, entry), "utf8").toLowerCase()).not.toContain(retiredName);
     }
     const manifest = recordJson(readFileSync(join(unpacked, "package", "package.json"), "utf8"));
     expect(manifest['name']).toBe("toolfab");
@@ -84,14 +81,14 @@ describe("npm artifact with stale pre-rename dist output", () => {
   });
 
   it("removes stale output during prepack instead of leaving an old local executable", () => {
-    expect(readdirSync(join(pkg, "dist"))).toEqual(["toolfab.mjs"]);
+    expect(readdirSync(join(pkg, "dist")).sort()).toEqual(["sh-ast-NOTICES.md", "sh-ast.wasm", "toolfab.mjs"]);
   });
 
   it("ordinary build also replaces stale dist output", () => {
     const buildPkg = sourceMirror();
     seedStaleOutput(buildPkg);
     execFileSync("pnpm", ["run", "build"], { cwd: buildPkg, stdio: "pipe" });
-    expect(readdirSync(join(buildPkg, "dist"))).toEqual(["toolfab.mjs"]);
+    expect(readdirSync(join(buildPkg, "dist")).sort()).toEqual(["sh-ast-NOTICES.md", "sh-ast.wasm", "toolfab.mjs"]);
     // Internal analysis consumes strict declarations from the ordinary package build.
     expect(existsSync(join(buildPkg, 'temp/types/commands/lint.d.ts'))).toBe(true);
     expect(readFileSync(join(buildPkg, 'temp/types/commands/lint.d.ts'), 'utf8')).toContain('_lintGate');
@@ -114,7 +111,7 @@ describe("npm artifact with stale pre-rename dist output", () => {
       writeFileSync(join(scope, ".claude", retiredName, "history.jsonl"), "old history sentinel\n");
       writeFileSync(join(stateDir, "staging", name), draft);
       writeFileSync(join(stateDir, "registry.json"), JSON.stringify({
-        version: 1, tools: [{ name, path: livePath, status: "draft", staged: {
+        version: 1, tools: [{ name, path: livePath, status: "draft", replaces: [`printf ${name}`], staged: {
           path: scope === project ? `.claude/toolfab/staging/${name}` : `staging/${name}`,
         } }],
       }));
@@ -124,7 +121,7 @@ describe("npm artifact with stale pre-rename dist output", () => {
     /** Use no plugin tree or installed user state: this is the unpacked npm consumer. */
     const run = (args: string[]) => spawnSync(process.execPath, [cli, ...args], {
       cwd: project, encoding: "utf8",
-      env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: "", APPDATA: "", CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: "" },
+      env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: "", APPDATA: "", CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: "", CODEX_HOME: "" },
     });
     const help = run(["--help"]);
     expect(help.status).toBe(0);
@@ -139,6 +136,9 @@ describe("npm artifact with stale pre-rename dist output", () => {
       const result = run(args);
       expect(result.status, result.stderr).toBe(0);
     }
+    const explanation = run(["check", "printf new-project"]);
+    expect(explanation.status, explanation.stderr).toBe(0);
+    expect(explanation.stdout).toContain("would redirect");
     expect(readFileSync(join(project, "scripts/agent-tools/new-project"), "utf8")).toBe(draft);
     expect(readFileSync(join(home, ".config/toolfab/use-only-toolfab-to-run/new-user"), "utf8")).toBe(draft);
     for (const [scope, stateDir] of [[project, ".claude/toolfab"], [home, ".config/toolfab"]] as const) {

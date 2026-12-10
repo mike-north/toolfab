@@ -13,7 +13,7 @@ the plugin and walks through a first tool.
 Run it from the root of your project. You need Node.js 22.18 or later; on an older version it prints a warning and is not supported.
 
 ```sh
-npx toolfab draft <name> --purpose "..." --covers '<regex>'  # start a draft (agent or you)
+npx toolfab draft <name> --purpose "..." --replaces '<prefix>'  # start a draft (agent or you)
 npx toolfab check "<command>"                              # would the hook redirect it?
 npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # review a staged draft
 npx toolfab approve scripts/use-only-toolfab-to-run/<name>             # install, pin and allowlist it

@@ -30,7 +30,7 @@ function assertDocumentedLimits(document: string): void {
 
 describe('SessionStart inventory documentation', () => {
   it('keeps the discovery step concise and describes its authority and fallback', () => {
-    const step = skill.split('## Before running a watched command')[1]?.split('\n2.')[0] ?? '';
+    const step = skill.split('## Before running a raw command')[1]?.split('\n2.')[0] ?? '';
     expect(step).toMatch(/SessionStart inventory first/);
     expect(step).toMatch(/primary discovery channel/);
     expect(step).toMatch(/inherited approval status only/);

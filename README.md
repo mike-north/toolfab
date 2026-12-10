@@ -96,7 +96,7 @@ broad command. The agent writes two files and tells you what to run next:
       "purpose": "Read the review comments on one pull request in acme/widgets",
       "args": "<pr-number>",
       "scope": "repo:acme/widgets (read-only)",
-      "covers": ["gh(_\\w+)?\\s+api\\b.*repos/acme/widgets/pulls/\\d+/comments"],
+      "replaces": ["gh api repos/acme/widgets/pulls/*/comments"],
       "status": "draft",
       "staged": {
         "path": ".claude/toolfab/staging/pr-comments",
@@ -114,34 +114,23 @@ To draft a tool yourself, let the CLI write both files and fill in the entry:
 npx toolfab draft pr-comments \
   --purpose "Read the review comments on one pull request in acme/widgets" \
   --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
-  --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
+  --replaces 'gh api repos/acme/widgets/pulls/*/comments'
 ```
 
 It creates the registry if needed, adds the `draft` entry and writes a skeleton script to
-`.claude/toolfab/staging/pr-comments` for you to fill in; re-run it to change any field. Pass the
-`--covers` regex with single backslashes, as above: the CLI writes the JSON escaping for you.
+`.claude/toolfab/staging/pr-comments` for you to fill in. Give each new draft at least one `--replaces` prefix and repeat the
+flag for additional prefixes.
 `path` is where the approved tool will live; `staged.path` is the draft. The
 [plugin skill](plugins/toolfab/skills/toolfab/SKILL.md#forging-a-tool) has a complete example
 draft script.
 
-**2. Make sure the broad command is watched.** toolfab only redirects commands on its watchlist.
-`gh api` is watched by default, so this example needs nothing more. If your tool replaces a
-command that is not watched by default, such as `gh pr list`, add a pattern for it with
-`--watch` on that tool's draft (it goes into `.claude/toolfab/config.json`; see
-[Pointing the agent at a tool](#pointing-the-agent-at-a-tool)):
-
-```sh
-npx toolfab draft <name> --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'
-```
-
-Check that a command the tool replaces will be redirected:
+**2. Check the replacement prefix.**
 
 ```sh
 npx toolfab check "gh api repos/acme/widgets/pulls/42/comments"
 ```
 
-It prints which watchlist pattern watches the command, which tool's `covers` match it, and the
-result. For a draft it says the command will be redirected once the tool is approved.
+The output names the matching prefix and tool. A draft match previews the redirect after approval.
 
 **3. Check and review the draft**, in your own terminal:
 
@@ -166,11 +155,10 @@ in the registry, marks it `approved`, and adds `Bash(toolfab run pr-comments:*)`
 `.claude/settings.json`. Agents are not allowed to run this step. Before approval, `verify` and
 `list` show the tool as `draft`.
 
-**5. Commit** `scripts/use-only-toolfab-to-run/`, `.claude/toolfab/registry.json`, `.claude/settings.json`
-and, if you have one, `.claude/toolfab/config.json`, so the tool and its approval travel with the
-repository and show up in code review. Drafts in `.claude/toolfab/staging/` don't need to be
-committed; approving removes them. The command log the agent's history mining reads,
-`.claude/toolfab/history.jsonl`, is gitignored automatically.
+**5. Keep the project registration together.** Track `scripts/use-only-toolfab-to-run/`,
+`.claude/toolfab/registry.json`, `.claude/settings.json` and the generated
+`.codex/rules/toolfab-project-<name>.rules` file. Approval removes the staged script.
+Toolfab ignores the local Bash history log in Git.
 
 **6. The agent uses it.** From the next session on, the agent starts with a list of approved tools
 like this one:
@@ -198,38 +186,26 @@ echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command"
 ```
 
 The first prints the inventory; the second prints a `deny` decision naming the tool when the
-command is watched and covered, and nothing when it would be let through.
+command matches an approved replacement prefix.
 
-To change a tool later, the agent drafts a new version in staging and you approve it the same way;
-`--dry-run` then shows a diff. To remove one, run `npx toolfab revoke scripts/use-only-toolfab-to-run/<name>`.
+To change a tool later, re-draft it and approve the staged revision.
 
-## Pointing the agent at a tool
+## Command replacement
 
-The `covers` patterns in a registry entry are regular expressions for the broad commands the
-tool replaces. When the agent runs a command that matches both a **watched** pattern and an
-approved tool's `covers`, toolfab stops the command and tells the agent which tool to use.
+An approved tool's `replaces` list defines the leading argv words that trigger a redirect.
+The hook matches parsed shell invocations, including separate commands in pipelines and
+lists. Extra trailing arguments still match. `*` matches within a single nonempty word
+without whitespace, including inside paths such as `repos/*/pulls/*/comments`. All other
+characters are literal. Use `toolfab check "<command>"` to confirm a match.
 
-`covers` only has an effect on watched commands. The default watchlist covers `gh api`,
-`gh graphql`, `curl` and `wget` to non-local hosts, `aws`, `gcloud`, `kubectl` and `op read`. To
-watch something else, such as `gh pr list`, run
-`npx toolfab draft <name> --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'`, or add it in
-`.claude/toolfab/config.json` yourself:
+Approval updates the scope's Claude Code settings and generates a Codex `.rules` file.
+Claude Code uses `toolfab run <name>` for approvals that grant that invocation. Cursor
+and Codex point to the tool's path. Revocation removes the generated policy for the tool.
+See the [registration reference](docs/toolfab/registration-emission.md) for native format limits.
 
-```json
-{ "watchlist": { "add": ["(^|[|&;( ])gh(_\\w+)?\\s+pr\\s+list\\b"] } }
-```
-
-and give the tool a matching `covers` pattern, such as
-`"gh(_\\w+)?\\s+pr\\s+list\\b.*acme/widgets"`. The `(_\\w+)?` part also catches wrapper
-commands such as `gh_dotcom`. Patterns are JSON strings, so every regex backslash is doubled.
-
-A `covers` pattern is matched against the whole command line, so write it to match the commands
-you want redirected. The pattern above only matches commands that name `acme/widgets`; a bare
-`gh pr list` run inside the repository would not be redirected. To catch both, use
-`"gh(_\\w+)?\\s+pr\\s+list\\b"`, but only if every `gh pr list` in this repository is one the
-tool can answer. A `covers` entry can be a plain string, as here, or an object
-`{"pattern": "...", "matcherVersion": "1.0.0"}`; both mean the same today. Leave `args` empty (`""`) for a
-tool that takes no arguments.
+Previously approved entries without `replaces` remain runnable and replace no commands.
+If present, leftover `covers` data is ignored. Add the new declaration with
+`toolfab draft <name> --replaces "<prefix>"`, then approve the staged revision.
 
 ## Project tools and personal tools
 
@@ -254,7 +230,7 @@ history is project-scoped.
 On native Windows, absolute tool paths always contain characters that need quoting, so
 hosts that show direct paths name the tool instead.
 
-If `toolfab check` finds `registry.json` or `config.json` in
+If `toolfab check` finds `registry.json` in
 `~/.claude/toolfab/`, it prints the active user state directory. Files left
 in the old directory act as project files when you work from home. Move
 personal files out of that directory, then use `toolfab draft <name> --user`
@@ -309,7 +285,7 @@ maps common policy statements to a complete configuration.
 toolfab is in the 0.x series, and its interfaces can change between minor versions.
 
 What works today is described above: drafting in staging, approval in your terminal with hash
-pins and an allowlist rule, verification, revocation, redirects from watched commands, and
+pins and an allowlist rule, verification, revocation, redirects from declared replacement prefixes, and
 history mining.
 
 Planned:

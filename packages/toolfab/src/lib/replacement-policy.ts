@@ -1,0 +1,79 @@
+/**
+ * Promotion projects reviewed replacement declarations into host configuration.
+ * Each tool owns one Codex file and its own Claude prose entries so revision and
+ * retirement can remove obsolete policy without rewriting unrelated rules.
+ */
+import { rmSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { _atomicWrite } from "./fsutil.js";
+import { _formatPathArgument } from "./invocation-path.js";
+import { _isPlainObject } from "./registry.js";
+import type { _ReplacementPrefix } from "./replaces.js";
+import type { _Scope } from "./scope.js";
+
+/** Location of the tool-owned Codex policy within the active scope. @internal */
+export function _replacementRulesPath(scope: _Scope, name: string): string {
+  const codexHome = process.env["CODEX_HOME"];
+  const config = scope.kind === "user" && codexHome && isAbsolute(codexHome)
+    ? codexHome
+    : join(scope.root, ".codex");
+  return join(config, "rules", `toolfab-${scope.kind}-${name}.rules`);
+}
+
+/** The tool name marks generated prose so it can be replaced independently. */
+function softDenyLabel(scope: _Scope["kind"], name: string): string {
+  return `Toolfab (${scope} tool ${name}): `;
+}
+
+/** Merge the classifier's prose rules while retaining existing choices and built-in defaults. @internal */
+export function _withReplacementSoftDenies(
+  settings: Record<string, unknown>,
+  scope: _Scope["kind"],
+  name: string,
+  entries: readonly string[],
+): Record<string, unknown> {
+  const autoMode = settings["autoMode"];
+  if (autoMode === undefined && entries.length === 0) return settings;
+  if (autoMode !== undefined && !_isPlainObject(autoMode)) {
+    throw new Error('"autoMode" must be a JSON object');
+  }
+  const before = autoMode?.["soft_deny"];
+  if (before !== undefined && (!Array.isArray(before) || !before.every((entry) => typeof entry === "string"))) {
+    throw new Error('"autoMode.soft_deny" must be an array of strings');
+  }
+  const kept = before?.filter((entry) => !entry.startsWith(softDenyLabel(scope, name))) ?? ["$defaults"];
+  if (entries.length === 0 && (before === undefined || before.length === kept.length)) return settings;
+  return { ...settings, autoMode: { ...autoMode, soft_deny: [...kept, ...entries] } };
+}
+
+/** Render the two native formats from the same prefixes and the appropriate host invocations. @internal */
+export function _renderReplacementPolicy(
+  scope: _Scope["kind"],
+  name: string,
+  prefixes: readonly _ReplacementPrefix[],
+  path: string,
+  args: unknown,
+): { readonly codex: string; readonly claude: readonly string[] } {
+  const suffix = typeof args === "string" && args ? ` ${args}` : "";
+  const codexReason = `Use ${_formatPathArgument(path)}${suffix} for the approved ${name} tool.`;
+  const codex = prefixes.map(({ words }) =>
+    // Codex accepts literal positions only. Preserve all positions literally
+    // so the approximation can never broaden the forbidden prefix.
+    `prefix_rule(pattern = ${JSON.stringify(words)}, decision = "forbidden", justification = ${JSON.stringify(codexReason)})\n`,
+  ).join("");
+  const claude = prefixes.map(({ text, words }) =>
+    softDenyLabel(scope, name) + `Block shell commands whose leading argument words match ${JSON.stringify(text)}. ` +
+    (words.some((word) => word.includes("*")) ? "Asterisks match within one nonempty, whitespace-free word only. " : "") +
+    `Use toolfab run ${name}${suffix} instead.`,
+  );
+  return { codex, claude };
+}
+
+/** Install or withdraw only the selected tool's Codex policy. @internal */
+export function _writeReplacementRules(path: string, content: string): void {
+  if (content) {
+    _atomicWrite(path, content);
+  } else {
+    rmSync(path, { force: true });
+  }
+}

@@ -32,15 +32,8 @@ boundary. A verb belongs in the CLI when it is any of:
 
 It is **not** for generative authoring, which agents already do well through file editing.
 
-**Motivating failure.** `plugins/toolfab/commands/analyze.md` today has the agent freehand: step 1
-tells it to "Read `.claude/toolfab/history.jsonl`," step 2 to "Consider the shipped watchlist... plus
-any project `.claude/toolfab/config.json` overrides," step 3 to "Cluster and rank" by re-deriving
-frequency and awkwardness from what it just read in prose. None of that inventory step is deterministic
-— it's an agent re-scanning the same files and re-deriving the same facts differently each run, which
-is determinism-where-you-want-it done as improv. `/toolfab:list` already gets this partially right —
-it shells out to `toolfab-approve.mjs --verify` for hash-drift status rather than computing hashes by
-hand — but the inventory and rendering around that call are still prose instructions, not a program.
-The CLI fixes the freehand parts.
+The CLI groups normalized command history, prints matching approved
+replacements and reports registry state across scopes.
 
 ## What is deliberately NOT a CLI verb
 
@@ -56,12 +49,10 @@ of the lifecycle is **re-approval after any edit**, which is `approve`, below. T
 approvals split `product-framing-and-principles.md:29-36` already draws: authoring is free; the human
 physical action gates existence, not drafting.
 
-Two authoring aids are verbs anyway, because usability testing showed hand-written registry JSON
-and untested `covers` regexes were where first tools most often went wrong. **`draft <name>`**
-writes only the staging skeleton and a `draft` registry entry (never a live path or a grant), so it
-stays on the free side of the boundary. **`check "<command>"`** is read-only: it reports the
-effective watchlist match, the matching `covers`, and the redirect outcome. It mirrors the hook's
-redirect step and is part of the inherited invocation-matching debt that command-steering owns.
+`draft <name>` writes a staged script and its registry metadata, including
+the proposed `replaces` prefixes. `check "<command>"` shows matching prefix
+declarations and the resulting redirect over parsed argv words. See
+[replacement registration](registration-emission.md).
 
 ## Verbs
 
@@ -94,8 +85,7 @@ redirect step and is part of the inherited invocation-matching debt that command
   draft status, render two scoped tables — made directly callable and its rendering made
   deterministic rather than prose-composed per run.
 - **`analyze`** — cross-project. Deterministically inventories, via a **user-level index of project
-  locations**, what exists, what is unapproved or drifted, usage and pattern density, and watched-but-
-  uncovered commands, emitted as verbatim-relay markdown. Logs stay project-local and gitignored
+  locations**, what exists, what is unapproved or drifted, usage and pattern density, and approved replacements, emitted as verbatim-relay markdown. Logs stay project-local and gitignored
   (`registry-schema.md`'s `history.jsonl` section); the index of *where those project logs live* is
   the only user-level bookkeeping this verb introduces. **Split:** the CLI emits the deterministic
   facts — the inventory, the clustering, the frequency counts — and the **agent** adds the rubric
@@ -131,7 +121,7 @@ become "run this, show the output," not "read these files and compose a report."
 Not "the machine owns the header, the agent writes only the body" — the actual split is **semantics
 vs. form**:
 
-- **The agent owns the semantics** — `side-effects`, `guards`, `exit-codes`, `timeout`, `covers`,
+- **The agent owns the semantics** — `side-effects`, `guards`, `exit-codes`, `timeout`,
   `invoke`, `purpose` — which appear in *both* the header (the declared contract) and the body (the
   implementation). `lint` verifies the two agree; that agreement is exactly what
   `side-effect-honesty` and `exit-code-map-integrity` (`lint-rule-concepts.md`) mechanize, and what

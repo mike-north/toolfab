@@ -1,27 +1,15 @@
 /**
  * `toolfab check "<command>"` — explain what the PreToolUse hook's redirect
- * step would do with a command: which effective watchlist pattern (if any)
- * watches it, which registered tools' `covers` match it, and the outcome.
- *
- * Inherited matching debt: command-steering owns invocation matching. This
- * mirrors the hook's redirect semantics (watched AND covered by an approved
- * tool → redirect; otherwise the normal permission flow) so an author can
- * test a covers pattern before asking for approval. It is read-only.
+ * step would do with a command, including the matching registry prefix and
+ * any pending draft that would match after approval. It is read-only.
  */
 import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
-import { _isPlainObject, _metadataText, _readJsonOrNull, type _ToolEntry } from "../lib/registry.js";
+import { _isPlainObject, _metadataText, _readJsonOrNull, _readStagedDraft, type _ToolEntry } from "../lib/registry.js";
 import { _isLegacyUserRegistryPath, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR, _userStateDir } from "../lib/scope.js";
-import { _effectiveWatchlist, _safeTest, _toRegExp } from "../lib/watchlist.js";
-
-/** A covers entry is a bare pattern string or a `{pattern}` record, as the hook reads it. */
-function coverPattern(entry: unknown): string | null {
-  if (typeof entry === "string") return entry;
-  if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
-  return null;
-}
+import { _matchReplacement, _readReplaces, _replacementArgv } from "../lib/replaces.js";
 
 /**
  * The registry's entries as the hook reads them: each entry on its own, so
@@ -48,14 +36,14 @@ function hookProjectDisplayPath(path: string): string {
   return rest.includes("/") && !rest.startsWith("/") ? rest : path;
 }
 
-/** One covering tool, even when its path cannot be offered as an invocation. */
-interface CoverHit {
+/** One matching registration, even when its path cannot be offered as an invocation. */
+interface ReplacementHit {
   name: string;
   purpose: string;
   scopeLabel: "project" | "user";
   status: string;
   call: string | null;
-  pattern: string;
+  prefix: string;
 }
 
 /** Report the redirect decision for one command; returns the process exit code. @internal */
@@ -65,9 +53,7 @@ export function _runCheck(command: string): number {
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const legacyStateDir = home ? _legacyUserStateDir(home) : null;
   // The notice explains how files left at home are interpreted without changing project lookup.
-  if (legacyStateDir && userStateDir && (
-    existsSync(join(legacyStateDir, "registry.json")) || existsSync(join(legacyStateDir, "config.json"))
-  )) {
+  if (legacyStateDir && userStateDir && existsSync(join(legacyStateDir, "registry.json"))) {
     process.stderr.write(
       `Toolfab now reads user state from ${userStateDir}. Files left in ~/.claude/toolfab act as the home directory's project files. ` +
       "Move personal files out of that directory, then re-draft and approve personal tools with --user.\n",
@@ -75,23 +61,16 @@ export function _runCheck(command: string): number {
   }
   const projectRegistryPath = _registryPathFor(root);
   const userRegistryPath = userStateDir ? join(userStateDir, "registry.json") : null;
-  const projectStateDir = join(root, ".claude", "toolfab");
   const homeProject = home !== null && _sameFile(root, home);
-  const projectConfigPath = join(projectStateDir, "config.json");
-  const userConfigPath = userStateDir ? join(userStateDir, "config.json") : null;
   // A configured or symlinked registry shared by both scopes uses user-relative paths.
   const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
-  // The hook decides this for the config files on their own, so a project
-  // that shares only its registry file with the user scope keeps its config.
-  const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
-  const watchlist = _effectiveWatchlist(projectConfigIsUser ? null : userConfigPath, projectConfigPath);
-  const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
+  const invocations = _replacementArgv(command);
 
   const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [];
   if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
   if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
 
-  const hits: CoverHit[] = [];
+  const hits: ReplacementHit[] = [];
   const invalid: string[] = [];
   const projectNames = new Set<unknown>();
   for (const s of scopes) {
@@ -113,6 +92,7 @@ export function _runCheck(command: string): number {
         invalid.push(`${_metadataText(tool.name)}: path is not a string, so the hook ignores this tool.`);
         continue;
       }
+      const shadowed = s.userScope && projectNames.has(tool.name);
       if (s.label === "user") {
         // The hook ignores a user tool whose path is outside the live namespace, and one
         // that a project tool of the same name shadows.
@@ -123,30 +103,36 @@ export function _runCheck(command: string): number {
           );
           continue;
         }
-        if (projectNames.has(tool.name)) continue;
       } else {
         if (homeProject && _isLegacyUserRegistryPath(tool.path)) continue;
         projectNames.add(tool.name);
       }
-      const covers: unknown[] = Array.isArray(tool.covers) ? tool.covers : [];
-      for (const entry of covers) {
-        const pattern = coverPattern(entry);
-        if (pattern === null) continue;
-        const re = _toRegExp(pattern);
-        if (!re) {
-          invalid.push(`${_metadataText(tool.name)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
-          continue;
-        }
-        if (!_safeTest(re, command)) continue;
+      const name = _metadataText(tool.name);
+      const replacements = _readReplaces(tool.replaces);
+      if (tool.status === "approved" && tool.replaces === undefined) {
+        invalid.push(
+          `${name} (${s.label}): no replaces declaration. Add replaces by re-drafting and approving this tool.` +
+          ("covers" in tool ? " Leftover covers data is ignored." : ""),
+        );
+      } else if (tool.replaces !== undefined && replacements === null) {
+        invalid.push(`${name}: replaces must be a non-empty list of one-line prefixes.`);
+      }
+      if (shadowed) continue;
+      const status = typeof tool.status === "string" ? tool.status : "unknown";
+      const liveMatch = _matchReplacement(replacements, invocations);
+      const pending = status === "approved"
+        ? _matchReplacement(_readReplaces(_readStagedDraft(tool.staged)?.replaces), invocations)
+        : undefined;
+      for (const [match, state] of [[liveMatch, status], [pending, "pending revision"]] as const) {
+        if (!match) continue;
         hits.push({
-          name: _metadataText(tool.name),
+          name,
           purpose: _metadataText(tool.purpose || "see the registry"),
           scopeLabel: s.label,
-          status: typeof tool.status === "string" ? tool.status : "unknown",
+          status: state,
           call: callFor(tool, s.userScope ? userStateDir : null),
-          pattern,
+          prefix: match.text,
         });
-        break;
       }
     }
   }
@@ -156,44 +142,31 @@ export function _runCheck(command: string): number {
     "(This checks the hook's redirect step only. A command that runs a registered tool's own path is decided by that tool's status and pin; see toolfab verify.)",
     "",
   ];
-  lines.push(
-    watchedBy
-      ? `Watched: yes, by \`${watchedBy.pattern}\` (${watchedBy.source}).`
-      : `Watched: no. No effective watchlist pattern matches, so the hook never redirects it.`,
-  );
   if (hits.length === 0) {
-    lines.push("Covered: No tool's covers match this command.");
+    lines.push("No replaces prefix matches this command.");
   } else {
-    lines.push("Covered by:");
+    lines.push("Matching replaces prefixes:");
     for (const h of hits) {
       const guidance = h.call === null
         ? `${h.purpose}. ${_unsupportedInvocationPathNote(h.scopeLabel === "user")}`
         : `runs as \`${h.call}\``;
-      lines.push(`  - ${h.name} (${h.scopeLabel}, ${h.status}) via \`${h.pattern}\`; ${guidance}`);
+      lines.push(`  - ${h.name} (${h.scopeLabel}, ${h.status}) via \`${h.prefix}\`; ${guidance}`);
     }
   }
   for (const note of invalid) lines.push(`Warning: ${note}`);
   lines.push("");
 
   const approved = hits.find((h) => h.status === "approved");
-  const firstHit = hits[0];
-  if (watchedBy && approved) {
+  const draft = hits.find((h) => h.status === "draft" || h.status === "pending revision");
+  if (approved) {
     lines.push(approved.call === null
-      ? `Result: the hook would deny this command because the approved ${approved.name} tool covers it.`
+      ? `Result: the hook would deny this command because the approved ${approved.name} tool replaces it.`
       : `Result: the hook would redirect this command to \`${approved.call}\` (the approved ${approved.name} tool).`);
-  } else if (watchedBy && firstHit) {
-    const afterApproval = firstHit.call === null
-      ? "The hook will deny this command once the covering tool is approved."
-      : `It will redirect to \`${firstHit.call}\` once approved (the ${firstHit.name} tool is ${firstHit.status}).`;
+  } else if (draft) {
+    const afterApproval = draft.call === null
+      ? "The hook will deny this command once the matching draft is approved."
+      : `It will redirect to \`${draft.call}\` once approved (the ${draft.name} tool has a ${draft.status}).`;
     lines.push(`Result: passes through to the normal permission flow today. ${afterApproval}`);
-  } else if (watchedBy) {
-    lines.push("Result: passes through to the normal permission flow (watched, but no tool covers it).");
-  } else if (hits.length > 0) {
-    lines.push(
-      `Result: passes through to the normal permission flow. Covers only take effect for watched commands. ` +
-        `To make the hook redirect it, add a watchlist pattern, for example:\n` +
-        `  toolfab draft ${hits[0]?.name ?? "<name>"}${hits[0]?.scopeLabel === "user" ? " --user" : ""} --watch '${hits[0]?.pattern ?? "<regex>"}'`,
-    );
   } else {
     lines.push("Result: passes through to the normal permission flow.");
   }
@@ -211,6 +184,7 @@ function callFor(tool: _ToolEntry, userToolsDir: string | null): string | null {
   const path = userToolsDir ? join(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
   const hostUsesRunRule =
     !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) &&
+    !process.env["CODEX_HOME"] &&
     !process.env["CURSOR_PROJECT_DIR"] &&
     !process.env["CURSOR_PLUGIN_ROOT"];
   const needsQuoting = _needsInvocationPathQuoting(path);

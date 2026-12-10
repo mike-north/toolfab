@@ -3,15 +3,15 @@
  * `toolfab analyze` — the deterministic half of the mining split
  * (docs/toolfab/cli-surface.md §Verbs): inventories this project's
  * `.claude/toolfab/history.jsonl`, clusters commands, counts frequency,
- * classifies against the effective watchlist and existing tools' `covers`,
+ * identifies invocations with an approved replacement,
  * and emits the facts as relay-markdown. The AGENT adds the rubric judgment
  * on top (authoring-checklist.md's Compound/Missing/Guarded/Permission-
  * scopable bar, plus script sketches) — reasoning only where it adds value.
  *
  * Command-shape normalization and stage counts are inherited text heuristics,
  * not shell syntax or resolved command facts. Syntax belongs to sh-ast and
- * observations to sh-analysis; invocation/watchlist matching belongs to
- * command-steering. Mining here must not expand those responsibilities.
+ * observations to sh-analysis. Replacement matching uses the same facts as
+ * the hook, independently of how history is grouped or rendered.
  *
  * Sensitivity: the history log stores full command strings verbatim, which
  * can include inline secrets (registry-schema.md §history.jsonl). This
@@ -21,8 +21,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { _readRegistry, _isPlainObject } from "../lib/registry.js";
-import { _isLegacyUserRegistryPath, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath, _userStateDir } from "../lib/scope.js";
-import { _effectiveWatchlistPatterns, _safeTest, _toRegExp } from "../lib/watchlist.js";
+import { _isLegacyUserRegistryPath, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath } from "../lib/scope.js";
+import { _matchReplacement, _readReplaces, _replacementArgv, type _ReplacementPrefix } from "../lib/replaces.js";
 
 /** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
 interface HistoryEntry {
@@ -39,8 +39,7 @@ interface Cluster {
   firstTs: string | null;
   lastTs: string | null;
   stages: number;
-  watched: boolean;
-  coveredBy: string[];
+  replacedBy: string[];
 }
 
 /** Redact obvious secret material before anything is emitted. Belt-and-
@@ -116,8 +115,8 @@ function parseHistory(historyPath: string): HistoryEntry[] {
   return entries;
 }
 
-/** Collect coverage expressions from both scopes, reading a shared registry only once. */
-function approvedTools(): { name: string; covers: RegExp[] }[] {
+/** Collect approved declarations with the project-first name resolution used at invocation. */
+function approvedTools(): { name: string; prefixes: readonly _ReplacementPrefix[] }[] {
   const root = _projectRoot();
   const home = _resolveHome();
   const projectRegPath = _registryPathFor(root);
@@ -128,14 +127,15 @@ function approvedTools(): { name: string; covers: RegExp[] }[] {
     ...(conflated ? [] : [_readRegistry(projectRegPath)?.tools.filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool?.path)) ?? []]),
     ...(userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _normalizeUserRegistryPath(tool?.path)) ?? []] : []),
   ];
-  const tools: { name: string; covers: RegExp[] }[] = [];
-  for (const registry of registries) {
+  const tools: { name: string; prefixes: readonly _ReplacementPrefix[] }[] = [];
+  const projectNames = new Set<unknown>();
+  for (const [index, registry] of registries.entries()) {
     for (const tool of registry) {
-      if (tool?.status !== "approved") continue;
-      const covers = (Array.isArray(tool.covers) ? tool.covers : [])
-        .map((p) => (typeof p === "string" ? _toRegExp(p) : null))
-        .filter((r): r is RegExp => r !== null);
-      tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", covers });
+      if (typeof tool?.path !== "string" || projectNames.has(tool.name)) continue;
+      const prefixes = _readReplaces(tool.replaces);
+      if (index === 0 && !conflated) projectNames.add(tool.name);
+      if (tool.status !== "approved" || !prefixes) continue;
+      tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", prefixes });
     }
   }
   return tools;
@@ -147,7 +147,6 @@ const TOP_CLUSTERS = 20;
 /** Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics. @internal*/
 export function _runAnalyze(): number {
   const root = _projectRoot();
-  const home = _resolveHome();
   const projectStateDir = join(root, ".claude", "toolfab");
   const historyPath = join(projectStateDir, "history.jsonl");
 
@@ -166,24 +165,15 @@ export function _runAnalyze(): number {
     return 0;
   }
 
-  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
-  const projectConfigPath = join(projectStateDir, "config.json");
-  const userConfigPath = userStateDir ? join(userStateDir, "config.json") : null;
-  const watchlist = _effectiveWatchlistPatterns(
-    userConfigPath && !_sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null,
-    projectConfigPath,
-  )
-    .map((p) => _toRegExp(p, "m"))
-    .filter((r): r is RegExp => r !== null);
   const tools = approvedTools();
 
   const clusters = new Map<string, Cluster>();
-  let watchedTotal = 0;
+  let replacedTotal = 0;
   for (const entry of entries) {
     const signature = _redactSecrets(_normalizeCommand(entry.command));
-    const watched = watchlist.some((re) => _safeTest(re, entry.command));
-    if (watched) watchedTotal++;
-    const coveredBy = tools.filter((t) => t.covers.some((re) => _safeTest(re, entry.command))).map((t) => t.name);
+    const invocations = tools.length ? _replacementArgv(entry.command) : [];
+    const replacedBy = tools.filter(({ prefixes }) => _matchReplacement(prefixes, invocations)).map(({ name }) => name);
+    if (replacedBy.length) replacedTotal++;
     const stages = entry.command.split(/\|\||&&|[|;&\n]/).length;
     const existing = clusters.get(signature);
     if (existing) {
@@ -191,8 +181,7 @@ export function _runAnalyze(): number {
       if (entry.exitCode !== null && entry.exitCode !== 0) existing.failures++;
       if (entry.ts && (!existing.lastTs || entry.ts > existing.lastTs)) existing.lastTs = entry.ts;
       if (entry.ts && (!existing.firstTs || entry.ts < existing.firstTs)) existing.firstTs = entry.ts;
-      existing.watched = existing.watched || watched;
-      for (const name of coveredBy) if (!existing.coveredBy.includes(name)) existing.coveredBy.push(name);
+      for (const name of replacedBy) if (!existing.replacedBy.includes(name)) existing.replacedBy.push(name);
     } else {
       clusters.set(signature, {
         signature,
@@ -201,61 +190,42 @@ export function _runAnalyze(): number {
         firstTs: entry.ts,
         lastTs: entry.ts,
         stages,
-        watched,
-        coveredBy,
+        replacedBy,
       });
     }
   }
 
-  // Candidates worth surfacing: repeated, watched, or long pipelines.
+  // Surface recurrent shapes, long pipelines, and invocations with replacements.
   // Deterministic order: count desc, then signature asc.
   const interesting = [...clusters.values()]
-    .filter((c) => c.count >= 3 || c.watched || c.stages >= 3)
+    .filter((c) => c.count >= 3 || c.replacedBy.length > 0 || c.stages >= 3)
     .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0))
     .slice(0, TOP_CLUSTERS);
-
-  const uncoveredWatched = interesting.filter((c) => c.watched && c.coveredBy.length === 0);
 
   const lines: string[] = [
     `# Toolfab usage analysis`,
     ``,
     `Deterministic facts mined from \`.claude/toolfab/history.jsonl\` — ` +
       `${String(entries.length)} logged command(s), ${String(clusters.size)} distinct shape(s), ` +
-      `${String(watchedTotal)} watched invocation(s). Examples below are normalized and ` +
+      `${String(replacedTotal)} invocation(s) with an approved replacement. Examples below are normalized and ` +
       `secret-redacted; the raw log is local, gitignored, and sensitive — do not copy it elsewhere.`,
     ``,
-    `## Command clusters (top ${String(Math.min(TOP_CLUSTERS, interesting.length))}: repeated ≥3×, watched, or ≥3 pipeline stages)`,
+    `## Command clusters (top ${String(Math.min(TOP_CLUSTERS, interesting.length))}: repeated ≥3×, replaced, or ≥3 pipeline stages)`,
     ``,
   ];
 
   if (interesting.length === 0) {
-    lines.push(`Nothing repeated, watched, or pipeline-heavy yet — not enough signal to propose tools.`, ``);
+    lines.push(`No repeated, replaced, or pipeline-heavy commands yet.`, ``);
   } else {
-    lines.push(`| count | fails | watched | covered by | stages | normalized command |`);
-    lines.push(`|---|---|---|---|---|---|`);
+    lines.push(`| count | fails | replaced by | stages | normalized command |`);
+    lines.push(`|---|---|---|---|---|`);
     for (const c of interesting) {
       const sig = c.signature.length > 120 ? c.signature.slice(0, 117) + "…" : c.signature;
       lines.push(
-        `| ${String(c.count)} | ${String(c.failures)} | ${c.watched ? "yes" : "no"} | ` +
-          `${c.coveredBy.length ? c.coveredBy.map((n) => `\`${n}\``).join(", ") : "—"} | ` +
+        `| ${String(c.count)} | ${String(c.failures)} | ` +
+          `${c.replacedBy.length ? c.replacedBy.map((n) => `\`${n}\``).join(", ") : "—"} | ` +
           `${String(c.stages)} | \`${sig.replace(/\|/g, "\\|").replace(/`/g, "'")}\` |`,
       );
-    }
-    lines.push(``);
-  }
-
-  lines.push(`## Watched but uncovered`, ``);
-  if (uncoveredWatched.length === 0) {
-    lines.push(`Every watched cluster above is already covered by an approved tool (or nothing watched recurred).`, ``);
-  } else {
-    lines.push(
-      `${String(uncoveredWatched.length)} cluster(s) match the effective watchlist but no approved tool's ` +
-        `\`covers\` pattern — the primary candidates for forging:`,
-      ``,
-    );
-    for (const c of uncoveredWatched) {
-      const sig = c.signature.length > 120 ? c.signature.slice(0, 117) + "…" : c.signature;
-      lines.push(`- ${String(c.count)}× \`${sig.replace(/`/g, "'")}\``);
     }
     lines.push(``);
   }

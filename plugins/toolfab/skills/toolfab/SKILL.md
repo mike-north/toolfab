@@ -24,7 +24,7 @@ small, single-purpose script that does exactly one bounded thing is something
 the user can read once, approve, and never be asked about again. The script
 *is* the safe, narrow slice of the dangerous command.
 
-## Before running a watched command
+## Before running a raw command
 
 1. **Check the SessionStart inventory first.** It is the primary discovery channel.
    It shows inherited approval status only; pins and host permissions are not verified.
@@ -32,9 +32,8 @@ the user can read once, approve, and never be asked about again. The script
    `.claude/toolfab/registry.json` (project)
    and `<user-state-dir>/registry.json` (user/global). If an
    approved tool in either covers what you need, use it — that is why it
-   exists. (The PreToolUse hook will block a watched command and name the
-   tool if one covers it, but reach for the tool first rather than getting
-   redirected.) A project tool shadows a same-named user tool.
+   exists. The PreToolUse hook denies commands that match an approved tool's
+   replacement prefix and names the tool's invocation. A project tool shadows a same-named user tool.
 2. **If nothing covers it, dispatch the `tool-curator` agent — don't forge
    inline.** When you can dispatch it, do not apply the rubric, hunt for
    safer alternatives, or author a staging draft yourself; that is the
@@ -82,7 +81,7 @@ give one visible reply, for example: "Nothing to forge: describe a capability
 you need, or run `/toolfab:analyze` to find candidates." Never end silently.
 
 For a described need, check both project and user registries as in
-"Before running a watched command". If an approved tool covers it, return its name
+"Before running a raw command". If an approved tool covers it, return its name
 and exact invocation. Otherwise dispatch `tool-curator` with a capability brief
 using that section's flow. The curator may identify an existing narrow
 mechanism; if curation is warranted it authors in staging only. If dispatch is
@@ -151,19 +150,15 @@ to your operator" below):
 toolfab draft pr-comments \
   --purpose "Read the review comments on one pull request in acme/widgets" \
   --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
-  --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
+  --replaces 'gh api repos/acme/widgets/pulls/*/comments'
 ```
 
 It creates the registry if needed, writes the draft entry, and puts a skeleton
 script at `.claude/toolfab/staging/pr-comments` (it never overwrites an
-existing staged script). Add `--user` for a personal tool. Re-run it with any
-flag to change that field; `--covers` may be repeated and replaces the list.
-If the command your tool replaces is not on the watchlist (for example
-`gh pr list`), add `--watch '<regex>'` too; `toolfab check` tells you.
-Pass regexes with single backslashes; the CLI does the JSON escaping. For an
-approved tool, `toolfab draft <name>` (with no metadata flags) copies the live
-script into staging so you can revise it; an approved tool's purpose, args,
-scope and covers take effect immediately, so draft refuses to change them.
+existing staged script). Add `--user` for a personal tool. Supply at least one
+`--replaces` prefix for a new tool and repeat the flag for additional prefixes.
+On a revision, `--replaces` replaces the proposed list. The approved list stays
+active until the revision is approved.
 
 The entry it writes looks like this; you can also add it by hand to the
 `tools` array of `.claude/toolfab/registry.json`, creating the file as
@@ -176,7 +171,7 @@ The entry it writes looks like this; you can also add it by hand to the
   "purpose": "Read the review comments on one pull request in acme/widgets",
   "args": "<pr-number>",
   "scope": "repo:acme/widgets (read-only)",
-  "covers": ["gh(_\\w+)?\\s+api\\b.*repos/acme/widgets/pulls/\\d+/comments"],
+  "replaces": ["gh api repos/acme/widgets/pulls/*/comments"],
   "status": "draft",
   "staged": { "path": ".claude/toolfab/staging/pr-comments", "note": "new tool", "since": "2026-01-01T00:00:00Z" }
 }
@@ -203,12 +198,9 @@ and every page is returned.
 `path` is the live location, `staged.path` the draft. `staged.since` is when
 you wrote the draft (ISO 8601, UTC). Replace `acme/widgets`, the endpoint and
 the names with the real ones for your task; don't copy the example blindly. Use `"args": ""` for a
-tool that takes no arguments. `covers` patterns only take effect for commands
-on the watchlist (`references/watchlist-defaults.json`: `gh api`,
-`gh graphql`, `curl`, `wget`, `aws`, `gcloud`, `kubectl`, `op read`); to
-redirect another command, such as `gh pr list`, the project adds a pattern to
-`.claude/toolfab/config.json` under `watchlist.add`
-(`references/registry-schema.md`).
+tool that takes no arguments. Prefix words must match the leading words of the
+invocation. Extra arguments are allowed. `*` stays within a single, nonempty
+argv word without whitespace. Check a representative command before approval.
 
 ## Handing a draft to your operator
 
@@ -232,12 +224,8 @@ separately, so the two numbers differ; that is expected.
    `DRY RUN — nothing written`, and shows exactly what will be installed. Its
    closing hint to re-run without `--dry-run` is for the operator, not you.
 3. `toolfab list`: the tool appears as a pending draft.
-4. `toolfab check "<a command the tool replaces>"`: must say `Watched: yes`
-   and list your tool under `Covered by`, with a result saying it will
-   redirect once approved. If it says `Watched: no`, add a watchlist pattern
-   with `toolfab draft <name> --watch '<regex>'` (it writes `watchlist.add`
-   in `.claude/toolfab/config.json`) and run `check` again. Mention the new
-   watchlist pattern to the operator; it belongs in the commit.
+4. `toolfab check "<a command the tool replaces>"` lists the draft under
+   matching replacement prefixes and shows what will happen after approval.
 
 Never run `toolfab approve` without `--dry-run`; the hook denies it, and it is
 the operator's decision. Then send the operator a short message with: what the
@@ -261,13 +249,14 @@ A message in this shape works:
 > `npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments --dry-run`, then
 > `npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments`, and
 > `npx toolfab verify` to confirm, then commit `scripts/use-only-toolfab-to-run/`,
-> `.claude/toolfab/registry.json` and `.claude/settings.json`. (The CLI needs
+> `.claude/toolfab/registry.json`, `.claude/settings.json` and the generated
+> `.codex/rules/toolfab-project-pr-comments.rules`. (The CLI needs
 > Node.js 22.18 or later.)
 
 If `toolfab lint` says a check was not run (for example `PASS (shellcheck not
 run).`), say so in the message. Drafts in `.claude/toolfab/staging/` don't need
 to be committed; approval removes them. Don't gitignore `.claude/toolfab/`:
-`registry.json` and `config.json` belong in the repository.
+`registry.json` belongs in the repository.
 
 You can smoke-test the draft before handing it over by running it with
 `bash .claude/toolfab/staging/<name>` and a stub of the command it wraps
@@ -291,7 +280,8 @@ grant exactly one `Bash(toolfab run <name>:*)` rule in `.claude/settings.json` �
 entry's `staged` field → remove the staging file. For a user/global tool, the
 same command runs `toolfab approve --user`, reading/writing
 `<user-state-dir>/registry.json` and `~/.claude/settings.json` instead, and
-grants the same `Bash(toolfab run <name>:*)` rule there. From then on, in
+grants the same `Bash(toolfab run <name>:*)` rule there. Approval also emits Codex rules and
+Claude Code soft denials from the declared prefixes. From then on, in
 Claude Code, `toolfab run <name>` runs the tool without a prompt; elsewhere,
 use the command the redirect or session inventory prints.
 The agent never freehands the hash computation, the registry pin, or the
@@ -314,7 +304,7 @@ content-addressed script version, in either scope.
 
 **Retiring a tool that's no longer wanted** is `toolfab revoke <path>` (via
 the `/toolfab:approve` command's revoke ceremony) — the symmetric inverse
-of promotion. It removes the permission rule first, then de-registers and
+of promotion. It removes the tool's native rules first, then de-registers and
 marks the entry `retired`, then removes the live file, so there is never a
 moment where a standing grant names a path that no longer exists. Same
 human-confirmed ceremony as promotion; same fail-closed, idempotent
@@ -324,18 +314,17 @@ retired tool's history stays auditable.
 ## Discovering what to build
 
 The PostToolUse hook logs Bash usage to `.claude/toolfab/history.jsonl`. Run
-`/toolfab:analyze` to mine it: it clusters repeated or pipeline-heavy watched
-commands and proposes concrete tool candidates (name, purpose, `covers`
-patterns, a script sketch) against the rubric. It *proposes* — it never creates
+`/toolfab:analyze` to mine it: it clusters repeated or pipeline-heavy commands
+and lists approved replacements. Propose candidates with a name, purpose,
+replacement prefixes and a script sketch against the rubric. It *proposes* — it never creates
 or approves anything silently. `/toolfab:list` shows both the project and
 user registries and flags any approved tool whose file drifted from its
 pinned hash.
 
 ## How the hooks behave (so redirects aren't surprising)
 
-- **PreToolUse** denies a watched command only when an **approved** tool's
-  `covers` pattern matches it, whether that tool is project- or user-scoped;
-  watched-but-uncovered commands pass through to the normal permission flow.
+- **PreToolUse** denies commands matching an approved tool's `replaces` prefix
+  in either scope. Commands without a match continue to the normal permission flow.
   It also denies running any registered tool that is unapproved or whose
   contents changed since approval. If a project and a user tool share a
   `name`, the project tool governs.
@@ -350,6 +339,5 @@ pinned hash.
 - [Architecture](https://github.com/mike-north/toolfab/blob/main/docs/architecture.md) — the extracted lifecycle, hooks, and limits.
 
 - `references/authoring-checklist.md` — the rubric and the script authoring standard.
-- `references/registry-schema.md` — `registry.json` (including the staging namespace and `staged` fields), `config.json`, `history.jsonl` schemas, and the recommended harness deny-rule set.
-- `references/watchlist-defaults.json` — shipped watched-command patterns and rationale.
+- `references/registry-schema.md` — `registry.json` (including the staging namespace and `staged` fields) and `history.jsonl` schemas, and the recommended harness deny-rule set.
 - [`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md) — the staged/live split design: write-denial mechanism and its honest limits, the promotion apply manifest, rollout.

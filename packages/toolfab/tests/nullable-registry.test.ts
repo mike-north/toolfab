@@ -15,7 +15,7 @@ describe.each([false, true])('empty slots in user scope %s', user => {
     if (user) writeFileSync(join(home, '.config/toolfab/use-only-toolfab-to-run/protected'), 'changed\n');
     else writeLive(proj, 'protected', 'changed\n');
     const regPath = user ? join(home, '.config/toolfab/registry.json') : join(proj, '.claude/toolfab/registry.json');
-    const tool = { name: 'protected', path, status: 'approved', approvedSha256: sha256Hex('approved\n'), covers: ['git'] };
+    const tool = { name: 'protected', path, status: 'approved', approvedSha256: sha256Hex('approved\n'), replaces: ['git'] };
     writeFileSync(regPath, JSON.stringify({ tools: [null, tool, null] }));
     const list = runCli(['list'], {proj, home});
     expect(list.status).toBe(1);

@@ -24,7 +24,7 @@ import { _errorMessage } from './validation.js';
  * staging tree) minus history.jsonl, which mutates on every Bash call and
  * would churn the fingerprint on unrelated activity. That directory holds
  * precisely what the canon's "sealed surface" table calls out: the staged
- * bytes and the registry entry's covers/purpose/grants — permissionRule is
+ * bytes and the registry entry's replaces/purpose/grants — permissionRule is
  * a pure function of `path`, which is itself covered, so it needs no
  * separate inclusion.
  *

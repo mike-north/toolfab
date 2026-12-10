@@ -56,25 +56,6 @@ _(Optional)_
 </td></tr>
 <tr><td>
 
-[covers?](./toolfab._draftoptions.covers.md)
-
-
-</td><td>
-
-
-</td><td>
-
-string\[\] \| undefined
-
-
-</td><td>
-
-_(Optional)_
-
-
-</td></tr>
-<tr><td>
-
 [name](./toolfab._draftoptions.name.md)
 
 
@@ -130,6 +111,25 @@ _(Optional)_
 </td></tr>
 <tr><td>
 
+[replaces?](./toolfab._draftoptions.replaces.md)
+
+
+</td><td>
+
+
+</td><td>
+
+readonly string\[\] \| undefined
+
+
+</td><td>
+
+_(Optional)_ Commands the proposed version replaces, published only by approval.
+
+
+</td></tr>
+<tr><td>
+
 [scope?](./toolfab._draftoptions.scope.md)
 
 
@@ -161,25 +161,6 @@ boolean
 
 
 </td><td>
-
-
-</td></tr>
-<tr><td>
-
-[watch?](./toolfab._draftoptions.watch.md)
-
-
-</td><td>
-
-
-</td><td>
-
-string\[\] \| undefined
-
-
-</td><td>
-
-_(Optional)_ Patterns to add to the scope's watchlist (config.json watchlist.add); watching only narrows what passes.
 
 
 </td></tr>

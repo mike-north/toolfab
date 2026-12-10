@@ -78,32 +78,21 @@ export type _ChflagsResult = {
 };
 
 // @internal
-export function _defaultWatchlistPath(): string | null;
-
-// @internal
 export interface _DraftOptions {
     // (undocumented)
     args?: string | undefined;
-    // (undocumented)
-    covers?: string[] | undefined;
     // (undocumented)
     name: string;
     // (undocumented)
     note?: string | undefined;
     // (undocumented)
     purpose?: string | undefined;
+    replaces?: readonly string[] | undefined;
     // (undocumented)
     scope?: string | undefined;
     // (undocumented)
     userScope: boolean;
-    watch?: string[] | undefined;
 }
-
-// @internal
-export function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): _SourcedPattern[];
-
-// @internal
-export function _effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[];
 
 // @internal
 export function _errorMessage(value: unknown): string;
@@ -178,6 +167,9 @@ export interface _LintResult {
 export function _loadAdmissionState(root: string): _AdmissionLoadResult;
 
 // @internal
+export function _matchReplacement(prefixes: readonly _ReplacementPrefix[] | null, invocations: readonly _ReplacementArgv[]): _ReplacementPrefix | undefined;
+
+// @internal
 export function _metadataText(value: unknown): string;
 
 // @internal
@@ -220,6 +212,9 @@ export function _readJsonOrNull(path: string): unknown;
 export function _readRegistry(path: string): _Registry | null;
 
 // @internal
+export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | null;
+
+// @internal
 export function _readSettingsStrict(path: string): _SettingsRead;
 
 // @internal
@@ -248,6 +243,29 @@ export function _registryPathFor(root: string): string;
 
 // @internal
 export function _renderLintReport(result: _LintResult): string;
+
+// @internal
+export function _renderReplacementPolicy(scope: _Scope["kind"], name: string, prefixes: readonly _ReplacementPrefix[], path: string, args: unknown): {
+    readonly codex: string;
+    readonly claude: readonly string[];
+};
+
+// @internal
+export type _ReplacementArgv = readonly (string | null)[];
+
+// @internal
+export function _replacementArgv(command: string): readonly _ReplacementArgv[];
+
+// @internal
+export interface _ReplacementPrefix {
+    // (undocumented)
+    readonly text: string;
+    // (undocumented)
+    readonly words: readonly string[];
+}
+
+// @internal
+export function _replacementRulesPath(scope: _Scope, name: string): string;
 
 // @internal
 export function _required<T>(value: T): NonNullable<T>;
@@ -310,9 +328,6 @@ export function _runTool(input: _RunOptions): Promise<number>;
 
 // @internal
 export function _runVerify(input: _VerifyOptions): number;
-
-// @internal
-export function _safeTest(re: RegExp | null, s: string): boolean;
 
 // @internal
 export function _sameFile(a: string, b: string): boolean;
@@ -416,19 +431,12 @@ export interface _SignerPin {
 export function _signerPinPath(root: string): string;
 
 // @internal
-export interface _SourcedPattern {
-    // (undocumented)
-    pattern: string;
-    // (undocumented)
-    source: _WatchlistSource;
-}
-
-// @internal
 export interface _StagedDraft {
     // (undocumented)
     note?: unknown;
     // (undocumented)
     path: string;
+    replaces?: unknown;
     // (undocumented)
     sha256?: unknown;
     // (undocumented)
@@ -449,7 +457,6 @@ export interface _ToolEntry {
     approvedSha256?: unknown;
     // (undocumented)
     args?: unknown;
-    covers?: unknown;
     interpreter?: unknown;
     // (undocumented)
     name?: unknown;
@@ -459,6 +466,7 @@ export interface _ToolEntry {
     permissionRule?: unknown;
     // (undocumented)
     purpose?: unknown;
+    replaces?: unknown;
     // (undocumented)
     scope?: unknown;
     // (undocumented)
@@ -466,9 +474,6 @@ export interface _ToolEntry {
     // (undocumented)
     status?: unknown;
 }
-
-// @internal
-export function _toRegExp(pattern: string, flags?: string): RegExp | null;
 
 // @internal
 export function _tryChflags(flag: "uchg" | "nouchg", absPath: string): _ChflagsResult;
@@ -519,7 +524,10 @@ export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
 
 // @internal
-export type _WatchlistSource = "shipped default" | "user config" | "project config";
+export function _withReplacementSoftDenies(settings: Record<string, unknown>, scope: _Scope["kind"], name: string, entries: readonly string[]): Record<string, unknown>;
+
+// @internal
+export function _writeReplacementRules(path: string, content: string): void;
 
 // @internal
 export function _writeSignerPin(root: string, pin: _SignerPin): void;

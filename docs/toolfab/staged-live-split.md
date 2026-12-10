@@ -47,7 +47,7 @@ mechanism and its honest limits, the promotion step, and the registry/schema cha
 | State | Where the bytes live | Executable | Native rule | Steering registration |
 |---|---|---|---|---|
 | **Staged** (new or revision) | `…/staging/<name>` | never (0644) | none | none — steering never sees staging |
-| **Live** | the tool's registered path | yes (0555 — r-x, no write bit; see §write denial) | `Bash(<path>:*)` project scope / `Bash(<ABS>:*)` user scope, per the shared-contract table in `registry-schema.md` | covers + pin + grants per contract §1 |
+| **Live** | the tool's registered path | yes (0555 — r-x, no write bit; see §write denial) | `Bash(<path>:*)` project scope / `Bash(<ABS>:*)` user scope, per the shared-contract table in `registry-schema.md` | replacement prefixes + pin + grants per contract §1 |
 | **Retired** | removed from live path; registry entry deleted or `status: retired` | — | rule removed | registration removed |
 
 An **edit to a live tool never touches live**: the draft accumulates in staging while live
@@ -142,12 +142,15 @@ user `path`).
 
 ## Promotion
 
+See [replacement registration](registration-emission.md) for the shipped host policy
+changes applied on approval and revocation.
+
 `/toolfab:approve <name>` (interim; flag-compatible with today's path argument) becomes:
 
 1. **Gate**: lint the staged file (existing proposal gate); refuse on failure.
 2. **Review surface**: show the human the staged content — as a *diff against live* for a
    revision, full text for a new tool — plus the registration data that ships with it
-   (covers, invocation template, grants). What is reviewed is exactly what is placed.
+   (replacement prefixes, invocation metadata, grants). What is reviewed is exactly what is placed.
 3. **Seal** (once #76 lands): attest-it seal over the staged content; promotion refuses
    without a valid seal. Until #76: the existing approve confirmation stands in.
 4. **Apply** (the manifest, executed deterministically and idempotently):

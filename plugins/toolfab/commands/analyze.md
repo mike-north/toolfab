@@ -9,8 +9,7 @@ permissions in this command.
 
 The deterministic half is the `toolfab` CLI's job
 (docs/toolfab/cli-surface.md): it inventories the history log, clusters and
-counts, and classifies against the effective watchlist and existing tools'
-`covers`. Your job is the judgment layer on top.
+counts, and identifies commands with approved replacements.
 
 1. **Run the miner:**
 
@@ -18,8 +17,7 @@ counts, and classifies against the effective watchlist and existing tools'
    "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab.mjs" analyze
    ```
 
-   **Relay its markdown verbatim** — cluster tables, watched-but-uncovered
-   candidates, counts. Do not read `history.jsonl` directly or re-derive
+   **Relay its markdown verbatim** — cluster tables, approved replacements, and counts. Do not read `history.jsonl` directly or re-derive
    frequencies in prose: the log stores commands verbatim and can contain
    inline secrets, so the hook denies raw reads; the CLI's output is already
    normalized and secret-redacted. (If you need to inspect individual raw
@@ -29,20 +27,20 @@ counts, and classifies against the effective watchlist and existing tools'
    say so and stop.
 
 2. **Apply the rubric.** For each cluster the CLI surfaced (prioritizing
-   watched-but-uncovered, then high-frequency, then long pipelines), judge
+   frequent or pipeline-heavy commands without a replacement), judge
    against `skills/toolfab/references/authoring-checklist.md` (Compound /
    Missing / Guarded / Permission-scopable). Drop clusters that don't clear
    it.
 
 3. **Propose candidates.** For each surviving cluster, output a concrete
    candidate: suggested `name`, one-line `purpose`, bounded `args`, `scope`,
-   `covers` regex(es) that would match the observed commands, and a short
+   the `replaces` prefixes for the observed commands, and a short
    script sketch. Note which existing registry tools (if any) already cover
    it.
 
 End by inviting the user to pick candidates to build. For each pick, dispatch
 one `tool-curator` agent, passing that candidate's block (name, purpose,
-covers, sketch, and the observed commands it was clustered from) as its
+replacement prefixes, sketch, and the observed commands it was clustered from) as its
 capability brief. The curator re-adjudicates from scratch — this command's
 clustering never checks native porcelain, so a `no-tool-needed` verdict is
 possible and correct even for a candidate that looked solid here. This

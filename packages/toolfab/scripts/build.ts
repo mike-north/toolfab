@@ -28,6 +28,7 @@ import { build } from 'esbuild';
 import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { shellAssetOptions, writeShellNotices } from './shell-assets.ts';
 
 const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = join(pkgRoot, '..', '..');
@@ -41,15 +42,6 @@ if (typeof manifest !== 'object' || manifest === null || !('version' in manifest
   console.error('package.json has no version string — refusing to build an unversioned CLI');
   process.exit(1);
 }
-
-// Bundle the shipped watchlist defaults so a bare npm install (no plugin
-// directory anywhere nearby) still classifies against the real defaults —
-// the on-disk plugin copy, when reachable, takes precedence at runtime.
-const watchlistDefaults = readFileSync(
-  join(repoRoot, 'plugins', 'toolfab', 'skills', 'toolfab', 'references', 'watchlist-defaults.json'),
-  'utf8',
-);
-JSON.parse(watchlistDefaults); // fail the build on malformed defaults, not at runtime
 
 // A distribution build owns the whole output directory: prepack must never
 // publish stale executables left by an earlier package identity or build.
@@ -66,6 +58,7 @@ const outfiles = singleOut
 
 for (const outfile of outfiles) {
   await build({
+    ...shellAssetOptions,
     entryPoints: [join(pkgRoot, 'src', 'main.ts')],
     // Pin the working dir so the bundle's source-path comments are stable
     // regardless of where the build is invoked from (dist-sync depends on
@@ -90,12 +83,12 @@ for (const outfile of outfiles) {
     banner: { js: '#!/usr/bin/env node' },
     define: {
       __TOOLFAB_VERSION__: JSON.stringify(manifest.version),
-      __TOOLFAB_WATCHLIST_DEFAULTS__: JSON.stringify(watchlistDefaults),
     },
     legalComments: 'none',
     // No minification: the plugin copy is a committed, reviewable artifact.
     minify: false,
   });
   chmodSync(outfile, 0o755);
+  writeShellNotices(dirname(outfile));
   console.log(`built ${outfile} (toolfab ${manifest.version})`);
 }

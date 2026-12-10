@@ -75,25 +75,6 @@ _(Optional)_
 </td></tr>
 <tr><td>
 
-[covers?](./toolfab._toolentry.covers.md)
-
-
-</td><td>
-
-
-</td><td>
-
-unknown
-
-
-</td><td>
-
-_(Optional)_ Preserve inherited records verbatim; mining consumes string covers only, while hooks also accept objects.
-
-
-</td></tr>
-<tr><td>
-
 [interpreter?](./toolfab._toolentry.interpreter.md)
 
 
@@ -184,6 +165,25 @@ unknown
 </td><td>
 
 _(Optional)_
+
+
+</td></tr>
+<tr><td>
+
+[replaces?](./toolfab._toolentry.replaces.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ Prefixes for the registered version; only approved entries can redirect.
 
 
 </td></tr>

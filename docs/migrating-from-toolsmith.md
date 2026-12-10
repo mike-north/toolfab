@@ -34,8 +34,7 @@ script in the staging file printed by the command. Preview it with
 earlier toolfab installation at `~/.claude/toolfab/`.
 
 Update any invocation that names the old location. Use `toolfab list` to find
-the new path for each tool. Re-create any needed user watchlist settings in
-`config.json` in the new user state directory. Old history files contain
+the new path for each tool. Supply at least one `--replaces '<prefix>'` per draft. Old history files contain
 verbatim commands and should be handled as sensitive local data.
 
 ## 3. Remove the old plugin and grants
@@ -51,7 +50,6 @@ Do this per repository that has a `.claude/toolsmith/` directory.
 ```sh
 mkdir -p .claude/toolfab
 git mv .claude/toolsmith/registry.json .claude/toolfab/registry.json
-git mv .claude/toolsmith/config.json .claude/toolfab/config.json   # if present
 ```
 
 - Move staged drafts under `.claude/toolfab/staging/` and update each draft's `staged.path` in the

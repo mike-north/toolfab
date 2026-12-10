@@ -81,7 +81,7 @@ Usage:
 Admission gate (project scope, docs/toolfab/attest-it-admission.md): once
 \`approve --setup\` has run for this project, every promotion additionally
 requires a valid attest-it seal — a cryptographic, presence-backed human
-signature over the staged draft AND its registry entry (covers/grants/
+signature over the staged draft AND its registry entry (replaces/grants/
 permissionRule). Seal it yourself, in your own terminal, with
 \`attest-it run --suite toolfab-admission\` before re-running approve.
 Projects that have never run --setup are unaffected (today's pin-only
@@ -99,6 +99,7 @@ What the commit run does (deterministic, idempotent):
   - sets the live file to mode 0555 (+ BSD immutable flag where available)
   - recomputes sha256 from the placed bytes and pins it in the registry
   - adds exactly one Bash(...) rule to the scope's settings.json allowlist
+  - writes Codex forbidden rules and Claude Code soft denials from replaces
   - clears the entry's "staged" field and removes the staging file
 
 <path> is a project-relative path naming a registry entry in
@@ -125,7 +126,7 @@ Usage:
 
 What the commit run does (deterministic, idempotent, in this order — the
 capability is always removed before the artifact):
-  1. removes the tool's Bash(...) rule from the scope's settings.json
+  1. removes the tool's Bash(...) grant, Claude Code soft denials and Codex rules
   2. marks the registry entry status: "retired" (this is also the
      de-registration — steering only honors "approved" entries)
   3. clears the BSD immutable flag where available and removes the live file
@@ -177,12 +178,12 @@ reported as such — never silently implied to have run.
 Exit 0 on pass (warnings allowed), 1 on errors.
 `;
 
-/** Drafting help covers the fields an agent would otherwise hand-write into registry JSON. */
+/** Drafting help describes the staged registry fields. */
 const DRAFT_HELP = `toolfab draft — scaffold a staged draft and its registry entry
 
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
-                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--scope "<text>"] [--replaces "<prefix>"]...
                 [--note "<text>"]
 
 Creates the registry if it is missing and adds or updates the draft entry.
@@ -193,15 +194,13 @@ If no staged script exists it writes a
 skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
-Re-running updates only the fields you pass. For an approved tool, draft
-only stages a script revision: its purpose, args, scope and covers are live
-at once, so draft refuses to change them. --covers may be repeated and
-replaces the whole covers list; each value must be a valid JavaScript
-regular expression. Covers only redirect commands the watchlist watches:
-test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
---watch "<regex>" to add a pattern to watchlist.add in the scope's
-config.json (.claude/toolfab/config.json, or <user-state-dir>/config.json
-with --user). See toolfab --help for the user state location.
+New tools require at least one --replaces. Repeat the flag for multiple
+prefixes. Each prefix lists the leading argv words, for example
+--replaces "gh api repos/*/pulls/*/comments". Asterisks stay within one
+non-empty word without whitespace. Trailing arguments are allowed.
+Re-running with --replaces replaces the proposed list. For an approved tool,
+the new list stays staged until approval. The live purpose, args and scope
+cannot be changed with draft.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs \`toolfab approve\`.
@@ -213,12 +212,10 @@ const CHECK_HELP = `toolfab check — explain the hook's redirect decision for o
 Usage:
   toolfab check "<command>"
 
-Prints which effective watchlist pattern watches the command (shipped
-defaults, then <user-state-dir>/config.json, then the project's
-.claude/toolfab/config.json), which registered tools' covers match it (both
-scopes, any status), and the result: redirected to an approved tool, will be
-redirected once a draft is approved, or passed through to the normal
-permission flow. Read-only. Quote the command so your shell passes it as one
+Reports the matching replaces prefixes in both scopes and the resulting
+redirect or normal permission flow. Shows which draft prefixes would match
+after approval, and flags approved entries that need a replaces declaration.
+Read-only. Quote the command so your shell passes it as one
 argument.
 `;
 
@@ -248,9 +245,7 @@ Usage:
   toolfab analyze
 
 Reads .claude/toolfab/history.jsonl, clusters commands by normalized shape,
-counts frequency/failures, and classifies each cluster against the effective
-watchlist and approved tools' covers patterns. Output is relay-markdown of
-FACTS only — the agent applies the authoring-checklist rubric on top.
+counts frequency and failures, and names approved replacements.
 
 The history log can contain inline secrets; every emitted example is
 normalized and secret-redacted, and the raw log should never leave the
@@ -288,10 +283,9 @@ no tool of that name.
 
 /** Parse draft's flags; a string result is the usage error to print. */
 function parseDraftArgs(rest: string[]): _DraftOptions | string {
-  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
+  const valued = new Set(["--purpose", "--args", "--scope", "--replaces", "--note"]);
   const values: Record<string, string> = {};
-  const covers: string[] = [];
-  const watch: string[] = [];
+  const replaces: string[] = [];
   const names: string[] = [];
   let userScope = false;
   for (let i = 0; i < rest.length; i++) {
@@ -302,8 +296,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
       const value = rest[i + 1];
       if (value === undefined) return `${arg} needs a value.`;
       i++;
-      if (arg === "--covers") covers.push(value);
-      else if (arg === "--watch") watch.push(value);
+      if (arg === "--replaces") replaces.push(value);
       else values[arg] = value;
     } else if (arg.startsWith("--")) {
       return `unknown option "${arg}".`;
@@ -319,8 +312,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     args: values["--args"],
     scope: values["--scope"],
     note: values["--note"],
-    covers: covers.length > 0 ? covers : undefined,
-    watch: watch.length > 0 ? watch : undefined,
+    replaces: replaces.length > 0 ? replaces : undefined,
   };
 }
 

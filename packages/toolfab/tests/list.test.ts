@@ -159,12 +159,12 @@ describe("toolfab list", () => {
   });
 });
 
-it('preserves inventory of inherited registry records with object-shaped covers', () => {
+it('preserves inventory of registry records with malformed replacement prefixes', () => {
   const proj = newProj();
-  const sha = writeLive(proj, 'object-cover', '#!/bin/bash\necho x\n');
-  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), JSON.stringify({version: 1, tools: [{name: 'object-cover', path: 'scripts/agent-tools/object-cover', status: 'approved', approvedSha256: sha, covers: [{pattern: '^gh ', matcherVersion: '1.0.0'}]}]}));
+  const sha = writeLive(proj, 'invalid-replacement', '#!/bin/bash\necho x\n');
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), JSON.stringify({version: 1, tools: [{name: 'invalid-replacement', path: 'scripts/agent-tools/invalid-replacement', status: 'approved', approvedSha256: sha, replaces: [{prefix: 'gh'}]}]}));
   const result = runCli(['list'], {proj, home: newHome()});
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain('| object-cover |');
+  expect(result.stdout).toContain('| invalid-replacement |');
   expect(result.stdout).toContain('| OK |');
 });
