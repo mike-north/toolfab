@@ -133,6 +133,17 @@ Format one path argument for a POSIX shell, preserving literal single quotes. Th
 </td></tr>
 <tr><td>
 
+[\_hookRegistryPath(path, kind, homeProject)](./toolfab._hookregistrypath.md)
+
+
+</td><td>
+
+Return the registry path used by the invocation hook, or null when the entry cannot participate in replacement or claim a name there. The home project quarantines paths from retired user state. Current user entries must explicitly name their live namespace.
+
+
+</td></tr>
+<tr><td>
+
 [\_isAdmissionConfigured(root)](./toolfab._isadmissionconfigured.md)
 
 
@@ -260,6 +271,17 @@ Find the first declared prefix satisfied by a represented invocation.
 </td><td>
 
 Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+
+
+</td></tr>
+<tr><td>
+
+[\_miningWatchlist(userConfigPath, projectConfigPath)](./toolfab._miningwatchlist.md)
+
+
+</td><td>
+
+Compile discovery hints in broad-to-specific order. Invalid patterns contribute no match.
 
 
 </td></tr>
@@ -534,7 +556,7 @@ Build the scope descriptor for project or user scope. Fail-closed on the two har
 
 </td><td>
 
-Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics.
+Render recurrence, approved replacements and watchlist candidates as facts for authoring review.
 
 
 </td></tr>

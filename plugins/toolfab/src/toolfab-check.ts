@@ -29,9 +29,10 @@
  */
 import { isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, Tool } from './input.ts';
-import { isLegacyUserRegistryPath, isUserToolPath, legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
+import { legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
 import { _formatPathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { _matchReplacement, _readReplaces, _replacementArgv } from '../../../packages/toolfab/src/lib/replaces.ts';
+import { _hookRegistryPath } from '../../../packages/toolfab/src/lib/scope.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -148,17 +149,19 @@ function main() {
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
   const projectTools = (isArray(registry?.['tools']) ? registry['tools'] : [])
     .filter(isTool)
-    .filter((tool) => !homeProject || !isLegacyUserRegistryPath(tool.path));
-  const projectNames = new Set(projectTools.filter((t) => typeof t.path === 'string').map((t) => t.name));
+    .filter((tool) => _hookRegistryPath(tool.path, 'project', homeProject) !== null);
+  const projectNames = new Set(projectTools.map((t) => t.name));
 
   const userRegistry = userToolsDir ? readJson(userRegistryPath) : null;
   const rawUserTools = (isArray(userRegistry?.['tools']) ? userRegistry['tools'] : []).filter(isTool);
   // Project shadows user on name collision: a user tool whose `name` matches
   // a project tool is ignored entirely while the project defines it.
   const userTools = rawUserTools
-    .filter((t) => typeof t.path === 'string' && isUserToolPath(t.path))
     .filter((t) => !projectNames.has(t.name))
-    .map((t) => ({ ...t, path: t.path.trim().replace(/^\.\//, ''), _scope: 'user', _root: userToolsDir ?? root }));
+    .flatMap((t) => {
+      const path = _hookRegistryPath(t.path, 'user');
+      return path === null ? [] : [{ ...t, path, _scope: 'user', _root: userToolsDir ?? root }];
+    });
 
   const tools = [...projectTools.map((t) => ({ ...t, _scope: 'project', _root: root })), ...userTools];
   if (tools.length === 0) return;

@@ -128,6 +128,11 @@ function _legacyUserStateDir(home) {
 function _isLegacyUserRegistryPath(path2) {
   return typeof path2 === "string" && path2.trim().replace(/^\.\//, "").startsWith("tools/");
 }
+function _hookRegistryPath(path2, kind, homeProject = false) {
+  if (kind === "user") return _normalizeUserRegistryPath(path2);
+  if (typeof path2 !== "string" || homeProject && _isLegacyUserRegistryPath(path2)) return null;
+  return path2;
+}
 function _userSettingsPath(home) {
   return join(home, ".claude", "settings.json");
 }
@@ -7223,8 +7228,9 @@ function _runApprove({ rawPath, commit, userScope }) {
   const entry = _required(registry.tools[idx]);
   const approvedName = entry.status === "approved" ? _approvedToolName(entry) : null;
   if (approvedName !== null && entry.name !== approvedName) {
+    const revoke = `toolfab revoke ${_formatPathArgument(path2)}${userScope ? " --user" : ""}`;
     process.stderr.write(
-      `Error: "${_metadataText(entry.name)}" was approved as "${approvedName}". Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.
+      `Error: "${_metadataText(entry.name)}" was approved as "${approvedName}". Run \`${revoke}\` and re-draft. Nothing written.
 `
     );
     return 1;
@@ -8135,6 +8141,42 @@ function _runList() {
 // src/commands/analyze.ts
 import { existsSync as existsSync9, readFileSync as readFileSync7 } from "node:fs";
 import { join as join4 } from "node:path";
+
+// src/lib/mining-watchlist.ts
+var DEFAULT_PATTERNS = [
+  String.raw`(^|[|&;( ])gh(_\w+)?\s+api\b`,
+  String.raw`(^|[|&;( ])gh(_\w+)?\s+graphql\b`,
+  String.raw`(^|[|&;( ])curl\b(?!.*(localhost|127\.0\.0\.1))`,
+  String.raw`(^|[|&;( ])wget\b(?!.*(localhost|127\.0\.0\.1))`,
+  String.raw`(^|[|&;( ])aws\s+`,
+  String.raw`(^|[|&;( ])gcloud\s+`,
+  String.raw`(^|[|&;( ])kubectl\s+`,
+  String.raw`(^|[|&;( ])op\s+(read|item|document|get)\b`
+];
+function patternList(value) {
+  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+function applyLayer(patterns, path2) {
+  const config = _readJsonOrNull(path2);
+  const watchlist = _isPlainObject(config) ? config["watchlist"] : null;
+  if (!_isPlainObject(watchlist)) return;
+  for (const pattern of patternList(watchlist["remove"])) patterns.delete(pattern);
+  for (const pattern of patternList(watchlist["add"])) patterns.add(pattern);
+}
+function _miningWatchlist(userConfigPath, projectConfigPath) {
+  const patterns = new Set(DEFAULT_PATTERNS);
+  if (userConfigPath !== null) applyLayer(patterns, userConfigPath);
+  applyLayer(patterns, projectConfigPath);
+  return [...patterns].flatMap((pattern) => {
+    try {
+      return [new RegExp(pattern, "m")];
+    } catch {
+      return [];
+    }
+  });
+}
+
+// src/commands/analyze.ts
 function _redactSecrets(text) {
   return text.replace(
     // Environment-style assignments whose variable name smells like a
@@ -8188,8 +8230,8 @@ function approvedTools() {
   const conflated = userRegPath !== null && _sameFile(projectRegPath, userRegPath);
   const homeProject = home !== null && _sameFile(root, home);
   const registries = [
-    ...conflated ? [] : [_readRegistry(projectRegPath)?.tools.filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool?.path)) ?? []],
-    ...userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _normalizeUserRegistryPath(tool?.path)) ?? []] : []
+    ...conflated ? [] : [_readRegistry(projectRegPath)?.tools.filter((tool) => _hookRegistryPath(tool?.path, "project", homeProject) !== null) ?? []],
+    ...userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _hookRegistryPath(tool?.path, "user") !== null) ?? []] : []
   ];
   const tools = [];
   const projectNames = /* @__PURE__ */ new Set();
@@ -8228,11 +8270,21 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
     );
     return 0;
   }
+  const home = _resolveHome();
+  const projectConfigPath = join4(projectStateDir, "config.json");
+  const userConfigPath = home ? join4(_userStateDir(home, process.env, process.platform), "config.json") : null;
+  const watchlist = _miningWatchlist(
+    userConfigPath && !_sameFile(userConfigPath, projectConfigPath) ? userConfigPath : null,
+    projectConfigPath
+  );
   const tools = approvedTools();
   const clusters = /* @__PURE__ */ new Map();
   let replacedTotal = 0;
+  let watchedTotal = 0;
   for (const entry of entries) {
     const signature = _redactSecrets(_normalizeCommand(entry.command));
+    const watched = watchlist.some((pattern) => pattern.test(entry.command));
+    if (watched) watchedTotal++;
     const invocations = tools.length ? _replacementArgv(entry.command) : [];
     const replacedBy = tools.filter(({ prefixes }) => _matchReplacement(prefixes, invocations)).map(({ name }) => name);
     if (replacedBy.length) replacedTotal++;
@@ -8243,6 +8295,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
       if (entry.exitCode !== null && entry.exitCode !== 0) existing.failures++;
       if (entry.ts && (!existing.lastTs || entry.ts > existing.lastTs)) existing.lastTs = entry.ts;
       if (entry.ts && (!existing.firstTs || entry.ts < existing.firstTs)) existing.firstTs = entry.ts;
+      existing.watched ||= watched;
       for (const name of replacedBy) if (!existing.replacedBy.includes(name)) existing.replacedBy.push(name);
     } else {
       clusters.set(signature, {
@@ -8252,29 +8305,42 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
         firstTs: entry.ts,
         lastTs: entry.ts,
         stages,
+        watched,
         replacedBy
       });
     }
   }
-  const interesting = [...clusters.values()].filter((c) => c.count >= 3 || c.replacedBy.length > 0 || c.stages >= 3).sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0)).slice(0, TOP_CLUSTERS);
+  const interesting = [...clusters.values()].filter((c) => c.count >= 3 || c.watched || c.replacedBy.length > 0 || c.stages >= 3).sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0)).slice(0, TOP_CLUSTERS);
+  const candidates = interesting.filter((c) => c.watched && c.replacedBy.length === 0);
   const lines = [
     `# Toolfab usage analysis`,
     ``,
-    `Deterministic facts mined from \`.claude/toolfab/history.jsonl\` \u2014 ${String(entries.length)} logged command(s), ${String(clusters.size)} distinct shape(s), ${String(replacedTotal)} invocation(s) with an approved replacement. Examples below are normalized and secret-redacted; the raw log is local, gitignored, and sensitive \u2014 do not copy it elsewhere.`,
+    `Deterministic facts mined from \`.claude/toolfab/history.jsonl\` \u2014 ${String(entries.length)} logged command(s), ${String(clusters.size)} distinct shape(s), ${String(watchedTotal)} watched invocation(s), ${String(replacedTotal)} invocation(s) with an approved replacement. Examples below are normalized and secret-redacted; the raw log is local, gitignored, and sensitive \u2014 do not copy it elsewhere.`,
     ``,
-    `## Command clusters (top ${String(Math.min(TOP_CLUSTERS, interesting.length))}: repeated \u22653\xD7, replaced, or \u22653 pipeline stages)`,
+    `## Command clusters (top ${String(interesting.length)}: repeated \u22653\xD7, watched, replaced, or \u22653 pipeline stages)`,
     ``
   ];
   if (interesting.length === 0) {
-    lines.push(`No repeated, replaced, or pipeline-heavy commands yet.`, ``);
+    lines.push(`No repeated, watched, replaced, or pipeline-heavy commands yet.`, ``);
   } else {
-    lines.push(`| count | fails | replaced by | stages | normalized command |`);
-    lines.push(`|---|---|---|---|---|`);
+    lines.push(`| count | fails | watched | replaced by | stages | normalized command |`);
+    lines.push(`|---|---|---|---|---|---|`);
     for (const c of interesting) {
       const sig = c.signature.length > 120 ? c.signature.slice(0, 117) + "\u2026" : c.signature;
       lines.push(
-        `| ${String(c.count)} | ${String(c.failures)} | ${c.replacedBy.length ? c.replacedBy.map((n) => `\`${n}\``).join(", ") : "\u2014"} | ${String(c.stages)} | \`${sig.replace(/\|/g, "\\|").replace(/`/g, "'")}\` |`
+        `| ${String(c.count)} | ${String(c.failures)} | ${c.watched ? "yes" : "no"} | ${c.replacedBy.length ? c.replacedBy.map((n) => `\`${n}\``).join(", ") : "\u2014"} | ${String(c.stages)} | \`${sig.replace(/\|/g, "\\|").replace(/`/g, "'")}\` |`
       );
+    }
+    lines.push(``);
+  }
+  lines.push(`## Watched but uncovered`, ``);
+  if (candidates.length === 0) {
+    lines.push(`No watched clusters above lack an approved replacement.`, ``);
+  } else {
+    lines.push(`These watched clusters have no approved replacement and are candidates for forging.`, ``);
+    for (const c of candidates) {
+      const sig = c.signature.length > 120 ? c.signature.slice(0, 117) + "\u2026" : c.signature;
+      lines.push(`- ${String(c.count)}\xD7 \`${sig.replace(/\x60/g, "'")}\``);
     }
     lines.push(``);
   }
@@ -8350,27 +8416,30 @@ function _runDraft(opts) {
   } else {
     registry = { version: 1, tools: [] };
   }
-  const index = registry.tools.findIndex((t) => t !== null && t.name === name);
+  const index = registry.tools.findIndex((t) => t !== null && t.name === name && (t.status !== "approved" || _hookRegistryPath(t.path, scope.kind, scope.homeProject) !== null));
   const existing = index >= 0 ? registry.tools[index] ?? null : null;
   const approvedName = existing?.status === "approved" ? _approvedToolName(existing) : null;
   if (approvedName !== null && approvedName !== name) {
-    process.stderr.write(`Error: "${name}" was approved as "${approvedName}". Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.
+    process.stderr.write(`Error: "${name}" was approved as "${approvedName}". Revoke it by its recorded live path and re-draft. Nothing written.
 `);
     return 1;
   }
   const home = _resolveHome();
   const peerScope = scope.kind === "project" ? "user" : "project";
-  const peerPaths = scope.kind === "project" ? [home ? _userRegistryPath(home) : null] : [_registryPathFor(_projectRoot()), _registryPathFor(scope.root)];
+  const peerRegistries = scope.kind === "project" ? [{ path: home ? _userRegistryPath(home) : null, homeProject: false }] : [.../* @__PURE__ */ new Set([_projectRoot(), scope.root])].map((root) => ({
+    path: _registryPathFor(root),
+    homeProject: home !== null && _sameFile(root, home)
+  }));
   const peers = [
-    { kind: scope.kind, path: scope.regPath, tools: registry.tools.filter((_, i) => i !== index) },
-    ...[...new Set(peerPaths)].flatMap((path2) => path2 && !_sameFile(path2, scope.regPath) ? [{ kind: peerScope, path: path2, tools: _readRegistry(path2)?.tools ?? [] }] : [])
+    { kind: scope.kind, path: scope.regPath, homeProject: scope.homeProject, tools: registry.tools.filter((_, i) => i !== index) },
+    ...peerRegistries.flatMap(({ path: path2, homeProject }) => path2 && !_sameFile(path2, scope.regPath) ? [{ kind: peerScope, path: path2, homeProject, tools: _readRegistry(path2)?.tools ?? [] }] : [])
   ];
   for (const peer of peers) {
-    const owner = peer.tools.find((tool) => tool?.status === "approved" && _approvedToolName(tool) === name);
+    const owner = peer.tools.find((tool) => tool?.status === "approved" && _hookRegistryPath(tool.path, peer.kind, peer.homeProject) !== null && _approvedToolName(tool) === name);
     if (owner) {
       const ownerName = typeof owner.name === "string" ? owner.name : name;
       process.stderr.write(
-        `Error: approved ${peer.kind} tool "${ownerName}" in ${peer.path} holds the approved name "${name}". Revoke it under its approved name before re-drafting. Nothing written.
+        `Error: approved ${peer.kind} tool "${ownerName}" in ${peer.path} holds the approved name "${name}". Revoke that entry by its recorded live path in its own scope before re-drafting. Nothing written.
 `
       );
       return 1;
@@ -9081,7 +9150,8 @@ Usage:
   toolfab analyze
 
 Reads .claude/toolfab/history.jsonl, clusters commands by normalized shape,
-counts frequency and failures, and names approved replacements.
+counts frequency and failures, and names approved replacements. Watched
+commands without a replacement are candidates for forging.
 
 The history log can contain inline secrets; every emitted example is
 normalized and secret-redacted, and the raw log should never leave the

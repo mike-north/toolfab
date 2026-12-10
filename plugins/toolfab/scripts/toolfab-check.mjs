@@ -27,7 +27,6 @@ function metadataText(value) {
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
-var USER_LIVE_DIR = "use-only-toolfab-to-run";
 function userStateDir(home, env, platform) {
   const path2 = platform === "win32" ? win32 : posix;
   const xdg = env["XDG_CONFIG_HOME"];
@@ -55,15 +54,6 @@ function sameFile(a, b) {
 }
 function legacyUserStateDir(home) {
   return join(home, ".claude", "toolfab");
-}
-function isLegacyUserRegistryPath(path2) {
-  return typeof path2 === "string" && path2.trim().replace(/^\.\//, "").startsWith("tools/");
-}
-function isUserToolPath(rawPath) {
-  if (typeof rawPath !== "string") return false;
-  const path2 = rawPath.trim().replace(/^\.\//, "");
-  if (!path2.startsWith(`${USER_LIVE_DIR}/`) || !/^[A-Za-z0-9._/-]+$/.test(path2)) return false;
-  return path2.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 function userStateSpellings(stateDir, home, path2) {
   const absolute = join(stateDir, path2);
@@ -6455,6 +6445,36 @@ function _matchReplacement(prefixes, invocations) {
   );
 }
 
+// packages/toolfab/src/lib/scope.ts
+var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
+var _USER_LIVE_DIR = "use-only-toolfab-to-run";
+function _normalizePath(rawPath) {
+  if (typeof rawPath !== "string") return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("\\")) return null;
+  if (trimmed.startsWith("/")) return null;
+  if (/^[A-Za-z]:/.test(trimmed)) return null;
+  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
+  if (!stripped || stripped.startsWith("/")) return null;
+  if (!SAFE_PATH_CHARS.test(stripped)) return null;
+  const segments = stripped.split("/");
+  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return null;
+  return stripped;
+}
+function _normalizeUserRegistryPath(rawPath) {
+  const path2 = _normalizePath(rawPath);
+  return path2?.startsWith(_USER_LIVE_DIR + "/") ? path2 : null;
+}
+function _isLegacyUserRegistryPath(path2) {
+  return typeof path2 === "string" && path2.trim().replace(/^\.\//, "").startsWith("tools/");
+}
+function _hookRegistryPath(path2, kind, homeProject = false) {
+  if (kind === "user") return _normalizeUserRegistryPath(path2);
+  if (typeof path2 !== "string" || homeProject && _isLegacyUserRegistryPath(path2)) return null;
+  return path2;
+}
+
 // plugins/toolfab/src/toolfab-check.ts
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -6504,11 +6524,14 @@ function main() {
   const homeProject = home !== null && sameFile(root, home);
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
-  const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool).filter((tool) => !homeProject || !isLegacyUserRegistryPath(tool.path));
-  const projectNames = new Set(projectTools.filter((t) => typeof t.path === "string").map((t) => t.name));
+  const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool).filter((tool) => _hookRegistryPath(tool.path, "project", homeProject) !== null);
+  const projectNames = new Set(projectTools.map((t) => t.name));
   const userRegistry = userToolsDir ? readJson(userRegistryPath) : null;
   const rawUserTools = (isArray(userRegistry?.["tools"]) ? userRegistry["tools"] : []).filter(isTool);
-  const userTools = rawUserTools.filter((t) => typeof t.path === "string" && isUserToolPath(t.path)).filter((t) => !projectNames.has(t.name)).map((t) => ({ ...t, path: t.path.trim().replace(/^\.\//, ""), _scope: "user", _root: userToolsDir ?? root }));
+  const userTools = rawUserTools.filter((t) => !projectNames.has(t.name)).flatMap((t) => {
+    const path2 = _hookRegistryPath(t.path, "user");
+    return path2 === null ? [] : [{ ...t, path: path2, _scope: "user", _root: userToolsDir ?? root }];
+  });
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
   if (tools.length === 0) return;
   const executables = commandSegments(command).map(firstExecutable);

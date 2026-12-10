@@ -117,6 +117,9 @@ export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: stri
 export function _formatPathArgument(path: string): string;
 
 // @internal
+export function _hookRegistryPath(path: unknown, kind: "project" | "user", homeProject?: boolean): string | null;
+
+// @internal
 export type _Interpreter = "bash" | "node";
 
 // @internal
@@ -181,6 +184,9 @@ export function _metadataText(value: unknown): string;
 
 // @internal
 export const _MIN_NODE_VERSION: readonly [number, number];
+
+// @internal
+export function _miningWatchlist(userConfigPath: string | null, projectConfigPath: string): RegExp[];
 
 // @internal
 export function _needsInvocationPathQuoting(path: string): boolean;

@@ -4,7 +4,7 @@
  * rubric judgment). History contents are sensitive: raw commands must never be
  * reproduced — only normalized, secret-redacted shapes.
  */
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegistry } from "./helpers.js";
@@ -64,6 +64,39 @@ describe("toolfab analyze", () => {
     writeHistory(proj, [historyLine("gh api repos/o/r/pulls/1/comments")]);
     const r = runCli(["analyze"], { proj, home: newHome() });
     expect(r.stdout).toContain("`gh-pr-comments`");
+    const candidates = r.stdout.split("## Watched but uncovered")[1] ?? "";
+    expect(candidates).toContain("No watched clusters");
+    expect(candidates).not.toContain("pulls/");
+  });
+
+  it("reports a single watched GitHub CLI API call without a replacement as a forge candidate", () => {
+    const proj = newProj();
+    writeHistory(proj, [historyLine("gh api user")]);
+
+    const r = runCli(["analyze"], { proj, home: newHome() });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/## Watched but uncovered[\s\S]*`gh api user`/);
+  });
+
+  it("honors user and project watchlist layers for mining", () => {
+    const proj = newProj();
+    const home = newHome();
+    const configDir = join(home, ".config", "toolfab");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(join(configDir, "config.json"), JSON.stringify({
+      watchlist: { add: ["^git status$", "^git log$"] },
+    }));
+    writeFileSync(join(proj, ".claude", "toolfab", "config.json"), JSON.stringify({
+      watchlist: { remove: ["^git status$"], add: ["^git diff$"] },
+    }));
+    writeHistory(proj, ["git status", "git log", "git diff"].map((command) => historyLine(command)));
+
+    const r = runCli(["analyze"], { proj, home });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toContain("`git status`");
+    const candidates = r.stdout.split("## Watched but uncovered")[1] ?? "";
+    expect(candidates).toContain("`git diff`");
+    expect(candidates).toContain("`git log`");
   });
 
   it("never reproduces secrets from the log (sensitive contents)", () => {

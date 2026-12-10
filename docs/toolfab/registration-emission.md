@@ -75,7 +75,7 @@ prefixes to be installed.
 
 Approval publishes the reviewed prefixes with the tool's pin and name.
 Revocation marks the entry retired so the hook stops using its prefixes.
-To change an approved name, revoke the tool under its approved name and
+To change an approved name, revoke the tool by its recorded live path and
 re-draft. Drafts cannot claim a name held by another approval in either scope.
 
 Approved entries without `replaces` remain runnable and contribute no

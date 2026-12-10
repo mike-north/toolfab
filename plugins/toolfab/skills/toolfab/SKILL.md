@@ -249,9 +249,9 @@ A message in this shape works:
 > `npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments --dry-run`, then
 > `npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments`, and
 > `npx toolfab verify` to confirm, then commit `scripts/use-only-toolfab-to-run/`,
-> `.claude/toolfab/registry.json`, `.claude/settings.json` and the generated
-> `.codex/rules/toolfab-project-pr-comments.rules`. (The CLI needs
-> Node.js 22.18 or later.)
+> `.claude/toolfab/registry.json`, and `.claude/settings.json`. The plugin hook
+> enforces the registry's replacement prefixes. (The CLI needs Node.js 22.18
+> or later.)
 
 If `toolfab lint` says a check was not run (for example `PASS (shellcheck not
 run).`), say so in the message. Drafts in `.claude/toolfab/staging/` don't need
@@ -315,7 +315,7 @@ retired tool's history stays auditable.
 
 The PostToolUse hook logs Bash usage to `.claude/toolfab/history.jsonl`. Run
 `/toolfab:analyze` to mine it: it clusters repeated or pipeline-heavy commands
-and lists approved replacements. Propose candidates with a name, purpose,
+and lists approved replacements and watched shapes without one. Propose candidates with a name, purpose,
 replacement prefixes and a script sketch against the rubric. It *proposes* — it never creates
 or approves anything silently. `/toolfab:list` shows both the project and
 user registries and flags any approved tool whose file drifted from its

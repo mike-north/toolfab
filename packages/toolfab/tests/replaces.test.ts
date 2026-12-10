@@ -370,6 +370,40 @@ describe("replacement lifecycle", () => {
     expect(existsSync(join(proj, live))).toBe(false);
     expect(readFileSync(settings, "utf8")).not.toContain(original);
   });
+
+  it("prints a revoke command that removes a renamed personal tool at a custom path", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const original = "branch-report";
+    const defaultPath = `use-only-toolfab-to-run/${original}`;
+    const live = `${defaultPath}-v1`;
+    const state = join(home, ".config/toolfab");
+    const regPath = join(state, "registry.json");
+    const settings = join(home, ".claude/settings.json");
+    const prefix = "git status";
+    const drafted = runCli(["draft", original, "--user", "--replaces", prefix], opts);
+    expect(drafted.status, drafted.stderr).toBe(0);
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"path": "${defaultPath}"`, `"path": "${live}"`));
+    const approved = runCli(["approve", live, "--user"], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    const revision = runCli(["draft", original, "--user", "--replaces", "git branch"], opts);
+    expect(revision.status, revision.stderr).toBe(0);
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"name": "${original}"`, '"name": "edited-report"'));
+    expect(pre("claude", prefix, proj, home)).toContain('"permissionDecision":"deny"');
+    expect(readFileSync(settings, "utf8")).toContain(`Bash(toolfab run ${original}:*)`);
+
+    const refused = runCli(["approve", live, "--user"], opts);
+    expect(refused.status, refused.stdout).toBe(1);
+    const advice = /`toolfab (revoke [^`]+)`/.exec(refused.stderr)?.[1];
+    expect(advice, refused.stderr).toBeDefined();
+    const revoked = runCli((advice ?? "").split(" "), opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(join(state, live))).toBe(false);
+    expect(readFileSync(settings, "utf8")).not.toContain(`Bash(toolfab run ${original}:*)`);
+    expect(pre("claude", prefix, proj, home)).toBe("");
+  });
+
   it.each([false, true])("requires replaces on first approval of a registry draft (preview: %s)", (preview) => {
     const proj = newProj();
     const home = newHome();

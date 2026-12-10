@@ -199,7 +199,8 @@ Usage:
   toolfab analyze
 
 Reads .claude/toolfab/history.jsonl, clusters commands by normalized shape,
-counts frequency and failures, and names approved replacements.
+counts frequency and failures, and names approved replacements. Watched
+commands without a replacement are candidates for forging.
 
 The history log can contain inline secrets; every emitted example is
 normalized and secret-redacted, and the raw log should never leave the

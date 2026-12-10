@@ -5,7 +5,7 @@
  * granted until a human runs `toolfab approve`.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { cleanupTmpDirs, CLI, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
@@ -236,5 +236,21 @@ describe("toolfab draft safety", () => {
     expect(r.status, r.stdout).toBe(1);
     expect(r.stderr).toContain('tool "changed-foo"');
     expect(r.stderr).toContain('approved name "foo"');
+  });
+
+  it("lets a personal draft reuse the name of an approval quarantined in the home project registry", () => {
+    const proj = newProj();
+    const home = newHome();
+    const name = "branch-report";
+    mkdirSync(join(home, ".claude", "toolfab"), { recursive: true });
+    writeProjectRegistry(home, [
+      { name, path: `tools/${name}`, status: "approved", replaces: ["git status"] },
+    ]);
+
+    const drafted = runCli(["draft", name, "--user", "--replaces", "git branch"], { proj, home });
+    expect(drafted.status, drafted.stderr).toBe(0);
+    expect(registryOf(home, join(home, ".config", "toolfab")).tools).toEqual([
+      expect.objectContaining({ name, status: "draft", path: `use-only-toolfab-to-run/${name}` }),
+    ]);
   });
 });

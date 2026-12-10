@@ -170,9 +170,11 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   const entry = _required(registry.tools[idx]);
   const approvedName = entry.status === "approved" ? _approvedToolName(entry) : null;
   if (approvedName !== null && entry.name !== approvedName) {
+    // Revoke identifies the approval by its recorded artifact, even if its name was edited.
+    const revoke = `toolfab revoke ${_formatPathArgument(path)}${userScope ? " --user" : ""}`;
     process.stderr.write(
       `Error: "${_metadataText(entry.name)}" was approved as "${approvedName}". ` +
-        `Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.\n`,
+        `Run \`${revoke}\` and re-draft. Nothing written.\n`,
     );
     return 1;
   }

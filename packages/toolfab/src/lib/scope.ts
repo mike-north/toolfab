@@ -176,6 +176,19 @@ export function _isLegacyUserRegistryPath(path: unknown): boolean {
   return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
 }
 
+/**
+ * Return the registry path used by the invocation hook, or null when the
+ * entry cannot participate in replacement or claim a name there. The home
+ * project quarantines paths from retired user state. Current user entries
+ * must explicitly name their live namespace.
+ * @internal
+ */
+export function _hookRegistryPath(path: unknown, kind: "project" | "user", homeProject = false): string | null {
+  if (kind === "user") return _normalizeUserRegistryPath(path);
+  if (typeof path !== "string" || (homeProject && _isLegacyUserRegistryPath(path))) return null;
+  return path;
+}
+
 /** User grants share the host's home settings document rather than a separate toolfab permission store.
  * @internal
  */

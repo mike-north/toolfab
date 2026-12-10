@@ -1,6 +1,6 @@
 /** Distribution contracts protect installed hooks and the main-only, OIDC-only publication boundary. */
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -25,6 +25,18 @@ await test('CLI documentation covers every public command and option', () => {
   assert.equal(result.status, 0, result.stderr);
   for (const command of ['approve', 'verify', 'lint', 'list', 'analyze', 'revoke']) assert.match(docs, new RegExp(`\\b${command}\\b`));
   for (const option of result.stdout.match(/--[a-z][a-z-]*/g) ?? []) assert.ok(docs.includes(option), option);
+});
+
+await test('shipped replacement guidance describes hook enforcement without promising native policy', () => {
+  const files = globSync([
+    'README.md', 'plugins/toolfab/skills/**/*.{md,json}', 'plugins/toolfab/.*/plugin.json',
+    'docs/**/*.md', '.changeset/*.md',
+  ]);
+  const nativePolicy = /codex\/rules|\.rules\b|execpolicy|soft_deny|autoMode|host\s+rules/i;
+  for (const file of files) {
+    // The command-steering config key is unrelated to native host enforcement.
+    assert.doesNotMatch(readFileSync(file, 'utf8').replaceAll('`steering.rules`', ''), nativePolicy, file);
+  }
 });
 
 await test('validation covers feature pushes while release is main-only with environment OIDC', () => {

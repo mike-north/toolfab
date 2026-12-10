@@ -156,8 +156,8 @@ in the registry, marks it `approved`, and adds `Bash(toolfab run pr-comments:*)`
 `list` show the tool as `draft`.
 
 **5. Keep the project registration together.** Track `scripts/use-only-toolfab-to-run/`,
-`.claude/toolfab/registry.json`, `.claude/settings.json` and the generated
-`.codex/rules/toolfab-project-<name>.rules` file. Approval removes the staged script.
+`.claude/toolfab/registry.json`, and `.claude/settings.json`. The plugin hook enforces replacement
+prefixes from the registry. Approval removes the staged script.
 Toolfab ignores the local Bash history log in Git.
 
 **6. The agent uses it.** From the next session on, the agent starts with a list of approved tools

@@ -323,6 +323,12 @@ The project logger appends one JSON object per Bash call:
 `/toolfab:analyze`. The logger writes a `.gitignore` next to it so it is
 never committed.
 
+Usage analysis surfaces watched commands without approved replacements even
+when they appear only once. For mining, `watchlist.add` and `watchlist.remove`
+in the user and project `config.json` files adjust the shipped patterns. Each
+layer removes exact pattern strings before adding its own. Project settings
+apply after user settings. The watchlist affects only the analysis report.
+
 **Note:** the log stores full command strings verbatim, which can include
 inline secrets (e.g. `curl -H "Authorization: Bearer …"`, `op read …`). It is
 local and gitignored, but plaintext — treat `.claude/toolfab/` as sensitive

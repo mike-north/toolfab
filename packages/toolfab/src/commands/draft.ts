@@ -16,7 +16,7 @@ import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _isPlainObject, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _readReplaces } from "../lib/replaces.js";
 import { _approvedToolName } from "../lib/run-rule.js";
-import { _projectRoot, _registryPathFor, _resolveHome, _resolveScope, _sameFile, _USER_LIVE_DIR, _userRegistryPath } from "../lib/scope.js";
+import { _hookRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _resolveScope, _sameFile, _USER_LIVE_DIR, _userRegistryPath } from "../lib/scope.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
 export interface _DraftOptions {
@@ -102,33 +102,37 @@ export function _runDraft(opts: _DraftOptions): number {
     registry = { version: 1, tools: [] };
   }
 
-  const index = registry.tools.findIndex((t) => t !== null && t.name === name);
+  const index = registry.tools.findIndex((t) => t !== null && t.name === name &&
+    (t.status !== "approved" || _hookRegistryPath(t.path, scope.kind, scope.homeProject) !== null));
   const existing: _ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
   const approvedName = existing?.status === "approved" ? _approvedToolName(existing) : null;
   if (approvedName !== null && approvedName !== name) {
-    process.stderr.write(`Error: "${name}" was approved as "${approvedName}". Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.\n`);
+    process.stderr.write(`Error: "${name}" was approved as "${approvedName}". Revoke it by its recorded live path and re-draft. Nothing written.\n`);
     return 1;
   }
   // A revision can use its own name. No other draft may claim an approved
   // name, including one kept by an entry whose current name was edited.
   const home = _resolveHome();
   const peerScope = scope.kind === "project" ? "user" : "project";
-  const peerPaths = scope.kind === "project"
-    ? [home ? _userRegistryPath(home) : null]
-    : [_registryPathFor(_projectRoot()), _registryPathFor(scope.root)];
+  const peerRegistries = scope.kind === "project"
+    ? [{ path: home ? _userRegistryPath(home) : null, homeProject: false }]
+    : [...new Set([_projectRoot(), scope.root])].map((root) => ({
+      path: _registryPathFor(root), homeProject: home !== null && _sameFile(root, home),
+    }));
   const peers = [
-    { kind: scope.kind, path: scope.regPath, tools: registry.tools.filter((_, i) => i !== index) },
-    ...[...new Set(peerPaths)].flatMap((path) => path && !_sameFile(path, scope.regPath)
-      ? [{ kind: peerScope, path, tools: _readRegistry(path)?.tools ?? [] } as const]
+    { kind: scope.kind, path: scope.regPath, homeProject: scope.homeProject, tools: registry.tools.filter((_, i) => i !== index) },
+    ...peerRegistries.flatMap(({ path, homeProject }) => path && !_sameFile(path, scope.regPath)
+      ? [{ kind: peerScope, path, homeProject, tools: _readRegistry(path)?.tools ?? [] } as const]
       : []),
-  ] as const;
+  ];
   for (const peer of peers) {
-    const owner = peer.tools.find((tool) => tool?.status === "approved" && _approvedToolName(tool) === name);
+    const owner = peer.tools.find((tool) => tool?.status === "approved" &&
+      _hookRegistryPath(tool.path, peer.kind, peer.homeProject) !== null && _approvedToolName(tool) === name);
     if (owner) {
       const ownerName = typeof owner.name === "string" ? owner.name : name;
       process.stderr.write(
         `Error: approved ${peer.kind} tool "${ownerName}" in ${peer.path} holds the approved name "${name}". ` +
-          "Revoke it under its approved name before re-drafting. Nothing written.\n",
+          "Revoke that entry by its recorded live path in its own scope before re-drafting. Nothing written.\n",
       );
       return 1;
     }

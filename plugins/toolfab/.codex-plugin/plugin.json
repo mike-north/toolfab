@@ -12,7 +12,7 @@
   "interface": {
     "displayName": "Toolfab",
     "shortDescription": "Approve narrow tools and redirect commands using registry replacement prefixes.",
-    "longDescription": "Toolfab stages single-purpose scripts, pins their approved contents and redirects matching shell invocations. Registry replacement prefixes drive the hook and generate host rules. Local command history supports usage analysis.",
+    "longDescription": "Toolfab stages single-purpose scripts and pins their approved contents. The plugin hook uses registry replacement prefixes to redirect matching shell invocations. Local command history supports usage analysis.",
     "category": "developer-tools",
     "capabilities": [
       "PreToolUse redirect from a matching prefix to the approved tool",
