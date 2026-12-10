@@ -886,6 +886,7 @@ function _runApprove({ rawPath, commit, userScope }) {
         `Computed sha256 (staged): ${stagedSha}`,
         `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
+        ...typeof entry.permissionRule === "string" && entry.permissionRule !== rule && allowList?.includes(entry.permissionRule) && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? [`Previous rule to remove: ${_metadataText(entry.permissionRule)}`] : [],
         `Already in settings.json: ${settingsMalformed ? "unknown (settings.json is not valid JSON \u2014 the commit run will refuse until it is fixed)" : alreadyGranted ? "yes" : "no"}`,
         ...lintNotes,
         "",

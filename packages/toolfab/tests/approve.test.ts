@@ -885,6 +885,9 @@ describe("approving under the run rule cleans up and keeps names unique", () => 
     writeStaged(proj, "mytool", DRAFT.replace("echo hi", "echo hello"));
     tool["staged"] = { path: ".claude/toolfab/staging/mytool", note: "rev", since: SINCE };
     writeFileSync(regFile, JSON.stringify(reg));
+    const preview = runCli(["approve", "scripts/agent-tools/mytool", "--dry-run"], { proj });
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain("Previous rule to remove: Bash(scripts/agent-tools/mytool:*)");
     const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
     expect(out.status, out.stderr).toBe(0);
     expect(out.stdout).toContain("Removed the previous rule Bash(scripts/agent-tools/mytool:*)");

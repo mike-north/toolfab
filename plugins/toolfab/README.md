@@ -129,8 +129,9 @@ Building and testing locally does not install the plugin or modify user registri
   `~/.claude/toolfab/registry.json`, grant in `~/.claude/settings.json`,
   approved via `--user`. A project tool shadows a same-named user tool.
 
-Either way, an approved tool runs as `toolfab run <name> [args]`, which checks
-its hash before running it. The SessionStart hook adds the plugin's own
+Either way, in Claude Code an approved tool runs as `toolfab run <name> [args]`,
+which checks its hash before running it (other hosts, and tools approved
+before the run rule, use the path the redirect or session inventory prints). The SessionStart hook adds the plugin's own
 `bin/toolfab` to the end of `PATH`, so this works without a global install;
 a global install is found first, so keep it current (`toolfab run` needs a
 toolfab release that has the `run` verb).

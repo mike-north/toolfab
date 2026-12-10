@@ -27,8 +27,8 @@ If a script satisfies none of these, don't build it — use the native command.
 - **Scope is baked in, not passed in.** Hardcode the repo/org allowlist,
   read-only method, region, etc. Validate every argument; reject anything
   outside the intended shape with a clear error and non-zero exit.
-- **Stable name.** The registry `name` is how it runs (`toolfab run <name>`)
-  and what the allowlist entry `Bash(toolfab run <name>:*)` names, so keep it
+- **Stable name.** The registry `name` is how it runs in Claude Code
+  (`toolfab run <name>`) and what the allowlist entry `Bash(toolfab run <name>:*)` names, so keep it
   stable: letters, digits, `.`, `_` and `-`, not starting with `.` or `-`.
 - **`--help` and meaningful exit codes.** Make it self-describing and scriptable.
 - **Fail closed.** On any validation failure, exit non-zero and print why.

@@ -212,9 +212,11 @@ Both the PreToolUse hook and the `toolfab` CLI agree on this table:
 `tools/` — it is validated with the same strict `normalizePath` used for
 project paths (no `..`, no absolute, safe characters only), plus a check that
 its first path segment is exactly `tools`, so it can only resolve inside
-`<home>/.claude/toolfab/tools/`. Every approved tool, in either scope, runs
-as `toolfab run <name> [args]`, which checks the file's hash before running
-it; the granted rule names exactly that command, with `toolfab` found on
+`<home>/.claude/toolfab/tools/`. New approvals grant
+`Bash(toolfab run <name>:*)`; in Claude Code such a tool runs as
+`toolfab run <name> [args]`, which checks the file's hash before running it
+(on other hosts it runs by the path the redirect or session inventory
+prints). The rule names exactly that command, with `toolfab` found on
 PATH so a committed project rule works on every clone. A rule naming a
 tool's own path (from an older approve) still works until revoked, but new
 approvals never write one.

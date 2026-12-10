@@ -113,10 +113,13 @@ across many projects (e.g. a `gh`/`aws` helper you'd otherwise recreate in
 every repo) — it lives once under `~/.claude/toolfab/tools/` and is
 approved once, for every project you work in.
 
-Every approved tool, in either scope, runs as **`toolfab run <name> [args]`**,
-on its own (not after `cd`, `;` or `&&`). The granted rule names exactly that
-command, and `toolfab run` checks the file's hash against the approved one
-before running it, from any folder, using this session's project.
+In Claude Code, a tool approved with the `Bash(toolfab run <name>:*)` rule
+runs as **`toolfab run <name> [args]`**, on its own (not after `cd`, `;` or
+`&&`). That rule names exactly that command, and `toolfab run` checks the
+file's hash against the approved one before running it, from any folder,
+using this session's project. On other hosts, and for tools approved before
+the run rule existed, the tool runs by its path. Either way, run the exact
+command the toolfab redirect or the session inventory prints.
 
 ## Forging a tool
 
@@ -285,8 +288,9 @@ grant exactly one `Bash(toolfab run <name>:*)` rule in `.claude/settings.json` �
 entry's `staged` field → remove the staging file. For a user/global tool, the
 same command runs `toolfab approve --user`, reading/writing
 `~/.claude/toolfab/registry.json` and `~/.claude/settings.json` instead, and
-grants the same `Bash(toolfab run <name>:*)` rule there. From then on
-`toolfab run <name>` runs the tool without a prompt.
+grants the same `Bash(toolfab run <name>:*)` rule there. From then on, in
+Claude Code, `toolfab run <name>` runs the tool without a prompt; elsewhere,
+use the command the redirect or session inventory prints.
 The agent never freehands the hash computation, the registry pin, or the
 permission grant — `/toolfab:approve` runs the deterministic tool with
 `--dry-run` first (no writes), showing a diff against current live for a

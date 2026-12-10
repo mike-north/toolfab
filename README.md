@@ -180,7 +180,8 @@ Toolfab inherited approved registry entries (status only; pins and permissions n
 pr-comments [project] — Read the review comments on one pull request in acme/widgets; run: toolfab run pr-comments <pr-number>
 ```
 
-and runs `toolfab run pr-comments 42` without a prompt, from any folder. `toolfab run` checks the
+and, in Claude Code, runs `toolfab run pr-comments 42` without a prompt, from any folder (other hosts
+run the tool by the path the inventory prints). `toolfab run` checks the
 script's SHA-256 against the approved one before running it. The plugin puts its own `toolfab` at the
 end of `PATH`, so this works without a global install; a global install is found first. If it
 reaches for `gh api repos/acme/widgets/pulls/42/comments` instead, toolfab stops the command and
