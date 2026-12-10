@@ -265,7 +265,10 @@ export interface _ReplacementPrefix {
 }
 
 // @internal
-export function _replacementRulesPath(scope: _Scope, name: string): string;
+export function _replacementRulesPath(scope: _Scope, name: string, recorded: unknown): string | null;
+
+// @internal
+export function _replacementRulesRecord(scope: _Scope, name: string): string | null;
 
 // @internal
 export function _required<T>(value: T): NonNullable<T>;
@@ -457,6 +460,7 @@ export interface _ToolEntry {
     approvedSha256?: unknown;
     // (undocumented)
     args?: unknown;
+    codexRulesPath?: unknown;
     interpreter?: unknown;
     // (undocumented)
     name?: unknown;

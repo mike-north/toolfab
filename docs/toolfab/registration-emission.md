@@ -37,13 +37,16 @@ operation.
 
 - The PreToolUse hook denies a match on Claude Code, Cursor and Codex. It
   prints `toolfab run <name>` in Claude Code where the run rule applies.
-  Cursor and Codex get the tool's path.
+  Cursor and Codex get the tool's path. If the parser fails, the hook returns
+  without a replacement decision.
 - Codex gets one `prefix_rule` per declaration, with decision `forbidden`
   and a justification naming the tool and its invocation. Native rules
   support literal argv positions and finite lists of alternatives. Asterisks
   are emitted literally so the native rule stays within the declared prefix.
   The hook enforces the full wildcard match. Project rules require a trusted
-  configuration layer. Restart Codex to load changes to native rules.
+  configuration layer. When the project root is the home directory, approval
+  skips native project rules and the hook handles those prefixes. Restart Codex
+  to load changes to native rules.
   [Codex rules reference](https://learn.chatgpt.com/docs/agent-configuration/rules)
 - Claude Code gets one `autoMode.soft_deny` prose entry per prefix in its
   grant file. Auto mode can override a soft denial, and its classifier
@@ -62,9 +65,13 @@ approval. The project admission seal fingerprints the registry including
 both lists and the staged script. `toolfab approve --dry-run` shows the
 prefixes to be installed.
 
-Approval promotes the pending list and derives the host policy. Revocation
-removes the tool's native rules and marks the registry entry retired. Other
-rules in the same settings or rules directory are preserved.
+Approval promotes the pending list and derives the host policy. It records the
+Codex rules location in `codexRulesPath`, relative to the project for project
+tools and absolute for personal tools. A null value means approval writes no
+Codex policy. Revocation uses the recorded location even when `CODEX_HOME`
+has changed. Older approvals without a recorded destination use the legacy
+location lookup. Other rules in the same settings or rules directory are
+preserved.
 
 Approved entries without `replaces` remain runnable and contribute no
 replacement rules. `toolfab check` identifies those entries and reports any

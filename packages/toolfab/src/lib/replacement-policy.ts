@@ -4,20 +4,52 @@
  * retirement can remove obsolete policy without rewriting unrelated rules.
  */
 import { rmSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { _atomicWrite } from "./fsutil.js";
 import { _formatPathArgument } from "./invocation-path.js";
 import { _isPlainObject } from "./registry.js";
 import type { _ReplacementPrefix } from "./replaces.js";
 import type { _Scope } from "./scope.js";
 
-/** Location of the tool-owned Codex policy within the active scope. @internal */
-export function _replacementRulesPath(scope: _Scope, name: string): string {
+/** Project paths travel with the registry across checkouts. */
+function projectRulesRecord(name: string): string {
+  return `.codex/rules/toolfab-project-${name}.rules`;
+}
+
+/** Personal rules follow the Codex configuration selected at approval time. */
+function userRulesPath(home: string, name: string): string {
   const codexHome = process.env["CODEX_HOME"];
-  const config = scope.kind === "user" && codexHome && isAbsolute(codexHome)
-    ? codexHome
-    : join(scope.root, ".codex");
-  return join(config, "rules", `toolfab-${scope.kind}-${name}.rules`);
+  const config = codexHome && isAbsolute(codexHome) ? codexHome : join(home, ".codex");
+  return join(config, "rules", `toolfab-user-${name}.rules`);
+}
+
+/** Approval records where its rule belongs. A project rooted at home uses the hook because its .codex directory is personal. @internal */
+export function _replacementRulesRecord(scope: _Scope, name: string): string | null {
+  if (scope.homeProject) {
+    return null;
+  }
+  return scope.kind === "project" ? projectRulesRecord(name) : userRulesPath(scope.root, name);
+}
+
+/** Locate the policy named by the approval, validating that the path belongs to this tool. @internal */
+export function _replacementRulesPath(scope: _Scope, name: string, recorded: unknown): string | null {
+  if (recorded === null) {
+    return null;
+  }
+  if (scope.kind === "project") {
+    const local = projectRulesRecord(name);
+    if (recorded === undefined || recorded === local) {
+      return join(scope.root, local);
+    }
+  } else if (recorded === undefined) {
+    // Older approvals did not retain a destination. Preserve their
+    // environment-based lookup when there is no recorded path to use.
+    return userRulesPath(scope.root, name);
+  } else if (typeof recorded === "string" && isAbsolute(recorded) &&
+    basename(recorded) === `toolfab-user-${name}.rules` && basename(dirname(recorded)) === "rules") {
+    return recorded;
+  }
+  throw new Error('"codexRulesPath" does not name this tool\'s Codex rules file');
 }
 
 /** The tool name marks generated prose so it can be replaced independently. */

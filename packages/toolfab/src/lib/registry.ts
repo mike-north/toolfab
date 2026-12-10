@@ -28,6 +28,8 @@ export interface _ToolEntry {
   scope?: unknown;
   /** Prefixes for the registered version; only approved entries can redirect. */
   replaces?: unknown;
+  /** Approval's Codex policy location, relative for a project and absolute for a personal tool. Null means approval writes no Codex policy. */
+  codexRulesPath?: unknown;
   status?: unknown;
   approvedSha256?: unknown;
   permissionRule?: unknown;

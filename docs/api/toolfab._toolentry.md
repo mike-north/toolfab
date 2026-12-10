@@ -75,6 +75,25 @@ _(Optional)_
 </td></tr>
 <tr><td>
 
+[codexRulesPath?](./toolfab._toolentry.codexrulespath.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ Approval's Codex policy location, relative for a project and absolute for a personal tool. Null means approval writes no Codex policy.
+
+
+</td></tr>
+<tr><td>
+
 [interpreter?](./toolfab._toolentry.interpreter.md)
 
 

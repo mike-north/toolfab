@@ -197,7 +197,18 @@ function main() {
     if (tool.status !== 'approved') continue;
     const prefixes = _readReplaces(tool.replaces);
     if (prefixes === null) continue;
-    invocations ??= _replacementArgv(command);
+    try {
+      invocations ??= _replacementArgv(command);
+    } catch {
+      // Without parser facts the hook has no redirect decision. A nonzero
+      // exit would make Cursor's shim deny the call on the hook's behalf.
+      // sh-ast can also reject its Go startup promise after reporting a
+      // synchronous ABI error. This one-shot hook has no remaining work.
+      process.once('unhandledRejection', () => {
+        // A failed parser startup has already ended this invocation check.
+      });
+      return;
+    }
     if (!_matchReplacement(prefixes, invocations)) continue;
     // User tools can fall back to a known CLI name where the host provides it.
     // A covering approval still governs the raw command if its path is withheld.

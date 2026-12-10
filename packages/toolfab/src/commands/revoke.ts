@@ -134,8 +134,14 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   const candidate = typeof entry?.name === "string" ? entry.name : basename(path);
   const policyName = _TOOL_NAME.test(candidate) &&
     !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
-  const codexRulesPath = policyName ? _replacementRulesPath(scope, policyName) : null;
-  const hadCodexRules = codexRulesPath !== null && existsSync(codexRulesPath);
+  let codexRulesPath: string | null;
+  try {
+    codexRulesPath = policyName ? _replacementRulesPath(scope, policyName, entry?.codexRulesPath) : null;
+  } catch (error) {
+    process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
+    return 1;
+  }
+  const presentCodexRulesPath = codexRulesPath !== null && existsSync(codexRulesPath) ? codexRulesPath : null;
 
   if (!commit) {
     // Preview only, but it must not overclaim what it can determine: a
@@ -164,12 +170,12 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
-        ...(hadCodexRules ? [`Codex rules to remove: ${codexRulesPath}`] : []),
+        ...(presentCodexRulesPath ? [`Codex rules to remove: ${presentCodexRulesPath}`] : []),
         ...(policyName ? [`Toolfab soft denials for ${policyName} would be removed from ${settingsFile}, if present.`] : []),
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
           ? "DRY RUN — nothing written; the commit run would fail closed until settings.json is fixed."
-          : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow && !hadCodexRules
+          : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow && !presentCodexRulesPath
             ? "Already fully retired — revoke would be a clean no-op."
             : "DRY RUN — nothing written; re-run without --dry-run to apply.",
       ].join("\n") + "\n",
@@ -282,7 +288,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   }
   killAfter("revoke-live");
 
-  if (!ruleRemoved && !softDeniesRemoved && !hadCodexRules && !statusChanged && !liveRemoved) {
+  if (!ruleRemoved && !softDeniesRemoved && !presentCodexRulesPath && !statusChanged && !liveRemoved) {
     process.stdout.write(
       entry
         ? `Already retired: ${_metadataText(entry.name ?? path)} — nothing to do.\n`
@@ -300,7 +306,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
         ? `Removed rule from ${settingsFile} permissions.allow.`
         : `Rule already absent from ${settingsFile} (no-op).`,
       ...(softDeniesRemoved ? [`Removed soft denials from ${settingsFile}.`] : []),
-      ...(hadCodexRules ? [`Removed Codex rules from ${codexRulesPath}.`] : []),
+      ...(presentCodexRulesPath ? [`Removed Codex rules from ${presentCodexRulesPath}.`] : []),
       entry
         ? statusChanged
           ? `Registry entry marked status: retired.`

@@ -4,12 +4,12 @@
 
 ## \_replacementRulesPath() function
 
-Location of the tool-owned Codex policy within the active scope.
+Locate the policy named by the approval, validating that the path belongs to this tool.
 
 **Signature:**
 
 ```typescript
-export declare function _replacementRulesPath(scope: _Scope, name: string): string;
+export declare function _replacementRulesPath(scope: _Scope, name: string, recorded: unknown): string | null;
 ```
 
 ## Parameters
@@ -58,8 +58,22 @@ string
 
 
 </td></tr>
+<tr><td>
+
+recorded
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+
+</td></tr>
 </tbody></table>
 
 **Returns:**
 
-string
+string \| null

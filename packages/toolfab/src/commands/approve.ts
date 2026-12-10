@@ -34,7 +34,7 @@ import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
 import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _renderReplacementPolicy, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _renderReplacementPolicy, _replacementRulesPath, _replacementRulesRecord, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -261,7 +261,17 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const policy = _renderReplacementPolicy(scope.kind, toolName, replacements ?? [], scope.displayPath(path, liveAbs), entry.args);
-  const codexRulesPath = _replacementRulesPath(scope, toolName);
+  const codexRulesRecord = replacements ? _replacementRulesRecord(scope, toolName) : null;
+  const codexRulesPath = _replacementRulesPath(scope, toolName, codexRulesRecord);
+  let previousCodexRulesPath: string | null;
+  try {
+    previousCodexRulesPath = _replacementRulesPath(
+      scope, toolName, entry.status === "approved" ? entry.codexRulesPath : null,
+    );
+  } catch (error) {
+    process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
+    return 1;
+  }
   const settingsFile = scope.settingsFile;
   // Tri-state for the preview: "yes"/"no" when settings.json is readable (or
   // absent), "unknown" when it exists but is malformed — the commit run will
@@ -293,8 +303,15 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
         ...(replacements ? [
           "Replacement prefixes:",
           ...replacements.map(({ text }) => `  ${text}`),
-          `Codex rules: ${codexRulesPath}`,
-          `Claude Code soft denials: ${settingsFile}`,
+          codexRulesPath
+            ? `Codex rules: ${codexRulesPath} (native forbidden prefixes)`
+            : "Codex rules: skipped because the project root is the home directory. The hook enforces these prefixes.",
+          ...(codexRulesPath && replacements.some(({ text }) => text.includes("*"))
+            ? ["Codex native rules match literal asterisks. The hook enforces wildcard matching."]
+            : []),
+          scope.kind === "project"
+            ? `Claude Code soft denials: ${settingsFile} (project settings are ignored in auto mode. The hook enforces these prefixes.)`
+            : `Claude Code soft denials: ${settingsFile} (user settings for the native auto mode classifier. Soft denials can be overridden.)`,
         ] : []),
         ...(typeof entry.permissionRule === "string" &&
         entry.permissionRule !== rule &&
@@ -512,9 +529,20 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
 
   // The entry takes the normalized path, the one the rule names, so the
   // registry and the allowlist agree from here on.
+  // Withdraw a superseded rule before changing its recorded location. A
+  // failed withdrawal retains the old location for retry or revocation.
+  try {
+    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath) {
+      _writeReplacementRules(previousCodexRulesPath, "");
+    }
+  } catch (error) {
+    process.stderr.write(`Error: could not withdraw the previous Codex policy: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
+    return 1;
+  }
   const pinnedEntry: _ToolEntry = {
     ...entry,
     ...(replacements ? { replaces: replacements.map(({ text }) => text) } : {}),
+    codexRulesPath: codexRulesRecord,
     path,
     status: "approved",
     approvedSha256: placedSha,
@@ -545,7 +573,9 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
   const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
   try {
-    _writeReplacementRules(codexRulesPath, policy.codex);
+    if (codexRulesPath !== null) {
+      _writeReplacementRules(codexRulesPath, policy.codex);
+    }
     _atomicWrite(
       settingsFile,
       _toJsonFile({

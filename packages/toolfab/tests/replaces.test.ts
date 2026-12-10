@@ -6,12 +6,12 @@
  * @see https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { _isPlainObject } from "../src/lib/registry.js";
 import { _isArray } from "../src/lib/validation.js";
-import { cleanupTmpDirs, newHome, newProj, REPO_ROOT, runCli, writeLive } from "./helpers.js";
+import { cleanupTmpDirs, makeTmpDir, newHome, newProj, REPO_ROOT, runCli, writeLive } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -22,11 +22,11 @@ const GATE = join(REPO_ROOT, "plugins", "toolfab", "scripts", "toolfab-gate.sh")
 const CURSOR_SHIM = join(REPO_ROOT, "plugins", "toolfab", "hooks", "cursor-shim.mjs");
 
 /** Exercise the installed gate with the host's payload and project context. */
-function pre(host: "claude" | "cursor" | "codex", command: string, proj: string, home: string): string {
+function pre(host: "claude" | "cursor" | "codex", command: string, proj: string, home: string, gate = GATE): string {
   const cursor = host === "cursor";
   const result = spawnSync(cursor ? process.execPath : "bash", cursor
-    ? [CURSOR_SHIM, "preToolUse", "--", `"${GATE}"`]
-    : [GATE], {
+    ? [CURSOR_SHIM, "preToolUse", "--", `bash "${gate}"`]
+    : [gate], {
     input: JSON.stringify({
       hook_event_name: cursor ? "preToolUse" : "PreToolUse",
       tool_name: cursor ? "Shell" : "Bash",
@@ -46,7 +46,7 @@ function pre(host: "claude" | "cursor" | "codex", command: string, proj: string,
     },
     encoding: "utf8",
   });
-  expect(result.status).toBe(0);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
   return result.stdout;
 }
 
@@ -93,6 +93,28 @@ describe("replacement prefixes", () => {
     const output = pre(host, "gh pr checks 42 --required", proj, home);
     expect(output).toContain(`"${decision}":"deny"`);
     expect(output).toContain(`Run \`${advice}\``);
+  });
+
+  it.each([
+    ["claude", "missing"], ["cursor", "missing"], ["codex", "missing"],
+    ["claude", "unloadable"], ["cursor", "unloadable"], ["codex", "unloadable"],
+    ["claude", "incompatible"], ["cursor", "incompatible"], ["codex", "incompatible"],
+  ] as const)("lets shell calls through in %s when the parser is %s", (host, asset) => {
+    const proj = newProj();
+    const home = newHome();
+    const scripts = makeTmpDir("toolfab-parser-failure-");
+    const gate = join(scripts, "toolfab-gate.sh");
+    copyFileSync(GATE, gate);
+    copyFileSync(join(REPO_ROOT, "plugins/toolfab/scripts/toolfab-check.mjs"), join(scripts, "toolfab-check.mjs"));
+    if (asset === "unloadable") writeFileSync(join(scripts, "sh-ast.wasm"), "broken parser");
+    // Valid WebAssembly can still fail during Go initialization if it has no parser ABI.
+    if (asset === "incompatible") writeFileSync(join(scripts, "sh-ast.wasm"), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: REPLACES }]);
+
+    for (const command of ["echo unrelated", "gh pr view"]) {
+      const output = pre(host, command, proj, home, gate);
+      expect(output).toBe(host === "cursor" ? '{"permission":"allow"}' : "");
+    }
   });
 
   it("warns once per older approved tool and ignores old patterns while keeping its executable usable", () => {
@@ -154,6 +176,11 @@ describe("replacement policy lifecycle", () => {
     const target = user ? TOOL : LIVE;
     const preview = runCli(["approve", target, ...flags, "--dry-run"], opts);
     expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toMatch(/Codex rules: .*forbidden/i);
+    expect(preview.stdout).toMatch(/Codex.*literal.*asterisk.*hook/i);
+    expect(preview.stdout).toMatch(user
+      ? /Claude Code.*soft denials.*user.*auto mode/i
+      : /Claude Code.*soft denials.*project.*ignored.*hook/i);
     expect(existsSync(rules)).toBe(false);
     expect(readFileSync(settings, "utf8")).not.toContain(TOOL);
     const approved = runCli(["approve", target, ...flags], opts);
@@ -183,25 +210,81 @@ describe("replacement policy lifecycle", () => {
     });
   });
 
-  it("keeps project and personal policies independently when the project is rooted at home", () => {
+  it("revokes the recorded Codex policy after CODEX_HOME is unset", () => {
+    const proj = newProj();
+    const home = newHome();
+    const codexHome = join(home, "nondefault-codex");
+    const opts = { proj, home, env: { CODEX_HOME: codexHome } };
+    const file = `toolfab-user-${TOOL}.rules`;
+    const original = join(codexHome, "rules", file);
+    const defaultRules = join(home, ".codex/rules");
+    const unrelated = join(defaultRules, file);
+    mkdirSync(defaultRules, { recursive: true });
+    writeFileSync(unrelated, "# unrelated local file\n");
+
+    const draft = runCli(["draft", TOOL, "--user", "--replaces", "gh pr view"], opts);
+    expect(draft.status, draft.stderr).toBe(0);
+    const approved = runCli(["approve", TOOL, "--user"], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    expect(readFileSync(original, "utf8")).toContain("prefix_rule");
+
+    const after = { proj, home, env: { CODEX_HOME: undefined } };
+    const preview = runCli(["revoke", TOOL, "--user", "--dry-run"], after);
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain(original);
+    const revoked = runCli(["revoke", TOOL, "--user"], after);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(original)).toBe(false);
+    expect(readFileSync(unrelated, "utf8")).toBe("# unrelated local file\n");
+  });
+
+  it("moves the recorded policy when a revision is approved in a different CODEX_HOME", () => {
+    const proj = newProj();
+    const home = newHome();
+    const file = `toolfab-user-${TOOL}.rules`;
+    const first = join(home, "codex-first");
+    const second = join(home, "codex-second");
+    for (const [codexHome, prefix] of [[first, "gh pr view"], [second, "gh pr checks"]] as const) {
+      const opts = { proj, home, env: { CODEX_HOME: codexHome } };
+      const draft = runCli(["draft", TOOL, "--user", "--replaces", prefix], opts);
+      expect(draft.status, draft.stderr).toBe(0);
+      const approval = runCli(["approve", TOOL, "--user"], opts);
+      expect(approval.status, approval.stderr).toBe(0);
+    }
+    expect(existsSync(join(first, "rules", file))).toBe(false);
+    expect(readFileSync(join(second, "rules", file), "utf8")).toContain('["gh","pr","checks"]');
+    const revoked = runCli(["revoke", TOOL, "--user"], { proj, home, env: { CODEX_HOME: undefined } });
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(join(second, "rules", file))).toBe(false);
+  });
+
+  it("uses the hook for home project replacements and writes native rules for personal tools", () => {
     const home = newHome();
     const opts = { proj: home, home };
+    const homeProjectRules = join(home, ".codex/rules", `toolfab-project-${TOOL}.rules`);
     for (const [flags, target, prefix] of [
       [[], LIVE, "gh pr view"],
       [["--user"], TOOL, "gh pr checks"],
     ] as const) {
       const drafted = runCli(["draft", TOOL, ...flags, "--replaces", prefix], opts);
       expect(drafted.status, drafted.stderr).toBe(0);
+      if (flags.length === 0) {
+        const preview = runCli(["approve", target, "--dry-run"], opts);
+        expect(preview.status, preview.stderr).toBe(0);
+        expect(preview.stdout).toMatch(/Codex.*skip.*home.*hook/i);
+      }
       const approved = runCli(["approve", target, ...flags], opts);
       expect(approved.status, approved.stderr).toBe(0);
+      expect(existsSync(homeProjectRules)).toBe(false);
     }
+    expect(pre("codex", "gh pr view", home, home)).toContain('"permissionDecision":"deny"');
     const settings = join(home, ".claude/settings.json");
     const rulesDir = join(home, ".codex/rules");
-    expect(readdirSync(rulesDir)).toHaveLength(2);
+    expect(readdirSync(rulesDir)).toEqual([`toolfab-user-${TOOL}.rules`]);
     expect(readFileSync(settings, "utf8")).toContain("gh pr view");
     expect(readFileSync(settings, "utf8")).toContain("gh pr checks");
     expect(runCli(["revoke", TOOL, "--user"], opts).status).toBe(0);
-    expect(readdirSync(rulesDir)).toHaveLength(1);
+    expect(readdirSync(rulesDir)).toHaveLength(0);
     expect(readFileSync(settings, "utf8")).toContain("gh pr view");
     expect(readFileSync(settings, "utf8")).not.toContain("gh pr checks");
   });

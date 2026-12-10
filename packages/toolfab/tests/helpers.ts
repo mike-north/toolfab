@@ -171,7 +171,8 @@ export interface CliResult {
 export interface RunCliOptions {
   proj?: string;
   home?: string;
-  env?: Record<string, string>;
+  /** An undefined value removes an inherited variable from the child environment. */
+  env?: Record<string, string | undefined>;
   /** Working directory of the spawned CLI; defaults to the test process's own. */
   cwd?: string;
   /** Bytes for the spawned CLI's stdin. */

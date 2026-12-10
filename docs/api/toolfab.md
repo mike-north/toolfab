@@ -496,12 +496,23 @@ Shell facts give the original command and, when known, its wrapper's target.
 </td></tr>
 <tr><td>
 
-[\_replacementRulesPath(scope, name)](./toolfab._replacementrulespath.md)
+[\_replacementRulesPath(scope, name, recorded)](./toolfab._replacementrulespath.md)
 
 
 </td><td>
 
-Location of the tool-owned Codex policy within the active scope.
+Locate the policy named by the approval, validating that the path belongs to this tool.
+
+
+</td></tr>
+<tr><td>
+
+[\_replacementRulesRecord(scope, name)](./toolfab._replacementrulesrecord.md)
+
+
+</td><td>
+
+Approval records where its rule belongs. A project rooted at home uses the hook because its .codex directory is personal.
 
 
 </td></tr>

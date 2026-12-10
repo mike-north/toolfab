@@ -6512,7 +6512,13 @@ function main() {
     if (tool.status !== "approved") continue;
     const prefixes = _readReplaces(tool.replaces);
     if (prefixes === null) continue;
-    invocations ??= _replacementArgv(command);
+    try {
+      invocations ??= _replacementArgv(command);
+    } catch {
+      process.once("unhandledRejection", () => {
+      });
+      return;
+    }
     if (!_matchReplacement(prefixes, invocations)) continue;
     const path2 = displayPath(tool);
     const userScope = tool._scope === "user";
