@@ -77,7 +77,10 @@ Approval publishes the reviewed prefixes with the tool's pin and name after
 the script placement and grant write succeed.
 Revocation marks the entry retired so the hook stops using its prefixes.
 To change an approved name, revoke the tool by its recorded live path and
-re-draft. Drafts cannot claim a name held by another approval in either scope.
+re-draft under the original or edited name. The draft keeps the recorded
+live path and prints the approval command for it. Draft and approval both
+check names against the project and personal registries, with quarantined
+legacy entries excluded.
 
 Approved entries without `replaces` remain runnable and contribute no
 replacement rules. `toolfab check` identifies those entries and reports any

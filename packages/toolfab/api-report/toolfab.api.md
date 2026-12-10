@@ -189,6 +189,9 @@ export const _MIN_NODE_VERSION: readonly [number, number];
 export function _miningWatchlist(userConfigPath: string | null, projectConfigPath: string): RegExp[];
 
 // @internal
+export function _nameReservationError(scope: _Scope, registry: _Registry, index: number, name: string): string | null;
+
+// @internal
 export function _needsInvocationPathQuoting(path: string): boolean;
 
 // @internal

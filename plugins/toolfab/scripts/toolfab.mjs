@@ -392,6 +392,45 @@ function _unsupportedInvocationPathNote(userScope) {
   return `Toolfab can't check this location in a command yet. ${instruction}`;
 }
 
+// src/lib/run-rule.ts
+var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+function _runRuleFor(name) {
+  return `Bash(toolfab run ${name}:*)`;
+}
+function _approvedToolName(tool) {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  if (typeof tool.permissionRule === "string") {
+    const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+  }
+  return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+}
+
+// src/lib/name-reservation.ts
+function _nameReservationError(scope, registry, index, name) {
+  const home = _resolveHome();
+  const peerKind = scope.kind === "project" ? "user" : "project";
+  const peerRegistries = scope.kind === "project" ? [{ path: home ? _userRegistryPath(home) : null, homeProject: false }] : [.../* @__PURE__ */ new Set([_projectRoot(), scope.root])].map((root) => ({
+    path: _registryPathFor(root),
+    homeProject: home !== null && _sameFile(root, home)
+  }));
+  const registries = [
+    { path: scope.regPath, kind: scope.kind, homeProject: scope.homeProject, tools: registry.tools, selectedIndex: index },
+    ...peerRegistries.flatMap(({ path: path2, homeProject }) => path2 && !_sameFile(path2, scope.regPath) ? [{ path: path2, kind: peerKind, homeProject, tools: _readRegistry(path2)?.tools ?? [], selectedIndex: null }] : [])
+  ];
+  for (const { path: path2, kind, homeProject, tools, selectedIndex } of registries) {
+    const owner = tools.find((tool, i) => i !== selectedIndex && tool !== null && _hookRegistryPath(tool.path, kind, homeProject) !== null && (tool.status === "approved" && _approvedToolName(tool) === name || tool.name === name && (selectedIndex !== null || tool.status === "approved")));
+    if (!owner) continue;
+    if (owner.status === "approved" && _approvedToolName(owner) === name) {
+      return `Error: approved ${kind} tool "${_metadataText(owner.name ?? "(unnamed)")}" in ${path2} holds the approved name "${name}". Revoke that entry by its recorded live path in its own scope before re-drafting. Nothing written.
+`;
+    }
+    return `Error: another entry in ${path2} is also named "${name}". \`toolfab run\` finds a tool by name, so each name must be unique. Rename one. Nothing written.
+`;
+  }
+  return null;
+}
+
 // src/commands/lint.ts
 import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
 import { spawnSync as spawnSync2 } from "node:child_process";
@@ -582,20 +621,6 @@ Not checked yet: ${String(result.pending.length)} planned rules, coming with too
 `)
   );
   return result.errors.length ? 1 : 0;
-}
-
-// src/lib/run-rule.ts
-var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
-function _runRuleFor(name) {
-  return `Bash(toolfab run ${name}:*)`;
-}
-function _approvedToolName(tool) {
-  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
-  if (typeof tool.permissionRule === "string") {
-    const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
-    if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
-  }
-  return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
 }
 
 // ../../node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
@@ -7341,11 +7366,9 @@ function _runApprove({ rawPath, commit, userScope }) {
     );
     return 1;
   }
-  if (registry.tools.some((t, i) => i !== idx && (t?.name === toolName || t?.status === "approved" && _approvedToolName(t) === toolName))) {
-    process.stderr.write(
-      `Error: another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by name, so each name must be unique. Rename one. Nothing written.
-`
-    );
+  const reservation = _nameReservationError(scope, registry, idx, toolName);
+  if (reservation) {
+    process.stderr.write(reservation);
     return 1;
   }
   const rule = _runRuleFor(toolName);
@@ -7551,6 +7574,9 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const selected = _findToolEntry(publication.tools, path2);
     if (selected.ambiguous || !isDeepStrictEqual(publication.tools[selected.index], entry)) {
       throw new Error("the registry entry changed during approval");
+    }
+    if (_nameReservationError(scope, publication, selected.index, toolName)) {
+      throw new Error("another registry entry reserved the tool name during approval");
     }
     const { staged: _staged, ...withoutStaged } = entry;
     const approvedEntry = {
@@ -8425,6 +8451,37 @@ function lstatExists(path2) {
     return false;
   }
 }
+function draftTarget(registry, scope, name, defaultPath) {
+  const { tools } = registry;
+  let index = tools.findIndex((tool) => tool?.name === name && _hookRegistryPath(tool.path, scope.kind, scope.homeProject) !== null);
+  if (index === -1) {
+    const defaultEntry = _findToolEntry(tools, defaultPath);
+    if (defaultEntry.ambiguous) return { ok: false, error: _ambiguousEntryMessage(defaultPath) };
+    index = defaultEntry.index;
+  }
+  if (index === -1) {
+    const retired = tools.flatMap((tool, i) => tool?.status === "retired" && _approvedToolName(tool) === name && _hookRegistryPath(tool.path, scope.kind, scope.homeProject) !== null ? [i] : []);
+    if (retired.length > 1) {
+      return { ok: false, error: `Error: more than one retired tool was approved as "${name}". Draft using its current name. Nothing written.
+` };
+    }
+    index = retired[0] ?? -1;
+  }
+  const existing = tools[index] ?? null;
+  if (existing === null) return { ok: true, index, existing, livePath: defaultPath };
+  const livePath = scope.normalizeRegistered(existing.path);
+  if (livePath === null) {
+    return { ok: false, error: `Error: the registry path for "${name}" is invalid. Nothing written.
+` };
+  }
+  const found = _findToolEntry(tools, livePath);
+  if (found.ambiguous) return { ok: false, error: _ambiguousEntryMessage(livePath) };
+  if (found.index !== index) {
+    return { ok: false, error: `Error: approve cannot resolve the recorded path "${_metadataText(existing.path)}". Nothing written.
+` };
+  }
+  return { ok: true, index, existing, livePath };
+}
 function _runDraft(opts) {
   const { name } = opts;
   if (!NAME_RE.test(name)) {
@@ -8444,6 +8501,7 @@ function _runDraft(opts) {
     return 1;
   }
   const scope = resolution.scope;
+  const userFlag = scope.kind === "user" ? " --user" : "";
   const defaultPath = scope.kind === "user" ? `${_USER_LIVE_DIR}/${name}` : `scripts/use-only-toolfab-to-run/${name}`;
   const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
   const stagedAbs = scope.stagedAbs(stagedPath);
@@ -8461,43 +8519,29 @@ function _runDraft(opts) {
   } else {
     registry = { version: 1, tools: [] };
   }
-  const index = registry.tools.findIndex((t) => t !== null && t.name === name && (t.status !== "approved" || _hookRegistryPath(t.path, scope.kind, scope.homeProject) !== null));
-  const existing = index >= 0 ? registry.tools[index] ?? null : null;
-  const approvedName = existing?.status === "approved" ? _approvedToolName(existing) : null;
-  if (approvedName !== null && approvedName !== name) {
-    process.stderr.write(`Error: "${name}" was approved as "${approvedName}". Revoke it by its recorded live path and re-draft. Nothing written.
-`);
+  const target = draftTarget(registry, scope, name, defaultPath);
+  if (!target.ok) {
+    process.stderr.write(target.error);
     return 1;
   }
-  const home = _resolveHome();
-  const peerScope = scope.kind === "project" ? "user" : "project";
-  const peerRegistries = scope.kind === "project" ? [{ path: home ? _userRegistryPath(home) : null, homeProject: false }] : [.../* @__PURE__ */ new Set([_projectRoot(), scope.root])].map((root) => ({
-    path: _registryPathFor(root),
-    homeProject: home !== null && _sameFile(root, home)
-  }));
-  const peers = [
-    { kind: scope.kind, path: scope.regPath, homeProject: scope.homeProject, tools: registry.tools.filter((_, i) => i !== index) },
-    ...peerRegistries.flatMap(({ path: path2, homeProject }) => path2 && !_sameFile(path2, scope.regPath) ? [{ kind: peerScope, path: path2, homeProject, tools: _readRegistry(path2)?.tools ?? [] }] : [])
-  ];
-  for (const peer of peers) {
-    const owner = peer.tools.find((tool) => tool?.status === "approved" && _hookRegistryPath(tool.path, peer.kind, peer.homeProject) !== null && _approvedToolName(tool) === name);
-    if (owner) {
-      const ownerName = typeof owner.name === "string" ? owner.name : name;
+  const { index, existing, livePath } = target;
+  if (existing?.status === "approved") {
+    const approvedName = _approvedToolName(existing);
+    if (existing.name !== name || approvedName !== name) {
       process.stderr.write(
-        `Error: approved ${peer.kind} tool "${ownerName}" in ${peer.path} holds the approved name "${name}". Revoke that entry by its recorded live path in its own scope before re-drafting. Nothing written.
+        `Error: "${_metadataText(existing.name)}" was approved as "${approvedName ?? "(unnamed)"}". Run \`toolfab revoke ${_formatPathArgument(livePath)}${userFlag}\` and re-draft. Nothing written.
 `
       );
       return 1;
     }
   }
-  if (!existing && !opts.replaces) {
-    process.stderr.write('Error: a new tool requires at least one --replaces "<prefix>". Nothing written.\n');
+  const reservation = _nameReservationError(scope, registry, index, name);
+  if (reservation) {
+    process.stderr.write(reservation);
     return 1;
   }
-  const livePath = existing ? scope.normalizeRegistered(existing.path) : defaultPath;
-  if (livePath === null) {
-    process.stderr.write(`Error: the registry path for "${name}" is invalid. Nothing written.
-`);
+  if (!existing && !opts.replaces) {
+    process.stderr.write('Error: a new tool requires at least one --replaces "<prefix>". Nothing written.\n');
     return 1;
   }
   const liveAbs = scope.scriptAbs(livePath);
@@ -8560,8 +8604,7 @@ function _runDraft(opts) {
     scriptNote = isRevision ? `copied the live script to ${stagedPath} so you can edit it` : `wrote a skeleton script to ${stagedPath}`;
   }
   _atomicWrite(scope.regPath, _toJsonFile({ ...registry, tools }));
-  const userFlag = scope.kind === "user" ? " --user" : "";
-  const approveTarget = scope.kind === "user" ? name : livePath;
+  const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : livePath;
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.

@@ -242,16 +242,17 @@ describe("replacement matching limits", () => {
   it("uses the project tool's prefixes when it shadows a same-named personal tool", () => {
     const proj = newProj();
     const home = newHome();
+    // A personal tool approved from a different project can later overlap
+    // with an existing approval when both registries are visible.
     const tools = [
-      [["--user"], TOOL, "git status"],
-      [[], LIVE, "git log"],
+      [proj, [], LIVE, "git log"],
+      [newProj(), ["--user"], TOOL, "git status"],
     ] as const;
-    for (const [flags, , prefix] of tools) {
-      const draft = runCli(["draft", TOOL, ...flags, "--replaces", prefix], { proj, home });
+    for (const [approvalProject, flags, target, prefix] of tools) {
+      const opts = { proj: approvalProject, home };
+      const draft = runCli(["draft", TOOL, ...flags, "--replaces", prefix], opts);
       expect(draft.status, draft.stderr).toBe(0);
-    }
-    for (const [flags, target] of tools) {
-      const approved = runCli(["approve", target, ...flags], { proj, home });
+      const approved = runCli(["approve", target, ...flags], opts);
       expect(approved.status, approved.stderr).toBe(0);
     }
 
@@ -371,20 +372,27 @@ describe("replacement lifecycle", () => {
     expect(readFileSync(settings, "utf8")).not.toContain(original);
   });
 
-  it("prints a revoke command that removes a renamed personal tool at a custom path", () => {
+  it.each([
+    { pathKind: "default", reDraftAs: "branch-report" },
+    { pathKind: "default", reDraftAs: "edited-report" },
+    { pathKind: "custom", reDraftAs: "branch-report" },
+    { pathKind: "custom", reDraftAs: "edited-report" },
+  ])("recovers a renamed personal tool at its $pathKind path as $reDraftAs using the printed commands", ({ pathKind, reDraftAs }) => {
     const proj = newProj();
     const home = newHome();
     const opts = { proj, home };
     const original = "branch-report";
     const defaultPath = `use-only-toolfab-to-run/${original}`;
-    const live = `${defaultPath}-v1`;
+    const live = pathKind === "custom" ? `${defaultPath}-v1` : defaultPath;
     const state = join(home, ".config/toolfab");
     const regPath = join(state, "registry.json");
     const settings = join(home, ".claude/settings.json");
     const prefix = "git status";
     const drafted = runCli(["draft", original, "--user", "--replaces", prefix], opts);
     expect(drafted.status, drafted.stderr).toBe(0);
-    writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"path": "${defaultPath}"`, `"path": "${live}"`));
+    if (pathKind === "custom") {
+      writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"path": "${defaultPath}"`, `"path": "${live}"`));
+    }
     const approved = runCli(["approve", live, "--user"], opts);
     expect(approved.status, approved.stderr).toBe(0);
     const revision = runCli(["draft", original, "--user", "--replaces", "git branch"], opts);
@@ -403,13 +411,53 @@ describe("replacement lifecycle", () => {
     expect(readFileSync(settings, "utf8")).not.toContain(`Bash(toolfab run ${original}:*)`);
     expect(pre("claude", prefix, proj, home)).toBe("");
 
-    const redrafted = runCli(["draft", "edited-report", "--user", "--replaces", "git log"], opts);
+    const redrafted = runCli(["draft", reDraftAs, "--user", "--replaces", "git log"], opts);
     expect(redrafted.status, redrafted.stderr).toBe(0);
-    const reapproved = runCli(["approve", live, "--user"], opts);
+    expect.soft(_readRegistry(regPath)?.tools).toHaveLength(1);
+    writeFileSync(join(state, "staging", reDraftAs), "#!/bin/bash\nprintf 'recovered\\n'\n");
+    const approvalAdvice = /^  4\. toolfab (approve .* --dry-run)$/m.exec(redrafted.stdout)?.[1];
+    expect(approvalAdvice, redrafted.stdout).toBeDefined();
+    const approvalArgs = (approvalAdvice ?? "").split(" ");
+    const preview = runCli(approvalArgs, opts);
+    expect(preview.status, preview.stderr).toBe(0);
+    const reapproved = runCli(approvalArgs.slice(0, -1), opts);
     expect(reapproved.status, reapproved.stderr).toBe(0);
+    expect(_readRegistry(regPath)?.tools).toEqual([
+      expect.objectContaining({ name: reDraftAs, path: live, status: "approved", replaces: ["git log"] }),
+    ]);
+    const rules = readFileSync(settings, "utf8");
+    expect(rules).toContain(`Bash(toolfab run ${reDraftAs}:*)`);
+    if (reDraftAs !== original) expect(rules).not.toContain(`Bash(toolfab run ${original}:*)`);
     expect.soft(pre("claude", "git log", proj, home)).toContain('"permissionDecision":"deny"');
     expect.soft(pre("claude", "git branch", proj, home)).toBe("");
     expect(pre("claude", prefix, proj, home)).toBe("");
+    const executed = runCli(["run", reDraftAs], opts);
+    expect(executed.status, executed.stderr).toBe(0);
+    expect(executed.stdout).toBe("recovered\n");
+  });
+
+  it("drafts and approves a home project tool whose name was used by a quarantined legacy approval", () => {
+    const home = newHome();
+    const opts = { proj: home, home };
+    const staged = join(home, ".claude", "toolfab", "staging");
+    mkdirSync(staged, { recursive: true });
+    registry(home, [{ name: TOOL, path: `./tools/${TOOL}`, status: "approved", replaces: ["git status"] }]);
+
+    const drafted = runCli(["draft", TOOL, "--replaces", "git branch"], opts);
+    expect(drafted.status, drafted.stderr).toBe(0);
+    writeFileSync(join(staged, TOOL), "#!/bin/bash\nprintf 'home project\\n'\n");
+    const approvalAdvice = /^  4\. toolfab (approve .* --dry-run)$/m.exec(drafted.stdout)?.[1];
+    expect(approvalAdvice, drafted.stdout).toBeDefined();
+    const approvalArgs = (approvalAdvice ?? "").split(" ");
+    const preview = runCli(approvalArgs, opts);
+    expect(preview.status, preview.stderr).toBe(0);
+    const approved = runCli(approvalArgs.slice(0, -1), opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    expect(pre("claude", "git branch", home, home)).toContain('"permissionDecision":"deny"');
+    expect(pre("claude", "git status", home, home)).toBe("");
+    const executed = runCli(["run", TOOL], opts);
+    expect(executed.status, executed.stderr).toBe(0);
+    expect(executed.stdout).toBe("home project\n");
   });
 
   it("approves the latest replacement list when a retired tool is re-drafted", () => {

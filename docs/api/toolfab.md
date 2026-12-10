@@ -287,6 +287,17 @@ Compile discovery hints in broad-to-specific order. Invalid patterns contribute 
 </td></tr>
 <tr><td>
 
+[\_nameReservationError(scope, registry, index, name)](./toolfab._namereservationerror.md)
+
+
+</td><td>
+
+Report a name owned by any eligible entry other than the one being drafted or approved.
+
+
+</td></tr>
+<tr><td>
+
 [\_needsInvocationPathQuoting(path)](./toolfab._needsinvocationpathquoting.md)
 
 

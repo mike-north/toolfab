@@ -138,7 +138,7 @@ Field reference:
 
 | Field | Meaning |
 |---|---|
-| `name` | Stable bare command name, also the basename of `path`. Used to detect invocation and in messages. |
+| `name` | Bare command name used by `toolfab run` and in hook messages. It can differ from the basename of the recorded live path after retirement and re-drafting. |
 | `path` | Location of the **live** executable script, relative to the registry's own scope (see the shared-contract table below). Unchanged by promotion — the live location is fixed at registration time. |
 | `purpose` | One sentence: what the tool does. Shown to the agent in redirect messages. |
 | `args` | Human-readable argument summary (e.g. `<pr-number>`), shown in the suggested call. |

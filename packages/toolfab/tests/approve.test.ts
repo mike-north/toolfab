@@ -588,7 +588,7 @@ describe("finding #1: chflags nouchg failure aborts before any write", () => {
       ...draft, status: "approved", approvedSha256: sha256Hex(priorBytes), permissionRule: RULE_MYTOOL,
     }] }));
     const result = runCli([verb, "mytool", "--user"], {
-      proj, home, env: { XDG_CONFIG_HOME: xdg, PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` },
+      proj: newProj(), home, env: { XDG_CONFIG_HOME: xdg, PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` },
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`run \`chflags nouchg '${live}'\` by hand`);

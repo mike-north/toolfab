@@ -28,6 +28,7 @@ import {
 } from "../lib/fsutil.js";
 import { _unifiedLineDiff } from "../lib/diff.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
+import { _nameReservationError } from "../lib/name-reservation.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
@@ -312,12 +313,9 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     );
     return 1;
   }
-  if (registry.tools.some((t, i) =>
-    i !== idx && (t?.name === toolName || (t?.status === "approved" && _approvedToolName(t) === toolName)))) {
-    process.stderr.write(
-      `Error: another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by ` +
-        `name, so each name must be unique. Rename one. Nothing written.\n`,
-    );
+  const reservation = _nameReservationError(scope, registry, idx, toolName);
+  if (reservation) {
+    process.stderr.write(reservation);
     return 1;
   }
   const rule = _runRuleFor(toolName);
@@ -584,6 +582,9 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     const selected = _findToolEntry(publication.tools, path);
     if (selected.ambiguous || !isDeepStrictEqual(publication.tools[selected.index], entry)) {
       throw new Error("the registry entry changed during approval");
+    }
+    if (_nameReservationError(scope, publication, selected.index, toolName)) {
+      throw new Error("another registry entry reserved the tool name during approval");
     }
     const { staged: _staged, ...withoutStaged } = entry;
     const approvedEntry: _ToolEntry = {

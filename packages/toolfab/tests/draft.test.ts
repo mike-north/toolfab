@@ -232,13 +232,21 @@ describe("toolfab draft safety", () => {
   it.each([false, true])("refuses to draft a name held by an approval in the other scope (user draft: %s)", (userDraft) => {
     const proj = newProj();
     const home = newHome();
+    const flags = userDraft ? ["--user"] : [];
+    const draftArgs = ["draft", "foo", ...flags, "--replaces", "gh pr list"];
+    const firstDraft = runCli(draftArgs, { proj, home });
+    expect(firstDraft.status, firstDraft.stderr).toBe(0);
     const owner = { name: "changed-foo", path: "scripts/agent-tools/foo", status: "approved", permissionRule: "Bash(toolfab run foo:*)" };
     if (userDraft) writeProjectRegistry(proj, [owner]);
     else writeUserRegistry(home, [{ ...owner, path: "use-only-toolfab-to-run/foo" }]);
-    const r = runCli(["draft", "foo", ...(userDraft ? ["--user"] : []), "--replaces", "gh pr list"], { proj, home });
+    const r = runCli(draftArgs, { proj, home });
     expect(r.status, r.stdout).toBe(1);
     expect(r.stderr).toContain('tool "changed-foo"');
     expect(r.stderr).toContain('approved name "foo"');
+    const path = userDraft ? "foo" : "scripts/use-only-toolfab-to-run/foo";
+    const approved = runCli(["approve", path, ...flags, "--dry-run"], { proj, home });
+    expect(approved.status, approved.stdout).toBe(1);
+    expect(approved.stderr).toBe(r.stderr);
   });
 
   it("lets a personal draft reuse the name of an approval quarantined in the home project registry", () => {
