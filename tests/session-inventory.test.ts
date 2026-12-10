@@ -140,10 +140,11 @@ describe('host installation paths', () => {
   it.each([
     ['cursor', 'space config'],
     ['cursor', 'config&more'],
+    ['codex', 'space config'],
     ['codex', 'config&more'],
     ['claude', 'space config'],
     ['claude', 'config&more'],
-  ])('%s advertises the host invocation for the user directory %s', (host, base) => {
+  ])('%s gives safe guidance for the user directory %s', (host, base) => {
     const { project, home } = fixture();
     const plugin = resolve('plugins/toolfab');
     const xdg = join(home, base);
@@ -161,15 +162,13 @@ describe('host installation paths', () => {
     const context = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { env, encoding: 'utf8', input: JSON.stringify({ cwd: project, hook_event_name: 'sessionStart' }) });
     expect(context.status, context.stderr).toBe(0);
     const inventory = host === 'cursor' ? parseRecord(context.stdout)['additional_context'] : context.stdout;
-    const invocation = host === 'claude' ? 'toolfab run personal --help' : `${live} --help`;
-    expect(inventory).toContain(`run: ${invocation}`);
     const check = spawnSync(process.execPath, [join(plugin, 'scripts/toolfab.mjs'), 'check', 'gh api'], { cwd: project, env, encoding: 'utf8' });
     expect(check.status, check.stderr).toBe(0);
-    expect(check.stdout).toContain(invocation);
+    let redirectReason: unknown;
     if (host === 'cursor') {
       const redirect = cursorPreToolUse(plugin, project, env, 'gh api');
       expect(redirect['permission']).toBe('deny');
-      expect(redirect['agent_message']).toContain(`Run \`${invocation}\``);
+      redirectReason = redirect['agent_message'];
     } else {
       const redirect = spawnSync('bash', [join(plugin, 'scripts/toolfab-gate.sh')], {
         env, encoding: 'utf8',
@@ -179,7 +178,25 @@ describe('host installation paths', () => {
       const decision = parseRecord(redirect.stdout)['hookSpecificOutput'];
       if (!isRecord(decision)) throw new Error('missing shell gate decision');
       expect(decision['permissionDecision']).toBe('deny');
-      expect(decision['permissionDecisionReason']).toContain(`Run \`${invocation}\``);
+      redirectReason = decision['permissionDecisionReason'];
+    }
+
+    if (host === 'claude') {
+      const invocation = 'toolfab run personal --help';
+      expect(inventory).toContain(`run: ${invocation}`);
+      expect(check.stdout).toContain(invocation);
+      expect(redirectReason).toContain(`Run \`${invocation}\``);
+    } else {
+      for (const output of [inventory, check.stdout, redirectReason]) {
+        expect.soft(output).toContain('personal');
+        expect.soft(output).toContain('Purpose personal');
+        expect.soft(output).toContain('XDG_CONFIG_HOME/APPDATA');
+        expect.soft(output).toContain('spaces or shell metacharacters');
+        expect.soft(output).not.toContain(live);
+        expect.soft(output).not.toContain('--help');
+        expect.soft(output).not.toContain('toolfab run personal');
+      }
+      expect(check.stdout).toContain('the hook would deny this command');
     }
   });
 

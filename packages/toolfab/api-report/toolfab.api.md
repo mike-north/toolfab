@@ -181,6 +181,9 @@ export function _metadataText(value: unknown): string;
 export const _MIN_NODE_VERSION: readonly [number, number];
 
 // @internal
+export function _needsInvocationPathQuoting(path: string): boolean;
+
+// @internal
 export function _nodeVersionWarning(version: string): string | null;
 
 // @internal
@@ -469,6 +472,9 @@ export function _tryChflags(flag: "uchg" | "nouchg", absPath: string): _ChflagsR
 
 // @internal
 export function _unifiedLineDiff(oldText: string, newText: string): string;
+
+// @internal
+export function _unsupportedInvocationPathNote(userScope: boolean): string;
 
 // @internal
 export const _USER_LIVE_DIR = "use-only-toolfab-to-run";

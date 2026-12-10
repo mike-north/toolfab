@@ -1,9 +1,10 @@
 /** Supply bounded SessionStart discovery from inherited registry status, never runtime authority. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { readInventoryScope } from './inherited-inventory.ts';
 import { parseInput } from './input.ts';
-import { isDirectInvocationPath, isLegacyUserRegistryPath, resolveHome, sameFile, userStateDir } from './user-state-dir.ts';
+import { isLegacyUserRegistryPath, resolveHome, sameFile, userStateDir } from './user-state-dir.ts';
 
 /** The complete host output, including JSON framing and warnings, never exceeds this many bytes. */
 const OUTPUT_LIMIT = 8192;
@@ -17,20 +18,19 @@ function warningPath(path: string): string {
   return chars.length <= 500 ? chars.join('') : `${chars.slice(0, 240).join('')}...${chars.slice(-257).join('')}`;
 }
 /**
- * Use the run rule and the fallback for user paths that need quoting when
- * the host session sets up the CLI. Other hosts show the path as stored or resolved.
+ * Use the run rule or the user-path fallback when the host sets up the CLI.
+ * Withhold direct spellings that the invocation matcher cannot check.
  */
 function invocation(entry: { name: string; path: string; args: string; permissionRule: string }, stateDir?: string): string | null {
   const directPath = stateDir ? join(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
   const hostUsesRunRule = !process.argv.includes('--cursor') && !!process.env['CLAUDE_PROJECT_DIR'];
-  const requiresRun = hostUsesRunRule && stateDir !== undefined && !isDirectInvocationPath(directPath);
-  if (requiresRun && !validName) return null;
-  const byName = requiresRun || (
-    hostUsesRunRule &&
-    validName &&
-    entry.permissionRule === `Bash(toolfab run ${entry.name}:*)`
+  const needsQuoting = _needsInvocationPathQuoting(directPath);
+  const byName = hostUsesRunRule && validName && (
+    entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` ||
+    (stateDir !== undefined && needsQuoting)
   );
+  if (!byName && needsQuoting) return null;
   const path = byName ? `toolfab run ${entry.name}` : clean(directPath, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
@@ -60,8 +60,10 @@ function main(): void {
     if (seen.has(entry.name)) return [];
     seen.add(entry.name);
     if (entry.status !== 'approved') return [];
-    const call = invocation(entry, scope === 'user' ? userDir ?? undefined : undefined);
-    return call ? [`${clean(entry.name, 120)} [${scope}] — ${clean(entry.purpose, 240)}; run: ${call}`] : [];
+    const userScope = scope === 'user';
+    const call = invocation(entry, userScope ? userDir ?? undefined : undefined);
+    const guidance = call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
+    return [`${clean(entry.name, 120)} [${scope}] — ${clean(entry.purpose, 240)}; ${guidance}`];
   });
   if (warnings.length === 0 && lines.length === 0) return;
   const result = [...warnings, ...(lines.length ? ['Toolfab inherited approved registry entries (status only; pins and permissions not verified):'] : [])];

@@ -4,6 +4,15 @@
 import { readFileSync as readFileSync2 } from "node:fs";
 import { join as join3 } from "node:path";
 
+// packages/toolfab/src/lib/invocation-path.ts
+function _needsInvocationPathQuoting(path) {
+  return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
+}
+function _unsupportedInvocationPathNote(userScope) {
+  const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
+  return `Toolfab can't check this location in a command yet. ${instruction}`;
+}
+
 // plugins/toolfab/src/inherited-inventory.ts
 import { readFileSync } from "node:fs";
 import { join as join2 } from "node:path";
@@ -58,9 +67,6 @@ function sameFile(a, b) {
 function isLegacyUserRegistryPath(path) {
   return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
 }
-function isDirectInvocationPath(path) {
-  return /^[-A-Za-z0-9_./:+]+$/.test(path);
-}
 function isUserToolPath(rawPath) {
   if (typeof rawPath !== "string") return false;
   const path = rawPath.trim().replace(/^\.\//, "");
@@ -102,9 +108,9 @@ function invocation(entry, stateDir) {
   const directPath = stateDir ? join3(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
   const hostUsesRunRule = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
-  const requiresRun = hostUsesRunRule && stateDir !== void 0 && !isDirectInvocationPath(directPath);
-  if (requiresRun && !validName) return null;
-  const byName = requiresRun || hostUsesRunRule && validName && entry.permissionRule === `Bash(toolfab run ${entry.name}:*)`;
+  const needsQuoting = _needsInvocationPathQuoting(directPath);
+  const byName = hostUsesRunRule && validName && (entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` || stateDir !== void 0 && needsQuoting);
+  if (!byName && needsQuoting) return null;
   const path = byName ? `toolfab run ${entry.name}` : clean(directPath, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
@@ -132,8 +138,10 @@ function main() {
     if (seen.has(entry.name)) return [];
     seen.add(entry.name);
     if (entry.status !== "approved") return [];
-    const call = invocation(entry, scope === "user" ? userDir ?? void 0 : void 0);
-    return call ? [`${clean(entry.name, 120)} [${scope}] \u2014 ${clean(entry.purpose, 240)}; run: ${call}`] : [];
+    const userScope = scope === "user";
+    const call = invocation(entry, userScope ? userDir ?? void 0 : void 0);
+    const guidance = call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
+    return [`${clean(entry.name, 120)} [${scope}] \u2014 ${clean(entry.purpose, 240)}; ${guidance}`];
   });
   if (warnings.length === 0 && lines.length === 0) return;
   const result = [...warnings, ...lines.length ? ["Toolfab inherited approved registry entries (status only; pins and permissions not verified):"] : []];

@@ -31,7 +31,8 @@
  */
 import { isRecord, isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, JsonRecord, Tool } from './input.ts';
-import { isDirectInvocationPath, isLegacyUserRegistryPath, isUserToolPath, legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
+import { isLegacyUserRegistryPath, isUserToolPath, legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
+import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -219,14 +220,21 @@ function main() {
       return typeof pattern === 'string' && safeTest(toRegExp(pattern), command);
     });
     if (!hit) continue;
-    // A user path that needs quoting falls back to the CLI where the session
-    // provides it. Path-based hosts retain the registry's path display.
+    // User tools can fall back to a known CLI name where the host provides it.
+    // A covering approval still governs the raw command if its path is withheld.
     const path = displayPath(tool);
-    const requiresRun = hostUsesRunRule && tool._scope === 'user' && !isDirectInvocationPath(path);
-    if (requiresRun && !validToolName(tool.name)) continue;
-    const runnable = requiresRun || (hostUsesRunRule && hasRunRule(tool))
-      ? `toolfab run ${String(tool.name)}`
-      : path;
+    const userScope = tool._scope === 'user';
+    const needsQuoting = _needsInvocationPathQuoting(path);
+    const byName = hostUsesRunRule && (hasRunRule(tool) || (userScope && needsQuoting && validToolName(tool.name)));
+    if (!byName && needsQuoting) {
+      deny(
+        `The approved tool \`${metadataText(tool.name)}\` covers this command — ${metadataText(tool.purpose || 'see the registry')}. ` +
+          _unsupportedInvocationPathNote(userScope),
+        isCursor,
+      );
+      return;
+    }
+    const runnable = byName ? `toolfab run ${String(tool.name)}` : path;
     const call = `${runnable}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +

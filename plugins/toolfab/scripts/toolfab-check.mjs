@@ -59,9 +59,6 @@ function legacyUserStateDir(home) {
 function isLegacyUserRegistryPath(path) {
   return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
 }
-function isDirectInvocationPath(path) {
-  return /^[-A-Za-z0-9_./:+]+$/.test(path);
-}
 function isUserToolPath(rawPath) {
   if (typeof rawPath !== "string") return false;
   const path = rawPath.trim().replace(/^\.\//, "");
@@ -74,6 +71,15 @@ function userStateSpellings(stateDir, home, path) {
   if (isAbsolute(insideHome) || insideHome === ".." || insideHome.startsWith(`..${sep}`)) return [absolute];
   const suffix = posix.join(insideHome.split(sep).join("/"), path);
   return [absolute, `~/${suffix}`, `$HOME/${suffix}`];
+}
+
+// packages/toolfab/src/lib/invocation-path.ts
+function _needsInvocationPathQuoting(path) {
+  return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
+}
+function _unsupportedInvocationPathNote(userScope) {
+  const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
+  return `Toolfab can't check this location in a command yet. ${instruction}`;
 }
 
 // plugins/toolfab/src/toolfab-check.ts
@@ -173,9 +179,17 @@ function main() {
     });
     if (!hit) continue;
     const path = displayPath(tool);
-    const requiresRun = hostUsesRunRule && tool._scope === "user" && !isDirectInvocationPath(path);
-    if (requiresRun && !validToolName(tool.name)) continue;
-    const runnable = requiresRun || hostUsesRunRule && hasRunRule(tool) ? `toolfab run ${String(tool.name)}` : path;
+    const userScope = tool._scope === "user";
+    const needsQuoting = _needsInvocationPathQuoting(path);
+    const byName = hostUsesRunRule && (hasRunRule(tool) || userScope && needsQuoting && validToolName(tool.name));
+    if (!byName && needsQuoting) {
+      deny(
+        `The approved tool \`${metadataText(tool.name)}\` covers this command \u2014 ${metadataText(tool.purpose || "see the registry")}. ` + _unsupportedInvocationPathNote(userScope),
+        isCursor
+      );
+      return;
+    }
+    const runnable = byName ? `toolfab run ${String(tool.name)}` : path;
     const call = `${runnable}${typeof tool.args === "string" && tool.args ? " " + tool.args : ""}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved \`${metadataText(tool.name)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,

@@ -49,11 +49,6 @@ export function isLegacyUserRegistryPath(path: unknown): boolean {
   return typeof path === 'string' && path.trim().replace(/^\.\//, '').startsWith('tools/');
 }
 
-/** A direct user invocation can be advertised only when its path needs no shell quoting. */
-export function isDirectInvocationPath(path: string): boolean {
-  return /^[-A-Za-z0-9_./:+]+$/.test(path);
-}
-
 /** Only a safe registry-relative path in the live namespace names a user tool. */
 export function isUserToolPath(rawPath: unknown): rawPath is string {
   if (typeof rawPath !== 'string') return false;

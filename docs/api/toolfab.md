@@ -265,6 +265,17 @@ Preserve legacy JSON-to-text rendering after callers choose their existing nulli
 </td></tr>
 <tr><td>
 
+[\_needsInvocationPathQuoting(path)](./toolfab._needsinvocationpathquoting.md)
+
+
+</td><td>
+
+Only advertise path spellings that can stand as a single literal shell word. The inherited invocation matcher does not resolve shell quoting or expansion. This predicate examines a path value, independent of any command text.
+
+
+</td></tr>
+<tr><td>
+
 [\_nodeVersionWarning(version)](./toolfab._nodeversionwarning.md)
 
 
@@ -733,6 +744,17 @@ Best-effort `chflags <flag> <absPath>`<!-- -->. Never throws.
 </td><td>
 
 Minimal unified-style line diff (old to new), no external dependency. Standard LCS-based diff; scripts are expected to be small (single-purpose tools per the authoring checklist), so the O(n\*m) table is fine. Used for the promotion review surface (docs/toolfab/staged-live-split.md §Promotion, step 2): a revision is reviewed as a diff against live, so what is reviewed is exactly what is placed.
+
+
+</td></tr>
+<tr><td>
+
+[\_unsupportedInvocationPathNote(userScope)](./toolfab._unsupportedinvocationpathnote.md)
+
+
+</td><td>
+
+Explain how to make a withheld path usable for the tool's registry scope.
 
 
 </td></tr>

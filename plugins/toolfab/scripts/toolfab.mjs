@@ -2205,6 +2205,17 @@ Next:
 // src/commands/check.ts
 import { existsSync as existsSync11 } from "node:fs";
 import { join as join7 } from "node:path";
+
+// src/lib/invocation-path.ts
+function _needsInvocationPathQuoting(path) {
+  return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
+}
+function _unsupportedInvocationPathNote(userScope) {
+  const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
+  return `Toolfab can't check this location in a command yet. ${instruction}`;
+}
+
+// src/commands/check.ts
 function coverPattern(entry) {
   if (typeof entry === "string") return entry;
   if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
@@ -2287,13 +2298,12 @@ function _runCheck(command) {
           continue;
         }
         if (!_safeTest(re, command)) continue;
-        const call = callFor(tool, s.userScope ? userStateDir : null);
-        if (!call) break;
         hits.push({
           name: _metadataText(tool.name),
+          purpose: _metadataText(tool.purpose || "see the registry"),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
-          call,
+          call: callFor(tool, s.userScope ? userStateDir : null),
           pattern
         });
         break;
@@ -2313,19 +2323,19 @@ function _runCheck(command) {
   } else {
     lines.push("Covered by:");
     for (const h of hits) {
-      lines.push(`  - ${h.name} (${h.scopeLabel}, ${h.status}) via \`${h.pattern}\`; runs as \`${h.call}\``);
+      const guidance = h.call === null ? `${h.purpose}. ${_unsupportedInvocationPathNote(h.scopeLabel === "user")}` : `runs as \`${h.call}\``;
+      lines.push(`  - ${h.name} (${h.scopeLabel}, ${h.status}) via \`${h.pattern}\`; ${guidance}`);
     }
   }
   for (const note of invalid) lines.push(`Warning: ${note}`);
   lines.push("");
   const approved = hits.find((h) => h.status === "approved");
+  const firstHit = hits[0];
   if (watchedBy && approved) {
-    lines.push(`Result: the hook would redirect this command to \`${approved.call}\` (the approved ${approved.name} tool).`);
-  } else if (watchedBy && hits.length > 0) {
-    const h = hits[0];
-    lines.push(
-      `Result: passes through to the normal permission flow today. It will redirect to \`${h?.call ?? ""}\` once approved (the ${h?.name ?? ""} tool is ${h?.status ?? ""}).`
-    );
+    lines.push(approved.call === null ? `Result: the hook would deny this command because the approved ${approved.name} tool covers it.` : `Result: the hook would redirect this command to \`${approved.call}\` (the approved ${approved.name} tool).`);
+  } else if (watchedBy && firstHit) {
+    const afterApproval = firstHit.call === null ? "The hook will deny this command once the covering tool is approved." : `It will redirect to \`${firstHit.call}\` once approved (the ${firstHit.name} tool is ${firstHit.status}).`;
+    lines.push(`Result: passes through to the normal permission flow today. ${afterApproval}`);
   } else if (watchedBy) {
     lines.push("Result: passes through to the normal permission flow (watched, but no tool covers it).");
   } else if (hits.length > 0) {
@@ -2343,10 +2353,11 @@ function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
   const path = userToolsDir ? join7(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
   const hostUsesRunRule = !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"];
-  const requiresRun = hostUsesRunRule && userToolsDir !== null && !/^[-A-Za-z0-9_./:+]+$/.test(path);
+  const needsQuoting = _needsInvocationPathQuoting(path);
   const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
-  if (requiresRun && !name) return null;
-  const shown = name && (requiresRun || hostUsesRunRule && tool.permissionRule === _runRuleFor(name)) ? `toolfab run ${name}` : path;
+  const byName = hostUsesRunRule && name !== null && (tool.permissionRule === _runRuleFor(name) || userToolsDir !== null && needsQuoting);
+  if (!byName && needsQuoting) return null;
+  const shown = byName ? `toolfab run ${name}` : path;
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
 }
