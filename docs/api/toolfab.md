@@ -545,7 +545,7 @@ Render a lint result as deterministic, relay-friendly text.
 
 </td><td>
 
-Shell facts identify each statically known command position in a wrapper chain.
+Shell facts identify command positions and terminal interpreter invocations.
 
 
 </td></tr>

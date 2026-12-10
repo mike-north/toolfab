@@ -6380,6 +6380,8 @@ var BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS,
   { names: ["builtin"], shellBuiltin: true }
 ];
+var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "source", ".", "node"]);
+var NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set(["-r", "--require", "--import", "--loader", "--env-file"]);
 function _readReplaces(value) {
   if (!Array.isArray(value) || value.length === 0) return null;
   const prefixes = [];
@@ -6506,6 +6508,27 @@ function reachableSites(root, sites) {
   }
   return sites.filter((site) => reached.has(site));
 }
+function scriptArgv(argv, start, interpreter) {
+  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(interpreter));
+  for (let index = start + 1; index < argv.length; index++) {
+    const word = argv[index];
+    if (!word || word === "-") return void 0;
+    if (word === "--") {
+      return argv[index + 1] && argv[index + 1] !== "-" ? argv.slice(index + 1) : void 0;
+    }
+    if (shell?.noOperandLongOptions?.includes(word)) continue;
+    if (shell && (shell.operandLongOptions?.includes(word) || /^-[^-]*[sOo]/.test(word) || word.startsWith("+"))) {
+      return void 0;
+    }
+    if (interpreter === "node" && /^(?:-[ep]|--(?:eval|print)(?:=|$))/.test(word)) return void 0;
+    if (!word.startsWith("-")) return argv.slice(index);
+    if (interpreter === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+      if (argv[index + 1] == null) return void 0;
+      index++;
+    }
+  }
+  return void 0;
+}
 function _replacementArgv(command) {
   try {
     const dialect = "bash";
@@ -6513,10 +6536,16 @@ function _replacementArgv(command) {
     const { commands } = enumerateCommands(root, { dialect });
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
-      return chainIndices.flatMap(
-        (start, position2) => chain[position2]?.static ? [argv.slice(start)] : []
+      const { chain, chainIndices, effective } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+      const invocations = chainIndices.flatMap(
+        (start2, position2) => chain[position2]?.static ? [argv.slice(start2)] : []
       );
+      const start = chainIndices.at(-1);
+      if (start !== void 0 && effective.static && SCRIPT_INTERPRETERS.has(effective.text)) {
+        const script = scriptArgv(argv, start, effective.text);
+        if (script) return [...invocations, script];
+      }
+      return invocations;
     });
   } catch (error) {
     if (error instanceof ParseError) return [];

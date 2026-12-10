@@ -245,7 +245,7 @@ The CLI, run by you:
 |---|---|
 | `toolfab approve <path> --dry-run` | Show what approving would install, and the permission it would grant |
 | `toolfab approve <path>` | Install a staged draft, pin its hash and allowlist it (human only) |
-| `toolfab revoke <path> [--dry-run]` | Remove the allowlist rule and the script, keeping the registry history (human only) |
+| `toolfab revoke <name-or-path> [--user] [--dry-run]` | Remove the allowlist rule and the script, keeping the registry history (human only) |
 | `toolfab verify [<path>]` | Check that approved scripts still match their pinned hashes |
 | `toolfab draft <name> [options]` | Create or update a draft: registry entry plus a skeleton script in staging |
 | `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool |

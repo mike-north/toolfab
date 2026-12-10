@@ -16,7 +16,7 @@ describe("toolfab --help", () => {
     const r = runCli(["--help"], { proj: newProj(), home: newHome() });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("toolfab approve <path>");
-    expect(r.stdout).toContain("toolfab revoke <path>");
+    expect(r.stdout).toContain("toolfab revoke <name-or-path>");
     expect(r.stdout).toContain("toolfab lint");
     expect(r.stdout).toContain("toolfab list");
     expect(r.stdout).toContain("toolfab analyze");
@@ -64,9 +64,9 @@ describe("toolfab --help", () => {
     expect(r.stdout).toContain("symmetric inverse of approve");
   });
 
-  it("revoke without a path fails with help", () => {
+  it("revoke without a name or path fails with help", () => {
     const r = runCli(["revoke"], { proj: newProj(), home: newHome() });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("expected exactly one <path> argument");
+    expect(r.stderr).toContain("expected exactly one <name-or-path> argument");
   });
 });

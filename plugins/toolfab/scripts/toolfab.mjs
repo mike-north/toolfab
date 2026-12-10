@@ -6973,6 +6973,8 @@ var BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS,
   { names: ["builtin"], shellBuiltin: true }
 ];
+var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "source", ".", "node"]);
+var NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set(["-r", "--require", "--import", "--loader", "--env-file"]);
 function _readReplaces(value) {
   if (!Array.isArray(value) || value.length === 0) return null;
   const prefixes = [];
@@ -7099,6 +7101,27 @@ function reachableSites(root, sites) {
   }
   return sites.filter((site) => reached.has(site));
 }
+function scriptArgv(argv, start, interpreter) {
+  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(interpreter));
+  for (let index = start + 1; index < argv.length; index++) {
+    const word = argv[index];
+    if (!word || word === "-") return void 0;
+    if (word === "--") {
+      return argv[index + 1] && argv[index + 1] !== "-" ? argv.slice(index + 1) : void 0;
+    }
+    if (shell?.noOperandLongOptions?.includes(word)) continue;
+    if (shell && (shell.operandLongOptions?.includes(word) || /^-[^-]*[sOo]/.test(word) || word.startsWith("+"))) {
+      return void 0;
+    }
+    if (interpreter === "node" && /^(?:-[ep]|--(?:eval|print)(?:=|$))/.test(word)) return void 0;
+    if (!word.startsWith("-")) return argv.slice(index);
+    if (interpreter === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+      if (argv[index + 1] == null) return void 0;
+      index++;
+    }
+  }
+  return void 0;
+}
 function _replacementArgv(command) {
   try {
     const dialect = "bash";
@@ -7106,10 +7129,16 @@ function _replacementArgv(command) {
     const { commands } = enumerateCommands(root, { dialect });
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
-      return chainIndices.flatMap(
-        (start, position2) => chain[position2]?.static ? [argv.slice(start)] : []
+      const { chain, chainIndices, effective } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+      const invocations = chainIndices.flatMap(
+        (start2, position2) => chain[position2]?.static ? [argv.slice(start2)] : []
       );
+      const start = chainIndices.at(-1);
+      if (start !== void 0 && effective.static && SCRIPT_INTERPRETERS.has(effective.text)) {
+        const script = scriptArgv(argv, start, effective.text);
+        if (script) return [...invocations, script];
+      }
+      return invocations;
     });
   } catch (error) {
     if (error instanceof ParseError) return [];
@@ -7966,6 +7995,48 @@ function killAfter2(step2) {
     process.exit(9);
   }
 }
+function revokeTarget(scope, registry, argument, requestedPath) {
+  const tools = registry?.tools ?? [];
+  const name = argument.trim();
+  const byName = _TOOL_NAME.test(name);
+  let path2 = requestedPath;
+  let named2;
+  if (byName) {
+    const eligible = tools.filter((tool) => tool !== null && !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject));
+    let matches = eligible.filter((tool) => _registeredToolName(tool) === name);
+    if (matches.length === 0) {
+      matches = eligible.filter((tool) => {
+        if (!_wasRetiredAs(tool, name)) return false;
+        const retiredPath = scope.normalizeRegistered(tool.path);
+        return retiredPath !== null && existsSync6(scope.scriptAbs(retiredPath));
+      });
+    }
+    if (matches.length > 1) {
+      return { ok: false, error: `Error: more than one ${scope.kind} registry entry is named "${name}". Revoke by its recorded live path. Nothing written.
+` };
+    }
+    [named2] = matches;
+    if (named2 !== void 0) {
+      const storedPath = scope.normalizeRegistered(named2.path);
+      if (storedPath === null) {
+        return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" has an invalid live path. Nothing written.
+` };
+      }
+      path2 = storedPath;
+    }
+  }
+  const found = _findToolEntry(tools, path2);
+  if (found.ambiguous) return { ok: false, error: _ambiguousEntryMessage(path2) };
+  if (named2 !== void 0 && tools[found.index] !== named2) {
+    return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" does not have a unique recorded path. Nothing written.
+` };
+  }
+  if (byName && named2 === void 0 && found.index !== -1) {
+    return { ok: false, error: `Error: "${name}" names a live path but is not the registered tool name. Use its recorded live path. Nothing written.
+` };
+  }
+  return { ok: true, path: path2, index: found.index };
+}
 function _runRevoke({ rawPath, commit, userScope }) {
   const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
@@ -7973,8 +8044,8 @@ function _runRevoke({ rawPath, commit, userScope }) {
     return 1;
   }
   const scope = resolution.scope;
-  const path2 = scope.normalize(rawPath);
-  if (!path2) {
+  const requestedPath = scope.normalize(rawPath);
+  if (!requestedPath) {
     process.stderr.write(scope.invalidPathMessage(rawPath));
     return 1;
   }
@@ -7990,12 +8061,12 @@ function _runRevoke({ rawPath, commit, userScope }) {
       return 1;
     }
   }
-  const found = registry ? _findToolEntry(registry.tools, path2) : { index: -1, ambiguous: false };
-  if (found.ambiguous) {
-    process.stderr.write(_ambiguousEntryMessage(path2));
+  const target = revokeTarget(scope, registry, rawPath, requestedPath);
+  if (!target.ok) {
+    process.stderr.write(target.error);
     return 1;
   }
-  const idx = found.index;
+  const { path: path2, index: idx } = target;
   const entry = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
   const identity = entry && _registeredToolName(entry);
   const noRegistryEntryNote = registry ? `No registry entry found for "${path2}"` : `No registry found at ${regPath}`;
@@ -9203,7 +9274,7 @@ var HELP = `toolfab ${VERSION} \u2014 purpose-built-tool lifecycle for the toolf
 Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
-  toolfab revoke <path> [--user] [--dry-run]    Retire a live tool \u2014 the symmetric inverse of approve
+  toolfab revoke <name-or-path> [--user] [--dry-run]  Retire a live tool \u2014 the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
@@ -9279,8 +9350,9 @@ You are the human in this handshake, same as approve. Agents are denied the
 commit run by the toolfab PreToolUse hook \u2014 only --dry-run passes for them.
 
 Usage:
-  toolfab revoke <path>                 Retire: remove the rule, mark retired, remove the live file
-  toolfab revoke <path> --dry-run       Preview the revoke \u2014 no writes
+  toolfab revoke <name-or-path>         Retire: remove the rule, mark retired, remove the live file
+  toolfab revoke <name-or-path> --dry-run
+                                          Preview the revoke \u2014 no writes
   toolfab revoke <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
 
@@ -9294,9 +9366,11 @@ capability is always removed before the artifact):
 The registry entry itself is KEPT, not deleted, so its history (name, pinned
 hash, the rule it held) stays auditable.
 
-<path> is a project-relative path naming a registry entry in
-.claude/toolfab/registry.json. With --user, pass a bare tool name or
-"use-only-toolfab-to-run/<name>", relative to the user state directory.
+A bare tool name selects the registry entry by its recorded identity. An
+approved entry keeps its approved name even if the registry name was edited.
+Use an explicit relative path to select the file directly. Project paths
+are relative to the project root. With --user, use the approved name or a
+path under "use-only-toolfab-to-run/", relative to the user state directory.
 
 Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
@@ -9544,12 +9618,12 @@ function main() {
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
-      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
-      if (pathArgs.length !== 1 || !pathArgs[0]) {
-        process.stderr.write("Error: expected exactly one <path> argument.\n\n" + REVOKE_HELP);
+      const targetArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
+      if (targetArgs.length !== 1 || !targetArgs[0]) {
+        process.stderr.write("Error: expected exactly one <name-or-path> argument.\n\n" + REVOKE_HELP);
         process.exit(1);
       }
-      process.exit(_runRevoke({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
+      process.exit(_runRevoke({ rawPath: targetArgs[0], commit: !dryRun, userScope }));
       break;
     }
     case "verify": {

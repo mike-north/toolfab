@@ -10,7 +10,7 @@ toolfab 0.2.0 — purpose-built-tool lifecycle for the toolfab plugin
 Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
-  toolfab revoke <path> [--user] [--dry-run]    Retire a live tool — the symmetric inverse of approve
+  toolfab revoke <name-or-path> [--user] [--dry-run]  Retire a live tool — the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
@@ -86,8 +86,9 @@ You are the human in this handshake, same as approve. Agents are denied the
 commit run by the toolfab PreToolUse hook — only --dry-run passes for them.
 
 Usage:
-  toolfab revoke <path>                 Retire: remove the rule, mark retired, remove the live file
-  toolfab revoke <path> --dry-run       Preview the revoke — no writes
+  toolfab revoke <name-or-path>         Retire: remove the rule, mark retired, remove the live file
+  toolfab revoke <name-or-path> --dry-run
+                                          Preview the revoke — no writes
   toolfab revoke <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
 
@@ -101,9 +102,11 @@ capability is always removed before the artifact):
 The registry entry itself is KEPT, not deleted, so its history (name, pinned
 hash, the rule it held) stays auditable.
 
-<path> is a project-relative path naming a registry entry in
-.claude/toolfab/registry.json. With --user, pass a bare tool name or
-"use-only-toolfab-to-run/<name>", relative to the user state directory.
+A bare tool name selects the registry entry by its recorded identity. An
+approved entry keeps its approved name even if the registry name was edited.
+Use an explicit relative path to select the file directly. Project paths
+are relative to the project root. With --user, use the approved name or a
+path under "use-only-toolfab-to-run/", relative to the user state directory.
 
 Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and

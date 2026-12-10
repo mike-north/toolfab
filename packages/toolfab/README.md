@@ -24,7 +24,7 @@ npx toolfab list                                           # project and persona
 | Command | What it does |
 |---|---|
 | `toolfab approve <path> [--user] [--dry-run]` | Install a staged draft as a live tool, pin its SHA-256 and add one allowlist rule. Run it yourself, never through an agent. |
-| `toolfab revoke <path> [--user] [--dry-run]` | Remove a tool's allowlist rule and script; the registry keeps its history. |
+| `toolfab revoke <name-or-path> [--user] [--dry-run]` | Remove a tool's allowlist rule and script while keeping its registry history. |
 | `toolfab verify [<path>] [--user]` | Check that approved scripts still match their pins. Exits 1 on drift. |
 | `toolfab draft <name> [--user] [options]` | Create or update a draft: the registry entry plus a skeleton script in staging. Grants nothing. |
 | `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool. |

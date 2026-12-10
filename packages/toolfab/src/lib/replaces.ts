@@ -2,7 +2,7 @@
  * Registry replacement declarations are word prefixes. Shell interpretation is
  * delegated to sh-ast and sh-analysis; only the declaration has its own grammar.
  */
-import { DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, type CommandSite } from "sh-analysis";
+import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, type CommandSite } from "sh-analysis";
 import { ParseError, Pipe, PipeAll, parseSync, walk, type Node } from "sh-ast";
 
 /** Bash's `builtin` takes the command directly and has no executable-path alias. */
@@ -10,6 +10,12 @@ const BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS,
   { names: ["builtin"], shellBuiltin: true },
 ] as const;
+
+/** The inherited executable projection treated these bare names as script entry points. */
+const SCRIPT_INTERPRETERS = new Set(["bash", "sh", "source", ".", "node"]);
+
+/** These inherited Node options consume a separate operand before the script, unless attached with `=`. */
+const NODE_SCRIPT_OPTION_OPERANDS = new Set(["-r", "--require", "--import", "--loader", "--env-file"]);
 
 /** A reviewed spelling and the argv positions it constrains. @internal */
 export interface _ReplacementPrefix {
@@ -188,7 +194,38 @@ function reachableSites(root: Node, sites: readonly CommandSite[]): readonly Com
   return sites.filter((site) => reached.has(site));
 }
 
-/** Shell facts identify each statically known command position in a wrapper chain. @internal */
+/**
+ * Project a script invocation from the terminal interpreter's decoded words.
+ * sh-analysis identifies outer wrappers and shell command-string mode. The
+ * remaining legacy file forms start at the first operand after interpreter
+ * options. Only that file's own argument tail participates in a replacement.
+ */
+function scriptArgv(argv: _ReplacementArgv, start: number, interpreter: string): _ReplacementArgv | undefined {
+  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(interpreter));
+  for (let index = start + 1; index < argv.length; index++) {
+    const word = argv[index];
+    if (!word || word === "-") return undefined;
+    if (word === "--") {
+      return argv[index + 1] && argv[index + 1] !== "-" ? argv.slice(index + 1) : undefined;
+    }
+    if (shell?.noOperandLongOptions?.includes(word)) continue;
+    // Stdin mode leaves the rest as data. Shell option operands were outside
+    // the inherited file forms, so never use such an operand as a filename.
+    if (shell && (shell.operandLongOptions?.includes(word) || /^-[^-]*[sOo]/.test(word) || word.startsWith("+"))) {
+      return undefined;
+    }
+    // sh-analysis reports shell -c; Node's eval and print are also non-file modes.
+    if (interpreter === "node" && /^(?:-[ep]|--(?:eval|print)(?:=|$))/.test(word)) return undefined;
+    if (!word.startsWith("-")) return argv.slice(index);
+    if (interpreter === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+      if (argv[index + 1] == null) return undefined;
+      index++;
+    }
+  }
+  return undefined;
+}
+
+/** Shell facts identify command positions and terminal interpreter invocations. @internal */
 export function _replacementArgv(command: string): readonly _ReplacementArgv[] {
   try {
     const dialect = "bash";
@@ -196,12 +233,18 @@ export function _replacementArgv(command: string): readonly _ReplacementArgv[] {
     const { commands } = enumerateCommands(root, { dialect });
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+      const { chain, chainIndices, effective } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
       // An index can also point to a flag or operand where resolution stopped.
       // Only a known command starts an invocation, even if a later link is unknown.
-      return chainIndices.flatMap((start, position) =>
+      const invocations = chainIndices.flatMap((start, position) =>
         chain[position]?.static ? [argv.slice(start)] : [],
       );
+      const start = chainIndices.at(-1);
+      if (start !== undefined && effective.static && SCRIPT_INTERPRETERS.has(effective.text)) {
+        const script = scriptArgv(argv, start, effective.text);
+        if (script) return [...invocations, script];
+      }
+      return invocations;
     });
   } catch (error) {
     // Invalid shell source supplies no invocation facts. Surface parser

@@ -123,6 +123,45 @@ describe("replacement prefixes", () => {
     expect(output).toContain(`Run \`${advice}\``);
   });
 
+  it.each(["claude", "cursor", "codex"] as const)("matches interpreter-run script files in %s", (host) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{
+      name: TOOL, path: LIVE, status: "approved",
+      replaces: ["./status.sh detail", "./status.mjs detail"],
+    }]);
+    const denial = host === "cursor" ? '"permission":"deny"' : '"permissionDecision":"deny"';
+    for (const command of [
+      "./status.sh detail",
+      "./status.mjs detail",
+      "bash ./status.sh detail",
+      "sh ./status.sh detail",
+      "source ./status.sh detail",
+      ". ./status.sh detail",
+      "node ./status.mjs detail",
+      "env -i bash -x -- ./status.sh detail",
+      "sh -x ./status.sh detail",
+      "source -- ./status.sh detail",
+      ". -- ./status.sh detail",
+      "node -r ./preload.cjs ./status.mjs detail",
+      "node --require=./preload.cjs ./status.mjs detail",
+      "node -- ./status.mjs detail",
+    ]) {
+      expect.soft(pre(host, command, proj, home), command).toContain(denial);
+    }
+    for (const command of [
+      "bash ./status.sh summary",
+      "cat ./status.sh detail",
+      "zsh ./status.sh detail",
+      "bash -c 'printf %s' ./status.sh detail",
+      "bash -s ./status.sh detail",
+      "node -e 'console.log(0)' ./status.mjs detail",
+      "node -r ./status.mjs detail",
+    ]) {
+      expect.soft(pre(host, command, proj, home), command).not.toContain(denial);
+    }
+  });
+
   it.each([
     ["claude", "missing"], ["cursor", "missing"], ["codex", "missing"],
     ["claude", "unloadable"], ["cursor", "unloadable"], ["codex", "unloadable"],
@@ -535,6 +574,89 @@ describe("replacement lifecycle", () => {
     expect.soft(existsSync(join(state, live))).toBe(false);
     expect.soft(pre("claude", prefix, proj, home)).toBe("");
     expect(readlinkSync(settings)).toBe("../shared-settings.json");
+  });
+
+  it.each([false, true])("revokes a renamed personal tool at its custom path by approved name (retry: %s)", (retry) => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const state = join(home, ".config/toolfab");
+    const registryPath = join(state, "registry.json");
+    const settings = join(home, ".claude/settings.json");
+    const live = "use-only-toolfab-to-run/custom-report";
+    const liveFile = join(state, live);
+    const grant = "Bash(toolfab run report:*)";
+    const draft = runCli(["draft", "report", "--user", "--replaces", "git status"], opts);
+    expect(draft.status, draft.stderr).toBe(0);
+    writeFileSync(registryPath, readFileSync(registryPath, "utf8").replace('toolfab-to-run/report"', 'toolfab-to-run/custom-report"'));
+    writeFileSync(join(state, "staging/report"), "#!/bin/bash\nprintf 'replacement\\n'\n");
+    const approved = runCli(["approve", live, "--user"], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    writeFileSync(registryPath, readFileSync(registryPath, "utf8").replace('"name": "report"', '"name": "edited"'));
+    expect(readFileSync(settings, "utf8")).toContain(grant);
+    expect(runCli(["run", "report"], opts).stdout).toBe("replacement\n");
+    const hosts = ["claude", "cursor", "codex"] as const;
+    for (const host of hosts) {
+      expect(pre(host, "git status", proj, home)).toContain(':"deny"');
+    }
+
+    const basename = runCli(["revoke", "custom-report", "--user", "--dry-run"], opts);
+    expect.soft(basename.status).toBe(1);
+    expect.soft(basename.stderr).toContain('Use its recorded live path');
+
+    const args = ["revoke", "report", "--user"];
+    const preview = runCli([...args, "--dry-run"], opts);
+    expect(preview.status, preview.stderr).toBe(0);
+    expect.soft(preview.stdout).toContain(liveFile);
+    expect.soft(preview.stdout).toContain(grant);
+    if (retry) {
+      const interrupted = runCli(args, { ...opts, env: { TOOLFAB_REVOKE_KILL_AFTER: "revoke-registry" } });
+      expect(interrupted.status, interrupted.stderr).toBe(9);
+      expect.soft(_readRegistry(registryPath)?.tools[0]?.status).toBe("retired");
+      expect(existsSync(liveFile)).toBe(true);
+    }
+    const revoked = runCli(args, opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect.soft(_readRegistry(registryPath)?.tools[0]?.status).toBe("retired");
+    expect.soft(existsSync(liveFile)).toBe(false);
+    expect.soft(readFileSync(settings, "utf8")).not.toContain(grant);
+    const missing = runCli(["run", "report"], opts);
+    expect.soft(missing.status).toBe(127);
+    expect.soft(missing.stderr).toContain('no tool named "report"');
+    for (const host of hosts) {
+      expect.soft(pre(host, "git status", proj, home)).not.toContain(':"deny"');
+    }
+  });
+
+  it("refuses an ambiguous approved name and accepts an explicit personal path", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const state = join(home, ".config/toolfab");
+    const registryPath = join(state, "registry.json");
+    const liveDir = "use-only-toolfab-to-run";
+    mkdirSync(join(state, liveDir), { recursive: true });
+    const entries = ["first", "second"].map((name) => ({
+      name, approvedName: "report", status: "approved", path: `${liveDir}/${name}`,
+    }));
+    const original = JSON.stringify({ version: 1, tools: entries });
+    writeFileSync(registryPath, original);
+    for (const entry of entries) {
+      writeFileSync(join(state, entry.path), "#!/bin/bash\nexit 0\n");
+    }
+    const ambiguous = runCli(["revoke", "report", "--user"], opts);
+    expect.soft(ambiguous.status).toBe(1);
+    expect.soft(ambiguous.stderr).toContain('more than one user registry entry is named "report"');
+    expect.soft(readFileSync(registryPath, "utf8")).toBe(original);
+    for (const entry of entries) {
+      expect.soft(existsSync(join(state, entry.path))).toBe(true);
+    }
+
+    const firstPath = `${liveDir}/first`;
+    const explicit = runCli(["revoke", firstPath, "--user"], opts);
+    expect(explicit.status, explicit.stderr).toBe(0);
+    expect.soft(existsSync(join(state, firstPath))).toBe(false);
+    expect.soft(existsSync(join(state, liveDir, "second"))).toBe(true);
   });
 
   it.each([
