@@ -138,7 +138,7 @@ Format one path argument for a POSIX shell, preserving literal single quotes. Th
 
 </td><td>
 
-Return the registry path used by the invocation hook, or null when the entry cannot participate in replacement or claim a name there. The home project quarantines paths from retired user state. Current user entries must explicitly name their live namespace.
+Return the registry path used by the invocation hook, or null when the entry cannot participate in replacement. Name lookup separately retains malformed records so lifecycle commands can refuse their use.
 
 
 </td></tr>
@@ -205,6 +205,17 @@ Narrow JSON records without accepting arrays as named-field metadata.
 </td><td>
 
 Recognize inherited provider labels for setup; labels alone do not prove physical hardware presence.
+
+
+</td></tr>
+<tr><td>
+
+[\_isQuarantinedRegistryPath(path, kind, homeProject)](./toolfab._isquarantinedregistrypath.md)
+
+
+</td><td>
+
+Retired user paths are invisible to name lookup in user state and in the home project.
 
 
 </td></tr>
@@ -392,6 +403,17 @@ Accept either "<prefix>/<name>" or a bare "<name>" for a user-scope path, normal
 </td><td>
 
 User pending artifacts must stay within the staging namespace and remain distinct from live tools.
+
+
+</td></tr>
+<tr><td>
+
+[\_pendingReplaces(entry, staged)](./toolfab._pendingreplaces.md)
+
+
+</td><td>
+
+A staged list overrides the previous declaration; revisions may inherit it and older drafts stored it at the top level.
 
 
 </td></tr>
@@ -843,6 +865,17 @@ VERIFY (canon §Promotion integration step 4): `attest-it verify --json` (signat
 </td><td>
 
 Compute one tool's live-pin verification status. Never throws.
+
+
+</td></tr>
+<tr><td>
+
+[\_writeSettings(path, content)](./toolfab._writesettings.md)
+
+
+</td><td>
+
+Keep the settings link in place and preserve the existing target's permission bits on replacement.
 
 
 </td></tr>

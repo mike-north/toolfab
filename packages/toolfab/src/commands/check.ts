@@ -7,7 +7,7 @@ import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
-import { _isPlainObject, _metadataText, _readJsonOrNull, _readStagedDraft, type _ToolEntry } from "../lib/registry.js";
+import { _isPlainObject, _metadataText, _pendingReplaces, _readJsonOrNull, _readStagedDraft, type _ToolEntry } from "../lib/registry.js";
 import { _isLegacyUserRegistryPath, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR, _userStateDir } from "../lib/scope.js";
 import { _matchReplacement, _readReplaces, _replacementArgv } from "../lib/replaces.js";
 
@@ -109,9 +109,9 @@ export function _runCheck(command: string): number {
       }
       const name = _metadataText(tool.name);
       const status = typeof tool.status === "string" ? tool.status : "unknown";
-      const stagedReplaces = _readStagedDraft(tool.staged)?.replaces;
-      const awaitingApproval = status !== "approved" && stagedReplaces !== undefined;
-      const declaration = awaitingApproval ? stagedReplaces : tool.replaces;
+      const staged = _readStagedDraft(tool.staged);
+      const awaitingApproval = status !== "approved" && staged !== null;
+      const declaration = awaitingApproval ? _pendingReplaces(tool, staged) : tool.replaces;
       const replacements = _readReplaces(declaration);
       if (tool.status === "approved" && tool.replaces === undefined) {
         invalid.push(
@@ -123,8 +123,8 @@ export function _runCheck(command: string): number {
       }
       if (shadowed) continue;
       const liveMatch = _matchReplacement(replacements, invocations);
-      const pending = status === "approved"
-        ? _matchReplacement(_readReplaces(stagedReplaces), invocations)
+      const pending = status === "approved" && staged?.replaces !== undefined
+        ? _matchReplacement(_readReplaces(_pendingReplaces(tool, staged)), invocations)
         : undefined;
       for (const [match, state] of [[liveMatch, awaitingApproval ? "draft" : status], [pending, "pending revision"]] as const) {
         if (!match) continue;

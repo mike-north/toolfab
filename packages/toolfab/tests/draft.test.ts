@@ -264,4 +264,44 @@ describe("toolfab draft safety", () => {
       expect.objectContaining({ name, status: "draft", path: `use-only-toolfab-to-run/${name}` }),
     ]);
   });
+
+  it("refuses to create a personal draft over an invalid stored record of the same name", () => {
+    const proj = newProj();
+    const home = newHome();
+    const name = "branch-report";
+    const state = join(home, ".config", "toolfab");
+    const regPath = join(state, "registry.json");
+    writeUserRegistry(home, [{ name, path: name, status: "approved" }]);
+    const before = readFileSync(regPath, "utf8");
+    const opts = { proj, home };
+    const drafted = runCli(["draft", name, "--user", "--replaces", "git status"], opts);
+
+    expect.soft(drafted.status, drafted.stdout).toBe(1);
+    expect.soft(drafted.stderr).toMatch(/path.*invalid|invalid path/);
+    expect.soft(readFileSync(regPath, "utf8")).toBe(before);
+    expect(existsSync(join(state, "staging", name))).toBe(false);
+  });
+
+  it("refuses to approve a valid personal draft beside an invalid stored record of the same name", () => {
+    const proj = newProj();
+    const home = newHome();
+    const name = "branch-report";
+    const path = `use-only-toolfab-to-run/${name}`;
+    const state = join(home, ".config", "toolfab");
+    const regPath = join(state, "registry.json");
+    writeUserRegistry(home, [
+      { name, path: name, status: "draft" },
+      { name, path, status: "draft", replaces: ["git status"], staged: { path: `staging/${name}` } },
+    ]);
+    writeFileSync(join(state, "staging", name), "#!/bin/bash\nprintf 'ready\\n'\n");
+    const before = readFileSync(regPath, "utf8");
+    const opts = { proj, home };
+    const refused = runCli(["approve", path, "--user"], opts);
+
+    expect.soft(refused.status, refused.stdout).toBe(1);
+    expect.soft(refused.stderr).toMatch(/path.*invalid|invalid path/);
+    expect.soft(readFileSync(regPath, "utf8")).toBe(before);
+    expect.soft(existsSync(join(state, path))).toBe(false);
+    expect(runCli(["run", name], opts).status).toBe(126);
+  });
 });

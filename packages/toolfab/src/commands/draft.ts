@@ -17,7 +17,7 @@ import { _ambiguousEntryMessage, _findToolEntry, _isPlainObject, _metadataText, 
 import { _nameReservationError } from "../lib/name-reservation.js";
 import { _readReplaces } from "../lib/replaces.js";
 import { _approvedToolName } from "../lib/run-rule.js";
-import { _hookRegistryPath, _resolveScope, _USER_LIVE_DIR, type _Scope } from "../lib/scope.js";
+import { _isQuarantinedRegistryPath, _resolveScope, _USER_LIVE_DIR, type _Scope } from "../lib/scope.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
 export interface _DraftOptions {
@@ -70,7 +70,7 @@ type DraftTarget =
 function draftTarget(registry: _Registry, scope: _Scope, name: string, defaultPath: string): DraftTarget {
   const { tools } = registry;
   let index = tools.findIndex((tool) => tool?.name === name &&
-    _hookRegistryPath(tool.path, scope.kind, scope.homeProject) !== null);
+    !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject));
   if (index === -1) {
     const defaultEntry = _findToolEntry(tools, defaultPath);
     if (defaultEntry.ambiguous) return { ok: false, error: _ambiguousEntryMessage(defaultPath) };
@@ -81,7 +81,7 @@ function draftTarget(registry: _Registry, scope: _Scope, name: string, defaultPa
     // edited name nor a custom path can be inferred from the draft argument.
     const retired = tools.flatMap((tool, i) =>
       tool?.status === "retired" && _approvedToolName(tool) === name &&
-      _hookRegistryPath(tool.path, scope.kind, scope.homeProject) !== null ? [i] : []);
+      !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject) ? [i] : []);
     if (retired.length > 1) {
       return { ok: false, error: `Error: more than one retired tool was approved as "${name}". Draft using its current name. Nothing written.\n` };
     }

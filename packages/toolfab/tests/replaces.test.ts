@@ -3,7 +3,7 @@
  * Fixtures only write to disposable project and home paths.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { _readRegistry } from "../src/lib/registry.js";
@@ -272,6 +272,19 @@ describe("function call sites", () => {
     ["display() { show_status; }; show_status() { git status; }; display", true],
     ["display() { show_status; }; display; show_status() { git status; }; display", true],
     ["f() { git status; }; f() { printf hi; }; f", true],
+    ["(git() { command git status; }); git --version", false],
+    ["{ git() { command git status; }; } | git --version", false],
+    ["printf '' | { git() { command git status; }; }; git --version", false],
+    ['printf "%s" "$(git() { command git status; })"; git --version', false],
+    ["cat < <(git() { command git status; }); git --version", false],
+    ["git() { command git status; } & git --version", false],
+    ["coproc { git() { command git status; }; }; git --version", false],
+    ["define_git() { git() { command git status; }; }; (define_git); git --version", false],
+    ["(git() { command git status; }; git)", true],
+    ["git() { command git status; }; (git)", true],
+    ["{ git() { command git status; }; }; git", true],
+    ["{ git() { command git status; }; git; } | cat", true],
+    ['printf "%s" "$(git() { command git status; }; git)"', true],
   ])("checks only reachable function bodies in %s", (command, denied) => {
     const proj = newProj();
     const home = newHome();
@@ -290,6 +303,7 @@ describe("function call sites", () => {
     const denial = host === "cursor" ? '"permission":"deny"' : '"permissionDecision":"deny"';
 
     expect.soft(pre(host, "git --version; git() { command git status; }", proj, home)).not.toContain(denial);
+    expect.soft(pre(host, "(git() { command git status; }); git --version", proj, home)).not.toContain(denial);
     expect(pre(host, "git() { command git status; }; git", proj, home)).toContain(denial);
   });
 });
@@ -496,6 +510,66 @@ describe("replacement lifecycle", () => {
     expect.soft(pre("claude", "git branch", proj, home)).toBe("");
     expect(pre("claude", "git status", proj, home)).toBe("");
   });
+
+  it("previews the retained replacement after revoke and re-draft without a new prefix", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const prefix = "git status";
+    for (const args of [
+      ["draft", TOOL, "--replaces", prefix],
+      ["approve", LIVE],
+      ["revoke", LIVE],
+    ]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    expect(runCli(["check", prefix], opts).stdout).not.toContain("once approved");
+    const redrafted = runCli(["draft", TOOL], opts);
+    expect(redrafted.status, redrafted.stderr).toBe(0);
+
+    const preview = runCli(["check", prefix], opts);
+    expect(preview.status, preview.stderr).toBe(0);
+    expect.soft(preview.stdout).toMatch(/will redirect .* once approved/);
+    expect(pre("claude", prefix, proj, home)).toBe("");
+    const approved = runCli(["approve", LIVE], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    expect(pre("claude", prefix, proj, home)).toContain('"permissionDecision":"deny"');
+  });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32").each(["0600 file", "symlink"])(
+    "preserves settings as a %s after registry publication fails", (kind) => {
+      const proj = newProj();
+      const home = newHome();
+      const opts = { proj, home };
+      const settings = join(proj, ".claude", "settings.json");
+      const target = kind === "symlink" ? join(proj, ".claude", "actual-settings.json") : settings;
+      const registryDir = join(proj, ".claude", "toolfab");
+      const before = '{ "permissions": { "allow": ["Bash(git log:*)"] } }\n';
+      writeFileSync(target, before, { mode: 0o600 });
+      if (kind === "symlink") symlinkSync("actual-settings.json", settings);
+      const drafted = runCli(["draft", TOOL, "--replaces", "git status"], opts);
+      expect(drafted.status, drafted.stderr).toBe(0);
+
+      chmodSync(registryDir, 0o555);
+      try {
+        const failed = runCli(["approve", LIVE], opts);
+        expect(failed.status, failed.stdout).toBe(1);
+        expect(failed.stderr).toMatch(/could not publish the approval .*EACCES/);
+        expect.soft(readFileSync(settings, "utf8")).toBe(before);
+        expect.soft(readFileSync(target, "utf8")).toBe(before);
+        expect.soft(statSync(settings).mode & 0o777).toBe(0o600);
+        if (kind === "symlink") expect(readlinkSync(settings)).toBe("actual-settings.json");
+      } finally {
+        chmodSync(registryDir, 0o755);
+      }
+      const retried = runCli(["approve", LIVE], opts);
+      expect(retried.status, retried.stderr).toBe(0);
+      expect(readFileSync(target, "utf8")).toContain(`Bash(toolfab run ${TOOL}:*)`);
+      expect(statSync(settings).mode & 0o777).toBe(0o600);
+      if (kind === "symlink") expect(readlinkSync(settings)).toBe("actual-settings.json");
+    },
+  );
 
   // Files stay readable, but atomic replacement needs write permission on
   // their containing directories. A superuser bypasses that check.

@@ -141,6 +141,9 @@ export function _isPlainObject(value: unknown): value is Record<string, unknown>
 export function _isPresenceBackedKeyType(type: string): boolean;
 
 // @internal
+export function _isQuarantinedRegistryPath(path: unknown, kind: "project" | "user", homeProject?: boolean): boolean;
+
+// @internal
 export function _isRecord(value: unknown): value is Record<string, unknown>;
 
 // @internal
@@ -217,6 +220,9 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 
 // @internal
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
+
+// @internal
+export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;
 
 // @internal
 export function _projectRoot(): string;
@@ -529,6 +535,9 @@ export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 
 // @internal
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
+
+// @internal
+export function _writeSettings(path: string, content: string | Buffer): void;
 
 // @internal
 export function _writeSignerPin(root: string, pin: _SignerPin): void;

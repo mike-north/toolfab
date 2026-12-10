@@ -4,7 +4,7 @@
 
 ## \_hookRegistryPath() function
 
-Return the registry path used by the invocation hook, or null when the entry cannot participate in replacement or claim a name there. The home project quarantines paths from retired user state. Current user entries must explicitly name their live namespace.
+Return the registry path used by the invocation hook, or null when the entry cannot participate in replacement. Name lookup separately retains malformed records so lifecycle commands can refuse their use.
 
 **Signature:**
 

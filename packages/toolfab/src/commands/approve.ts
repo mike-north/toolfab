@@ -25,11 +25,12 @@ import {
   _sha256OfBytes,
   _toJsonFile,
   _tryChflags,
+  _writeSettings,
 } from "../lib/fsutil.js";
 import { _unifiedLineDiff } from "../lib/diff.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _nameReservationError } from "../lib/name-reservation.js";
-import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, _pendingReplaces, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
@@ -119,7 +120,7 @@ function restoreGrant(
   if (!existsSync(path)) return;
   if (readFileSync(path, "utf8") === written) {
     if (before === null) unlinkSync(path);
-    else _atomicWrite(path, before);
+    else _writeSettings(path, before);
     return;
   }
   if (added === null && removed === null) return;
@@ -130,7 +131,7 @@ function restoreGrant(
   const restored = added === null ? [...allow] : allow.filter((grant) => grant !== added);
   if (removed !== null && !restored.includes(removed)) restored.push(removed);
   if (!isDeepStrictEqual(restored, allow)) {
-    _atomicWrite(path, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
+    _writeSettings(path, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
   }
 }
 
@@ -319,9 +320,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const rule = _runRuleFor(toolName);
-  // Older drafts stored their list at the top level. An approved tool can
-  // also inherit its current list when the revision proposes only new bytes.
-  const declaration = staged.replaces === undefined ? entry.replaces : staged.replaces;
+  const declaration = _pendingReplaces(entry, staged);
   if (declaration === undefined && entry.status !== "approved") {
     process.stderr.write('Error: first approval requires a non-empty "replaces" list. Add a prefix with toolfab draft --replaces before approving. Nothing written.\n');
     return 1;
@@ -560,7 +559,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     const added = allowKept.includes(rule) ? null : rule;
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
-    _atomicWrite(settingsFile, settingsWritten);
+    _writeSettings(settingsFile, settingsWritten);
     rollback.push({
       path: settingsFile,
       undo() {

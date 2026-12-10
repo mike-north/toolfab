@@ -48,7 +48,7 @@ import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _isInterpreter, _readShebang, type _Interpreter } from "../lib/interpreter.js";
 import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
 import {
-  _isLegacyUserRegistryPath,
+  _isQuarantinedRegistryPath,
   _normalizePath,
   _normalizeUserRegistryPath,
   _registryPathFor,
@@ -134,7 +134,7 @@ function select(name: string, projectDir: string | null, home: string, userState
         };
       }
       const homeProject = _sameFile(projectDir, home);
-      const matches = named(registry.tools, name).filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool.path));
+      const matches = named(registry.tools, name).filter((tool) => !_isQuarantinedRegistryPath(tool.path, "project", homeProject));
       if (matches.length > 1) {
         return { ok: false, notFound: false, error: `Error: more than one project registry entry is named "${name}". Edit ${regPath} so exactly one is.\n` };
       }
@@ -151,7 +151,7 @@ function select(name: string, projectDir: string | null, home: string, userState
     if (!registry) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.\n` };
     }
-    const matches = named(registry.tools, name).filter((tool) => !_isLegacyUserRegistryPath(tool.path));
+    const matches = named(registry.tools, name).filter((tool) => !_isQuarantinedRegistryPath(tool.path, "user"));
     if (matches.length > 1) {
       return { ok: false, notFound: false, error: `Error: more than one user registry entry is named "${name}". Edit ${userRegPath} so exactly one is.\n` };
     }

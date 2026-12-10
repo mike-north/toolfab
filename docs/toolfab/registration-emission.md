@@ -27,7 +27,10 @@ chains. A prefix can match any resolved position. If a required word cannot be
 statically resolved, that invocation cannot establish a match. List separate
 executable spellings explicitly when they represent the same operation.
 Function bodies contribute command sites when a statically named direct call
-can reach a definition already encountered in execution order.
+can reach a definition already encountered in execution order. Subshells
+inherit existing definitions and keep changes local to their own execution.
+This applies to grouped subshells, substitutions, background commands,
+coprocesses, and individual pipeline stages under the Bash defaults.
 
 The `replaces` matcher lives in the toolfab hook today and is expected to move
 to [command-steering’s external rule registration](https://github.com/mike-north/command-steering/issues/16).

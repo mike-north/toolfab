@@ -6387,6 +6387,19 @@ function _readReplaces(value) {
   }
   return prefixes;
 }
+function startsSubshell(node, parent) {
+  switch (node.Type) {
+    case "Subshell":
+    case "CmdSubst":
+    case "ProcSubst":
+    case "CoprocClause":
+      return true;
+    case "Stmt":
+      return node.Background || parent?.Type === "BinaryCmd" && (parent.Op === Pipe || parent.Op === PipeAll);
+    default:
+      return false;
+  }
+}
 function functionEvents(root, sites) {
   const byNode = new Map(sites.map((site) => [site.node, site]));
   const outer = [];
@@ -6395,19 +6408,25 @@ function functionEvents(root, sites) {
   let events = outer;
   walk(root, (node) => {
     if (node !== null) {
-      nodes.push(node);
+      const subshell = startsSubshell(node, nodes.at(-1)?.node);
+      nodes.push({ node, enclosesEvents: node.Type === "FuncDecl" || subshell });
       if (node.Type === "FuncDecl") {
         const name = node.Name?.Value;
         const body = [];
         events.push({ kind: "definition", name: typeof name === "string" ? name : null, body });
         enclosing.push(events);
         events = body;
+      } else if (subshell) {
+        const body = [];
+        events.push({ kind: "subshell", body });
+        enclosing.push(events);
+        events = body;
       }
     } else {
       const finished = nodes.pop();
-      if (finished?.Type === "FuncDecl") events = enclosing.pop() ?? outer;
-      else if (finished?.Type === "CallExpr") {
-        const site = byNode.get(finished);
+      if (finished?.enclosesEvents) events = enclosing.pop() ?? outer;
+      else if (finished?.node.Type === "CallExpr") {
+        const site = byNode.get(finished.node);
         if (site) events.push({ kind: "command", site });
       }
     }
@@ -6415,25 +6434,47 @@ function functionEvents(root, sites) {
   });
   return outer;
 }
+function newFunctionScope(parent) {
+  return { parent, definitions: /* @__PURE__ */ new Map(), visitedAt: /* @__PURE__ */ new Map(), generation: 0 };
+}
+function visibleDefinitions(scope, name) {
+  for (let current = scope; current !== null; current = current.parent) {
+    const definitions = current.definitions.get(name);
+    if (definitions) return definitions;
+  }
+  return void 0;
+}
+function scheduleBody(pending, body) {
+  for (let index = body.length - 1; index >= 0; index--) {
+    const event = body[index];
+    if (event) pending.push(event);
+  }
+}
 function reachableSites(root, sites) {
   if (!sites.some((site) => site.context.some((frame) => frame.kind === "function"))) {
     return sites;
   }
   const pending = functionEvents(root, sites).reverse();
   const reached = /* @__PURE__ */ new Set();
-  const definitions = /* @__PURE__ */ new Map();
+  let scope = newFunctionScope(null);
   const active = /* @__PURE__ */ new Set();
-  const visitedAt = /* @__PURE__ */ new Map();
-  let generation = 0;
   for (let event = pending.pop(); event; event = pending.pop()) {
     switch (event.kind) {
+      case "subshell":
+        pending.push({ kind: "leave-subshell", parent: scope });
+        scope = newFunctionScope(scope);
+        scheduleBody(pending, event.body);
+        break;
+      case "leave-subshell":
+        scope = event.parent;
+        break;
       case "definition": {
         if (event.name === null) break;
-        const candidates = definitions.get(event.name) ?? /* @__PURE__ */ new Set();
+        const candidates = scope.definitions.get(event.name) ?? /* @__PURE__ */ new Set();
         if (!candidates.has(event)) {
           candidates.add(event);
-          definitions.set(event.name, candidates);
-          generation++;
+          scope.definitions.set(event.name, candidates);
+          scope.generation++;
         }
         break;
       }
@@ -6441,21 +6482,18 @@ function reachableSites(root, sites) {
         const { site } = event;
         reached.add(site);
         if (!site.argv0.static) break;
-        for (const definition of definitions.get(site.argv0.text) ?? []) {
+        for (const definition of visibleDefinitions(scope, site.argv0.text) ?? []) {
           pending.push({ kind: "enter", definition });
         }
         break;
       }
       case "enter": {
         const { definition } = event;
-        if (active.has(definition) || visitedAt.get(definition) === generation) break;
+        if (active.has(definition) || scope.visitedAt.get(definition) === scope.generation) break;
         active.add(definition);
-        visitedAt.set(definition, generation);
+        scope.visitedAt.set(definition, scope.generation);
         pending.push({ kind: "leave", definition });
-        for (let index = definition.body.length - 1; index >= 0; index--) {
-          const child = definition.body[index];
-          if (child) pending.push(child);
-        }
+        scheduleBody(pending, definition.body);
         break;
       }
       case "leave":
@@ -6526,10 +6564,13 @@ function _normalizeUserRegistryPath(rawPath) {
 function _isLegacyUserRegistryPath(path2) {
   return typeof path2 === "string" && path2.trim().replace(/^\.\//, "").startsWith("tools/");
 }
+function _isQuarantinedRegistryPath(path2, kind, homeProject = false) {
+  return (kind === "user" || homeProject) && _isLegacyUserRegistryPath(path2);
+}
 function _hookRegistryPath(path2, kind, homeProject = false) {
+  if (_isQuarantinedRegistryPath(path2, kind, homeProject)) return null;
   if (kind === "user") return _normalizeUserRegistryPath(path2);
-  if (typeof path2 !== "string" || homeProject && _isLegacyUserRegistryPath(path2)) return null;
-  return path2;
+  return typeof path2 === "string" ? path2 : null;
 }
 
 // plugins/toolfab/src/toolfab-check.ts

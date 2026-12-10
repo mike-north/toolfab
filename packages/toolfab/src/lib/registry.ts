@@ -85,6 +85,11 @@ export function _readStagedDraft(value: unknown): _StagedDraft | null {
   return { ...value, path: value['path'] };
 }
 
+/** A staged list overrides the previous declaration; revisions may inherit it and older drafts stored it at the top level. @internal */
+export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown {
+  return staged.replaces === undefined ? entry.replaces : staged.replaces;
+}
+
 /** Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback. @internal */
 export function _metadataText(value: unknown): string {
   return String(value);

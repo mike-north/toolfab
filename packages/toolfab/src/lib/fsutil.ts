@@ -6,12 +6,16 @@ import { _errorMessage } from './validation.js';
  * docs/toolfab/staged-live-split.md §Write denial).
  */
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
@@ -37,6 +41,21 @@ export function _sha256OfFile(absPath: string): string {
  * @internal
  */
 export function _atomicWrite(path: string, content: string | Buffer): void {
+  atomicWrite(path, content);
+}
+
+/** Keep the settings link in place and preserve the existing target's permission bits on replacement. @internal */
+export function _writeSettings(path: string, content: string | Buffer): void {
+  if (lstatSync(path, { throwIfNoEntry: false }) === undefined) {
+    atomicWrite(path, content);
+    return;
+  }
+  const target = realpathSync(path);
+  atomicWrite(target, content, statSync(target).mode & 0o7777);
+}
+
+/** Set any inherited mode on the private temporary file before publication. */
+function atomicWrite(path: string, content: string | Buffer, mode?: number): void {
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true });
   const tmpDir = mkdtempSync(join(dir, ".toolfab-approve-"));
@@ -44,6 +63,7 @@ export function _atomicWrite(path: string, content: string | Buffer): void {
   try {
     if (Buffer.isBuffer(content)) writeFileSync(tmpFile, content);
     else writeFileSync(tmpFile, content, "utf8");
+    if (mode !== undefined) chmodSync(tmpFile, mode);
     renameSync(tmpFile, path);
   } finally {
     try {
