@@ -5,6 +5,9 @@
 ```ts
 
 // @internal
+export function _activeUserStateDir(home: string): string | null;
+
+// @internal
 export const _ADMISSION_GATE_ID = "toolfab-admission";
 
 // @internal
@@ -139,6 +142,9 @@ export function _isPresenceBackedKeyType(type: string): boolean;
 export function _isRecord(value: unknown): value is Record<string, unknown>;
 
 // @internal
+export function _legacyUserStateDir(home: string): string;
+
+// @internal
 export interface _LintFinding {
     // (undocumented)
     message: string;
@@ -188,6 +194,9 @@ export function _normalizeStagedProjectPath(rawPath: unknown): string | null;
 
 // @internal
 export function _normalizeUserPath(rawPath: unknown): string | null;
+
+// @internal
+export function _normalizeUserRegistryPath(rawPath: unknown): string | null;
 
 // @internal
 export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null;
@@ -315,6 +324,7 @@ export interface _Scope {
     legacyRuleFor: (path: string, scriptAbs: string) => string;
     // (undocumented)
     normalize: (rawPath: unknown) => string | null;
+    normalizeRegistered: (rawPath: unknown) => string | null;
     // (undocumented)
     normalizeStaged: (rawPath: unknown) => string | null;
     // (undocumented)
@@ -463,7 +473,7 @@ export function _unifiedLineDiff(oldText: string, newText: string): string;
 export const _USER_LIVE_DIR = "use-only-toolfab-to-run";
 
 // @internal
-export function _userRegistryPath(home: string): string;
+export function _userRegistryPath(home: string): string | null;
 
 // @internal
 export function _userSettingsPath(home: string): string;

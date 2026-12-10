@@ -1,5 +1,4 @@
 /** Source-module exports are inputs to reviewed internal analysis; the package exposes only its CLI. */
-import { _required } from '../lib/validation.js';
 /**
  * `toolfab analyze` — the deterministic half of the mining split
  * (docs/toolfab/cli-surface.md §Verbs): inventories this project's
@@ -22,7 +21,7 @@ import { _required } from '../lib/validation.js';
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { _readRegistry, _isPlainObject } from "../lib/registry.js";
-import { _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath, _userStateDir } from "../lib/scope.js";
+import { _activeUserStateDir, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath } from "../lib/scope.js";
 import { _effectiveWatchlistPatterns, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
@@ -122,14 +121,15 @@ function approvedTools(): { name: string; covers: RegExp[] }[] {
   const root = _projectRoot();
   const home = _resolveHome();
   const projectRegPath = _registryPathFor(root);
-  const conflated = Boolean(home) && _sameFile(projectRegPath, _userRegistryPath(_required(home)));
+  const userRegPath = home ? _userRegistryPath(home) : null;
+  const conflated = userRegPath !== null && _sameFile(projectRegPath, userRegPath);
   const registries = [
-    ...(conflated ? [] : [_readRegistry(projectRegPath)]),
-    ...(home ? [_readRegistry(_userRegistryPath(home))] : []),
+    ...(conflated ? [] : [_readRegistry(projectRegPath)?.tools ?? []]),
+    ...(userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _normalizeUserRegistryPath(tool?.path)) ?? []] : []),
   ];
   const tools: { name: string; covers: RegExp[] }[] = [];
   for (const registry of registries) {
-    for (const tool of registry?.tools ?? []) {
+    for (const tool of registry) {
       if (tool?.status !== "approved") continue;
       const covers = (Array.isArray(tool.covers) ? tool.covers : [])
         .map((p) => (typeof p === "string" ? _toRegExp(p) : null))
@@ -146,7 +146,13 @@ const TOP_CLUSTERS = 20;
 /** Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics. @internal*/
 export function _runAnalyze(): number {
   const root = _projectRoot();
-  const historyPath = join(root, ".claude", "toolfab", "history.jsonl");
+  const home = _resolveHome();
+  const projectStateDir = join(root, ".claude", "toolfab");
+  if (home && _sameFile(projectStateDir, _legacyUserStateDir(home))) {
+    process.stdout.write("# Toolfab usage analysis\n\nNo project history log for the home directory.\n");
+    return 0;
+  }
+  const historyPath = join(projectStateDir, "history.jsonl");
 
   if (!existsSync(historyPath)) {
     process.stdout.write(
@@ -163,10 +169,10 @@ export function _runAnalyze(): number {
     return 0;
   }
 
-  const home = _resolveHome();
+  const userStateDir = home ? _activeUserStateDir(home) : null;
   const watchlist = _effectiveWatchlistPatterns(
-    home ? join(_userStateDir(home, process.env, process.platform), "config.json") : null,
-    join(root, ".claude", "toolfab", "config.json"),
+    userStateDir ? join(userStateDir, "config.json") : null,
+    join(projectStateDir, "config.json"),
   )
     .map((p) => _toRegExp(p, "m"))
     .filter((r): r is RegExp => r !== null);

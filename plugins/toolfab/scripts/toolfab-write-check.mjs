@@ -15,15 +15,17 @@ function parseInput(text) {
 }
 
 // plugins/toolfab/src/user-state-dir.ts
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 var USER_LIVE_DIR = "use-only-toolfab-to-run";
 function userStateDir(home, env, platform) {
   const path = platform === "win32" ? win32 : posix;
   const xdg = env["XDG_CONFIG_HOME"];
-  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const qualified = (value) => platform === "win32" ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/.test(value) : path.isAbsolute(value);
+  if (xdg && qualified(xdg)) return path.join(xdg, "toolfab");
   const appData = env["APPDATA"];
-  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  if (platform === "win32" && appData && qualified(appData)) return path.join(appData, "toolfab");
   return path.join(home, ".config", "toolfab");
 }
 function resolveHome() {
@@ -32,6 +34,22 @@ function resolveHome() {
   } catch {
     return null;
   }
+}
+function sameFile(a, b) {
+  try {
+    const left = statSync(a);
+    const right = statSync(b);
+    return left.dev === right.dev && left.ino === right.ino;
+  } catch {
+    return resolve(a) === resolve(b);
+  }
+}
+function legacyUserStateDir(home) {
+  return join(home, ".claude", "toolfab");
+}
+function activeUserStateDir(home) {
+  const stateDir = userStateDir(home, process.env, process.platform);
+  return sameFile(stateDir, legacyUserStateDir(home)) ? null : stateDir;
 }
 function userStateSpellings(stateDir, home, path) {
   const absolute = join(stateDir, path);
@@ -60,23 +78,29 @@ function main() {
   if (typeof rawPath !== "string" || !rawPath.trim()) return;
   const root = projectRoot(input);
   const home = resolveHome();
-  const userDir = home ? userStateDir(home, process.env, process.platform) : null;
+  const userDir = home ? activeUserStateDir(home) : null;
+  const legacyDir = home ? legacyUserStateDir(home) : null;
   const target = resolvePath(rawPath, root, home);
   if (!target) return;
-  const historyPaths = [
-    { path: join2(root, ".claude", "toolfab", "history.jsonl"), user: false },
-    ...userDir ? [{ path: join2(userDir, "history.jsonl"), user: true }] : []
-  ];
-  for (const { path: historyPath, user } of historyPaths) {
+  if (legacyDir && samePath(target, resolveExistingOrLexical(join2(legacyDir, "history.jsonl")))) {
+    deny("The legacy user history is retired and can contain secrets. Leave it untouched.", isCursor);
+    return;
+  }
+  const historyPaths = [join2(root, ".claude", "toolfab", "history.jsonl")];
+  for (const historyPath of historyPaths) {
     if (samePath(target, resolveExistingOrLexical(historyPath))) {
       deny(
-        `history.jsonl stores commands verbatim and can contain inline secrets \u2014 never read it raw. Use the redacting reader instead: \`node <plugin>/scripts/toolfab-history.mjs${user ? " --user" : ""} [--grep <regex>] [--limit <N>]\` (it redacts secret-like values before printing or matching).`,
+        `history.jsonl stores commands verbatim and can contain inline secrets \u2014 never read it raw. Use the redacting reader instead: \`node <plugin>/scripts/toolfab-history.mjs [--grep <regex>] [--limit <N>]\` (it redacts secret-like values before printing or matching).`,
         isCursor
       );
       return;
     }
   }
   if (input.tool_name === "Read") return;
+  if (legacyDir && isUnder(target, resolveExistingOrLexical(join2(legacyDir, "tools")))) {
+    deny("The legacy user live directory is retired and write-protected. Re-draft and approve tools with --user in the current user state directory.", isCursor);
+    return;
+  }
   const liveDirs = [
     { dir: join2(root, "scripts", "use-only-toolfab-to-run"), staging: ".claude/toolfab/staging/" },
     { dir: join2(root, "scripts", "agent-tools"), staging: ".claude/toolfab/staging/" },
@@ -109,13 +133,13 @@ function main() {
   }
 }
 function toolfabGrantPattern(userLivePaths) {
-  const project = String.raw`[^)"']*scripts/(?:agent-tools|use-only-toolfab-to-run)/`;
+  const inherited = String.raw`[^)"']*(?:scripts/(?:agent-tools|use-only-toolfab-to-run)/|\.claude/toolfab/tools/)`;
   const user = userLivePaths.flatMap((dir) => {
     const prefixes = process.platform === "win32" ? [`${dir}\\`, `${dir.replaceAll("\\", "/")}/`] : [`${dir}/`];
     return prefixes.flatMap((prefix) => [prefix, JSON.stringify(prefix).slice(1, -1)]);
   });
   const escaped = [...new Set(user)].map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const paths = [project, ...escaped.map((prefix) => String.raw`(?:[^)"']*\s)?${prefix}`)];
+  const paths = [inherited, ...escaped.map((prefix) => String.raw`(?:[^)"']*\s)?${prefix}`)];
   return new RegExp(String.raw`Bash\((?:${paths.join("|")})[^)"']*\)`, "g");
 }
 function introducesToolfabGrant(input, settingsFile, userLivePaths) {

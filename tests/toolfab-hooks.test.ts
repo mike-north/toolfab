@@ -625,9 +625,9 @@ describe("user tool invocation paths", () => {
         const defaultPath = `${spelling}/.config/toolfab/${prefix}/${name}`;
         if (custom) expectAllow(pre(defaultPath, opts));
         else expectDeny(pre(defaultPath, opts), "prior approval no longer applies");
-        expectAllow(pre(`${spelling}/.claude/toolfab/tools/${name}`, opts));
+        expectDeny(pre(`${spelling}/.claude/toolfab/tools/${name}`, opts), "Re-draft");
       }
-      expectAllow(pre(join(home, ".claude", "toolfab", "tools", name), opts));
+      expectDeny(pre(join(home, ".claude", "toolfab", "tools", name), opts), "Re-draft");
       expectAllow(pre(join(configHome, "other", prefix, name), opts));
       expectDeny(pre(`bash "${live}"`, opts), "prior approval no longer applies");
     } finally {
@@ -638,6 +638,16 @@ describe("user tool invocation paths", () => {
 
 // A session started in the home directory still discovers the personal registry.
 describe("session rooted at home", () => {
+  it("ignores legacy registry entries at the project root", () => {
+    const home = mkdtempSync(join(USERHOME, "legacy-home-"));
+    const retired = join(home, ".claude", "toolfab");
+    mkdirSync(retired, { recursive: true });
+    writeFileSync(join(retired, "registry.json"), JSON.stringify({ tools: [
+      { name: "retired", path: "tools/retired", status: "approved", covers: ["gh api"] },
+    ] }));
+    expectAllow(pre("gh api repos/o/r/orgs", { home, projectDir: home, cwd: home }));
+  });
+
   it("approved user tool invoked by absolute path is allowed", () => {
     expectAllow(preHomeroot(UTOOL));
   });
@@ -814,6 +824,20 @@ describe("user-global watchlist layer (issue #68)", () => {
 // --- PostToolUse: logging + rotation ----------------------------------------
 
 describe.skipIf(!HAS_JQ)("PostToolUse: logging + rotation", () => {
+  it("does not append to retired history in a session rooted at home", () => {
+    const home = mkdtempSync(join(USERHOME, "retired-history-"));
+    const state = join(home, ".claude", "toolfab");
+    mkdirSync(state, { recursive: true });
+    const path = join(state, "history.jsonl");
+    const previous = JSON.stringify({ command: "echo legacy" }) + "\n";
+    writeFileSync(path, previous);
+    const env = hookEnv(home, home);
+    spawnSync("bash", [LOG], { env, encoding: "utf8", input: JSON.stringify({ cwd: home, tool_name: "Bash", tool_input: { command: "echo new" } }) });
+    expect(readFileSync(path, "utf8")).toBe(previous);
+    const read = spawnSync(process.execPath, [HISTORY_READER, "--project", home], { env, encoding: "utf8" });
+    expect(read.stdout).toBe("");
+  });
+
   beforeAll(() => {
     rmIfExists(historyPath());
   });
@@ -1170,7 +1194,26 @@ describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
 // --- history.jsonl: raw Read denied, redacting reader works ----------------
 
 describe("history.jsonl: raw Read denied, redacting reader works", () => {
-  it("protects and redacts user history from the configured state directory", () => {
+  it("quarantines retired live paths, grants and history", () => {
+    const retired = join(USERHOME, ".claude", "toolfab");
+    const history = join(retired, "history.jsonl");
+    const live = join(retired, "tools", "retired");
+    expectDeny(preWrite("Read", { file_path: history }), "legacy");
+    expectDeny(preWrite("Write", { file_path: history, content: "" }), "legacy");
+    expectDeny(preWrite("Edit", { file_path: live, new_string: "" }), "legacy");
+    expectDeny(preWrite("Edit", { file_path: join(USERHOME, ".claude", "settings.json"), new_string: JSON.stringify("Bash(" + live + ":*)") }), "only granted");
+    expectAllow(pre("cat " + live));
+  });
+
+  it("guards an explicit relative legacy path without treating ordinary PATH commands as legacy", () => {
+    const home = mkdtempSync(join(USERHOME, "legacy-cwd-"));
+    const cwd = join(home, ".claude", "toolfab", "tools");
+    mkdirSync(cwd, { recursive: true });
+    expectDeny(pre("./old-tool", { home, cwd }), "Re-draft");
+    expectAllow(pre("ls", { home, cwd }));
+  });
+
+  it("has no user history reader for logs the plugin does not write", () => {
     const configHome = join(USERHOME, "history-config");
     const stateDir = join(configHome, "toolfab");
     const file = join(stateDir, "history.jsonl");
@@ -1178,7 +1221,6 @@ describe("history.jsonl: raw Read denied, redacting reader works", () => {
     const extraEnv = { XDG_CONFIG_HOME: configHome };
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(file, JSON.stringify({ command: "API_KEY=verysecret ls" }) + "\n");
-    expectDeny(preWrite("Read", { file_path: file }, extraEnv), "toolfab-history");
     expectDeny(preWrite("Write", { file_path: join(liveDir, "mine"), content: "" }, extraEnv), "write-protected");
     const settings = join(USERHOME, ".claude", "settings.json");
     for (const [dir, denied] of [[liveDir, true], [join(configHome, "unrelated", "use-only-toolfab-to-run"), false]] as const) {
@@ -1189,9 +1231,9 @@ describe("history.jsonl: raw Read denied, redacting reader works", () => {
     const read = spawnSync(process.execPath, [HISTORY_READER, "--user"], {
       env: hookEnv(PROJ, USERHOME, extraEnv), encoding: "utf8",
     });
-    expect(read.status).toBe(0);
-    expect(read.stdout).toContain("API_KEY=[REDACTED] ls");
-    expect(read.stdout).not.toContain("verysecret");
+    expect(read.status).toBe(1);
+    expect(read.stderr).toContain("project");
+    expect(read.stdout).toBe("");
   });
 
   afterAll(() => {

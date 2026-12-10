@@ -1,5 +1,6 @@
 /** Session discovery exposes inherited registry status without modifying either scope. */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -136,6 +137,40 @@ function sessionCommand(host: string, plugin: string): string {
 
 describe('host installation paths', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it('advertises a quoted user path that the installed Cursor gate accepts and pins', () => {
+    const { project, home } = fixture();
+    const plugin = resolve('plugins/toolfab');
+    const xdg = join(home, 'space config');
+    const state = join(xdg, 'toolfab');
+    const tool = userEntry('personal');
+    const live = join(state, tool.path);
+    const bytes = '#!/bin/bash\necho personal\n';
+    mkdirSync(join(state, 'use-only-toolfab-to-run'), { recursive: true });
+    writeFileSync(live, bytes);
+    writeFileSync(join(state, 'registry.json'), JSON.stringify({ tools: [{
+      ...tool, covers: ['^gh api'], permissionRule: 'Bash(toolfab run personal:*)',
+      approvedSha256: createHash('sha256').update(bytes).digest('hex'),
+    }] }));
+    const env = { ...hostEnvironment('cursor', plugin, project, home), CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: project, XDG_CONFIG_HOME: xdg };
+    const context = spawnSync('/bin/sh', ['-c', sessionCommand('cursor', plugin)], { env, encoding: 'utf8', input: JSON.stringify({ cwd: project, hook_event_name: 'sessionStart' }) });
+    const invocation = "'" + live + "' --help";
+    const manifest = parseRecord(readFileSync(join(plugin, 'hooks/cursor.json'), 'utf8'));
+    const hooks = manifest['hooks'];
+    const pre = isRecord(hooks) ? hooks['preToolUse'] : undefined;
+    const handler = isArray(pre) ? pre.find((value) => isRecord(value) && value['matcher'] === 'Shell') : undefined;
+    if (!isRecord(handler) || typeof handler['command'] !== 'string') throw new Error('missing installed shell gate');
+    const gate = (command: string) => spawnSync('/bin/sh', ['-c', String(handler['command'])], {
+      env, encoding: 'utf8', input: JSON.stringify({ cwd: project, hook_event_name: 'preToolUse', tool_name: 'Shell', tool_input: { command } }),
+    });
+    expect(parseRecord(gate(invocation).stdout)['permission']).toBe('allow');
+    expect(parseRecord(context.stdout)['additional_context']).toContain('run: ' + invocation);
+    const check = spawnSync(process.execPath, [join(plugin, 'scripts/toolfab.mjs'), 'check', 'gh api'], { cwd: project, env, encoding: 'utf8' });
+    expect(check.stdout).toContain(invocation);
+    expect(parseRecord(gate('gh api').stdout)['agent_message']).toContain(invocation);
+    writeFileSync(live, bytes + 'echo changed\n');
+    expect(parseRecord(gate(invocation).stdout)['agent_message']).toContain('prior approval no longer applies');
+  });
+
   it.each(['claude', 'codex', 'cursor'])('%s delivers project inventory from an installation path with spaces', (host) => {
     const { project, home } = fixture();
     registry(project, JSON.stringify({ tools: [entry('installed-tool')] }));

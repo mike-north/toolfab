@@ -85,7 +85,7 @@ function migrateProtection(registry: _Registry, scope: _Scope): string[] {
   const notes: string[] = [];
   for (const tool of registry.tools) {
     if (tool?.status !== "approved" || typeof tool.path !== "string") continue;
-    const normalized = scope.normalize(tool.path);
+    const normalized = scope.normalizeRegistered(tool.path);
     if (!normalized) continue;
     const abs = scope.scriptAbs(normalized);
     if (!existsSync(abs)) continue;

@@ -44,9 +44,10 @@ var _USER_LIVE_DIR = "use-only-toolfab-to-run";
 function _userStateDir(home, env, platform) {
   const path = platform === "win32" ? win32 : posix;
   const xdg = env["XDG_CONFIG_HOME"];
-  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const qualified = (value) => platform === "win32" ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/.test(value) : path.isAbsolute(value);
+  if (xdg && qualified(xdg)) return path.join(xdg, "toolfab");
   const appData = env["APPDATA"];
-  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  if (platform === "win32" && appData && qualified(appData)) return path.join(appData, "toolfab");
   return path.join(home, ".config", "toolfab");
 }
 function _normalizePath(rawPath) {
@@ -76,6 +77,10 @@ function _normalizeUserScopedPath(rawPath, prefix) {
 }
 function _normalizeUserPath(rawPath) {
   return _normalizeUserScopedPath(rawPath, _USER_LIVE_DIR);
+}
+function _normalizeUserRegistryPath(rawPath) {
+  const path = _normalizePath(rawPath);
+  return path?.startsWith(_USER_LIVE_DIR + "/") ? path : null;
 }
 function _normalizeUserStagedPath(rawPath) {
   return _normalizeUserScopedPath(rawPath, "staging");
@@ -115,7 +120,15 @@ function _settingsPathFor(root) {
   return join(root, ".claude", "settings.json");
 }
 function _userRegistryPath(home) {
-  return join(_userStateDir(home, process.env, process.platform), "registry.json");
+  const dir = _activeUserStateDir(home);
+  return dir ? join(dir, "registry.json") : null;
+}
+function _legacyUserStateDir(home) {
+  return join(home, ".claude", "toolfab");
+}
+function _activeUserStateDir(home) {
+  const stateDir = _userStateDir(home, process.env, process.platform);
+  return _sameFile(stateDir, _legacyUserStateDir(home)) ? null : stateDir;
 }
 function _userSettingsPath(home) {
   return join(home, ".claude", "settings.json");
@@ -126,7 +139,11 @@ function _resolveScope(userScope) {
     const stateDir2 = join(root, ".claude", "toolfab");
     const regPath = _registryPathFor(root);
     const home2 = _resolveHome();
-    if (home2 && _sameFile(regPath, _userRegistryPath(home2))) {
+    if (home2 && _sameFile(stateDir2, _legacyUserStateDir(home2))) {
+      return { ok: false, error: "Error: the project state directory is reserved for legacy user state. Re-draft and approve tools with --user.\n" };
+    }
+    const userRegistry = home2 ? _userRegistryPath(home2) : null;
+    if (userRegistry && _sameFile(regPath, userRegistry)) {
       return {
         ok: false,
         error: `Error: the project registry (${regPath}) resolves to the user registry. Re-run with --user so paths resolve against the user state directory.
@@ -140,6 +157,7 @@ function _resolveScope(userScope) {
         root,
         stateDir: stateDir2,
         normalize: _normalizePath,
+        normalizeRegistered: _normalizePath,
         normalizeStaged: _normalizeStagedProjectPath,
         regPath,
         settingsFile: _settingsPathFor(root),
@@ -159,7 +177,10 @@ function _resolveScope(userScope) {
     return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.
 ` };
   }
-  const stateDir = _userStateDir(home, process.env, process.platform);
+  const stateDir = _activeUserStateDir(home);
+  if (!stateDir) {
+    return { ok: false, error: "Error: the configured user state directory points to legacy state. Choose a different configuration directory.\n" };
+  }
   return {
     ok: true,
     scope: {
@@ -167,6 +188,7 @@ function _resolveScope(userScope) {
       root: home,
       stateDir,
       normalize: _normalizeUserPath,
+      normalizeRegistered: _normalizeUserRegistryPath,
       normalizeStaged: _normalizeUserStagedPath,
       regPath: join(stateDir, "registry.json"),
       settingsFile: _userSettingsPath(home),
@@ -747,7 +769,7 @@ function migrateProtection(registry, scope) {
   const notes = [];
   for (const tool of registry.tools) {
     if (tool?.status !== "approved" || typeof tool.path !== "string") continue;
-    const normalized = scope.normalize(tool.path);
+    const normalized = scope.normalizeRegistered(tool.path);
     if (!normalized) continue;
     const abs = scope.scriptAbs(normalized);
     if (!existsSync4(abs)) continue;
@@ -1473,7 +1495,7 @@ function _verifyTool(tool, scope) {
   if (tool?.status !== "approved") {
     return { status: "draft", name, path: _metadataText(rawToolPath) };
   }
-  const path = scope.normalize(rawToolPath);
+  const path = scope.normalizeRegistered(rawToolPath);
   if (!path) {
     return { status: "MISSING", name, path: _metadataText(rawToolPath) };
   }
@@ -1658,7 +1680,8 @@ function summaryLine(label, report) {
 function _runList() {
   const root = _projectRoot();
   const home = _resolveHome();
-  const conflated = Boolean(home) && _sameFile(_registryPathFor(root), _userRegistryPath(_required(home)));
+  const userRegistry = home ? _userRegistryPath(home) : null;
+  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const reports = [];
   if (!conflated) {
     const projectScope = _resolveScope(false);
@@ -1857,14 +1880,15 @@ function approvedTools() {
   const root = _projectRoot();
   const home = _resolveHome();
   const projectRegPath = _registryPathFor(root);
-  const conflated = Boolean(home) && _sameFile(projectRegPath, _userRegistryPath(_required(home)));
+  const userRegPath = home ? _userRegistryPath(home) : null;
+  const conflated = userRegPath !== null && _sameFile(projectRegPath, userRegPath);
   const registries = [
-    ...conflated ? [] : [_readRegistry(projectRegPath)],
-    ...home ? [_readRegistry(_userRegistryPath(home))] : []
+    ...conflated ? [] : [_readRegistry(projectRegPath)?.tools ?? []],
+    ...userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _normalizeUserRegistryPath(tool?.path)) ?? []] : []
   ];
   const tools = [];
   for (const registry of registries) {
-    for (const tool of registry?.tools ?? []) {
+    for (const tool of registry) {
       if (tool?.status !== "approved") continue;
       const covers = (Array.isArray(tool.covers) ? tool.covers : []).map((p) => typeof p === "string" ? _toRegExp(p) : null).filter((r) => r !== null);
       tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", covers });
@@ -1875,7 +1899,13 @@ function approvedTools() {
 var TOP_CLUSTERS = 20;
 function _runAnalyze() {
   const root = _projectRoot();
-  const historyPath = join5(root, ".claude", "toolfab", "history.jsonl");
+  const home = _resolveHome();
+  const projectStateDir = join5(root, ".claude", "toolfab");
+  if (home && _sameFile(projectStateDir, _legacyUserStateDir(home))) {
+    process.stdout.write("# Toolfab usage analysis\n\nNo project history log for the home directory.\n");
+    return 0;
+  }
+  const historyPath = join5(projectStateDir, "history.jsonl");
   if (!existsSync9(historyPath)) {
     process.stdout.write(
       `# Toolfab usage analysis
@@ -1895,10 +1925,10 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
     );
     return 0;
   }
-  const home = _resolveHome();
+  const userStateDir = home ? _activeUserStateDir(home) : null;
   const watchlist = _effectiveWatchlistPatterns(
-    home ? join5(_userStateDir(home, process.env, process.platform), "config.json") : null,
-    join5(root, ".claude", "toolfab", "config.json")
+    userStateDir ? join5(userStateDir, "config.json") : null,
+    join5(projectStateDir, "config.json")
   ).map((p) => _toRegExp(p, "m")).filter((r) => r !== null);
   const tools = approvedTools();
   const clusters = /* @__PURE__ */ new Map();
@@ -2078,9 +2108,9 @@ function _runDraft(opts) {
   }
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing = index >= 0 ? registry.tools[index] ?? null : null;
-  const livePath = existing && typeof existing.path === "string" && scope.normalize(existing.path) === scope.normalize(previousPath) ? existing.path : defaultPath;
+  const livePath = existing && typeof existing.path === "string" && scope.normalizeRegistered(existing.path) === scope.normalize(previousPath) ? existing.path : defaultPath;
   const liveAbs = scope.scriptAbs(livePath);
-  if (existing && typeof existing.path === "string" && existing.path !== livePath && scope.normalize(existing.path) !== scope.normalize(livePath)) {
+  if (existing && typeof existing.path === "string" && scope.normalizeRegistered(existing.path) !== scope.normalize(livePath)) {
     process.stderr.write(
       `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". Edit that entry by hand or pick another name. Nothing written.
 `
@@ -2103,7 +2133,8 @@ function _runDraft(opts) {
   let shadowNote = "";
   const home = _resolveHome();
   if (scope.kind === "project" && home && !existing) {
-    const userRegistry = _readRegistry(_userRegistryPath(home));
+    const userRegistryPath = _userRegistryPath(home);
+    const userRegistry = userRegistryPath ? _readRegistry(userRegistryPath) : null;
     if (userRegistry?.tools.some((t) => t !== null && t.name === name)) {
       shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.
 `;
@@ -2183,9 +2214,6 @@ function coverPattern(entry) {
   if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
   return null;
 }
-function hookReadsUserToolPath(rawPath) {
-  return _normalizePath(rawPath)?.startsWith(`${_USER_LIVE_DIR}/`) ?? false;
-}
 function hookRegistryEntries(regPath) {
   const parsed = _readJsonOrNull(regPath);
   if (!_isPlainObject(parsed)) return null;
@@ -2200,21 +2228,26 @@ function hookProjectDisplayPath(path) {
 function _runCheck(command) {
   const root = _projectRoot();
   const home = _resolveHome();
-  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
-  if (home && userStateDir && existsSync11(join7(home, ".claude", "toolfab", "registry.json"))) {
+  const userStateDir = home ? _activeUserStateDir(home) : null;
+  const legacyStateDir = home ? _legacyUserStateDir(home) : null;
+  if (legacyStateDir && userStateDir && existsSync11(join7(legacyStateDir, "registry.json"))) {
     process.stderr.write(`Toolfab now reads user state from ${userStateDir}. Re-draft and approve those tools with --user.
 `);
+  } else if (legacyStateDir && !userStateDir) {
+    process.stderr.write("Toolfab's configured user state points to legacy state. Choose a different directory, then re-draft and approve those tools with --user.\n");
   }
   const projectRegistryPath = _registryPathFor(root);
   const userRegistryPath = userStateDir ? join7(userStateDir, "registry.json") : null;
-  const projectConfigPath = join7(root, ".claude", "toolfab", "config.json");
+  const projectStateDir = join7(root, ".claude", "toolfab");
+  const projectIsLegacy = legacyStateDir !== null && _sameFile(projectStateDir, legacyStateDir);
+  const projectConfigPath = projectIsLegacy ? null : join7(projectStateDir, "config.json");
   const userConfigPath = userStateDir ? join7(userStateDir, "config.json") : null;
   const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
-  const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
+  const projectConfigIsUser = projectConfigPath !== null && userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
   const watchlist = _effectiveWatchlist(projectConfigIsUser ? null : userConfigPath, projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
   const scopes = [];
-  if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
+  if (!projectIsUser && !projectIsLegacy) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
   if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
   const hits = [];
   const invalid = [];
@@ -2237,7 +2270,7 @@ function _runCheck(command) {
         continue;
       }
       if (s.label === "user") {
-        if (!hookReadsUserToolPath(tool.path)) {
+        if (!_normalizeUserRegistryPath(tool.path)) {
           invalid.push(
             `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, so the hook ignores this tool.`
           );
@@ -2309,9 +2342,12 @@ function _runCheck(command) {
 }
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) && tool.permissionRule === _runRuleFor(tool.name) && !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] ? `toolfab run ${tool.name}` : userToolsDir ? join7(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
+  const shown = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) && tool.permissionRule === _runRuleFor(tool.name) && !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"] ? `toolfab run ${tool.name}` : userToolsDir ? quoteInvocationPath(join7(userToolsDir, raw.trim())) : hookProjectDisplayPath(raw);
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
+}
+function quoteInvocationPath(path) {
+  return /^[-A-Za-z0-9_./:+]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
 }
 
 // src/commands/run.ts
@@ -2347,13 +2383,12 @@ function hostNamesProject() {
 function named(tools, name) {
   return tools.filter((t) => t !== null && t.name === name);
 }
-function select(name, projectDir, home) {
-  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
-  const userRegPath = userStateDir ? join8(userStateDir, "registry.json") : null;
+function select(name, projectDir, home, userStateDir) {
+  const userRegPath = join8(userStateDir, "registry.json");
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
     const stateDir = join8(projectDir, ".claude", "toolfab");
-    const isUserRegistry = userRegPath !== null && _sameFile(regPath, userRegPath);
+    const isUserRegistry = _sameFile(regPath, userRegPath) || _sameFile(stateDir, _legacyUserStateDir(home));
     if (!isUserRegistry && existsSync12(regPath)) {
       const registry = _readRegistry(regPath);
       if (!registry) {
@@ -2378,7 +2413,7 @@ function select(name, projectDir, home) {
       }
     }
   }
-  if (userStateDir && userRegPath && existsSync12(userRegPath)) {
+  if (existsSync12(userRegPath)) {
     const registry = _readRegistry(userRegPath);
     if (!registry) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.
@@ -2391,7 +2426,7 @@ function select(name, projectDir, home) {
     }
     const [entry] = matches;
     if (entry) {
-      const path = _normalizeUserPath(entry.path);
+      const path = _normalizeUserRegistryPath(entry.path);
       if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.
 ` };
       return { ok: true, tool: { entry, scope: "user", abs: join8(userStateDir, path), stateDir: userStateDir } };
@@ -2544,8 +2579,13 @@ async function _runTool({ name, args, projectDir }) {
 `);
     return EXIT_REFUSED;
   }
+  const userStateDir = _activeUserStateDir(home);
+  if (!userStateDir) {
+    process.stderr.write("Error: the configured user state directory points to legacy state. Choose a different configuration directory.\n");
+    return EXIT_REFUSED;
+  }
   const project = projectDir ? resolve2(projectDir) : sessionProject;
-  const selection = select(name, project, home);
+  const selection = select(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
     process.stderr.write(selection.error);
@@ -2570,7 +2610,7 @@ async function _runTool({ name, args, projectDir }) {
     process.stderr.write(checked.error);
     return EXIT_REFUSED;
   }
-  const copy = privateCopy(checked.bytes, name, _userStateDir(home, process.env, process.platform));
+  const copy = privateCopy(checked.bytes, name, userStateDir);
   if (typeof copy === "string") {
     record("refused", null, checked.sha256);
     process.stderr.write(`Error: could not prepare "${name}" to run: ${copy}.
@@ -2629,8 +2669,9 @@ check, lint, verify, list, analyze and the --dry-run forms; none of those
 grant anything.
 
 User state (<user-state-dir>) uses $XDG_CONFIG_HOME/toolfab when
-XDG_CONFIG_HOME is absolute. On Windows, an absolute APPDATA is the second
-choice (%APPDATA%\\toolfab). The fallback is ~/.config/toolfab.
+XDG_CONFIG_HOME is absolute. On Windows, %APPDATA%\\toolfab is the second
+choice, and overrides must use an absolute drive path or a UNC share.
+The fallback is ~/.config/toolfab.
 
 Run \`toolfab <verb> --help\` for verb details.
 `;

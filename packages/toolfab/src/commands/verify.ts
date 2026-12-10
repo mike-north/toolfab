@@ -41,7 +41,7 @@ export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope):
   // strict path validation used on the write side before ever resolving it
   // to a script file. An invalid path is never touched on disk — it is
   // reported as MISSING and fails the run.
-  const path = scope.normalize(rawToolPath);
+  const path = scope.normalizeRegistered(rawToolPath);
   if (!path) {
     return { status: "MISSING", name, path: _metadataText(rawToolPath) };
   }

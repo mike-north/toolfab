@@ -9,7 +9,7 @@ Resolve the user registry from the same state directory as its artifacts.
 **Signature:**
 
 ```typescript
-export declare function _userRegistryPath(home: string): string;
+export declare function _userRegistryPath(home: string): string | null;
 ```
 
 ## Parameters
@@ -48,4 +48,4 @@ string
 
 **Returns:**
 
-string
+string \| null

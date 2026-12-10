@@ -141,6 +141,25 @@ The rule an older approve granted, naming the tool's own path; revoke still remo
 </td></tr>
 <tr><td>
 
+[normalizeRegistered](./toolfab._scope.normalizeregistered.md)
+
+
+</td><td>
+
+
+</td><td>
+
+(rawPath: unknown) =&gt; string \| null
+
+
+</td><td>
+
+Validate stored live paths without applying command-line shorthand.
+
+
+</td></tr>
+<tr><td>
+
 [normalizeStaged](./toolfab._scope.normalizestaged.md)
 
 

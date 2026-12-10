@@ -49,7 +49,7 @@
  */
 import { parseInput } from './input.ts';
 import type { HookInput } from './input.ts';
-import { resolveHome, USER_LIVE_DIR, userStateDir, userStateSpellings } from './user-state-dir.ts';
+import { activeUserStateDir, legacyUserStateDir, resolveHome, USER_LIVE_DIR, userStateSpellings } from './user-state-dir.ts';
 import { readFileSync, realpathSync, existsSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
@@ -79,23 +79,25 @@ function main() {
 
   const root = projectRoot(input);
   const home = resolveHome();
-  const userDir = home ? userStateDir(home, process.env, process.platform) : null;
+  const userDir = home ? activeUserStateDir(home) : null;
+  const legacyDir = home ? legacyUserStateDir(home) : null;
 
   const target = resolvePath(rawPath, root, home);
   if (!target) return; // fail-open: couldn't resolve, don't guess
 
   // history.jsonl stores commands verbatim and can contain inline secrets;
   // Read (and any write tool) on it is redirected to the redacting reader.
-  const historyPaths = [
-    { path: join(root, '.claude', 'toolfab', 'history.jsonl'), user: false },
-    ...(userDir ? [{ path: join(userDir, 'history.jsonl'), user: true }] : []),
-  ];
-  for (const { path: historyPath, user } of historyPaths) {
+  if (legacyDir && samePath(target, resolveExistingOrLexical(join(legacyDir, 'history.jsonl')))) {
+    deny('The legacy user history is retired and can contain secrets. Leave it untouched.', isCursor);
+    return;
+  }
+  const historyPaths = [join(root, '.claude', 'toolfab', 'history.jsonl')];
+  for (const historyPath of historyPaths) {
     if (samePath(target, resolveExistingOrLexical(historyPath))) {
       deny(
         `history.jsonl stores commands verbatim and can contain inline ` +
           `secrets — never read it raw. Use the redacting reader instead: ` +
-          `\`node <plugin>/scripts/toolfab-history.mjs${user ? ' --user' : ''} [--grep <regex>] ` +
+          `\`node <plugin>/scripts/toolfab-history.mjs [--grep <regex>] ` +
           `[--limit <N>]\` (it redacts secret-like values before printing ` +
           `or matching).`,
         isCursor,
@@ -105,6 +107,13 @@ function main() {
   }
 
   if (input.tool_name === 'Read') return; // Read is only guarded for history.jsonl
+
+  // Leftover grants can still name these files. Their old live directory
+  // stays protected while the registry and direct invocation treat it as retired.
+  if (legacyDir && isUnder(target, resolveExistingOrLexical(join(legacyDir, 'tools')))) {
+    deny('The legacy user live directory is retired and write-protected. Re-draft and approve tools with --user in the current user state directory.', isCursor);
+    return;
+  }
 
   const liveDirs = [
     { dir: join(root, 'scripts', 'use-only-toolfab-to-run'), staging: '.claude/toolfab/staging/' },
@@ -150,13 +159,13 @@ function main() {
 
 /** Match project grants by their reserved paths and user grants by the selected directory's exact prefix. */
 function toolfabGrantPattern(userLivePaths: readonly string[]): RegExp {
-  const project = String.raw`[^)"']*scripts/(?:agent-tools|use-only-toolfab-to-run)/`;
+  const inherited = String.raw`[^)"']*(?:scripts/(?:agent-tools|use-only-toolfab-to-run)/|\.claude/toolfab/tools/)`;
   const user = userLivePaths.flatMap((dir) => {
     const prefixes = process.platform === 'win32' ? [`${dir}\\`, `${dir.replaceAll('\\', '/')}/`] : [`${dir}/`];
     return prefixes.flatMap((prefix) => [prefix, JSON.stringify(prefix).slice(1, -1)]);
   });
   const escaped = [...new Set(user)].map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const paths = [project, ...escaped.map((prefix) => String.raw`(?:[^)"']*\s)?${prefix}`)];
+  const paths = [inherited, ...escaped.map((prefix) => String.raw`(?:[^)"']*\s)?${prefix}`)];
   return new RegExp(String.raw`Bash\((?:${paths.join('|')})[^)"']*\)`, 'g');
 }
 

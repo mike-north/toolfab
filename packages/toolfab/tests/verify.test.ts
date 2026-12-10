@@ -255,14 +255,17 @@ describe("verification of a shared registry", () => {
     expect(out.stderr.toLowerCase()).toContain("--user");
   });
 
-  it("keeps project state separate when the project root is home", () => {
+  it("does not ingest the legacy registry as project state when the project root is home", () => {
     const home = newHome();
     mkdirSync(join(home, ".claude", "toolfab"));
     writeProjectRegistry(home, []);
     writeUserRegistry(home, [newUserDraftTool("mytool")]);
     const out = runCli(["verify"], { proj: home, home });
-    expect(out.status).toBe(0);
+    expect(out.status).not.toBe(0);
+    expect(out.stderr).toContain("legacy");
     expect(out.stdout).not.toContain("mytool");
+    const user = runCli(["verify", "--user"], { proj: home, home });
+    expect(user.stdout).toContain("mytool");
   });
 });
 

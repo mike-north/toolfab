@@ -1,4 +1,3 @@
-import { _required } from '../lib/validation.js';
 /**
  * `toolfab list` — deterministic inventory of the registry across both
  * scopes, plus hash-drift status and pending staged drafts, emitted as
@@ -194,7 +193,8 @@ export function _runList(): number {
   const home = _resolveHome();
 
   // A shared registry stores user-relative paths and belongs in the user report.
-  const conflated = Boolean(home) && _sameFile(_registryPathFor(root), _userRegistryPath(_required(home)));
+  const userRegistry = home ? _userRegistryPath(home) : null;
+  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
 
   const reports: ScopeReport[] = [];
   if (!conflated) {

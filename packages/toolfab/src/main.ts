@@ -55,8 +55,9 @@ check, lint, verify, list, analyze and the --dry-run forms; none of those
 grant anything.
 
 User state (<user-state-dir>) uses $XDG_CONFIG_HOME/toolfab when
-XDG_CONFIG_HOME is absolute. On Windows, an absolute APPDATA is the second
-choice (%APPDATA%\\toolfab). The fallback is ~/.config/toolfab.
+XDG_CONFIG_HOME is absolute. On Windows, %APPDATA%\\toolfab is the second
+choice, and overrides must use an absolute drive path or a UNC share.
+The fallback is ~/.config/toolfab.
 
 Run \`toolfab <verb> --help\` for verb details.
 `;

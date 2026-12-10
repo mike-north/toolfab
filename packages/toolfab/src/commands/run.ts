@@ -48,12 +48,13 @@ import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _isInterpreter, _readShebang, type _Interpreter } from "../lib/interpreter.js";
 import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
 import {
+  _activeUserStateDir,
+  _legacyUserStateDir,
   _normalizePath,
-  _normalizeUserPath,
+  _normalizeUserRegistryPath,
   _registryPathFor,
   _resolveHome,
   _sameFile,
-  _userStateDir,
 } from "../lib/scope.js";
 import { _errorMessage } from "../lib/validation.js";
 import { _TOOL_NAME as TOOL_NAME } from "../lib/run-rule.js";
@@ -117,13 +118,12 @@ function named(tools: readonly (_ToolEntry | null)[], name: string): _ToolEntry[
 }
 
 /** Pick the tool: a project entry of that name shadows any user entry, whatever its status. */
-function select(name: string, projectDir: string | null, home: string | null): Selection {
-  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
-  const userRegPath = userStateDir ? join(userStateDir, "registry.json") : null;
+function select(name: string, projectDir: string | null, home: string, userStateDir: string): Selection {
+  const userRegPath = join(userStateDir, "registry.json");
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
     const stateDir = join(projectDir, ".claude", "toolfab");
-    const isUserRegistry = userRegPath !== null && _sameFile(regPath, userRegPath);
+    const isUserRegistry = _sameFile(regPath, userRegPath) || _sameFile(stateDir, _legacyUserStateDir(home));
     if (!isUserRegistry && existsSync(regPath)) {
       const registry = _readRegistry(regPath);
       if (!registry) {
@@ -145,7 +145,7 @@ function select(name: string, projectDir: string | null, home: string | null): S
       }
     }
   }
-  if (userStateDir && userRegPath && existsSync(userRegPath)) {
+  if (existsSync(userRegPath)) {
     const registry = _readRegistry(userRegPath);
     if (!registry) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.\n` };
@@ -156,7 +156,7 @@ function select(name: string, projectDir: string | null, home: string | null): S
     }
     const [entry] = matches;
     if (entry) {
-      const path = _normalizeUserPath(entry.path);
+      const path = _normalizeUserRegistryPath(entry.path);
       if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.\n` };
       return { ok: true, tool: { entry, scope: "user", abs: join(userStateDir, path), stateDir: userStateDir } };
     }
@@ -359,8 +359,13 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     process.stderr.write(`Error: could not resolve the home directory, where toolfab keeps the private copy a tool runs from.\n`);
     return EXIT_REFUSED;
   }
+  const userStateDir = _activeUserStateDir(home);
+  if (!userStateDir) {
+    process.stderr.write("Error: the configured user state directory points to legacy state. Choose a different configuration directory.\n");
+    return EXIT_REFUSED;
+  }
   const project = projectDir ? resolve(projectDir) : sessionProject;
-  const selection = select(name, project, home);
+  const selection = select(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
     process.stderr.write(selection.error);
@@ -385,7 +390,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     process.stderr.write(checked.error);
     return EXIT_REFUSED;
   }
-  const copy = privateCopy(checked.bytes, name, _userStateDir(home, process.env, process.platform));
+  const copy = privateCopy(checked.bytes, name, userStateDir);
   if (typeof copy === "string") {
     record("refused", null, checked.sha256);
     process.stderr.write(`Error: could not prepare "${name}" to run: ${copy}.\n`);

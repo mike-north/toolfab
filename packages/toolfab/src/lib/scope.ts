@@ -24,9 +24,12 @@ export const _USER_LIVE_DIR = "use-only-toolfab-to-run";
 export function _userStateDir(home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
   const path = platform === "win32" ? win32 : posix;
   const xdg = env["XDG_CONFIG_HOME"];
-  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const qualified = (value: string): boolean => platform === "win32"
+    ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/.test(value)
+    : path.isAbsolute(value);
+  if (xdg && qualified(xdg)) return path.join(xdg, "toolfab");
   const appData = env["APPDATA"];
-  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  if (platform === "win32" && appData && qualified(appData)) return path.join(appData, "toolfab");
   return path.join(home, ".config", "toolfab");
 }
 
@@ -80,6 +83,12 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
  */
 export function _normalizeUserPath(rawPath: unknown): string | null {
   return _normalizeUserScopedPath(rawPath, _USER_LIVE_DIR);
+}
+
+/** Stored user paths must name the live namespace explicitly. Bare names are CLI argument shorthand. @internal */
+export function _normalizeUserRegistryPath(rawPath: unknown): string | null {
+  const path = _normalizePath(rawPath);
+  return path?.startsWith(_USER_LIVE_DIR + "/") ? path : null;
 }
 
 /** User pending artifacts must stay within the staging namespace and remain distinct from live tools.
@@ -153,8 +162,20 @@ export function _settingsPathFor(root: string): string {
 }
 
 /** Resolve the user registry from the same state directory as its artifacts. @internal*/
-export function _userRegistryPath(home: string): string {
-  return join(_userStateDir(home, process.env, process.platform), "registry.json");
+export function _userRegistryPath(home: string): string | null {
+  const dir = _activeUserStateDir(home);
+  return dir ? join(dir, "registry.json") : null;
+}
+
+/** The retired directory is reserved so a home-rooted project cannot reinterpret its state. @internal */
+export function _legacyUserStateDir(home: string): string {
+  return join(home, ".claude", "toolfab");
+}
+
+/** The configured directory can supply state only if it is separate from retired state. @internal */
+export function _activeUserStateDir(home: string): string | null {
+  const stateDir = _userStateDir(home, process.env, process.platform);
+  return _sameFile(stateDir, _legacyUserStateDir(home)) ? null : stateDir;
 }
 
 /** User grants share the host's home settings document rather than a separate toolfab permission store.
@@ -176,6 +197,8 @@ export interface _Scope {
   /** Directory containing this scope's registry, configuration and staging area. User live paths are relative to this directory. */
   stateDir: string;
   normalize: (rawPath: unknown) => string | null;
+  /** Validate stored live paths without applying command-line shorthand. */
+  normalizeRegistered: (rawPath: unknown) => string | null;
   normalizeStaged: (rawPath: unknown) => string | null;
   regPath: string;
   settingsFile: string;
@@ -205,7 +228,11 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
     const stateDir = join(root, ".claude", "toolfab");
     const regPath = _registryPathFor(root);
     const home = _resolveHome();
-    if (home && _sameFile(regPath, _userRegistryPath(home))) {
+    if (home && _sameFile(stateDir, _legacyUserStateDir(home))) {
+      return { ok: false, error: "Error: the project state directory is reserved for legacy user state. Re-draft and approve tools with --user.\n" };
+    }
+    const userRegistry = home ? _userRegistryPath(home) : null;
+    if (userRegistry && _sameFile(regPath, userRegistry)) {
       return {
         ok: false,
         error:
@@ -220,6 +247,7 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
         root,
         stateDir,
         normalize: _normalizePath,
+        normalizeRegistered: _normalizePath,
         normalizeStaged: _normalizeStagedProjectPath,
         regPath,
         settingsFile: _settingsPathFor(root),
@@ -240,7 +268,10 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
   if (!home) {
     return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.\n` };
   }
-  const stateDir = _userStateDir(home, process.env, process.platform);
+  const stateDir = _activeUserStateDir(home);
+  if (!stateDir) {
+    return { ok: false, error: "Error: the configured user state directory points to legacy state. Choose a different configuration directory.\n" };
+  }
   return {
     ok: true,
     scope: {
@@ -248,6 +279,7 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
       root: home,
       stateDir,
       normalize: _normalizeUserPath,
+      normalizeRegistered: _normalizeUserRegistryPath,
       normalizeStaged: _normalizeUserStagedPath,
       regPath: join(stateDir, "registry.json"),
       settingsFile: _userSettingsPath(home),

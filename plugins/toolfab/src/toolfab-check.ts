@@ -31,7 +31,7 @@
  */
 import { isRecord, isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, JsonRecord, Tool } from './input.ts';
-import { isUserToolPath, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
+import { activeUserStateDir, isUserToolPath, legacyUserStateDir, quoteInvocationPath, resolveHome, sameFile, userStateSpellings } from './user-state-dir.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -80,6 +80,9 @@ function main() {
   // those installs. Keep this branch until pre-shim installs are plausibly
   // gone.
   const isCursor = input.tool_name === 'Shell';
+  // The installed shim speaks the Claude wire format to this hook, while
+  // the calling host still uses direct-path tool instructions.
+  const cursorHost = isCursor || !!(process.env['CURSOR_PROJECT_DIR'] || process.env['CURSOR_PLUGIN_ROOT']);
 
   const command = input.tool_input?.['command'];
   if (typeof command !== 'string' || !command.trim()) return;
@@ -137,15 +140,22 @@ function main() {
   const root = projectRoot(input);
 
   const home = resolveHome();
-  const userToolsDir = home ? userStateDir(home, process.env, process.platform) : null;
+  const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : root;
+  if (home && invokesLegacyUserTool(command, cwd, home)) {
+    deny('This legacy user tool path is unregistered. Re-draft and approve the tool with --user before running it.', isCursor);
+    return;
+  }
+  const userToolsDir = home ? activeUserStateDir(home) : null;
   const userRegistryPath = userToolsDir ? join(userToolsDir, 'registry.json') : null;
-  const projectRegistryPath = join(root, '.claude', 'toolfab', 'registry.json');
+  const projectStateDir = join(root, '.claude', 'toolfab');
+  const projectRegistryPath = join(projectStateDir, 'registry.json');
+  const projectIsLegacy = home !== null && sameFile(projectStateDir, legacyUserStateDir(home));
 
   // An override or symlink can make the scopes share a registry. Interpret it
   // once as user scope so its stored paths resolve against the state directory.
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
 
-  const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
+  const registry = projectIsLegacy || projectIsUserRegistry ? null : readJson(projectRegistryPath);
   const projectTools = (isArray(registry?.['tools']) ? registry['tools'] : []).filter(isTool);
   const projectNames = new Set(projectTools.filter((t) => typeof t.path === 'string').map((t) => t.name));
 
@@ -165,7 +175,6 @@ function main() {
   // governs the decision (allow or deny); never fall through to redirect.
   // Project tools are listed first, so a basename collision resolves in the
   // project's favor (project precedence).
-  const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : root;
   const invoked = tools.find((t) => typeof t.path === 'string' && invokesTool(command, t, cwd, home));
   if (invoked) {
     // A tool approved with the `toolfab run <name>` rule runs only that way
@@ -173,7 +182,7 @@ function main() {
     // the command the rule allows. Running it by path, or through `bash`,
     // `sh`, `source`, `.` or `node`, would skip that rule and the run-time
     // hash check, so steer the agent back.
-    if (!isCursor && runsByName(invoked)) {
+    if (!cursorHost && runsByName(invoked)) {
       deny(
         `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}` +
           `${typeof invoked.args === 'string' && invoked.args ? ' ' + invoked.args : ''}\`, on its own, ` +
@@ -188,13 +197,13 @@ function main() {
   }
 
   // Step 2 — redirect. Only meaningful if the command is watched.
-  const projectConfigPath = join(root, '.claude', 'toolfab', 'config.json');
+  const projectConfigPath = join(projectStateDir, 'config.json');
   const userConfigPath = userToolsDir ? join(userToolsDir, 'config.json') : null;
   // Resolve config aliases independently of registry aliases. A shared
   // config contributes a single watchlist layer.
   const projectIsUserConfig = userConfigPath !== null && sameFile(projectConfigPath, userConfigPath);
   const userConfig = !projectIsUserConfig && userConfigPath ? readJson(userConfigPath) : null;
-  const projectConfig = readJson(projectConfigPath);
+  const projectConfig = projectIsLegacy ? null : readJson(projectConfigPath);
   const watchlist = effectiveWatchlist(userConfig, projectConfig);
   if (!watchlist.some((re) => safeTest(re, command))) return;
 
@@ -212,7 +221,10 @@ function main() {
     // path, the path is what runs without a prompt. Only a string `args` is
     // documentation the agent can type; any other JSON would print as
     // `[object Object]` or a comma-joined list.
-    const runnable = !isCursor && runsByName(tool) ? `toolfab run ${String(tool.name)}` : displayPath(tool);
+    const path = displayPath(tool);
+    const runnable = !cursorHost && runsByName(tool)
+      ? `toolfab run ${String(tool.name)}`
+      : tool._scope === 'user' ? quoteInvocationPath(path) : path;
     const call = `${runnable}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +
@@ -403,14 +415,26 @@ function projectRulePath(path: string) {
   return rest.includes('/') && !rest.startsWith('/') ? rest : path;
 }
 
-/**
- * Does `command` actually EXECUTE this tool (not merely mention its path as an
- * argument)? We split the command into simple-command segments and check the
- * executable position of each. This is critical: matching a bare path mention
- * would deny innocent commands like `cat <path>` or `git add <path>` — and,
- * worst, the `shasum -a 256 <path>` step in the re-approval flow, deadlocking
- * the plugin's own lifecycle.
- */
+/** Refuse explicit retired invocations without consulting the retired registry. */
+function invokesLegacyUserTool(command: string, cwd: string, home: string): boolean {
+  const state = legacyUserStateDir(home);
+  const directory = join(state, 'tools');
+  // Mask the literal directory spelling so spaces in the home path don't
+  // turn the directory into multiple words for the inherited matcher.
+  const marker = '\0legacy-tool-directory';
+  const spellings = userStateSpellings(state, home, 'tools');
+  return commandSegments(command).some((segment) => {
+    const masked = spellings.reduce((text, path) => text.replaceAll(path, marker), segment);
+    const word = firstExecutable(masked)?.replace(/^['"]|['"]$/g, '');
+    if (!word) return false;
+    if (word.startsWith(marker + '/') || word.startsWith(marker + sep)) return true;
+    // A bare command uses PATH. The current directory only binds explicit paths.
+    if (!word.includes('/') && !word.includes(sep)) return false;
+    return resolve(cwd, word).startsWith(directory + sep);
+  });
+}
+
+/** Check executable positions only; inspection and hashing of a live path must remain possible. */
 function invokesTool(command: string, tool: ScopedTool, cwd: string, home: string | null) {
   const base = basename(tool.path);
   const names = new Set([base]);
@@ -419,9 +443,15 @@ function invokesTool(command: string, tool: ScopedTool, cwd: string, home: strin
   const spellings = userFile && home
     ? userStateSpellings(tool._root, home, tool.path)
     : [];
+  const aliases = spellings.map((path) => ({ path, token: '\0' + encodeURIComponent(path) }));
   if (!userFile) names.add(tool.path);
   return commandSegments(command).some((seg) => {
-    const exec = firstExecutable(seg, spellings);
+    // Supply exact literal path spellings to the inherited executable
+    // matcher. Quoting other shell words remains outside this check.
+    const segment = aliases.reduce((text, { path, token }) =>
+      text.replaceAll("'" + path.replaceAll("'", "'\\''") + "'", token).replaceAll('"' + path + '"', token), seg);
+    const word = firstExecutable(segment);
+    const exec = aliases.find(({ token }) => token === word)?.path ?? word;
     if (!exec) return false;
     if (!userFile) return names.has(exec) || names.has(exec.replace(/^\.\//, '')) || basename(exec) === base;
     if (names.has(exec) || spellings.includes(exec)) return true;
@@ -509,9 +539,8 @@ const WRAPPERS = new Set(['bash', 'sh', 'env', 'command', 'exec', 'sudo', 'nohup
 // The executable token of a simple command: skip leading VAR=val assignments,
 // then any wrapper words together with their option flags (and the operands of
 // arg-taking flags) and env assignments, until the first real command token.
-function firstExecutable(segment: string, literalPaths: readonly string[] = []) {
-  const words = [...segment.matchAll(/\S+/g)];
-  const tokens = words.map(([word]) => word);
+function firstExecutable(segment: string) {
+  const tokens = segment.trim().split(/\s+/).filter(Boolean);
   const isAssignment = (t: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
   let i = 0;
   while (i < tokens.length && isAssignment(tokens[i] ?? '')) i++;
@@ -532,15 +561,6 @@ function firstExecutable(segment: string, literalPaths: readonly string[] = []) 
       } else {
         break;
       }
-    }
-  }
-  const remainder = segment.slice(words[i]?.index ?? segment.length);
-  for (const path of literalPaths) {
-    // The selected state directory may contain spaces. Recognize its exact
-    // quoted spelling at the position the inherited wrapper matcher found.
-    for (const quote of ['"', "'"]) {
-      const quoted = `${quote}${path}${quote}`;
-      if (remainder.startsWith(quoted) && /^(?:\s|$)/.test(remainder.slice(quoted.length))) return path;
     }
   }
   return tokens[i] || null;

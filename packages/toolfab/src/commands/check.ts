@@ -12,7 +12,7 @@ import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _isPlainObject, _metadataText, _readJsonOrNull, type _ToolEntry } from "../lib/registry.js";
-import { _normalizePath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR, _userStateDir } from "../lib/scope.js";
+import { _activeUserStateDir, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR } from "../lib/scope.js";
 import { _effectiveWatchlist, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A covers entry is a bare pattern string or a `{pattern}` record, as the hook reads it. */
@@ -20,14 +20,6 @@ function coverPattern(entry: unknown): string | null {
   if (typeof entry === "string") return entry;
   if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
   return null;
-}
-
-/**
- * A registry path must explicitly name the live namespace inside the user
- * state directory. Bare names are shorthand for CLI arguments only.
- */
-function hookReadsUserToolPath(rawPath: unknown): boolean {
-  return _normalizePath(rawPath)?.startsWith(`${_USER_LIVE_DIR}/`) ?? false;
 }
 
 /**
@@ -68,24 +60,29 @@ interface CoverHit {
 export function _runCheck(command: string): number {
   const root = _projectRoot();
   const home = _resolveHome();
-  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
-  if (home && userStateDir && existsSync(join(home, ".claude", "toolfab", "registry.json"))) {
+  const userStateDir = home ? _activeUserStateDir(home) : null;
+  const legacyStateDir = home ? _legacyUserStateDir(home) : null;
+  if (legacyStateDir && userStateDir && existsSync(join(legacyStateDir, "registry.json"))) {
     process.stderr.write(`Toolfab now reads user state from ${userStateDir}. Re-draft and approve those tools with --user.\n`);
+  } else if (legacyStateDir && !userStateDir) {
+    process.stderr.write("Toolfab's configured user state points to legacy state. Choose a different directory, then re-draft and approve those tools with --user.\n");
   }
   const projectRegistryPath = _registryPathFor(root);
   const userRegistryPath = userStateDir ? join(userStateDir, "registry.json") : null;
-  const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
+  const projectStateDir = join(root, ".claude", "toolfab");
+  const projectIsLegacy = legacyStateDir !== null && _sameFile(projectStateDir, legacyStateDir);
+  const projectConfigPath = projectIsLegacy ? null : join(projectStateDir, "config.json");
   const userConfigPath = userStateDir ? join(userStateDir, "config.json") : null;
   // A configured or symlinked registry shared by both scopes uses user-relative paths.
   const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
   // The hook decides this for the config files on their own, so a project
   // that shares only its registry file with the user scope keeps its config.
-  const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
+  const projectConfigIsUser = projectConfigPath !== null && userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
   const watchlist = _effectiveWatchlist(projectConfigIsUser ? null : userConfigPath, projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
 
   const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [];
-  if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
+  if (!projectIsUser && !projectIsLegacy) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
   if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
 
   const hits: CoverHit[] = [];
@@ -113,7 +110,7 @@ export function _runCheck(command: string): number {
       if (s.label === "user") {
         // The hook ignores a user tool whose path is outside the live namespace, and one
         // that a project tool of the same name shadows.
-        if (!hookReadsUserToolPath(tool.path)) {
+        if (!_normalizeUserRegistryPath(tool.path)) {
           invalid.push(
             `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, ` +
               `so the hook ignores this tool.`,
@@ -206,11 +203,16 @@ function callFor(tool: _ToolEntry, userToolsDir: string | null): string {
     _TOOL_NAME.test(tool.name) &&
     tool.permissionRule === _runRuleFor(tool.name) &&
     !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) &&
-    !process.env["CURSOR_PROJECT_DIR"]
+    !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"]
       ? `toolfab run ${tool.name}`
       : userToolsDir
-        ? join(userToolsDir, raw.trim())
+        ? quoteInvocationPath(join(userToolsDir, raw.trim()))
         : hookProjectDisplayPath(raw);
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
+}
+
+/** Render a personal path as one shell word, including when the configuration base contains spaces. */
+function quoteInvocationPath(path: string): string {
+  return /^[-A-Za-z0-9_./:+]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
 }

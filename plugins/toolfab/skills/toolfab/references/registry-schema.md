@@ -16,8 +16,9 @@ project tool **shadows** a same-named user tool.
 ## User state directory
 
 Use `$XDG_CONFIG_HOME/toolfab` for `<user-state-dir>` when `XDG_CONFIG_HOME`
-is absolute. On Windows, the next choice is `%APPDATA%\toolfab` when
-`APPDATA` is absolute. The fallback is `~/.config/toolfab`.
+is absolute. On Windows, the next choice is `%APPDATA%\toolfab`. Windows
+overrides require an absolute drive path or a UNC share. The fallback is
+`~/.config/toolfab`.
 
 ## The staged/live split
 
@@ -382,8 +383,9 @@ the kind of thing to replace with a narrow, reviewed script.
 
 **Agents never read the log raw.** The PreToolUse hook denies `Read` (and any
 write tool) targeting `history.jsonl` and steers to the redacting reader,
-`scripts/toolfab-history.mjs [--grep <regex>] [--limit <N>]`. Pass `--user`
-to read `history.jsonl` in the user state directory. The reader replaces
+`scripts/toolfab-history.mjs [--grep <regex>] [--limit <N>]`. Command history
+belongs to projects. The history in the retired user directory stays guarded.
+The reader replaces
 secret-like spans (provider token formats informed by
 [secrets-patterns-db](https://github.com/mazen160/secrets-patterns-db), plus
 auth headers, URL credentials, and secret-named env assignments) with

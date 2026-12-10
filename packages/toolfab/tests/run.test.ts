@@ -190,6 +190,32 @@ describe("toolfab run", () => {
     expect(r.stdout).toBe("");
   });
 
+  it("refuses a pinned user entry with a bare registry path", () => {
+    const proj = newProj();
+    const home = newHome();
+    const tool = liveUserTool(home, "mine", "#!/bin/bash\necho user\n");
+    writeUserRegistry(home, [{ ...tool, path: "mine" }]);
+    const result = runCli(["run", "mine"], { proj, home });
+    expect(result.status).toBe(126);
+    expect(result.stderr).toContain("invalid path");
+    expect(result.stdout).toBe("");
+    const verified = runCli(["verify", "--user"], { proj, home });
+    expect(verified.status).not.toBe(0);
+    expect(verified.stdout).toContain("MISSING");
+  });
+
+  it("does not select a legacy registry as a project rooted at home", () => {
+    const home = newHome();
+    mkdirSync(join(home, ".claude", "toolfab"), { recursive: true });
+    mkdirSync(join(home, "tools"));
+    const bytes = "#!/bin/bash\necho retired\n";
+    writeFileSync(join(home, "tools", "retired"), bytes);
+    writeProjectRegistry(home, [{ name: "retired", path: "tools/retired", status: "approved", approvedSha256: sha256Hex(bytes), interpreter: "bash" }]);
+    const result = runCli(["run", "retired"], { proj: home, home });
+    expect(result.status).toBe(127);
+    expect(result.stdout).toBe("");
+  });
+
   it("refuses everything when the project registry cannot be read", () => {
     const proj = newProj();
     const home = newHome();

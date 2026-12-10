@@ -19,6 +19,9 @@ root="${CLAUDE_PROJECT_DIR:-${CURSOR_PROJECT_DIR:-}}"
 [ -n "$root" ] || root="$PWD"
 [ -d "$root/.claude" ] || exit 0
 
+# The home-rooted project spelling points into retired personal state.
+[ -n "${HOME:-}" ] && [ "$root/.claude" -ef "$HOME/.claude" ] && exit 0
+
 toolfab_dir="$root/.claude/toolfab"
 mkdir -p "$toolfab_dir" 2>/dev/null || exit 0
 

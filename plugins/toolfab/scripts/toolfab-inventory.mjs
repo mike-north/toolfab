@@ -33,9 +33,10 @@ var USER_LIVE_DIR = "use-only-toolfab-to-run";
 function userStateDir(home, env, platform) {
   const path = platform === "win32" ? win32 : posix;
   const xdg = env["XDG_CONFIG_HOME"];
-  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, "toolfab");
+  const qualified = (value) => platform === "win32" ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/.test(value) : path.isAbsolute(value);
+  if (xdg && qualified(xdg)) return path.join(xdg, "toolfab");
   const appData = env["APPDATA"];
-  if (platform === "win32" && appData && path.isAbsolute(appData)) return path.join(appData, "toolfab");
+  if (platform === "win32" && appData && qualified(appData)) return path.join(appData, "toolfab");
   return path.join(home, ".config", "toolfab");
 }
 function resolveHome() {
@@ -53,6 +54,16 @@ function sameFile(a, b) {
   } catch {
     return resolve(a) === resolve(b);
   }
+}
+function legacyUserStateDir(home) {
+  return join(home, ".claude", "toolfab");
+}
+function activeUserStateDir(home) {
+  const stateDir = userStateDir(home, process.env, process.platform);
+  return sameFile(stateDir, legacyUserStateDir(home)) ? null : stateDir;
+}
+function quoteInvocationPath(path) {
+  return /^[-A-Za-z0-9_./:+]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
 }
 function isUserToolPath(rawPath) {
   if (typeof rawPath !== "string") return false;
@@ -93,7 +104,7 @@ function warningPath(path) {
 }
 function invocation(entry, stateDir) {
   const byName = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"] && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name) && entry.permissionRule === `Bash(toolfab run ${entry.name}:*)`;
-  const path = byName ? `toolfab run ${entry.name}` : clean(stateDir ? join3(stateDir, entry.path) : entry.path, 500);
+  const path = byName ? `toolfab run ${entry.name}` : stateDir ? quoteInvocationPath(clean(join3(stateDir, entry.path), 500)) : clean(entry.path, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
 }
@@ -106,10 +117,11 @@ function main() {
   if (input.hook_event_name !== void 0 && input.hook_event_name !== "SessionStart" && input.hook_event_name !== "sessionStart") return;
   const root = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || (typeof input.cwd === "string" ? input.cwd : "") || process.cwd();
   const home = resolveHome();
-  const userDir = home ? userStateDir(home, process.env, process.platform) : void 0;
+  const userDir = home ? activeUserStateDir(home) : null;
   const user = userDir ? readInventoryScope(userDir, true) : void 0;
   const projectDir = join3(root, ".claude", "toolfab");
-  const project = user && sameFile(join3(projectDir, "registry.json"), user.path) ? void 0 : readInventoryScope(projectDir);
+  const projectIsLegacy = home !== null && sameFile(projectDir, legacyUserStateDir(home));
+  const project = projectIsLegacy || user && sameFile(join3(projectDir, "registry.json"), user.path) ? void 0 : readInventoryScope(projectDir);
   const warnings = [project?.warning ? `Warning: project registry ${warningPath(project.path)} is unreadable or malformed.` : "", user?.warning ? `Warning: user registry ${warningPath(user.path)} is unreadable or malformed.` : ""].filter(Boolean);
   const names = new Set(project?.entries.map((entry) => entry.name) ?? []);
   const entries = [...(project?.entries ?? []).map((entry) => ({ entry, scope: "project" })), ...(user?.entries ?? []).filter((entry) => !names.has(entry.name)).map((entry) => ({ entry, scope: "user" }))];
@@ -118,7 +130,7 @@ function main() {
     if (seen.has(entry.name)) return false;
     seen.add(entry.name);
     return entry.status === "approved";
-  }).map(({ entry, scope }) => `${clean(entry.name, 120)} [${scope}] \u2014 ${clean(entry.purpose, 240)}; run: ${invocation(entry, scope === "user" ? userDir : void 0)}`);
+  }).map(({ entry, scope }) => `${clean(entry.name, 120)} [${scope}] \u2014 ${clean(entry.purpose, 240)}; run: ${invocation(entry, scope === "user" ? userDir ?? void 0 : void 0)}`);
   if (warnings.length === 0 && lines.length === 0) return;
   const result = [...warnings, ...lines.length ? ["Toolfab inherited approved registry entries (status only; pins and permissions not verified):"] : []];
   const marker = "Inventory truncated; inspect registries for remaining entries.";

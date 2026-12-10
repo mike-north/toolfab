@@ -10,9 +10,12 @@ export const USER_LIVE_DIR = 'use-only-toolfab-to-run';
 export function userStateDir(home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
   const path = platform === 'win32' ? win32 : posix;
   const xdg = env['XDG_CONFIG_HOME'];
-  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, 'toolfab');
+  const qualified = (value: string): boolean => platform === 'win32'
+    ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/.test(value)
+    : path.isAbsolute(value);
+  if (xdg && qualified(xdg)) return path.join(xdg, 'toolfab');
   const appData = env['APPDATA'];
-  if (platform === 'win32' && appData && path.isAbsolute(appData)) return path.join(appData, 'toolfab');
+  if (platform === 'win32' && appData && qualified(appData)) return path.join(appData, 'toolfab');
   return path.join(home, '.config', 'toolfab');
 }
 
@@ -34,6 +37,22 @@ export function sameFile(a: string, b: string): boolean {
   } catch {
     return resolve(a) === resolve(b);
   }
+}
+
+/** Retired state remains reserved, even when the home directory is also the project root. */
+export function legacyUserStateDir(home: string): string {
+  return join(home, '.claude', 'toolfab');
+}
+
+/** A configured directory can supply state only if it is separate from retired state. */
+export function activeUserStateDir(home: string): string | null {
+  const stateDir = userStateDir(home, process.env, process.platform);
+  return sameFile(stateDir, legacyUserStateDir(home)) ? null : stateDir;
+}
+
+/** Render a personal invocation as one shell word; safe paths retain their familiar spelling. */
+export function quoteInvocationPath(path: string): string {
+  return /^[-A-Za-z0-9_./:+]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
 }
 
 /** Only a safe registry-relative path in the live namespace names a user tool. */

@@ -136,7 +136,8 @@ Building and testing locally does not install the plugin or modify user registri
 
 `<user-state-dir>` is shared across supported hosts. Toolfab
 uses `$XDG_CONFIG_HOME/toolfab` when `XDG_CONFIG_HOME` is absolute. On Windows,
-the next choice is `%APPDATA%\toolfab` when `APPDATA` is absolute. Otherwise
+the next choice is `%APPDATA%\toolfab`. Windows overrides require an
+absolute drive path or a UNC share. Otherwise
 it uses `~/.config/toolfab`. Use the same environment settings in each host.
 
 Either way, in Claude Code an approved tool runs as `toolfab run <name> [args]`,
@@ -225,8 +226,6 @@ Under `<user-state-dir>/` (same registry schema):
 - `use-only-toolfab-to-run/<name>` — the global scripts themselves.
 - `staging/` — pending drafts and revisions.
 - `runs.jsonl` — user-tool run outcomes, and `run/` — private execution copies.
-- `history.jsonl` — user history, when present. Read it through
-  `scripts/toolfab-history.mjs --user`.
 
 Global scripts are approved via `/toolfab:approve <name>`, which runs only the `--dry-run`
 preview, using `<absolute-plugin-root>/scripts/toolfab.mjs approve <name> --user --dry-run`.

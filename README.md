@@ -246,9 +246,11 @@ want in every project.
 
 The CLI and plugin hooks share one user state directory (`<user-state-dir>`). If
 `XDG_CONFIG_HOME` is an absolute path, toolfab uses its `toolfab` subdirectory.
-On Windows, the next choice is `%APPDATA%\toolfab` when `APPDATA` is absolute.
+On Windows, overrides must include an absolute drive path or a UNC share.
+The next choice on Windows is `%APPDATA%\toolfab` when it meets that rule.
 Otherwise toolfab uses `~/.config/toolfab`. This directory holds personal
-registries, configuration, drafts, live scripts, and run and history files.
+registries, configuration, drafts, live scripts, and run files. Command
+history is project-scoped.
 
 If `toolfab check` finds a registry at `~/.claude/toolfab/registry.json`, it
 prints the active user state directory. Use `toolfab draft <name> --user` and

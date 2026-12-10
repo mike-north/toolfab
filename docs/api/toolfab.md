@@ -21,6 +21,17 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
+[\_activeUserStateDir(home)](./toolfab._activeuserstatedir.md)
+
+
+</td><td>
+
+The configured directory can supply state only if it is separate from retired state.
+
+
+</td></tr>
+<tr><td>
+
 [\_ambiguousEntryMessage(path)](./toolfab._ambiguousentrymessage.md)
 
 
@@ -210,6 +221,17 @@ Narrow untrusted values at IO boundaries without assigning JSON an unchecked typ
 </td></tr>
 <tr><td>
 
+[\_legacyUserStateDir(home)](./toolfab._legacyuserstatedir.md)
+
+
+</td><td>
+
+The retired directory is reserved so a home-rooted project cannot reinterpret its state.
+
+
+</td></tr>
+<tr><td>
+
 [\_lintGate(bytes, displayPath)](./toolfab._lintgate.md)
 
 
@@ -293,6 +315,17 @@ A project-scope entry's `staged.path` must resolve strictly under `.claude/toolf
 </td><td>
 
 User live artifacts resolve inside the live namespace of the selected state directory.
+
+
+</td></tr>
+<tr><td>
+
+[\_normalizeUserRegistryPath(rawPath)](./toolfab._normalizeuserregistrypath.md)
+
+
+</td><td>
+
+Stored user paths must name the live namespace explicitly. Bare names are CLI argument shorthand.
 
 
 </td></tr>

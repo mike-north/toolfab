@@ -137,11 +137,11 @@ export function _runDraft(opts: _DraftOptions): number {
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing: _ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
   const livePath =
-    existing && typeof existing.path === "string" && scope.normalize(existing.path) === scope.normalize(previousPath)
+    existing && typeof existing.path === "string" && scope.normalizeRegistered(existing.path) === scope.normalize(previousPath)
       ? existing.path
       : defaultPath;
   const liveAbs = scope.scriptAbs(livePath);
-  if (existing && typeof existing.path === "string" && existing.path !== livePath && scope.normalize(existing.path) !== scope.normalize(livePath)) {
+  if (existing && typeof existing.path === "string" && scope.normalizeRegistered(existing.path) !== scope.normalize(livePath)) {
     process.stderr.write(
       `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". ` +
         `Edit that entry by hand or pick another name. Nothing written.\n`,
@@ -173,7 +173,8 @@ export function _runDraft(opts: _DraftOptions): number {
   let shadowNote = "";
   const home = _resolveHome();
   if (scope.kind === "project" && home && !existing) {
-    const userRegistry = _readRegistry(_userRegistryPath(home));
+    const userRegistryPath = _userRegistryPath(home);
+    const userRegistry = userRegistryPath ? _readRegistry(userRegistryPath) : null;
     if (userRegistry?.tools.some((t) => t !== null && t.name === name)) {
       shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.\n`;
     }
