@@ -9,7 +9,7 @@ Older approvals can reconstruct exact prose from the issued artifact and reviewe
 **Signature:**
 
 ```typescript
-export declare function _recordedReplacementSoftDenies(scope: _Scope, tool: _ToolEntry): string[];
+export declare function _recordedReplacementSoftDenies(scope: Pick<_Scope, "kind" | "homeProject">, tool: _ToolEntry): string[];
 ```
 
 ## Parameters
@@ -37,7 +37,7 @@ scope
 
 </td><td>
 
-[\_Scope](./toolfab._scope.md)
+Pick&lt;[\_Scope](./toolfab._scope.md)<!-- -->, "kind" \| "homeProject"&gt;
 
 
 </td><td>

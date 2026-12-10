@@ -23,6 +23,9 @@ export type _AdmissionLoadResult = {
 export function _ambiguousEntryMessage(path: string): string;
 
 // @internal
+export function _approvedToolName(scope: _Scope["kind"], tool: _ToolEntry): string | null;
+
+// @internal
 export interface _ApproveOptions {
     // (undocumented)
     commit: boolean;
@@ -236,7 +239,7 @@ export function _readSignerPin(root: string): _SignerPin | null;
 export function _readStagedDraft(value: unknown): _StagedDraft | null;
 
 // @internal
-export function _recordedReplacementSoftDenies(scope: _Scope, tool: _ToolEntry): string[];
+export function _recordedReplacementSoftDenies(scope: Pick<_Scope, "kind" | "homeProject">, tool: _ToolEntry): string[];
 
 // @internal
 export function _redactSecrets(text: string): string;
@@ -481,6 +484,7 @@ export const _TOOL_NAME: RegExp;
 export interface _ToolEntry {
     // (undocumented)
     [key: string]: unknown;
+    approvedName?: unknown;
     // (undocumented)
     approvedSha256?: unknown;
     // (undocumented)

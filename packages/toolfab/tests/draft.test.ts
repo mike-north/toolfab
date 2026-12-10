@@ -226,12 +226,15 @@ describe("toolfab draft safety", () => {
     expect(existsSync(join(proj, ".claude", "toolfab", "registry.json"))).toBe(false);
   });
 
-  it("notes when a project draft hides a personal tool of the same name", () => {
+  it.each([false, true])("refuses to draft a name held by an approval in the other scope (user draft: %s)", (userDraft) => {
     const proj = newProj();
     const home = newHome();
-    writeUserRegistry(home, [{ name: "foo", path: "tools/foo", status: "approved" }]);
-    const r = runCli(["draft", "foo", "--replaces", "gh pr list"], { proj, home });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("personal tool named \"foo\"");
+    const owner = { name: "changed-foo", path: "scripts/agent-tools/foo", status: "approved", permissionRule: "Bash(toolfab run foo:*)" };
+    if (userDraft) writeProjectRegistry(proj, [owner]);
+    else writeUserRegistry(home, [{ ...owner, path: "use-only-toolfab-to-run/foo" }]);
+    const r = runCli(["draft", "foo", ...(userDraft ? ["--user"] : []), "--replaces", "gh pr list"], { proj, home });
+    expect(r.status, r.stdout).toBe(1);
+    expect(r.stderr).toContain('tool "changed-foo"');
+    expect(r.stderr).toContain('approved name "foo"');
   });
 });

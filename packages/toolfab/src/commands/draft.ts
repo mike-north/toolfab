@@ -14,8 +14,9 @@ import { basename, dirname, join, relative } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _isPlainObject, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _approvedToolName } from "../lib/replacement-policy.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _resolveHome, _resolveScope, _USER_LIVE_DIR, _userRegistryPath } from "../lib/scope.js";
+import { _projectRoot, _registryPathFor, _resolveHome, _resolveScope, _sameFile, _USER_LIVE_DIR, _userRegistryPath } from "../lib/scope.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
 export interface _DraftOptions {
@@ -103,6 +104,35 @@ export function _runDraft(opts: _DraftOptions): number {
 
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing: _ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
+  const approvedName = existing?.status === "approved" ? _approvedToolName(scope.kind, existing) : null;
+  if (approvedName !== null && approvedName !== name) {
+    process.stderr.write(`Error: "${name}" was approved as "${approvedName}". Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.\n`);
+    return 1;
+  }
+  // A revision can use its own name. No other draft may claim an approved
+  // name, including one kept by an entry whose current name was edited.
+  const home = _resolveHome();
+  const peerScope = scope.kind === "project" ? "user" : "project";
+  const peerPaths = scope.kind === "project"
+    ? [home ? _userRegistryPath(home) : null]
+    : [_registryPathFor(_projectRoot()), _registryPathFor(scope.root)];
+  const peers = [
+    { kind: scope.kind, path: scope.regPath, tools: registry.tools.filter((_, i) => i !== index) },
+    ...[...new Set(peerPaths)].flatMap((path) => path && !_sameFile(path, scope.regPath)
+      ? [{ kind: peerScope, path, tools: _readRegistry(path)?.tools ?? [] } as const]
+      : []),
+  ] as const;
+  for (const peer of peers) {
+    const owner = peer.tools.find((tool) => tool?.status === "approved" && _approvedToolName(peer.kind, tool) === name);
+    if (owner) {
+      const ownerName = typeof owner.name === "string" ? owner.name : name;
+      process.stderr.write(
+        `Error: approved ${peer.kind} tool "${ownerName}" in ${peer.path} holds the approved name "${name}". ` +
+          "Revoke it under its approved name before re-drafting. Nothing written.\n",
+      );
+      return 1;
+    }
+  }
   if (!existing && !opts.replaces) {
     process.stderr.write('Error: a new tool requires at least one --replaces "<prefix>". Nothing written.\n');
     return 1;
@@ -131,17 +161,6 @@ export function _runDraft(opts: _DraftOptions): number {
         `changes to your operator, who edits ${scope.regPath} and reviews the change. Nothing written.\n`,
     );
     return 1;
-  }
-
-  // Warn when a project tool would hide a personal tool of the same name (the hook ignores the user one).
-  let shadowNote = "";
-  const home = _resolveHome();
-  if (scope.kind === "project" && home && !existing) {
-    const userRegistryPath = _userRegistryPath(home);
-    const userRegistry = userRegistryPath ? _readRegistry(userRegistryPath) : null;
-    if (userRegistry?.tools.some((t) => t !== null && t.name === name)) {
-      shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.\n`;
-    }
   }
 
   const since = new Date().toISOString();
@@ -201,7 +220,6 @@ export function _runDraft(opts: _DraftOptions): number {
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
-      shadowNote +
       `Staged changes take effect on approval.\n\n` +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +

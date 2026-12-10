@@ -32,6 +32,17 @@ The refusal for a path that more than one hand-edited entry spells.
 </td></tr>
 <tr><td>
 
+[\_approvedToolName(scope, tool)](./toolfab._approvedtoolname.md)
+
+
+</td><td>
+
+Resolve the fixed approval name, including registries written before it was stored explicitly.
+
+
+</td></tr>
+<tr><td>
+
 [\_atomicWrite(path, content)](./toolfab._atomicwrite.md)
 
 

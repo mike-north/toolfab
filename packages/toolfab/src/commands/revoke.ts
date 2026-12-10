@@ -51,8 +51,8 @@ import { existsSync, statSync, unlinkSync } from "node:fs";
 import { _atomicWrite, _chflagsAvailable, _isMissingPath, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
-import { _resolveScope } from "../lib/scope.js";
-import { _pendingReplacementPolicy, _recordedReplacementSoftDenies, _replacementRulesOwnedByPeer, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _registryPathFor, _resolveScope, _sameFile, _userRegistryPath } from "../lib/scope.js";
+import { _approvedToolName, _pendingReplacementPolicy, _recordedReplacementSoftDenies, _replacementRulesOwnedByPeer, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import { _runRuleFor } from "../lib/run-rule.js";
 
 /**
@@ -115,6 +115,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   }
   const idx = found.index;
   const entry: _ToolEntry | null = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
+  const approvedName = entry && _approvedToolName(scope.kind, entry);
   const noRegistryEntryNote = registry
     ? `No registry entry found for "${path}"`
     : `No registry found at ${regPath}`;
@@ -148,6 +149,18 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
     if (typeof peer.permissionRule === "string") rules.delete(peer.permissionRule);
     for (const denial of _recordedReplacementSoftDenies(scope, peer)) denials.delete(denial);
   }
+  // A project rooted at home and personal tools share Claude settings.
+  // Their separate registries can both claim the same canonical run grant.
+  const sharedRegistry = scope.kind === "user" ? _registryPathFor(scope.root)
+    : scope.homeProject ? _userRegistryPath(scope.root) : null;
+  if (sharedRegistry && !_sameFile(sharedRegistry, regPath)) {
+    const peerScope = { kind: scope.kind === "user" ? "project" : "user", homeProject: scope.kind === "user" } as const;
+    for (const peer of _readRegistry(sharedRegistry)?.tools ?? []) {
+      if (peer?.status !== "approved") continue;
+      if (typeof peer.permissionRule === "string") rules.delete(peer.permissionRule);
+      for (const denial of _recordedReplacementSoftDenies(peerScope, peer)) denials.delete(denial);
+    }
+  }
 
   if (!commit) {
     // Preview only, but it must not overclaim what it can determine: a
@@ -172,7 +185,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       : `Permission rule: ${[...rules].join(", ")}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${_metadataText(entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${_metadataText(approvedName ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
@@ -304,7 +317,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   if (!ruleRemoved && !softDeniesRemoved && !presentCodexRulesPath && !statusChanged && !liveRemoved) {
     process.stdout.write(
       entry
-        ? `Already retired: ${_metadataText(entry.name ?? path)} — nothing to do.\n`
+        ? `Already retired: ${_metadataText(approvedName ?? path)} — nothing to do.\n`
         : `${noRegistryEntryNote} — no stale grant or live file either. Nothing to do.\n`,
     );
     return 0;
@@ -313,7 +326,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   process.stdout.write(
     [
       entry
-        ? `Revoked ${_metadataText(entry.name ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
+        ? `Revoked ${_metadataText(approvedName ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
         : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved
         ? `Removed rule from ${settingsFile} permissions.allow.`

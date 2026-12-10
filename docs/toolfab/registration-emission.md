@@ -65,6 +65,10 @@ to [command-steering’s external rule registration](https://github.com/mike-nor
 - Without a host-supplied project directory, a session started in a project
   subdirectory does not see the parent project's replacements. This is the
   same lookup behavior as before `replaces`.
+- When Cursor supplies the project root but its shell is in a subdirectory,
+  the hook can match a project replacement and suggest a project-relative
+  executable path. That path is runnable from the project root. The former
+  `covers` hook gave the same advice.
 - If a line fails to parse as Bash, the hook makes no replacement decision
   anywhere on that line. This includes Zsh-only glob qualifiers such as `*.ts(N)`.
 - The hook can match `xargs` itself. Checking the command it runs requires
@@ -97,6 +101,10 @@ the grant and soft denials it added from the current Claude settings. It
 removes a settings file it created if the file still contains only the
 initial policy. Entries from other approvals survive and the staged script
 stays ready for retry.
+If a reapproval fails while applying host policy, the previous live script
+and its approval remain usable. An approval records the tool's name. To
+change an approved name, revoke it under the approved name and re-draft.
+Drafts cannot claim a name held by another approval in either scope.
 Approval records the Codex rules location before attempting the native write.
 The registry's `codexRulesPath` is relative to the project for project
 tools and absolute for personal tools. A null value records that the entry

@@ -32,12 +32,12 @@ import {
 import { _unifiedLineDiff } from "../lib/diff.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
-import { _resolveScope, type _Scope } from "../lib/scope.js";
+import { _resolveScope, _sameFile, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
 import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _pendingReplacementPolicy, _recordedReplacementSoftDenies, _renderReplacementPolicy, _replacementRulesOwnedByPeer, _replacementRulesPath, _replacementRulesRecord, _replacementSoftDenyLabel, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _approvedToolName, _recordedReplacementSoftDenies, _renderReplacementPolicy, _replacementRulesOwnedByPeer, _replacementRulesPath, _replacementRulesRecord, _replacementSoftDenyLabel, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -80,7 +80,7 @@ function maybeCorruptRegistryForTest(regPath: string): void {
   }
 }
 
-/** An inverse for one completed native write before approval publication. */
+/** An inverse for one completed promotion write before approval publication. */
 interface HostPolicyRollback {
   readonly path: string;
   readonly undo: () => void;
@@ -96,25 +96,29 @@ function readRulesFile(path: string): Buffer | null {
   }
 }
 
-/** Restore a dedicated Codex file only while it still holds this approval's policy. */
-function writeCodexPolicy(path: string, content: string, rollback: HostPolicyRollback[] | undefined): void {
-  const before = rollback ? readRulesFile(path) : null;
+/** Restore a dedicated Codex file only while it still reflects this approval's change. */
+function writeCodexPolicy(path: string, content: string, rollback: HostPolicyRollback[]): void {
+  const before = readRulesFile(path);
+  const written = content ? Buffer.from(content) : null;
   _writeReplacementRules(path, content);
-  rollback?.push({ path, undo: () => {
-    if (!readRulesFile(path)?.equals(Buffer.from(content))) return;
+  rollback.push({ path, undo: () => {
+    const current = readRulesFile(path);
+    if (written === null ? current !== null : !current?.equals(written)) return;
     if (before === null) _writeReplacementRules(path, "");
     else _atomicWrite(path, before);
   } });
 }
 
-/** Withdraw the failed approval's additions from the current shared settings. */
-function undoClaudeAdditions(
+/** Undo this approval's own changes in fresh shared settings. */
+function undoClaudePolicy(
   path: string,
-  grant: string | null,
-  softDenials: readonly string[],
+  addedGrant: string | null,
+  addedDenials: readonly string[],
   createdSettings: Record<string, unknown> | null,
+  removedGrant: string | null,
+  removedDenials: readonly string[],
 ): void {
-  if (grant === null && softDenials.length === 0) return;
+  if (addedGrant === null && addedDenials.length === 0 && removedGrant === null && removedDenials.length === 0) return;
   const current = _readSettingsStrict(path);
   if (!current.ok) throw new Error(current.reason);
   // Only remove a file created by this approval if it still contains
@@ -130,16 +134,18 @@ function undoClaudeAdditions(
   let settings = current.value;
   // A surviving approval can inherit the explicit Claude defaults. Only the
   // generated per-tool prose and the execution grant belong to this approval.
-  const additions = [
-    { section: "permissions", key: "allow", values: grant === null ? [] : [grant] },
-    { section: "autoMode", key: "soft_deny", values: softDenials },
+  const changes = [
+    { section: "permissions", key: "allow", added: addedGrant === null ? [] : [addedGrant], removed: removedGrant === null ? [] : [removedGrant] },
+    { section: "autoMode", key: "soft_deny", added: addedDenials, removed: removedDenials },
   ];
-  for (const { section, key, values } of additions) {
+  for (const { section, key, added, removed } of changes) {
     const fields = settings[section];
-    if (!_isRecord(fields) || !_isArray(fields[key]) || values.length === 0) continue;
+    if (!_isRecord(fields) || !_isArray(fields[key]) || (added.length === 0 && removed.length === 0)) continue;
     const before = fields[key];
-    const after = before.filter((entry) => typeof entry !== "string" || !values.includes(entry));
-    if (before.length !== after.length) {
+    const kept = before.filter((entry) => typeof entry !== "string" || !added.includes(entry));
+    const restored = removed.filter((entry) => !kept.includes(entry));
+    if (before.length !== kept.length || restored.length) {
+      const after = [...kept, ...restored];
       settings = { ...settings, [section]: { ...fields, [key]: after } };
     }
   }
@@ -249,6 +255,15 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const entry = _required(registry.tools[idx]);
+  const wasApproved = entry.status === "approved";
+  const approvedName = wasApproved ? _approvedToolName(scope.kind, entry) : null;
+  if (approvedName !== null && entry.name !== approvedName) {
+    process.stderr.write(
+      `Error: "${_metadataText(entry.name)}" was approved as "${approvedName}". ` +
+        `Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.\n`,
+    );
+    return 1;
+  }
 
   // The entry MUST carry a staged draft — promotion always moves bytes FROM
   // staging TO live; nothing is ever authored directly at the live path.
@@ -351,10 +366,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   const settingsFile = scope.settingsFile;
   const claudePolicy = scope.homeProject ? [] : policy.claude;
   const claudeLabel = _replacementSoftDenyLabel(scope.kind, toolName);
-  const previousDenials = [
-    ..._recordedReplacementSoftDenies(scope, entry),
-    ..._pendingReplacementPolicy(scope, entry).softDenies,
-  ];
+  const previousDenials = wasApproved ? _recordedReplacementSoftDenies(scope, entry) : [];
 
   /** The requested name can issue host policy only after its prior owners release their recorded artifacts. */
   const assertPolicyAvailable = (current: _Registry, toolIndex: number): void => {
@@ -582,6 +594,16 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   // Rollout migration (§Rollout): protect any pre-existing approved live
   // tools in this scope that predate the split. Never aborts this promotion
   // on a per-file failure.
+  const rollback: HostPolicyRollback[] = [];
+  let oldLive: { bytes: Buffer; mode: number } | undefined;
+  if (wasApproved && isRevision) {
+    try {
+      oldLive = { bytes: readFileSync(liveAbs), mode: statSync(liveAbs).mode & 0o777 };
+    } catch (error) {
+      process.stderr.write(`Error: could not preserve the approved script at ${liveAbs}: ${_errorMessage(error)}. Nothing written.\n`);
+      return 1;
+    }
+  }
   const migrationNotes = migrateProtection(registry, scope);
 
   // Step 1: nouchg the live path, if it exists and carries the flag from a
@@ -616,6 +638,19 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
         `and it did not: live is unchanged. Fix the underlying issue (disk space, parent directory permissions) and re-run approve.\n`,
     );
     return 1;
+  }
+  if (oldLive) {
+    const { bytes, mode } = oldLive;
+    rollback.push({ path: liveAbs, undo() {
+      if (!readFileSync(liveAbs).equals(stagedBytes)) return;
+      if (_chflagsAvailable()) {
+        const result = _tryChflags("nouchg", liveAbs);
+        if (!result.ok) throw new Error(result.reason);
+      }
+      _atomicWrite(liveAbs, bytes);
+      chmodSync(liveAbs, mode);
+      _tryChflags("uchg", liveAbs);
+    } });
   }
   killAfter("place");
 
@@ -661,29 +696,6 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
 
-  // The entry takes the normalized path, the one the rule names, so the
-  // registry and the allowlist agree from here on.
-  // Withdraw a superseded rule before changing its recorded location. A
-  // failed withdrawal retains the old location for retry or revocation.
-  try {
-    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath &&
-      !_replacementRulesOwnedByPeer(scope, previousCodexRulesPath, otherApproved)) {
-      _writeReplacementRules(previousCodexRulesPath, "");
-    }
-  } catch (error) {
-    process.stderr.write(`Error: could not withdraw the previous Codex policy: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
-    return 1;
-  }
-  // Record the intended destination before native writes. If only some of
-  // them succeed, retry or revoke can still withdraw the file from that
-  // location. The current status and pin continue to govern invocation.
-  if (entry.codexRulesPath !== codexRulesRecord) {
-    const pending = readCurrentEntry();
-    const pendingTools = pending.registry.tools.slice();
-    pendingTools[pending.index] = { ...pendingTools[pending.index], codexRulesPath: codexRulesRecord };
-    _atomicWrite(regPath, _toJsonFile({ ...pending.registry, tools: pendingTools }));
-  }
-
   const pinnedEntry: _ToolEntry = {
     ...entry,
     ...(replacements ? { replaces: replacements.map(({ text }) => text) } : {}),
@@ -691,19 +703,27 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     softDenyRules: claudePolicy,
     path,
     status: "approved",
+    approvedName: toolName,
     approvedSha256: placedSha,
     interpreter: placedInterpreter,
     permissionRule: rule,
   };
   // Step 5: apply native policies before publishing the new approval.
-  // Until publication, a new tool is still a draft. Roll back the host writes
-  // on failure so they cannot direct callers to a tool that cannot run.
-  const rollback: HostPolicyRollback[] | undefined = entry.status === "approved" ? undefined : [];
+  // A failed reapproval restores its live bytes and host policy under the
+  // existing pin. A first approval has no earlier live version to restore.
   let action = "apply host policy";
   let addedGrant: string | null;
   let removedGrant: string | null;
   let publishedRegistry: _Registry;
   try {
+    // A first approval records its intended destination for interruption
+    // recovery. A revision keeps its published destination until commit.
+    if (!wasApproved && entry.codexRulesPath !== codexRulesRecord) {
+      const pending = readCurrentEntry();
+      const pendingTools = pending.registry.tools.slice();
+      pendingTools[pending.index] = { ...pendingTools[pending.index], codexRulesPath: codexRulesRecord };
+      _atomicWrite(regPath, _toJsonFile({ ...pending.registry, tools: pendingTools }));
+    }
     if (codexRulesPath !== null) {
       readCurrentEntry();
       writeCodexPolicy(codexRulesPath, policy.codex, rollback);
@@ -723,13 +743,22 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
     const settingsAfter = { ...withSoftDenials, permissions: { ...permissions, allow: allowAfter } };
     _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
-    if (rollback) {
-      const autoMode = freshSettings.value["autoMode"];
-      const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
-      const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
-      rollback.push({ path: settingsFile, undo() {
-        undoClaudeAdditions(settingsFile, addedGrant, addedSoftDenials, freshSettings.exists ? null : settingsAfter);
-      } });
+    const autoMode = freshSettings.value["autoMode"];
+    const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
+    const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
+    const removedSoftDenials = wasApproved ? beforeSoftDenials.filter((denial): denial is string =>
+      typeof denial === "string" && cleanup.denials.has(denial) && !claudePolicy.includes(denial)) : [];
+    rollback.push({ path: settingsFile, undo() {
+      undoClaudePolicy(settingsFile, addedGrant, addedSoftDenials, freshSettings.exists ? null : settingsAfter,
+        wasApproved ? removedGrant : null, removedSoftDenials);
+    } });
+    // Only withdraw a separate old file once its successor is installed.
+    // Compare after installation so a directory symlink cannot hide that
+    // the two paths still point at the same file.
+    if (previousCodexRulesPath !== null &&
+      (codexRulesPath === null || !_sameFile(previousCodexRulesPath, codexRulesPath)) &&
+      !_replacementRulesOwnedByPeer(scope, previousCodexRulesPath, otherApproved)) {
+      writeCodexPolicy(previousCodexRulesPath, "", rollback);
     }
     killAfter("rule");
     action = "publish approval";
@@ -740,7 +769,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     _atomicWrite(regPath, _toJsonFile(publishedRegistry));
   } catch (error) {
     process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
-    if (rollback) restoreHostPolicy(rollback);
+    restoreHostPolicy(rollback);
     return 1;
   }
   killAfter("pin");

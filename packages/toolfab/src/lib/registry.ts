@@ -33,6 +33,8 @@ export interface _ToolEntry {
   /** Exact Claude classifier entries installed for this approval and still owned by it. */
   softDenyRules?: unknown;
   status?: unknown;
+  /** The fixed identity of the approved tool, independent of mutable registry edits. */
+  approvedName?: unknown;
   approvedSha256?: unknown;
   /** The exact execution grant, or null when this entry owns no grant. */
   permissionRule?: unknown;

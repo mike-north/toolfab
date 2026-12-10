@@ -7024,9 +7024,13 @@ function _recordedReplacementSoftDenies(scope, tool) {
   if (tool.softDenyRules !== void 0) {
     return Array.isArray(tool.softDenyRules) && tool.softDenyRules.every((rule) => typeof rule === "string") ? tool.softDenyRules : [];
   }
-  const name = _runRuleName(tool.permissionRule) ?? recordedRulesName(scope.kind, tool);
+  const name = _approvedToolName(scope.kind, tool);
   const prefixes = _readReplaces(tool.replaces);
   return !scope.homeProject && name !== null && prefixes !== null ? renderSoftDenies(scope.kind, name, prefixes, tool.args) : [];
+}
+function _approvedToolName(scope, tool) {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  return _runRuleName(tool.permissionRule) ?? recordedRulesName(scope, tool) ?? (typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null);
 }
 function recordedRulesName(scope, tool) {
   return typeof tool.codexRulesPath === "string" ? _replacementRulesName(scope, tool.codexRulesPath) : null;
@@ -7034,7 +7038,7 @@ function recordedRulesName(scope, tool) {
 function _pendingReplacementPolicy(scope, tool) {
   const staged = _readStagedDraft(tool.staged);
   if (!staged) return { name: null, softDenies: [] };
-  const name = recordedRulesName(scope.kind, tool) ?? (scope.homeProject && typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null);
+  const name = recordedRulesName(scope.kind, tool) ?? (scope.homeProject ? _approvedToolName(scope.kind, tool) : null);
   const prefixes = _readReplaces(staged.replaces ?? tool.replaces);
   const softDenies = !scope.homeProject && name !== null && prefixes !== null ? renderSoftDenies(scope.kind, name, prefixes, tool.args) : [];
   return { name, softDenies };
@@ -7277,16 +7281,18 @@ function readRulesFile(path2) {
   }
 }
 function writeCodexPolicy(path2, content, rollback) {
-  const before = rollback ? readRulesFile(path2) : null;
+  const before = readRulesFile(path2);
+  const written = content ? Buffer.from(content) : null;
   _writeReplacementRules(path2, content);
-  rollback?.push({ path: path2, undo: () => {
-    if (!readRulesFile(path2)?.equals(Buffer.from(content))) return;
+  rollback.push({ path: path2, undo: () => {
+    const current = readRulesFile(path2);
+    if (written === null ? current !== null : !current?.equals(written)) return;
     if (before === null) _writeReplacementRules(path2, "");
     else _atomicWrite(path2, before);
   } });
 }
-function undoClaudeAdditions(path2, grant, softDenials, createdSettings) {
-  if (grant === null && softDenials.length === 0) return;
+function undoClaudePolicy(path2, addedGrant, addedDenials, createdSettings, removedGrant, removedDenials) {
+  if (addedGrant === null && addedDenials.length === 0 && removedGrant === null && removedDenials.length === 0) return;
   const current = _readSettingsStrict(path2);
   if (!current.ok) throw new Error(current.reason);
   if (createdSettings !== null && isDeepStrictEqual(current.value, createdSettings)) {
@@ -7298,16 +7304,18 @@ function undoClaudeAdditions(path2, grant, softDenials, createdSettings) {
     return;
   }
   let settings = current.value;
-  const additions = [
-    { section: "permissions", key: "allow", values: grant === null ? [] : [grant] },
-    { section: "autoMode", key: "soft_deny", values: softDenials }
+  const changes = [
+    { section: "permissions", key: "allow", added: addedGrant === null ? [] : [addedGrant], removed: removedGrant === null ? [] : [removedGrant] },
+    { section: "autoMode", key: "soft_deny", added: addedDenials, removed: removedDenials }
   ];
-  for (const { section, key, values } of additions) {
+  for (const { section, key, added, removed } of changes) {
     const fields = settings[section];
-    if (!_isRecord(fields) || !_isArray(fields[key]) || values.length === 0) continue;
+    if (!_isRecord(fields) || !_isArray(fields[key]) || added.length === 0 && removed.length === 0) continue;
     const before = fields[key];
-    const after2 = before.filter((entry) => typeof entry !== "string" || !values.includes(entry));
-    if (before.length !== after2.length) {
+    const kept = before.filter((entry) => typeof entry !== "string" || !added.includes(entry));
+    const restored = removed.filter((entry) => !kept.includes(entry));
+    if (before.length !== kept.length || restored.length) {
+      const after2 = [...kept, ...restored];
       settings = { ...settings, [section]: { ...fields, [key]: after2 } };
     }
   }
@@ -7393,6 +7401,15 @@ function _runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   const entry = _required(registry.tools[idx]);
+  const wasApproved = entry.status === "approved";
+  const approvedName = wasApproved ? _approvedToolName(scope.kind, entry) : null;
+  if (approvedName !== null && entry.name !== approvedName) {
+    process.stderr.write(
+      `Error: "${_metadataText(entry.name)}" was approved as "${approvedName}". Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.
+`
+    );
+    return 1;
+  }
   const staged = _readStagedDraft(entry.staged);
   if (!staged) {
     process.stderr.write(
@@ -7481,10 +7498,7 @@ function _runApprove({ rawPath, commit, userScope }) {
   const settingsFile = scope.settingsFile;
   const claudePolicy = scope.homeProject ? [] : policy.claude;
   const claudeLabel = _replacementSoftDenyLabel(scope.kind, toolName);
-  const previousDenials = [
-    ..._recordedReplacementSoftDenies(scope, entry),
-    ..._pendingReplacementPolicy(scope, entry).softDenies
-  ];
+  const previousDenials = wasApproved ? _recordedReplacementSoftDenies(scope, entry) : [];
   const assertPolicyAvailable = (current, toolIndex) => {
     for (const [index, peer] of current.tools.entries()) {
       if (index === toolIndex || peer?.status !== "approved") continue;
@@ -7657,6 +7671,17 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       `Admission sealed and verified (attest-it gate "${_ADMISSION_SUITE_NAME}", fingerprint ${verifyResult.fingerprint}).`
     );
   }
+  const rollback = [];
+  let oldLive;
+  if (wasApproved && isRevision) {
+    try {
+      oldLive = { bytes: readFileSync5(liveAbs), mode: statSync2(liveAbs).mode & 511 };
+    } catch (error) {
+      process.stderr.write(`Error: could not preserve the approved script at ${liveAbs}: ${_errorMessage(error)}. Nothing written.
+`);
+      return 1;
+    }
+  }
   const migrationNotes = migrateProtection(registry, scope);
   if (isRevision && _chflagsAvailable()) {
     const nouchgResult = _tryChflags("nouchg", liveAbs);
@@ -7682,6 +7707,19 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
 `
     );
     return 1;
+  }
+  if (oldLive) {
+    const { bytes, mode } = oldLive;
+    rollback.push({ path: liveAbs, undo() {
+      if (!readFileSync5(liveAbs).equals(stagedBytes)) return;
+      if (_chflagsAvailable()) {
+        const result = _tryChflags("nouchg", liveAbs);
+        if (!result.ok) throw new Error(result.reason);
+      }
+      _atomicWrite(liveAbs, bytes);
+      chmodSync(liveAbs, mode);
+      _tryChflags("uchg", liveAbs);
+    } });
   }
   killAfter("place");
   try {
@@ -7714,21 +7752,6 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     );
     return 1;
   }
-  try {
-    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath && !_replacementRulesOwnedByPeer(scope, previousCodexRulesPath, otherApproved)) {
-      _writeReplacementRules(previousCodexRulesPath, "");
-    }
-  } catch (error) {
-    process.stderr.write(`Error: could not withdraw the previous Codex policy: ${_errorMessage(error)}. The draft is still staged; re-run approve.
-`);
-    return 1;
-  }
-  if (entry.codexRulesPath !== codexRulesRecord) {
-    const pending = readCurrentEntry();
-    const pendingTools = pending.registry.tools.slice();
-    pendingTools[pending.index] = { ...pendingTools[pending.index], codexRulesPath: codexRulesRecord };
-    _atomicWrite(regPath, _toJsonFile({ ...pending.registry, tools: pendingTools }));
-  }
   const pinnedEntry = {
     ...entry,
     ...replacements ? { replaces: replacements.map(({ text }) => text) } : {},
@@ -7736,16 +7759,22 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     softDenyRules: claudePolicy,
     path: path2,
     status: "approved",
+    approvedName: toolName,
     approvedSha256: placedSha,
     interpreter: placedInterpreter,
     permissionRule: rule
   };
-  const rollback = entry.status === "approved" ? void 0 : [];
   let action = "apply host policy";
   let addedGrant;
   let removedGrant;
   let publishedRegistry;
   try {
+    if (!wasApproved && entry.codexRulesPath !== codexRulesRecord) {
+      const pending = readCurrentEntry();
+      const pendingTools = pending.registry.tools.slice();
+      pendingTools[pending.index] = { ...pendingTools[pending.index], codexRulesPath: codexRulesRecord };
+      _atomicWrite(regPath, _toJsonFile({ ...pending.registry, tools: pendingTools }));
+    }
     if (codexRulesPath !== null) {
       readCurrentEntry();
       writeCodexPolicy(codexRulesPath, policy.codex, rollback);
@@ -7763,13 +7792,22 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
     const settingsAfter = { ...withSoftDenials, permissions: { ...permissions, allow: allowAfter } };
     _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
-    if (rollback) {
-      const autoMode = freshSettings.value["autoMode"];
-      const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
-      const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
-      rollback.push({ path: settingsFile, undo() {
-        undoClaudeAdditions(settingsFile, addedGrant, addedSoftDenials, freshSettings.exists ? null : settingsAfter);
-      } });
+    const autoMode = freshSettings.value["autoMode"];
+    const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
+    const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
+    const removedSoftDenials = wasApproved ? beforeSoftDenials.filter((denial) => typeof denial === "string" && cleanup.denials.has(denial) && !claudePolicy.includes(denial)) : [];
+    rollback.push({ path: settingsFile, undo() {
+      undoClaudePolicy(
+        settingsFile,
+        addedGrant,
+        addedSoftDenials,
+        freshSettings.exists ? null : settingsAfter,
+        wasApproved ? removedGrant : null,
+        removedSoftDenials
+      );
+    } });
+    if (previousCodexRulesPath !== null && (codexRulesPath === null || !_sameFile(previousCodexRulesPath, codexRulesPath)) && !_replacementRulesOwnedByPeer(scope, previousCodexRulesPath, otherApproved)) {
+      writeCodexPolicy(previousCodexRulesPath, "", rollback);
     }
     killAfter("rule");
     action = "publish approval";
@@ -7781,7 +7819,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   } catch (error) {
     process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged; re-run approve.
 `);
-    if (rollback) restoreHostPolicy(rollback);
+    restoreHostPolicy(rollback);
     return 1;
   }
   killAfter("pin");
@@ -8052,6 +8090,7 @@ function _runRevoke({ rawPath, commit, userScope }) {
   }
   const idx = found.index;
   const entry = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
+  const approvedName = entry && _approvedToolName(scope.kind, entry);
   const noRegistryEntryNote = registry ? `No registry entry found for "${path2}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path2);
   const liveExistsNow = existsSync5(liveAbs);
@@ -8077,6 +8116,15 @@ function _runRevoke({ rawPath, commit, userScope }) {
     if (typeof peer.permissionRule === "string") rules.delete(peer.permissionRule);
     for (const denial of _recordedReplacementSoftDenies(scope, peer)) denials.delete(denial);
   }
+  const sharedRegistry = scope.kind === "user" ? _registryPathFor(scope.root) : scope.homeProject ? _userRegistryPath(scope.root) : null;
+  if (sharedRegistry && !_sameFile(sharedRegistry, regPath)) {
+    const peerScope = { kind: scope.kind === "user" ? "project" : "user", homeProject: scope.kind === "user" };
+    for (const peer of _readRegistry(sharedRegistry)?.tools ?? []) {
+      if (peer?.status !== "approved") continue;
+      if (typeof peer.permissionRule === "string") rules.delete(peer.permissionRule);
+      for (const denial of _recordedReplacementSoftDenies(peerScope, peer)) denials.delete(denial);
+    }
+  }
   if (!commit) {
     const settingsPreview = _readSettingsStrict(settingsFile);
     let ruleGranted;
@@ -8091,7 +8139,7 @@ function _runRevoke({ rawPath, commit, userScope }) {
 Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${_metadataText(entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${_metadataText(approvedName ?? "(unnamed)")}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path2, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
@@ -8185,7 +8233,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   killAfter2("revoke-live");
   if (!ruleRemoved && !softDeniesRemoved && !presentCodexRulesPath && !statusChanged && !liveRemoved) {
     process.stdout.write(
-      entry ? `Already retired: ${_metadataText(entry.name ?? path2)} \u2014 nothing to do.
+      entry ? `Already retired: ${_metadataText(approvedName ?? path2)} \u2014 nothing to do.
 ` : `${noRegistryEntryNote} \u2014 no stale grant or live file either. Nothing to do.
 `
     );
@@ -8193,7 +8241,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   }
   process.stdout.write(
     [
-      entry ? `Revoked ${_metadataText(entry.name ?? "(unnamed)")} (${scope.displayPath(path2, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path2, liveAbs)} (no registry entry for this path):`,
+      entry ? `Revoked ${_metadataText(approvedName ?? "(unnamed)")} (${scope.displayPath(path2, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path2, liveAbs)} (no registry entry for this path):`,
       ruleRemoved ? `Removed rule from ${settingsFile} permissions.allow.` : `Rule already absent from ${settingsFile} (no-op).`,
       ...softDeniesRemoved ? [`Removed soft denials from ${settingsFile}.`] : [],
       ...presentCodexRulesPath ? [`Removed Codex rules from ${presentCodexRulesPath}.`] : [],
@@ -8664,6 +8712,30 @@ function _runDraft(opts) {
   }
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing = index >= 0 ? registry.tools[index] ?? null : null;
+  const approvedName = existing?.status === "approved" ? _approvedToolName(scope.kind, existing) : null;
+  if (approvedName !== null && approvedName !== name) {
+    process.stderr.write(`Error: "${name}" was approved as "${approvedName}". Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.
+`);
+    return 1;
+  }
+  const home = _resolveHome();
+  const peerScope = scope.kind === "project" ? "user" : "project";
+  const peerPaths = scope.kind === "project" ? [home ? _userRegistryPath(home) : null] : [_registryPathFor(_projectRoot()), _registryPathFor(scope.root)];
+  const peers = [
+    { kind: scope.kind, path: scope.regPath, tools: registry.tools.filter((_, i) => i !== index) },
+    ...[...new Set(peerPaths)].flatMap((path2) => path2 && !_sameFile(path2, scope.regPath) ? [{ kind: peerScope, path: path2, tools: _readRegistry(path2)?.tools ?? [] }] : [])
+  ];
+  for (const peer of peers) {
+    const owner = peer.tools.find((tool) => tool?.status === "approved" && _approvedToolName(peer.kind, tool) === name);
+    if (owner) {
+      const ownerName = typeof owner.name === "string" ? owner.name : name;
+      process.stderr.write(
+        `Error: approved ${peer.kind} tool "${ownerName}" in ${peer.path} holds the approved name "${name}". Revoke it under its approved name before re-drafting. Nothing written.
+`
+      );
+      return 1;
+    }
+  }
   if (!existing && !opts.replaces) {
     process.stderr.write('Error: a new tool requires at least one --replaces "<prefix>". Nothing written.\n');
     return 1;
@@ -8686,16 +8758,6 @@ function _runDraft(opts) {
 `
     );
     return 1;
-  }
-  let shadowNote = "";
-  const home = _resolveHome();
-  if (scope.kind === "project" && home && !existing) {
-    const userRegistryPath = _userRegistryPath(home);
-    const userRegistry = userRegistryPath ? _readRegistry(userRegistryPath) : null;
-    if (userRegistry?.tools.some((t) => t !== null && t.name === name)) {
-      shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.
-`;
-    }
   }
   const since = (/* @__PURE__ */ new Date()).toISOString();
   const previousStaged = existing && _isPlainObject(existing.staged) ? existing.staged : {};
@@ -8745,7 +8807,7 @@ function _runDraft(opts) {
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.
-` + shadowNote + `Staged changes take effect on approval.
+Staged changes take effect on approval.
 
 Next:
   1. Write the script in ${lintTarget}.

@@ -147,6 +147,7 @@ Field reference:
 | `status` | `draft` (registered, not yet approved), `approved`, or `retired` (revoked via `toolfab revoke <path>` — see "Revoke: demotion/retirement" above and the design doc's Rollout/Demotion notes). Only `approved` tools redirect; invoking a `draft`/`retired`/unapproved tool is denied. |
 | `approvedSha256` | sha256 of the **live** script's bytes, recomputed from the bytes actually placed at promotion time (never trusted from `staged.sha256`) and pinned by `/toolfab:approve`. The hook denies execution if the on-disk live file no longer matches. |
 | `interpreter` | `bash` or `node`: what `toolfab run` hands the verified bytes to. Pinned by approve from the reviewed shebang (a script without one is `bash`); `toolfab run` refuses an approved entry without it, or one whose shebang names a different interpreter. |
+| `approvedName` | The fixed name recorded at approval. Revoke and re-draft to change it. |
 | `permissionRule` | The exact allowlist rule owned by the approval in the scope's `settings.json`. Null means the entry owns no grant. |
 | `softDenyRules` | Exact entries the approval owns in Claude Code's `autoMode.soft_deny` list. |
 | `codexRulesPath` | Owned Codex rule file, relative to the project for project tools and absolute for personal tools. Null means the entry owns no Codex rule file. |

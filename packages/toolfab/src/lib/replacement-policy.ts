@@ -91,15 +91,22 @@ function renderSoftDenies(
 }
 
 /** Older approvals can reconstruct exact prose from the issued artifact and reviewed fields. @internal */
-export function _recordedReplacementSoftDenies(scope: _Scope, tool: _ToolEntry): string[] {
+export function _recordedReplacementSoftDenies(scope: Pick<_Scope, "kind" | "homeProject">, tool: _ToolEntry): string[] {
   if (tool.softDenyRules !== undefined) {
     return Array.isArray(tool.softDenyRules) && tool.softDenyRules.every((rule) => typeof rule === "string")
       ? tool.softDenyRules
       : [];
   }
-  const name = _runRuleName(tool.permissionRule) ?? recordedRulesName(scope.kind, tool);
+  const name = _approvedToolName(scope.kind, tool);
   const prefixes = _readReplaces(tool.replaces);
   return !scope.homeProject && name !== null && prefixes !== null ? renderSoftDenies(scope.kind, name, prefixes, tool.args) : [];
+}
+
+/** Resolve the fixed approval name, including registries written before it was stored explicitly. @internal */
+export function _approvedToolName(scope: _Scope["kind"], tool: _ToolEntry): string | null {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  return _runRuleName(tool.permissionRule) ?? recordedRulesName(scope, tool) ??
+    (typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null);
 }
 
 /** The Codex record retains the planned issue name during an interrupted promotion. */
@@ -112,7 +119,7 @@ export function _pendingReplacementPolicy(scope: _Scope, tool: _ToolEntry): { na
   const staged = _readStagedDraft(tool.staged);
   if (!staged) return { name: null, softDenies: [] };
   const name = recordedRulesName(scope.kind, tool) ??
-    (scope.homeProject && typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null);
+    (scope.homeProject ? _approvedToolName(scope.kind, tool) : null);
   const prefixes = _readReplaces(staged.replaces ?? tool.replaces);
   const softDenies = !scope.homeProject && name !== null && prefixes !== null ? renderSoftDenies(scope.kind, name, prefixes, tool.args) : [];
   return { name, softDenies };

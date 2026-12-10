@@ -37,6 +37,25 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
+[approvedName?](./toolfab._toolentry.approvedname.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ The fixed identity of the approved tool, independent of mutable registry edits.
+
+
+</td></tr>
+<tr><td>
+
 [approvedSha256?](./toolfab._toolentry.approvedsha256.md)
 
 

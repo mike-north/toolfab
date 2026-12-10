@@ -72,6 +72,22 @@ describe("replacement prefixes", () => {
     expect.soft(cli.stdout).not.toContain("would redirect");
   });
 
+  it("gives Cursor a project-relative path even when the session is in a subdirectory", () => {
+    const proj = newProj();
+    const home = newHome();
+    const cwd = join(proj, "packages/app");
+    mkdirSync(cwd, { recursive: true });
+    mkdirSync(dirname(join(proj, LIVE)), { recursive: true });
+    writeFileSync(join(proj, LIVE), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: REPLACES }]);
+
+    const hook = pre("cursor", "gh pr view", proj, home, GATE, cwd);
+    expect(hook).toContain('"permission":"deny"');
+    expect(hook).toContain(`Run \`${LIVE}\``);
+    expect(spawnSync("bash", ["-c", LIVE], { cwd: proj }).status).toBe(0);
+    expect(spawnSync("bash", ["-c", LIVE], { cwd }).status).toBe(127);
+  });
+
   it.each([
     ["gh pr view", true],
     ["gh pr view 42 --json title", true],
@@ -230,12 +246,15 @@ describe("replacement matching limits", () => {
   it("keeps a personal Codex rule active when the hook uses a same-named project tool", () => {
     const proj = newProj();
     const home = newHome();
-    for (const [flags, target, prefix] of [
+    const tools = [
       [["--user"], TOOL, "git status"],
       [[], LIVE, "git log"],
-    ] as const) {
+    ] as const;
+    for (const [flags, , prefix] of tools) {
       const draft = runCli(["draft", TOOL, ...flags, "--replaces", prefix], { proj, home });
       expect(draft.status, draft.stderr).toBe(0);
+    }
+    for (const [flags, target] of tools) {
       const approved = runCli(["approve", target, ...flags], { proj, home });
       expect(approved.status, approved.stderr).toBe(0);
     }
@@ -268,6 +287,102 @@ describe("function call sites", () => {
 });
 
 describe("replacement policy lifecycle", () => {
+  it("refuses draft and approve after an approved name is edited, and revokes using the issued artifacts", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const original = "shared-name";
+    const renamed = "first-tool";
+    const live = `scripts/use-only-toolfab-to-run/${original}`;
+    const regPath = join(proj, ".claude/toolfab/registry.json");
+    const settings = join(proj, ".claude/settings.json");
+    const rules = join(proj, ".codex/rules", `toolfab-project-${original}.rules`);
+    expect(runCli(["draft", original, "--replaces", "git status"], opts).status).toBe(0);
+    expect(runCli(["approve", live], opts).status).toBe(0);
+    expect(runCli(["draft", original, "--replaces", "git branch"], opts).status).toBe(0);
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"name": "${original}"`, `"name": "${renamed}"`));
+    const paths = [regPath, settings, rules, join(proj, live)];
+    const unchanged = paths.map((path) => readFileSync(path, "utf8"));
+    for (const args of [["approve", live, "--dry-run"], ["approve", live]]) {
+      const approved = runCli(args, opts);
+      expect.soft(approved.status, approved.stdout).toBe(1);
+      expect.soft(approved.stderr).toMatch(/revoke.*shared-name.*re-draft/i);
+    }
+    const drafted = runCli(["draft", original, "--replaces", "git log"], opts);
+    expect.soft(drafted.status, drafted.stdout).toBe(1);
+    expect.soft(drafted.stderr).toContain(renamed);
+    expect.soft(drafted.stderr).toContain(original);
+    expect(paths.map((path) => readFileSync(path, "utf8"))).toEqual(unchanged);
+    expect(_readRegistry(regPath)?.tools[0]).toMatchObject({ approvedName: original });
+
+    const revoked = runCli(["revoke", live], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(rules)).toBe(false);
+    expect(readFileSync(settings, "utf8")).not.toContain(original);
+  });
+
+  it("preserves an approved personal grant when revoking a renamed home-project tool", () => {
+    const home = newHome();
+    const opts = { proj: home, home };
+    const name = "shared-name";
+    const live = `scripts/use-only-toolfab-to-run/${name}`;
+    const projectRegistry = join(home, ".claude/toolfab/registry.json");
+    const userRegistry = join(home, ".config/toolfab/registry.json");
+    const settings = join(home, ".claude/settings.json");
+    const userRules = join(home, ".codex/rules", `toolfab-user-${name}.rules`);
+    // Both drafts predate either approval, as in an existing shared settings file.
+    expect(runCli(["draft", name, "--replaces", "git status"], opts).status).toBe(0);
+    expect(runCli(["draft", name, "--user", "--replaces", "git log"], opts).status).toBe(0);
+    expect(runCli(["approve", live], opts).status).toBe(0);
+    writeFileSync(projectRegistry, readFileSync(projectRegistry, "utf8").replace(`"name": "${name}"`, '"name": "first-tool"'));
+    expect(runCli(["approve", name, "--user"], opts).status).toBe(0);
+    const before = [settings, userRegistry, userRules].map((path) => readFileSync(path, "utf8"));
+    expect(before[0]).toContain(`Bash(toolfab run ${name}:*)`);
+
+    const revoked = runCli(["revoke", live], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect([settings, userRegistry, userRules].map((path) => readFileSync(path, "utf8"))).toEqual(before);
+    expect(_readRegistry(projectRegistry)?.tools[0]?.status).toBe("retired");
+    expect(existsSync(join(home, live))).toBe(false);
+  });
+
+  it("keeps the previous personal approval runnable when a revision cannot install its Codex rule", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const state = join(home, ".config/toolfab");
+    const live = join(state, "use-only-toolfab-to-run", TOOL);
+    const staged = join(state, "staging", TOOL);
+    const oldRules = join(home, ".codex/rules", `toolfab-user-${TOOL}.rules`);
+    const settings = join(home, ".claude/settings.json");
+    const oldBytes = "#!/bin/bash\nprintf 'approved version\\n'\n";
+    const newBytes = "#!/bin/bash\nprintf 'revised version\\n'\n";
+    const brokenHome = join(home, "blocked-codex");
+    writeFileSync(brokenHome, "not a Codex directory\n");
+    expect(runCli(["draft", TOOL, "--user", "--replaces", "git log"], opts).status).toBe(0);
+    writeFileSync(staged, oldBytes);
+    expect(runCli(["approve", TOOL, "--user"], opts).status).toBe(0);
+    expect(runCli(["draft", TOOL, "--user", "--replaces", "git status"], opts).status).toBe(0);
+    writeFileSync(staged, newBytes);
+    const files = [join(state, "registry.json"), oldRules, settings];
+    const before = files.map((path) => readFileSync(path, "utf8"));
+
+    const failed = runCli(["approve", TOOL, "--user"], { ...opts, env: { CODEX_HOME: brokenHome } });
+    expect(failed.status, failed.stdout).toBe(1);
+    expect(failed.stderr).toContain("could not apply host policy");
+    const run = runCli(["run", TOOL], opts);
+    expect.soft(run.status, run.stderr).toBe(0);
+    expect.soft(run.stdout).toBe("approved version\n");
+    expect.soft(readFileSync(live, "utf8")).toBe(oldBytes);
+    expect.soft(readFileSync(staged, "utf8")).toBe(newBytes);
+    expect(files.map((path) => existsSync(path) ? readFileSync(path, "utf8") : null)).toEqual(before);
+
+    expect(runCli(["approve", TOOL, "--user"], opts).status).toBe(0);
+    const revised = runCli(["run", TOOL], opts);
+    expect(revised.status, revised.stderr).toBe(0);
+    expect(revised.stdout).toBe("revised version\n");
+  });
+
   it.each([false, true])("requires replaces on first approval of a registry draft (preview: %s)", (preview) => {
     const proj = newProj();
     const home = newHome();
@@ -464,9 +579,7 @@ describe("replacement policy lifecycle", () => {
     expect(runCli(["revoke", LIVE], opts).stdout).toContain("Already retired");
   });
 
-  it.each([
-    ["approve", "project"], ["revoke", "project"], ["approve", "user"], ["revoke", "user"],
-  ] as const)("%s uses the recorded %s policy path after the registry name changes", (verb, scope) => {
+  it.each(["project", "user"] as const)("revoke uses the recorded %s policy path after the registry name changes", (scope) => {
     const proj = newProj();
     const home = newHome();
     const user = scope === "user";
@@ -484,38 +597,23 @@ describe("replacement policy lifecycle", () => {
     const first = runCli(["approve", target, ...flags], originalOpts);
     expect(first.status, first.stderr).toBe(0);
     expect(readFileSync(original, "utf8")).toContain("prefix_rule");
-    if (verb === "approve") {
-      expect(runCli(["draft", TOOL, ...flags, "--replaces", "gh pr checks"], opts).status).toBe(0);
-    } else {
-      mkdirSync(dirname(current), { recursive: true });
-      writeFileSync(current, "# Rule at the renamed path\n");
-    }
+    mkdirSync(dirname(current), { recursive: true });
+    writeFileSync(current, "# Rule at the renamed path\n");
     writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"name": "${TOOL}"`, `"name": "${renamed}"`));
 
-    const result = runCli([verb, target, ...flags], opts);
+    const result = runCli(["revoke", target, ...flags], opts);
     expect(result.status, result.stderr).toBe(0);
     expect(existsSync(original)).toBe(false);
     const written = readFileSync(settings, "utf8");
     expect(written).not.toContain(`Toolfab (${scope} tool ${TOOL}):`);
     expect(written).not.toContain(`Bash(toolfab run ${TOOL}:*)`);
-    if (verb === "approve") {
-      expect(readFileSync(current, "utf8")).toContain('["gh","pr","checks"]');
-      expect(written).toContain(`Bash(toolfab run ${renamed}:*)`);
-      expect(written).toContain(`Toolfab (${scope} tool ${renamed}):`);
-    } else {
-      expect(readFileSync(current, "utf8")).toBe("# Rule at the renamed path\n");
-    }
+    expect(readFileSync(current, "utf8")).toBe("# Rule at the renamed path\n");
   });
 
   it.each([
-    ["approve", "project", "same"], ["revoke", "project", "same"],
-    ["approve", "user", "same"], ["revoke", "user", "same"],
-    ["approve", "user", "different"], ["revoke", "user", "different"],
-    ["approve", "user", "symlink"], ["revoke", "user", "symlink"],
-    ["approve", "user", "hard link"], ["revoke", "user", "hard link"],
-    ["approve", "project", "renamed peer"], ["revoke", "project", "renamed peer"],
-    ["approve", "project", "legacy renamed peer"], ["revoke", "project", "legacy renamed peer"],
-  ] as const)("%s preserves %s policy owned by another approved entry (Codex locations: %s)", (verb, scope, locations) => {
+    ["project", "same"], ["user", "same"], ["user", "different"], ["user", "symlink"], ["user", "hard link"],
+    ["project", "renamed peer"], ["project", "legacy renamed peer"],
+  ] as const)("revoke preserves %s policy owned by another approved entry (Codex locations: %s)", (scope, locations) => {
     const proj = newProj();
     const home = newHome();
     const user = scope === "user";
@@ -547,10 +645,6 @@ describe("replacement policy lifecycle", () => {
       sameHome ? opts : { ...opts, env: { CODEX_HOME: firstCodexHome } });
     expect(first.status, first.stderr).toBe(0);
     expect(readFileSync(originalRules, "utf8")).toContain('["git","status"]');
-    if (verb === "approve") {
-      const revision = runCli(["draft", shared, ...flags, "--replaces", "git branch"], opts);
-      expect(revision.status, revision.stderr).toBe(0);
-    }
     const renamedRegistry = readFileSync(regPath, "utf8")
       .replace(`"name": "${shared}"`, `"name": "${renamed}"`)
       .replace('"name": "second-tool"', `"name": "${shared}"`);
@@ -572,8 +666,8 @@ describe("replacement policy lifecycle", () => {
     writeFileSync(regPath, JSON.stringify({
       ...current,
       tools: [
-        { ...firstApproval, ...(legacy ? { softDenyRules: undefined } : {}) },
-        { ...secondApproval, name: peerName, ...(legacy ? { softDenyRules: undefined } : {}) },
+        { ...firstApproval, ...(legacy ? { softDenyRules: undefined, approvedName: undefined } : {}) },
+        { ...secondApproval, name: peerName, ...(legacy ? { softDenyRules: undefined, approvedName: undefined } : {}) },
       ],
     }));
     const secondRules = readFileSync(rules, "utf8");
@@ -588,17 +682,15 @@ describe("replacement policy lifecycle", () => {
     expect(before).toContain(sharedGrant);
     expect(JSON.parse(before)).toMatchObject({ autoMode: { soft_deny: ["$defaults", sharedDenial] } });
 
-    const preview = runCli([verb, target(shared), ...flags, "--dry-run"], opts);
+    const preview = runCli(["revoke", target(shared), ...flags, "--dry-run"], opts);
     expect(preview.status, preview.stderr).toBe(0);
     expect(preview.stdout).not.toContain(sharedGrant);
     if (locations !== "different") expect(preview.stdout).not.toContain(`Codex rules to remove: ${originalRules}`);
-    const result = runCli([verb, target(shared), ...flags], opts);
+    const result = runCli(["revoke", target(shared), ...flags], opts);
     expect(result.status, result.stderr).toBe(0);
-    const revisionGrant = `Bash(toolfab run ${renamed}:*)`;
-    const revisionDenial = `Toolfab (${scope} tool ${renamed}): Block shell commands whose leading argument words match "git branch". Use toolfab run ${renamed} instead.`;
     expect(JSON.parse(readFileSync(settings, "utf8"))).toMatchObject({
-      permissions: { allow: verb === "approve" ? [sharedGrant, revisionGrant] : [sharedGrant] },
-      autoMode: { soft_deny: verb === "approve" ? ["$defaults", sharedDenial, revisionDenial] : ["$defaults", sharedDenial] },
+      permissions: { allow: [sharedGrant] },
+      autoMode: { soft_deny: ["$defaults", sharedDenial] },
     });
     expect(readFileSync(rules, "utf8")).toBe(secondRules);
     if (locations === "different") {
@@ -607,12 +699,12 @@ describe("replacement policy lifecycle", () => {
       expect(readFileSync(originalRules, "utf8")).toBe(secondRules);
     }
     expect(JSON.parse(readFileSync(regPath, "utf8"))).toMatchObject({
-      tools: [{ name: renamed, status: verb === "approve" ? "approved" : "retired" }, { name: peerName, status: "approved" }],
+      tools: [{ name: renamed, status: "retired" }, { name: peerName, status: "approved" }],
     });
   });
 
   it.each([
-    ["all", "approve"], ["all", "revoke"], ["Codex rules", null],
+    ["all", "revoke"], ["Codex rules", null],
     ["Claude Code soft denials", null], ["run grant", null],
   ] as const)("refuses a reused name when the renamed owner holds %s (release: %s)", (artifact, release) => {
     const proj = newProj();
@@ -626,7 +718,6 @@ describe("replacement policy lifecycle", () => {
     expect(runCli(["draft", "shared-name", "--replaces", "git status"], opts).status).toBe(0);
     expect(runCli(["draft", "second-tool", "--replaces", "git log"], opts).status).toBe(0);
     expect(runCli(["approve", first], opts).status).toBe(0);
-    if (release === "approve") expect(runCli(["draft", "shared-name"], opts).status).toBe(0);
     const current = _readRegistry(regPath);
     const owner = current?.tools[0];
     const next = current?.tools[1];
@@ -790,12 +881,15 @@ describe("replacement policy lifecycle", () => {
     const home = newHome();
     const opts = { proj: home, home };
     const homeProjectRules = join(home, ".codex/rules", `toolfab-project-${TOOL}.rules`);
-    for (const [flags, target, prefix] of [
+    const tools = [
       [[], LIVE, "gh pr view"],
       [["--user"], TOOL, "gh pr checks"],
-    ] as const) {
+    ] as const;
+    for (const [flags, , prefix] of tools) {
       const drafted = runCli(["draft", TOOL, ...flags, "--replaces", prefix], opts);
       expect(drafted.status, drafted.stderr).toBe(0);
+    }
+    for (const [flags, target] of tools) {
       if (flags.length === 0) {
         const preview = runCli(["approve", target, "--dry-run"], opts);
         expect(preview.status, preview.stderr).toBe(0);
