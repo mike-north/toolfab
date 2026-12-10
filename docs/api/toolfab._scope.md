@@ -105,6 +105,25 @@ Description
 </td></tr>
 <tr><td>
 
+[legacyRuleFor](./toolfab._scope.legacyrulefor.md)
+
+
+</td><td>
+
+
+</td><td>
+
+(path: string, scriptAbs: string) =&gt; string
+
+
+</td><td>
+
+The rule an older approve granted, naming the tool's own path; revoke still removes it when the entry records no permissionRule.
+
+
+</td></tr>
+<tr><td>
+
 [normalize](./toolfab._scope.normalize.md)
 
 
@@ -170,23 +189,6 @@ string
 </td><td>
 
 Absolute root the scope resolves against — the project root for "project" scope, the home directory for "user" scope. Used by the attest-it admission gate (project scope only, D-018).
-
-
-</td></tr>
-<tr><td>
-
-[ruleFor](./toolfab._scope.rulefor.md)
-
-
-</td><td>
-
-
-</td><td>
-
-(path: string, scriptAbs: string) =&gt; string
-
-
-</td><td>
 
 
 </td></tr>

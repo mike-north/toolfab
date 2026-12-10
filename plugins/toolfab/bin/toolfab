@@ -1,0 +1,5 @@
+#!/bin/sh
+# The plugin's own toolfab CLI, for sessions where toolfab is not installed
+# globally. The SessionStart hook puts this folder at the END of PATH, so a
+# global `npm install -g toolfab` is found first.
+exec node "$(dirname "$0")/../scripts/toolfab.mjs" "$@"

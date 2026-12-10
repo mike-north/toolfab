@@ -220,14 +220,16 @@ function main() {
       return typeof pattern === 'string' && safeTest(toRegExp(pattern), command);
     });
     if (!hit) continue;
-    // The runnable command MUST be the path form (relative for a project
-    // tool, fully-expanded absolute for a user tool) because that is what
-    // the allowlist's `Bash(<path>:*)` rule actually matches. Telling the
-    // agent to "use `<name>`" would run the bare name, miss the rule, and
-    // still trigger a permission prompt — defeating the whole redirect.
-    // Only a string `args` is documentation the agent can type; any other
-    // JSON would print as `[object Object]` or a comma-joined list.
-    const call = `${displayPath(tool)}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
+    // Approved tools run through `toolfab run <name>`, which is what the
+    // allow rule approve writes names. An entry whose name `toolfab run`
+    // can't take falls back to its path. Only a string `args` is
+    // documentation the agent can type; any other JSON would print as
+    // `[object Object]` or a comma-joined list.
+    const runnable =
+      typeof tool.name === 'string' && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(tool.name)
+        ? `toolfab run ${tool.name}`
+        : displayPath(tool);
+    const call = `${runnable}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +
         `\`${metadataText(tool.name)}\` tool) instead of a one-off command — ${metadataText(tool.purpose || 'see the registry')}. ` +

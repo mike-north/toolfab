@@ -17,11 +17,13 @@ function warningPath(path: string): string {
   return chars.length <= 500 ? chars.join('') : `${chars.slice(0, 240).join('')}...${chars.slice(-257).join('')}`;
 }
 /**
- * The command an agent types: a project tool by its project-relative path, a user tool by the
- * absolute path its allowlist rule names, followed by the argument summary when there is one.
+ * The command an agent types: `toolfab run <name>`, which its allowlist rule names, or, for a
+ * name `toolfab run` can't take, the tool's path, followed by the argument summary when there is one.
  */
-function invocation(entry: { path: string; args: string }, scope: string, home: string): string {
-  const path = clean(scope === 'user' ? resolve(home, '.claude', 'toolfab', entry.path) : entry.path, 500);
+function invocation(entry: { name: string; path: string; args: string }, scope: string, home: string): string {
+  const path = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name)
+    ? `toolfab run ${entry.name}`
+    : clean(scope === 'user' ? resolve(home, '.claude', 'toolfab', entry.path) : entry.path, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
 }

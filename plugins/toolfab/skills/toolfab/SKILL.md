@@ -102,7 +102,7 @@ Two scopes coexist:
 | Script location | `<project>/scripts/agent-tools/<name>` | `~/.claude/toolfab/tools/<name>` |
 | Registry | `<project>/.claude/toolfab/registry.json` | `~/.claude/toolfab/registry.json` |
 | Settings grant | `<project>/.claude/settings.json` | `~/.claude/settings.json` |
-| Permission rule | `Bash(<relative-path>:*)` | `Bash(<absolute-path>:*)` |
+| Permission rule | `Bash(toolfab run <name>:*)` | `Bash(toolfab run <name>:*)` |
 | Committed to git? | Yes — reviewed in PRs | No — personal, not committed |
 | Approve with | `/toolfab:approve <path>` | `/toolfab:approve <name>` (uses `--user` under the hood) |
 
@@ -113,10 +113,10 @@ across many projects (e.g. a `gh`/`aws` helper you'd otherwise recreate in
 every repo) — it lives once under `~/.claude/toolfab/tools/` and is
 approved once, for every project you work in.
 
-A user-scope tool is invoked by its **fully-expanded absolute path**
-(`~/.claude/toolfab/tools/<name>`, expanded — no `~` or `$HOME` in the
-command), because the granted `Bash(<absolute-path>:*)` rule only matches that
-exact string. `/toolfab:approve` prints the absolute path to use.
+Every approved tool, in either scope, runs as **`toolfab run <name> [args]`**,
+on its own (not after `cd`, `;` or `&&`). The granted rule names exactly that
+command, and `toolfab run` checks the file's hash against the approved one
+before running it, from any folder, using this session's project.
 
 ## Forging a tool
 
@@ -281,11 +281,12 @@ tool **promotes** the staged draft to live as an atomic apply manifest: place
 the bytes → set `0555` + the BSD immutable flag (`uchg`, where available) →
 recompute the sha256 from the bytes actually placed (never trusted from the
 staging draft) → pin it as `approvedSha256` → flip `status` to `approved` →
-grant exactly one `Bash(<path>:*)` rule in `.claude/settings.json` → clear the
+grant exactly one `Bash(toolfab run <name>:*)` rule in `.claude/settings.json` → clear the
 entry's `staged` field → remove the staging file. For a user/global tool, the
 same command runs `toolfab approve --user`, reading/writing
 `~/.claude/toolfab/registry.json` and `~/.claude/settings.json` instead, and
-grants `Bash(<absolute-path>:*)`. From then on the tool runs without a prompt.
+grants the same `Bash(toolfab run <name>:*)` rule there. From then on
+`toolfab run <name>` runs the tool without a prompt.
 The agent never freehands the hash computation, the registry pin, or the
 permission grant — `/toolfab:approve` runs the deterministic tool with
 `--dry-run` first (no writes), showing a diff against current live for a

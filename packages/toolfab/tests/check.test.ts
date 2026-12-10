@@ -77,7 +77,7 @@ describe("toolfab check", () => {
     expect(r.stdout).toContain("Watched: yes");
     expect(r.stdout).toContain("project config");
     expect(r.stdout).toContain("once approved");
-    expect(r.stdout).toContain("scripts/agent-tools/pr-list");
+    expect(r.stdout).toContain("toolfab run pr-list");
   });
 
   it("names the tool the hook would redirect to when an approved tool covers a watched command", () => {
@@ -97,7 +97,7 @@ describe("toolfab check", () => {
     const r = runCli(["check", "cd repo && gh pr list"], { proj, home: newHome() });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/Result: .*redirect/i);
-    expect(r.stdout).toContain("scripts/agent-tools/pr-list [--state open|closed]");
+    expect(r.stdout).toContain("toolfab run pr-list [--state open|closed]");
   });
 
   it("flags a covers pattern that is not a valid regular expression", () => {
@@ -114,13 +114,13 @@ describe("toolfab check", () => {
     expect(r.stderr).toContain("expected exactly one");
   });
 
-  it("in a session rooted at $HOME, reports user tools with the absolute path the hook prints", () => {
+  it("in a session rooted at $HOME, reports user tools with the run command the hook prints", () => {
     const home = newHome();
     writeFileSync(join(home, ".claude", "toolfab", "config.json"), JSON.stringify({ watchlist: { add: [PR_LIST] } }));
     writeUserRegistry(home, [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }]);
     const r = runCli(["check", "gh pr list"], { proj: home, home });
     expect(r.stdout).toContain("(user config)");
-    expect(r.stdout).toContain(join(home, ".claude", "toolfab", "tools", "foo"));
+    expect(r.stdout).toContain("toolfab run foo");
     expect(r.stdout).toContain("foo (user, approved)");
   });
 
@@ -166,15 +166,14 @@ describe("toolfab check", () => {
     });
   });
 
-  it("tells the agent to run a project tool by the path its allowlist rule names", () => {
-    // approve writes Bash(<normalized path>:*), so a hand-edited ./tools/foo
-    // must be printed as tools/foo or running it would still prompt.
+  it("tells the agent to run a project tool by name through toolfab run", () => {
+    // approve's rule names `toolfab run <name>`, whatever the entry's path.
     const proj = newProj();
     const home = newHome();
     watchInProject(proj, [PR_LIST]);
     writeProjectRegistry(proj, [{ name: "foo", path: "./tools/foo", status: "approved", covers: [PR_LIST], args: "--open" }]);
-    expect(hookRedirect("gh pr list", proj, home)).toBe("tools/foo --open");
-    expect(checkRedirect("gh pr list", proj, home)).toBe("tools/foo --open");
+    expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run foo --open");
+    expect(checkRedirect("gh pr list", proj, home)).toBe("toolfab run foo --open");
   });
 
   // Registry entries edited by hand can hold any JSON. The hook reads each
@@ -207,7 +206,7 @@ describe("toolfab check", () => {
       JSON.stringify({ version: 1, tools: ["junk", { name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST] }] }),
     );
     const r = runCli(["check", "gh pr list"], { proj, home });
-    expect(r.stdout).toContain("redirect this command to `tools/foo`");
+    expect(r.stdout).toContain("redirect this command to `toolfab run foo`");
     expect(r.stdout).toMatch(/Warning: .*tools\[0\] is not a tool record/);
   });
 
@@ -219,7 +218,7 @@ describe("toolfab check", () => {
       join(proj, ".claude", "toolfab", "registry.json"),
       JSON.stringify({ version: 1, tools: [{ name: "foo", path: "tools/foo", status: "approved", covers: [PR_LIST], args: { open: true } }] }),
     );
-    expect(hookRedirect("gh pr list", proj, home)).toBe("tools/foo");
+    expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run foo");
   });
 
   it("reads the project config when only the registry file is shared with the user scope", () => {
@@ -232,7 +231,7 @@ describe("toolfab check", () => {
     );
     symlinkSync(join(home, ".claude", "toolfab", "registry.json"), join(proj, ".claude", "toolfab", "registry.json"));
     const command = "gh pr list";
-    expect(hookRedirect(command, proj, home)).toBe(join(home, ".claude", "toolfab", "tools", "foo"));
+    expect(hookRedirect(command, proj, home)).toBe("toolfab run foo");
     expect(checkRedirect(command, proj, home)).toBe(hookRedirect(command, proj, home));
   });
 

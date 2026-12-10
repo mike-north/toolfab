@@ -304,13 +304,12 @@ describe("PreToolUse: redirect", () => {
     expectDeny(pre("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
   });
 
-  it("project-tool redirect's runnable command is the relative PATH form", () => {
-    // The runnable command in the redirect MUST be the tool's PATH (what the
-    // `Bash(<path>:*)` allowlist rule actually matches), not the bare name --
-    // otherwise following the message literally still trips a permission prompt.
+  it("project-tool redirect's runnable command is toolfab run <name>", () => {
+    // approve's allow rule names `<toolfab> run <name>`, so that is the
+    // command that runs without a prompt.
     expectDeny(
       pre("gh api repos/o/r/pulls/1/comments"),
-      "Run `scripts/agent-tools/gh-pr-reactions",
+      "Run `toolfab run gh-pr-reactions",
     );
   });
 
@@ -570,11 +569,8 @@ describe("user scope: ~/.claude/toolfab", () => {
     expectDeny(pre("gh api repos/o/r/orgs"), "gh-user-tool");
   });
 
-  // The runnable command in a USER-tool redirect MUST be the fully-expanded
-  // absolute path (what the `Bash(<ABS>:*)` allowlist rule matches) -- a bare
-  // name or a `~/`-relative form would miss the rule and still prompt.
-  it("user-tool redirect's runnable command is the fully-expanded ABSOLUTE path", () => {
-    expectDeny(pre("gh api repos/o/r/orgs"), `Run \`${UTOOL}`);
+  it("user-tool redirect's runnable command is toolfab run <name>", () => {
+    expectDeny(pre("gh api repos/o/r/orgs"), "Run `toolfab run gh-user-tool`");
   });
 
   it("escape hatch disables the user-scope redirect too", () => {
@@ -614,11 +610,10 @@ describe("$HOME-rooted session (issue #36)", () => {
     expectAllow(preHomeroot(UTOOL));
   });
 
-  it("covered watched command is denied, naming the ABSOLUTE tool path (not the bare relative path)", () => {
+  it("covered watched command is denied, naming toolfab run and the tool", () => {
     const out = preHomeroot("gh api repos/o/r/orgs");
     expectDeny(out, "gh-user-tool");
-    expect(out).toContain(`Run \`${UTOOL}`);
-    expect(out).not.toContain("Run `tools/gh-user-tool");
+    expect(out).toContain("Run `toolfab run gh-user-tool`");
   });
 });
 
@@ -654,8 +649,8 @@ describe("project shadows a same-named user tool", () => {
     );
   });
 
-  it("project tool shadows same-named user tool for redirect (names project path)", () => {
-    expectDeny(pre("gh api repos/o/r/orgs"), "scripts/agent-tools/gh-user-tool");
+  it("project tool shadows same-named user tool for redirect (gives the project tool's purpose)", () => {
+    expectDeny(pre("gh api repos/o/r/orgs"), "Project tool shadowing a user tool of the same name");
   });
 
   // The user entry is a DRAFT (would deny "not yet approved" if it governed);

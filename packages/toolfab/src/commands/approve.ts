@@ -31,6 +31,7 @@ import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
+import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -232,7 +233,17 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     }
   }
 
-  const rule = scope.ruleFor(path, liveAbs);
+  // The rule runs the tool through the CLI by name, so the name must be one
+  // `toolfab run` accepts.
+  const toolName = entry.name;
+  if (typeof toolName !== "string" || !_TOOL_NAME.test(toolName)) {
+    process.stderr.write(
+      `Error: registry entry "${path}" needs a "name" of letters, digits, ".", "_" or "-" (not starting ` +
+        `with "." or "-"): it is the name \`toolfab run\` runs the tool by. Nothing written.\n`,
+    );
+    return 1;
+  }
+  const rule = _runRuleFor(toolName);
   const settingsFile = scope.settingsFile;
   // Tri-state for the preview: "yes"/"no" when settings.json is readable (or
   // absent), "unknown" when it exists but is malformed — the commit run will

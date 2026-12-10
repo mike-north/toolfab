@@ -42,9 +42,9 @@ describe('SessionStart registry inventory', () => {
     registry(project, JSON.stringify({ tools: [entry('with-args'), { ...entry('no-args'), args: '' }] }));
     registry(home, JSON.stringify({ tools: [entry('mine')] }));
     const result = run(project, home);
-    expect(result.stdout).toContain('with-args [project] — Purpose with-args; run: tools/with-args --help');
-    expect(result.stdout).toContain('no-args [project] — Purpose no-args; run: tools/no-args\n');
-    expect(result.stdout).toContain(`mine [user] — Purpose mine; run: ${join(home, '.claude', 'toolfab', 'tools', 'mine')} --help`);
+    expect(result.stdout).toContain('with-args [project] — Purpose with-args; run: toolfab run with-args --help');
+    expect(result.stdout).toContain('no-args [project] — Purpose no-args; run: toolfab run no-args\n');
+    expect(result.stdout).toContain('mine [user] — Purpose mine; run: toolfab run mine --help');
     expect(result.stdout).not.toMatch(/args: *$/m);
   });
   it('preserves usable entries when optional display metadata is malformed', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [{ ...entry('usable'), args: 42 }] })); const result = run(project, home); expect(result.stdout).toContain('usable'); expect(result.stdout).not.toMatch(/warning/i); });

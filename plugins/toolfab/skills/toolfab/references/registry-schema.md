@@ -117,7 +117,7 @@ with `staging` required as the first segment instead of `tools`.
       ],
       "status": "approved",
       "approvedSha256": "9f2b…（64 hex chars）",
-      "permissionRule": "Bash(scripts/agent-tools/gh-pr-reactions:*)",
+      "permissionRule": "Bash(toolfab run gh-pr-reactions:*)",
       "staged": {
         "path": ".claude/toolfab/staging/gh-pr-reactions",
         "sha256": "advisory — recomputed at promotion, never trusted",
@@ -205,16 +205,19 @@ Both the PreToolUse hook and the `toolfab` CLI agree on this table:
 | Entry `path` field | project-relative, e.g. `scripts/agent-tools/gh-x` | home-subdir-relative, e.g. `tools/gh-x` (relative to `<home>/.claude/toolfab/`) |
 | Script file resolves to | `<projectRoot>/<path>` | `<home>/.claude/toolfab/<path>` (i.e. `<home>/.claude/toolfab/tools/gh-x`) |
 | Settings file for the grant | `<projectRoot>/.claude/settings.json` | `<home>/.claude/settings.json` |
-| `permissionRule` | `Bash(<path>:*)` (relative) | `Bash(<ABS>:*)` where `<ABS>` is the fully-expanded absolute script path |
+| `permissionRule` | `Bash(toolfab run <name>:*)` | `Bash(toolfab run <name>:*)` |
 | sha256 | of the script file bytes | of the script file bytes (unchanged) |
 
 `<home>` is `os.homedir()`. A user-scope entry's `path` **must** be under
 `tools/` — it is validated with the same strict `normalizePath` used for
 project paths (no `..`, no absolute, safe characters only), plus a check that
 its first path segment is exactly `tools`, so it can only resolve inside
-`<home>/.claude/toolfab/tools/`. A user tool is invoked by its
-fully-expanded absolute path (what `/toolfab:approve` prints) so the
-`Bash(<ABS>:*)` rule matches deterministically.
+`<home>/.claude/toolfab/tools/`. Every approved tool, in either scope, runs
+as `toolfab run <name> [args]`, which checks the file's hash before running
+it; the granted rule names exactly that command, with `toolfab` found on
+PATH so a committed project rule works on every clone. A rule naming a
+tool's own path (from an older approve) still works until revoked, but new
+approvals never write one.
 
 ## `config.json` (optional, layered like the registry)
 

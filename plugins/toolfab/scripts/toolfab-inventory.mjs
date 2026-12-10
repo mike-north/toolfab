@@ -64,7 +64,7 @@ function warningPath(path) {
   return chars.length <= 500 ? chars.join("") : `${chars.slice(0, 240).join("")}...${chars.slice(-257).join("")}`;
 }
 function invocation(entry, scope, home) {
-  const path = clean(scope === "user" ? resolve2(home, ".claude", "toolfab", entry.path) : entry.path, 500);
+  const path = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name) ? `toolfab run ${entry.name}` : clean(scope === "user" ? resolve2(home, ".claude", "toolfab", entry.path) : entry.path, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
 }

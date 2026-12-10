@@ -162,7 +162,7 @@ npx toolfab verify                                   # OK       pr-comments ...
 
 Approving writes the script to `scripts/agent-tools/pr-comments` (mode `0555`, plus the immutable
 flag on macOS and BSD; on Linux only the mode applies), records its SHA-256
-in the registry, marks it `approved`, and adds `Bash(scripts/agent-tools/pr-comments:*)` to
+in the registry, marks it `approved`, and adds `Bash(toolfab run pr-comments:*)` to
 `.claude/settings.json`. Agents are not allowed to run this step. Before approval, `verify` and
 `list` show the tool as `draft`.
 
@@ -177,10 +177,12 @@ like this one:
 
 ```text
 Toolfab inherited approved registry entries (status only; pins and permissions not verified):
-pr-comments [project] — Read the review comments on one pull request in acme/widgets; run: scripts/agent-tools/pr-comments <pr-number>
+pr-comments [project] — Read the review comments on one pull request in acme/widgets; run: toolfab run pr-comments <pr-number>
 ```
 
-and runs `scripts/agent-tools/pr-comments 42` from the project root without a prompt. If it
+and runs `toolfab run pr-comments 42` without a prompt, from any folder. `toolfab run` checks the
+script's SHA-256 against the approved one before running it. The plugin puts its own `toolfab` at the
+end of `PATH`, so this works without a global install; a global install is found first. If it
 reaches for `gh api repos/acme/widgets/pulls/42/comments` instead, toolfab stops the command and
 names the tool.
 

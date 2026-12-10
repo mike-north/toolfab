@@ -167,7 +167,9 @@ export interface _Scope {
   settingsFile: string;
   scriptAbs: (path: string) => string;
   stagedAbs: (stagedPath: string) => string;
-  ruleFor: (path: string, scriptAbs: string) => string;
+  /** The rule an older approve granted, naming the tool's own path; revoke
+   * still removes it when the entry records no permissionRule. */
+  legacyRuleFor: (path: string, scriptAbs: string) => string;
   displayPath: (path: string, scriptAbs: string) => string;
   invalidPathMessage: (rawPath: string) => string;
   invalidStagedPathMessage: (rawPath: string) => string;
@@ -208,7 +210,7 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
         settingsFile: _settingsPathFor(root),
         scriptAbs: (path) => join(root, path),
         stagedAbs: (stagedPath) => join(root, stagedPath),
-        ruleFor: (path) => `Bash(${path}:*)`,
+        legacyRuleFor: (path) => `Bash(${path}:*)`,
         displayPath: (path) => path,
         invalidPathMessage: (rawPath) =>
           `Error: invalid path "${rawPath}". Paths must be project-relative, contain no ".." ` +
@@ -234,7 +236,7 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
       settingsFile: _userSettingsPath(home),
       scriptAbs: (path) => resolve(home, ".claude", "toolfab", path),
       stagedAbs: (stagedPath) => resolve(home, ".claude", "toolfab", stagedPath),
-      ruleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
+      legacyRuleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
       displayPath: (_path, scriptAbs) => scriptAbs,
       invalidPathMessage: (rawPath) =>
         `Error: invalid tool "${rawPath}". Expected a bare tool name or "tools/<name>", with no ` +
