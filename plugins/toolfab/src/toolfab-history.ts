@@ -1,5 +1,5 @@
 /**
- * toolfab-history: the sanctioned reader for .claude/toolfab/history.jsonl.
+ * toolfab-history: the redacting reader for project history.jsonl.
  *
  * The history log stores Bash commands verbatim, so it can contain inline
  * secrets (tokens pasted into a command, Authorization headers, URL basic
@@ -113,7 +113,12 @@ function main() {
     return 1;
   }
 
-  const historyPath = join(projectRoot(flag('--project')), '.claude', 'toolfab', 'history.jsonl');
+  if (args.includes('--user')) {
+    process.stderr.write('Error: toolfab logs project history only. Select the project with --project.\n');
+    return 1;
+  }
+  const stateDir = join(projectRoot(flag('--project')), '.claude', 'toolfab');
+  const historyPath = join(stateDir, 'history.jsonl');
   let raw;
   try {
     raw = readFileSync(historyPath, 'utf8');

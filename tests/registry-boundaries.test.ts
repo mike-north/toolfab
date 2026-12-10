@@ -16,13 +16,13 @@ function fixture(scope: 'project' | 'user') {
   const directory = mkdtempSync(join(temporary, 'case-'));
   const project = join(directory, 'project');
   const home = join(directory, 'home');
-  for (const path of [join(project, '.claude/toolfab'), join(project, 'scripts/agent-tools'), join(home, '.claude/toolfab/tools')]) mkdirSync(path, {recursive: true});
-  const path = scope === 'project' ? 'scripts/agent-tools/protected' : 'tools/protected';
-  const live = scope === 'project' ? join(project, path) : join(home, '.claude/toolfab', path);
+  for (const path of [join(project, '.claude/toolfab'), join(project, 'scripts/agent-tools'), join(home, '.config/toolfab/use-only-toolfab-to-run')]) mkdirSync(path, {recursive: true});
+  const path = scope === 'project' ? 'scripts/agent-tools/protected' : 'use-only-toolfab-to-run/protected';
+  const live = scope === 'project' ? join(project, path) : join(home, '.config/toolfab', path);
   const bytes = '#!/bin/sh\necho changed\n';
   writeFileSync(live, bytes);
   const pin = createHash('sha256').update(bytes).digest('hex');
-  const registry = join(scope === 'project' ? project : home, '.claude/toolfab/registry.json');
+  const registry = scope === 'project' ? join(project, '.claude/toolfab/registry.json') : join(home, '.config/toolfab/registry.json');
   const entry = {name: 'protected', path, status: 'approved', approvedSha256: pin};
   return {scope, project, home, live, pin, registry, entry};
 }
@@ -32,7 +32,7 @@ function invoke(executable: string, state: ReturnType<typeof fixture>, args: str
   const result = spawnSync(process.execPath, [executable, ...args], {
     cwd: state.project, encoding: 'utf8',
     ...(command === undefined ? {} : {input: JSON.stringify({tool_name: 'Bash', tool_input: {command}, cwd: state.project})}),
-    env: {...process.env, HOME: state.home, CLAUDE_PROJECT_DIR: state.project, CURSOR_PROJECT_DIR: '', CLAUDE_TOOLFAB_HOOK: '', CLAUDE_PLUGIN_ROOT: ''},
+    env: {...process.env, HOME: state.home, USERPROFILE: state.home, XDG_CONFIG_HOME: '', APPDATA: '', CLAUDE_PROJECT_DIR: state.project, CURSOR_PROJECT_DIR: '', CLAUDE_TOOLFAB_HOOK: '', CLAUDE_PLUGIN_ROOT: ''},
   });
   expect(result.error).toBeUndefined();
   return {status: result.status, stdout: result.stdout, stderr: result.stderr};
@@ -111,7 +111,7 @@ for (const scope of ['project', 'user'] as const) {
       for (const drifted of [false, true]) {
         it(`unrelated metadata ${JSON.stringify(fields)}, drifted=${String(drifted)} cannot hide CLI inventory`, () => {
           const state = fixture(scope);
-          writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, approvedSha256: drifted ? '0'.repeat(64) : state.pin}, {name: 'unrelated', path: scope === 'project' ? 'scripts/agent-tools/unrelated' : 'tools/unrelated', status: 'draft', ...fields}]}));
+          writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, approvedSha256: drifted ? '0'.repeat(64) : state.pin}, {name: 'unrelated', path: scope === 'project' ? 'scripts/agent-tools/unrelated' : 'use-only-toolfab-to-run/unrelated', status: 'draft', ...fields}]}));
           const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab.mjs'), state, ['list']);
           expect(after.status).toBe(drifted ? 1 : 0);
           expect(after.stderr).toBe('');

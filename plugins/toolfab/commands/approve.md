@@ -3,7 +3,7 @@ name: toolfab:approve
 description: Proofread-then-promote handshake that moves a purpose-built toolfab staging draft to live
 arguments:
   - name: path
-    description: "Project-relative path the tool will live at (e.g. scripts/use-only-toolfab-to-run/gh-pr-reactions), or the name (or tools/<name> path) of a user-scope tool under ~/.claude/toolfab/tools/"
+    description: "Project-relative path the tool will live at (e.g. scripts/use-only-toolfab-to-run/gh-pr-reactions), or the name (or use-only-toolfab-to-run/<name> path) of a user-scope tool under <user-state-dir>/use-only-toolfab-to-run/"
     required: true
 ---
 
@@ -18,15 +18,17 @@ permission rule — are performed by the deterministic `toolfab` CLI, never
 freehanded in prose. **The commit run is a human act**: you only ever run the
 read-only preview.
 
+Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
+
 1. **Decide the scope.** If `$ARGUMENTS` is (or normalizes to) a path meant to
-   live under `~/.claude/toolfab/tools/` — i.e. a bare name or a
-   `tools/<name>` path that does not exist inside this project — this is a
+   live under `<user-state-dir>/use-only-toolfab-to-run/` — i.e. a bare name or a
+   `use-only-toolfab-to-run/<name>` path that does not exist inside this project — this is a
    **user-scope (global)** tool: use `--user` on every CLI invocation below.
    Otherwise this is a **project-scope** tool: no `--user` flag.
 
 2. **Locate the registry entry.** Read the registry for the chosen scope —
    `.claude/toolfab/registry.json` (project) or
-   `~/.claude/toolfab/registry.json` (user). Find the entry whose (live)
+   `<user-state-dir>/registry.json` (user). Find the entry whose (live)
    `path` matches `$ARGUMENTS`. The CLI refuses to run against a path with no
    registry entry, or against an entry with no `staged` field — it never
    invents `name`/`purpose`/`args`/`scope`/`covers`/`staged` on your behalf.
@@ -123,8 +125,8 @@ confirm ceremony as promotion — **never** run it without the user's explicit
 confirmation in this turn.
 
 1. **Decide the scope**, same as promotion (step 1 above): `--user` for a
-   bare name or `tools/<name>` path resolving under
-   `~/.claude/toolfab/tools/`, otherwise project scope.
+   bare name or `use-only-toolfab-to-run/<name>` path resolving under
+   `<user-state-dir>/use-only-toolfab-to-run/`, otherwise project scope.
 
 2. **Preview.** Run:
 

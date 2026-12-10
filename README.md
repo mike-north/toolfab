@@ -235,14 +235,31 @@ tool that takes no arguments.
 
 | | Project tool | Personal tool |
 |---|---|---|
-| Script | `scripts/use-only-toolfab-to-run/<name>` | `~/.claude/toolfab/tools/<name>` |
-| Registry | `.claude/toolfab/registry.json` | `~/.claude/toolfab/registry.json` |
+| Script | `scripts/use-only-toolfab-to-run/<name>` | `<user-state-dir>/use-only-toolfab-to-run/<name>` |
+| Registry | `.claude/toolfab/registry.json` | `<user-state-dir>/registry.json` |
 | Allowlist rule | `.claude/settings.json` | `~/.claude/settings.json` |
 | Committed to git | Yes | No |
 | Approve with | `npx toolfab approve scripts/use-only-toolfab-to-run/<name>` | `npx toolfab approve <name> --user` |
 
 Use a project tool when it is specific to the repository. Use a personal tool for a helper you
 want in every project.
+
+The CLI and plugin hooks share one user state directory (`<user-state-dir>`). If
+`XDG_CONFIG_HOME` is an absolute path, toolfab uses its `toolfab` subdirectory.
+On Windows, overrides must include an absolute drive path or a UNC share.
+The next choice on Windows is `%APPDATA%\toolfab` when it meets that rule.
+Otherwise toolfab uses `~/.config/toolfab`. This directory holds personal
+registries, configuration, drafts, live scripts, and run files. Command
+history is project-scoped.
+On native Windows, absolute tool paths always contain characters that need quoting, so
+hosts that show direct paths name the tool instead.
+
+If `toolfab check` finds `registry.json` or `config.json` in
+`~/.claude/toolfab/`, it prints the active user state directory. Files left
+in the old directory act as project files when you work from home. Move
+personal files out of that directory, then use `toolfab draft <name> --user`
+and `toolfab approve <name> --user` to approve personal tools in the user
+state directory.
 
 ## Commands
 

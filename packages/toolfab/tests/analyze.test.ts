@@ -111,10 +111,14 @@ describe("toolfab analyze", () => {
     copyFileSync(CLI, bin);
     const proj = newProj();
     writeHistory(proj, [historyLine("gh api repos/o/r/pulls/1/comments")]);
+    const home = newHome();
     const env: Record<string, string | undefined> = {
       ...process.env,
       CLAUDE_PROJECT_DIR: proj,
-      HOME: newHome(),
+      HOME: home,
+      USERPROFILE: home,
+      XDG_CONFIG_HOME: "",
+      APPDATA: "",
     };
     delete env["CLAUDE_PLUGIN_ROOT"];
     const r = spawnSync(process.execPath, [bin, "analyze"], { env, encoding: "utf8" });

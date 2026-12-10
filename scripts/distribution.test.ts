@@ -89,8 +89,16 @@ await test('all boundary outcomes run in an actual shallow detached checkout whi
     assert.equal(run('git', ['rev-list', '--count', 'HEAD']).stdout.trim(), '1');
     assert.equal(run('git', ['symbolic-ref', '-q', 'HEAD']).status, 1);
     assert.notEqual(run('git', ['rev-parse', '--verify', 'HEAD^']).status, 0);
-    // Pending maintained test edits are the subject too; source/history remain owned by the real clone.
-    copyFileSync('tests/registry-boundaries.test.ts', join(checkout, 'tests/registry-boundaries.test.ts'));
+    // Use the candidate's tests and installed executables together. The true
+    // depth-one history remains in place for the release and boundary checks.
+    for (const file of [
+      'tests/registry-boundaries.test.ts',
+      'plugins/toolfab/scripts/toolfab.mjs',
+      'plugins/toolfab/scripts/toolfab-check.mjs',
+      'plugins/toolfab/skills/toolfab/references/watchlist-defaults.json',
+    ]) {
+      copyFileSync(file, join(checkout, file));
+    }
     symlinkSync(resolve('node_modules'), join(checkout, 'node_modules'), 'dir');
     symlinkSync(resolve('packages/toolfab/node_modules'), join(checkout, 'packages/toolfab/node_modules'), 'dir');
     for (const gate of ['changesets', 'versions']) {
@@ -101,7 +109,7 @@ await test('all boundary outcomes run in an actual shallow detached checkout whi
     }
     // Completion evidence is machine-readable; inherited agent/color settings may change presentation only.
     const reportPath = join(temporary, 'boundary-results.json');
-    const suite = run(process.execPath, [resolve('node_modules/vitest/vitest.mjs'), 'run', 'tests/registry-boundaries.test.ts', '--root', checkout, '--reporter=json', '--outputFile', reportPath]);
+    const suite = run(process.execPath, [resolve('node_modules/vitest/vitest.mjs'), 'run', 'tests/registry-boundaries.test.ts', '--root', checkout, '--reporter=default', '--reporter=json', '--outputFile', reportPath]);
     assert.equal(suite.status, 0, suite.stdout + suite.stderr);
     const report: unknown = JSON.parse(readFileSync(reportPath, 'utf8'));
     assert.ok(typeof report === 'object' && report !== null && !Array.isArray(report), 'Expected a JSON reporter object');

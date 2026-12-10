@@ -4,7 +4,7 @@
 
 ## \_sameFile() function
 
-True if two paths name the same file on disk. Used to detect the project-root-IS-home-directory conflation (issue \#36). Prefers realpath so a symlinked $HOME is still caught; if either path doesn't exist yet (realpath throws), falls back to a plain resolved-path string comparison.
+Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
 
 **Signature:**
 

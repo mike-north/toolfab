@@ -35,7 +35,7 @@ describe('SessionStart inventory documentation', () => {
     expect(step).toMatch(/primary discovery channel/);
     expect(step).toMatch(/inherited approval status only/);
     expect(step).toMatch(/pins and host permissions (?:are )?not verified/);
-    expect(step).toMatch(/if (?:there is )?no inventory in context[\s\S]*or[\s\S]*truncated[\s\S]*read\s+`\.claude\/toolfab\/registry\.json`[\s\S]*`~\/\.claude\/toolfab\/registry\.json`/i);
+    expect(step).toMatch(/if (?:there is )?no inventory in context[\s\S]*or[\s\S]*truncated[\s\S]*read\s+`\.claude\/toolfab\/registry\.json`[\s\S]*`<user-state-dir>\/registry\.json`/i);
     expect(step).not.toMatch(/8192|240|500/);
     expect(step).toMatch(/use it/);
     expect(step).toMatch(/project tool shadows a same-named user tool/);

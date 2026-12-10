@@ -48,9 +48,9 @@ docs/toolfab/staged-live-split.md). You always write to staging; only
   `.claude/toolfab/staging/<name>` and add a `draft` entry (with a `staged`
   field pointing at that draft) to `.claude/toolfab/registry.json`.
 - **User/global scope** (personal, reused across every project, not
-  committed): the live script will be `~/.claude/toolfab/tools/<name>`;
-  author the draft at `~/.claude/toolfab/staging/<name>` and add a `draft`
-  entry to `~/.claude/toolfab/registry.json`. Build here when you'd
+  committed): the live script will be `<user-state-dir>/use-only-toolfab-to-run/<name>`;
+  author the draft at `<user-state-dir>/staging/<name>` and add a `draft`
+  entry to `<user-state-dir>/registry.json`. Build here when you'd
   otherwise be re-authoring the same tool in every repo.
 
 **Never write directly at the live path.** Nothing here is enforced against
@@ -61,7 +61,7 @@ rules where configured, both assume every write lands in staging first.
 ## Lifecycle
 
 1. Write the script under `.claude/toolfab/staging/<name>` (project) or
-   `~/.claude/toolfab/staging/<name>` (user/global). Add a `draft` entry to
+   `<user-state-dir>/staging/<name>` (user/global). Add a `draft` entry to
    the matching registry declaring the eventual live `path`, with a `staged`
    field pointing at the draft (`path`, a one-line `note`, `since` — see
    `registry-schema.md`). Iterate here freely: nothing here is executable or

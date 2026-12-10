@@ -1,4 +1,3 @@
-import { _required } from '../lib/validation.js';
 /**
  * `toolfab list` — deterministic inventory of the registry across both
  * scopes, plus hash-drift status and pending staged drafts, emitted as
@@ -8,6 +7,7 @@ import { _required } from '../lib/validation.js';
 import { existsSync } from "node:fs";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
+  _isLegacyUserRegistryPath,
   _projectRoot,
   _registryPathFor,
   _resolveHome,
@@ -53,14 +53,15 @@ function buildScopeReport(label: string, scope: _Scope): ScopeReport {
     return { label, regPath, parseError: true, absent: false, tools: [], drafts: [] };
   }
 
-  const tools = registry.tools
+  const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  const tools = entries
     .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
       const line = _verifyTool(entry, scope);
       return { entry, verify: line.status, verifiedPath: line.path };
     });
 
-  const draftEntries = registry.tools.flatMap((entry) => {
+  const draftEntries = entries.flatMap((entry) => {
     if (entry === null) return [];
     const staged = _readStagedDraft(entry.staged);
     return staged ? [{ entry, staged }] : [];
@@ -188,15 +189,14 @@ function summaryLine(label: string, report: ScopeReport): string {
   );
 }
 
-/** Report both registries and drift while avoiding double-reporting when project root equals the user home. @internal */
+/** Report registries and drift, with one user report for a registry shared by both scopes. @internal */
 export function _runList(): number {
   const root = _projectRoot();
   const home = _resolveHome();
 
-  // When the session's project root IS the home directory, the "project"
-  // registry is the user registry (issue #36) — report user scope only
-  // rather than double-reporting the same file under both labels.
-  const conflated = Boolean(home) && _sameFile(_registryPathFor(root), _userRegistryPath(_required(home)));
+  // A shared registry stores user-relative paths and belongs in the user report.
+  const userRegistry = home ? _userRegistryPath(home) : null;
+  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
 
   const reports: ScopeReport[] = [];
   if (!conflated) {
@@ -216,8 +216,7 @@ export function _runList(): number {
   const lines: string[] = ["# Toolfab registry", ""];
   if (conflated) {
     lines.push(
-      `_This session's project root is the home directory, so the project and user registries ` +
-        `are the same file — reported once, as user scope._`,
+      `_The project and user registry paths resolve to the same file. It is reported once as user scope._`,
       "",
     );
   }

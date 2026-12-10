@@ -4,10 +4,11 @@
  * file and a draft registry entry: nothing it produces is executable or
  * granted until a human runs `toolfab approve`.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
+import { cleanupTmpDirs, CLI, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -17,9 +18,9 @@ function asRecord(value: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value));
 }
 
-/** Parse a fixture registry the way a reviewer would read it. */
-function registryOf(root: string): { version: unknown; tools: Record<string, unknown>[] } {
-  const parsed = asRecord(JSON.parse(readFileSync(join(root, ".claude", "toolfab", "registry.json"), "utf8")));
+/** Read a fixture registry from the state directory expected by the test. */
+function registryOf(root: string, stateDir = join(root, ".claude", "toolfab")): { version: unknown; tools: Record<string, unknown>[] } {
+  const parsed = asRecord(JSON.parse(readFileSync(join(stateDir, "registry.json"), "utf8")));
   const tools = Array.isArray(parsed["tools"]) ? parsed["tools"].map(asRecord) : [];
   return { version: parsed["version"], tools };
 }
@@ -122,18 +123,48 @@ describe("toolfab draft", () => {
     );
   });
 
-  it("drafts a user-scope tool under ~/.claude/toolfab", () => {
+  it("drafts a user-scope tool and watchlist under XDG_CONFIG_HOME", () => {
     const proj = newProj();
     const home = newHome();
-    const r = runCli(["draft", "whoami-gh", "--user", "--purpose", "Show the signed-in GitHub user"], { proj, home });
+    const env = { XDG_CONFIG_HOME: join(home, "my-config") };
+    const stateDir = join(env.XDG_CONFIG_HOME, "toolfab");
+    const r = runCli(["draft", "whoami-gh", "--user", "--purpose", "Show the signed-in GitHub user", "--watch", "^gh auth"], { proj, home, env });
     expect(r.status).toBe(0);
-    const entry = registryOf(home).tools[0] ?? {};
-    expect(entry["path"]).toBe("tools/whoami-gh");
+    const entry = registryOf(home, stateDir).tools[0] ?? {};
+    expect(entry["path"]).toBe("use-only-toolfab-to-run/whoami-gh");
     expect(asRecord(entry["staged"])["path"]).toBe("staging/whoami-gh");
-    expect(existsSync(join(home, ".claude", "toolfab", "staging", "whoami-gh"))).toBe(true);
+    expect(existsSync(join(stateDir, "staging", "whoami-gh"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(stateDir, "config.json"), "utf8"))).toEqual({ watchlist: { add: ["^gh auth"] } });
+    expect(existsSync(join(home, ".claude", "toolfab"))).toBe(false);
     expect(existsSync(join(proj, ".claude", "toolfab", "registry.json"))).toBe(false);
     expect(r.stdout).toContain("toolfab approve whoami-gh --user --dry-run");
   });
+
+  it.each(["space config", "config&more", "owner's-config"])(
+    "prints a shell-runnable lint command for the user directory %s",
+    (configDir) => {
+      const proj = newProj();
+      const home = newHome();
+      const xdg = join(home, configDir);
+      const staged = join(xdg, "toolfab", "staging", "whoami-gh");
+      const draft = runCli(["draft", "whoami-gh", "--user"], { proj, home, env: { XDG_CONFIG_HOME: xdg } });
+      expect(draft.status, draft.stderr).toBe(0);
+      const command = /^  2\. (toolfab lint .+)$/m.exec(draft.stdout)?.[1];
+      if (!command) throw new Error("draft did not print a lint command");
+      symlinkSync(CLI, join(proj, "toolfab"));
+      const env = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: xdg, PATH: `${proj}${delimiter}${process.env["PATH"] ?? ""}` };
+      const lint = () => spawnSync("/bin/sh", ["-c", command], { cwd: proj, env, encoding: "utf8" });
+
+      writeFileSync(staged, "#!/bin/bash\nprintf 'hello\\n'\n");
+      const valid = lint();
+      expect(valid.status, valid.stderr).toBe(0);
+      expect(valid.stdout).toContain("PASS");
+      writeFileSync(staged, "");
+      const empty = lint();
+      expect(empty.status).toBe(1);
+      expect(empty.stdout).toContain(`${staged} is empty`);
+    },
+  );
 
   it("rejects a bad name or an invalid covers pattern and writes nothing", () => {
     const proj = newProj();

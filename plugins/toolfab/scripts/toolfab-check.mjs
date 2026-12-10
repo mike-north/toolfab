@@ -23,14 +23,75 @@ function metadataText(value) {
   return String(value);
 }
 
-// plugins/toolfab/src/toolfab-check.ts
-import { readFileSync, realpathSync } from "node:fs";
-import { createHash } from "node:crypto";
-import { dirname, join, isAbsolute, basename, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+// plugins/toolfab/src/user-state-dir.ts
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
+import { isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+var USER_LIVE_DIR = "use-only-toolfab-to-run";
+function userStateDir(home, env, platform) {
+  const path = platform === "win32" ? win32 : posix;
+  const xdg = env["XDG_CONFIG_HOME"];
+  const qualified = (value) => platform === "win32" ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/.test(value) : path.isAbsolute(value);
+  if (xdg && qualified(xdg)) return path.join(xdg, "toolfab");
+  const appData = env["APPDATA"];
+  if (platform === "win32" && appData && qualified(appData)) return path.join(appData, "toolfab");
+  return path.join(home, ".config", "toolfab");
+}
+function resolveHome() {
+  try {
+    return homedir() || null;
+  } catch {
+    return null;
+  }
+}
+function sameFile(a, b) {
+  try {
+    const left = statSync(a);
+    const right = statSync(b);
+    return left.dev === right.dev && left.ino === right.ino;
+  } catch {
+    return resolve(a) === resolve(b);
+  }
+}
+function legacyUserStateDir(home) {
+  return join(home, ".claude", "toolfab");
+}
+function isLegacyUserRegistryPath(path) {
+  return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
+}
+function isUserToolPath(rawPath) {
+  if (typeof rawPath !== "string") return false;
+  const path = rawPath.trim().replace(/^\.\//, "");
+  if (!path.startsWith(`${USER_LIVE_DIR}/`) || !/^[A-Za-z0-9._/-]+$/.test(path)) return false;
+  return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+function userStateSpellings(stateDir, home, path) {
+  const absolute = join(stateDir, path);
+  const insideHome = relative(home, stateDir);
+  if (isAbsolute(insideHome) || insideHome === ".." || insideHome.startsWith(`..${sep}`)) return [absolute];
+  const suffix = posix.join(insideHome.split(sep).join("/"), path);
+  return [absolute, `~/${suffix}`, `$HOME/${suffix}`];
+}
+
+// packages/toolfab/src/lib/invocation-path.ts
+function _needsInvocationPathQuoting(path) {
+  return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
+}
+function _formatPathArgument(path) {
+  return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
+}
+function _unsupportedInvocationPathNote(userScope) {
+  const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
+  return `Toolfab can't check this location in a command yet. ${instruction}`;
+}
+
+// plugins/toolfab/src/toolfab-check.ts
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { dirname, join as join2, isAbsolute as isAbsolute2, basename, resolve as resolve2, sep as sep2 } from "node:path";
+import { fileURLToPath } from "node:url";
 var SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-var DEFAULT_WATCHLIST_PATH = join(
+var DEFAULT_WATCHLIST_PATH = join2(
   SCRIPT_DIR,
   "..",
   "skills",
@@ -50,6 +111,8 @@ function main() {
   const evt = input.hook_event_name;
   if (evt && evt !== "PreToolUse" && evt !== "preToolUse") return;
   const isCursor = input.tool_name === "Shell";
+  const cursorHost = isCursor || !!(process.env["CURSOR_PROJECT_DIR"] || process.env["CURSOR_PLUGIN_ROOT"]);
+  const hostUsesRunRule = !cursorHost && !!process.env["CLAUDE_PROJECT_DIR"];
   const command = input.tool_input?.["command"];
   if (typeof command !== "string" || !command.trim()) return;
   if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
@@ -68,20 +131,31 @@ function main() {
   }
   const root = projectRoot(input);
   const home = resolveHome();
-  const userToolsDir = home ? join(home, ".claude", "toolfab") : null;
-  const userRegistryPath = userToolsDir ? join(userToolsDir, "registry.json") : null;
-  const projectRegistryPath = join(root, ".claude", "toolfab", "registry.json");
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : root;
+  if (home && invokesLegacyUserTool(command, cwd, home)) {
+    deny("This legacy user tool path is unregistered. Re-draft and approve the tool with --user before running it.", isCursor);
+    return;
+  }
+  const userToolsDir = home ? userStateDir(home, process.env, process.platform) : null;
+  const userRegistryPath = userToolsDir ? join2(userToolsDir, "registry.json") : null;
+  const projectStateDir = join2(root, ".claude", "toolfab");
+  const projectRegistryPath = join2(projectStateDir, "registry.json");
+  const homeProject = home !== null && sameFile(root, home);
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
-  const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool);
+  const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool).filter((tool) => !homeProject || !isLegacyUserRegistryPath(tool.path));
   const projectNames = new Set(projectTools.filter((t) => typeof t.path === "string").map((t) => t.name));
   const userRegistry = userToolsDir ? readJson(userRegistryPath) : null;
   const rawUserTools = (isArray(userRegistry?.["tools"]) ? userRegistry["tools"] : []).filter(isTool);
-  const userTools = rawUserTools.filter((t) => typeof t.path === "string" && isUserToolPath(t.path)).filter((t) => !projectNames.has(t.name)).map((t) => ({ ...t, _scope: "user", _root: userToolsDir ?? root }));
+  const userTools = rawUserTools.filter((t) => typeof t.path === "string" && isUserToolPath(t.path)).filter((t) => !projectNames.has(t.name)).map((t) => ({ ...t, path: t.path.trim().replace(/^\.\//, ""), _scope: "user", _root: userToolsDir ?? root }));
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
-  const invoked = tools.find((t) => typeof t.path === "string" && invokesTool(command, t));
+  if (tools.length === 0) return;
+  const executables = commandSegments(command).map(firstExecutable);
+  const invoked = tools.find(
+    (tool) => typeof tool.path === "string" && executables.some((path) => path !== null && matchesTool(path, tool, cwd, home))
+  );
   if (invoked) {
-    if (!isCursor && runsByName(invoked)) {
+    if (hostUsesRunRule && hasRunRule(invoked)) {
       deny(
         `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}${typeof invoked.args === "string" && invoked.args ? " " + invoked.args : ""}\`, on its own, not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.`,
         isCursor
@@ -92,8 +166,8 @@ function main() {
     if (denial) deny(denial, isCursor);
     return;
   }
-  const projectConfigPath = join(root, ".claude", "toolfab", "config.json");
-  const userConfigPath = userToolsDir ? join(userToolsDir, "config.json") : null;
+  const projectConfigPath = join2(projectStateDir, "config.json");
+  const userConfigPath = userToolsDir ? join2(userToolsDir, "config.json") : null;
   const projectIsUserConfig = userConfigPath !== null && sameFile(projectConfigPath, userConfigPath);
   const userConfig = !projectIsUserConfig && userConfigPath ? readJson(userConfigPath) : null;
   const projectConfig = readJson(projectConfigPath);
@@ -107,7 +181,18 @@ function main() {
       return typeof pattern === "string" && safeTest(toRegExp(pattern), command);
     });
     if (!hit) continue;
-    const runnable = !isCursor && runsByName(tool) ? `toolfab run ${String(tool.name)}` : displayPath(tool);
+    const path = displayPath(tool);
+    const userScope = tool._scope === "user";
+    const needsQuoting = _needsInvocationPathQuoting(path);
+    const byName = hostUsesRunRule && (hasRunRule(tool) || userScope && needsQuoting && validToolName(tool.name));
+    if (!byName && needsQuoting) {
+      deny(
+        `The approved tool \`${metadataText(tool.name)}\` covers this command \u2014 ${metadataText(tool.purpose || "see the registry")}. ` + _unsupportedInvocationPathNote(userScope),
+        isCursor
+      );
+      return;
+    }
+    const runnable = byName ? `toolfab run ${String(tool.name)}` : path;
     const call = `${runnable}${typeof tool.args === "string" && tool.args ? " " + tool.args : ""}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved \`${metadataText(tool.name)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
@@ -116,8 +201,11 @@ function main() {
     return;
   }
 }
-function runsByName(tool) {
-  return !!process.env["CLAUDE_PROJECT_DIR"] && typeof tool.name === "string" && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(tool.name) && tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`;
+function validToolName(name) {
+  return typeof name === "string" && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name);
+}
+function hasRunRule(tool) {
+  return validToolName(tool.name) && tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`;
 }
 var TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
 function shellWords(command) {
@@ -188,35 +276,8 @@ function runsToolfabRunAlone(command) {
   }
   return true;
 }
-function resolveHome() {
-  try {
-    const h = homedir();
-    return typeof h === "string" && h ? h : null;
-  } catch {
-    return null;
-  }
-}
-function sameFile(a, b) {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return resolve(a) === resolve(b);
-  }
-}
-var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
-function isUserToolPath(rawPath) {
-  if (typeof rawPath !== "string") return false;
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes("\\") || trimmed.startsWith("/")) return false;
-  if (/^[A-Za-z]:/.test(trimmed)) return false;
-  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
-  if (!stripped || stripped.startsWith("/") || !SAFE_PATH_CHARS.test(stripped)) return false;
-  const segments = stripped.split("/");
-  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return false;
-  return segments[0] === "tools";
-}
 function displayPath(tool) {
-  if (tool._scope === "user" && tool._root) return join(tool._root, tool.path);
+  if (tool._scope === "user" && tool._root) return join2(tool._root, tool.path);
   return projectRulePath(tool.path);
 }
 function projectRulePath(path) {
@@ -224,21 +285,27 @@ function projectRulePath(path) {
   const rest = path.slice(2);
   return rest.includes("/") && !rest.startsWith("/") ? rest : path;
 }
-function invokesTool(command, tool) {
-  const base = basename(tool.path);
-  const names = /* @__PURE__ */ new Set([tool.path, base]);
-  if (typeof tool.name === "string") names.add(tool.name);
-  if (tool._scope === "user" && tool._root) {
-    names.add(join(tool._root, tool.path));
-    names.add(`~/.claude/toolfab/${tool.path}`);
-    names.add(`$HOME/.claude/toolfab/${tool.path}`);
-  }
-  return commandSegments(command).some((seg) => {
-    const exec = firstExecutable(seg);
-    if (!exec) return false;
-    const norm = exec.replace(/^\.\//, "");
-    return names.has(exec) || names.has(norm) || basename(norm) === base;
+function invokesLegacyUserTool(command, cwd, home) {
+  const state = legacyUserStateDir(home);
+  const directory = join2(state, "tools");
+  const spellings = userStateSpellings(state, home, "tools");
+  return commandSegments(command).some((segment) => {
+    const word = firstExecutable(segment);
+    if (!word) return false;
+    if (spellings.some((path) => word.startsWith(path + "/") || word.startsWith(path + sep2))) return true;
+    if (!word.includes("/") && !word.includes(sep2)) return false;
+    return resolve2(cwd, word).startsWith(directory + sep2);
   });
+}
+function matchesTool(exec, tool, cwd, home) {
+  const base = basename(tool.path);
+  if (exec === base || exec === tool.name) return true;
+  if (tool._scope === "project") return tool.path === exec || tool.path === exec.replace(/^\.\//, "") || basename(exec) === base;
+  const userFile = join2(tool._root, tool.path);
+  if (home && userStateSpellings(tool._root, home, tool.path).includes(exec)) return true;
+  if (!exec.includes("/") && !exec.includes(sep2)) return false;
+  const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
+  return sameFile(resolve2(cwd, expanded), userFile);
 }
 function commandSegments(command) {
   return command.split(/\|\||&&|[|;&\n]/);
@@ -312,11 +379,11 @@ function firstExecutable(segment) {
 }
 function hashDenial(tool) {
   const shown = displayPath(tool);
-  const approveCmd = tool._scope === "user" ? `/toolfab:approve ${tool.path.trim().replace(/^\.\//, "")} --user` : `/toolfab:approve ${projectRulePath(tool.path)}`;
+  const approveCmd = tool._scope === "user" ? `/toolfab:approve ${_formatPathArgument(tool.path.trim().replace(/^\.\//, ""))} --user` : `/toolfab:approve ${_formatPathArgument(projectRulePath(tool.path))}`;
   if (tool.status !== "approved") {
     return `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
   }
-  const abs = isAbsolute(tool.path) ? tool.path : join(tool._root, tool.path);
+  const abs = isAbsolute2(tool.path) ? tool.path : join2(tool._root, tool.path);
   let contents;
   try {
     contents = readFileSync(abs);

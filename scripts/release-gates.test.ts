@@ -1007,11 +1007,18 @@ await test('release pipeline rejects plugin changes after a real build', async (
     const extracted = spawnSync('tar', ['-xf', archive, '-C', root], {encoding: 'utf8'});
     assert.equal(extracted.status, 0, extracted.stderr);
     await rm(archive);
-    // The archived HEAD may predate the candidate; overlay its complete plugin payload
-    // and build entrypoints so the stamped digest and generated outputs share one baseline.
+    // The archived HEAD may predate the candidate. The plugin embeds the CLI
+    // build, so its stamped digest depends on both working-tree source sets.
     await rm(join(root, 'plugins/toolfab'), { recursive: true, force: true });
-    const pluginFiles = git(process.cwd(), ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'plugins/toolfab']).split('\0').filter(Boolean);
-    for (const file of new Set([...pluginFiles, 'package.json', 'scripts/check-release.ts', 'scripts/plugin-version.ts', 'scripts/build-plugin-version.ts', 'scripts/build-hooks.ts', 'scripts/build-session-hooks.ts'])) {
+    await rm(join(root, 'packages/toolfab'), { recursive: true, force: true });
+    const inputs = [
+      'plugins/toolfab', 'packages/toolfab', 'package.json', 'pnpm-lock.yaml',
+      'pnpm-workspace.yaml', 'tsconfig.json', 'scripts/check-release.ts',
+      'scripts/plugin-version.ts', 'scripts/build-plugin-version.ts',
+      'scripts/build-hooks.ts', 'scripts/build-session-hooks.ts',
+    ];
+    const files = git(process.cwd(), ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...inputs]).split('\0').filter(Boolean);
+    for (const file of new Set(files)) {
       await mkdir(dirname(join(root, file)), { recursive: true });
       await copyFile(file, join(root, file));
     }

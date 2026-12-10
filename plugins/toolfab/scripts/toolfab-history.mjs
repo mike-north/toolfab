@@ -86,7 +86,12 @@ function main() {
     process.stderr.write("Error: --limit must be a positive integer.\n");
     return 1;
   }
-  const historyPath = join(projectRoot(flag("--project")), ".claude", "toolfab", "history.jsonl");
+  if (args.includes("--user")) {
+    process.stderr.write("Error: toolfab logs project history only. Select the project with --project.\n");
+    return 1;
+  }
+  const stateDir = join(projectRoot(flag("--project")), ".claude", "toolfab");
+  const historyPath = join(stateDir, "history.jsonl");
   let raw;
   try {
     raw = readFileSync(historyPath, "utf8");

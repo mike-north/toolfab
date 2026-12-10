@@ -10,7 +10,7 @@
  *
  *   - project live dirs: <project>/scripts/use-only-toolfab-to-run/ (and the older
  *     <project>/scripts/agent-tools/)
- *   - user live dir:     ~/.claude/toolfab/tools/
+ *   - user live dir:     <user state dir>/use-only-toolfab-to-run/
  *
  * For either scope's settings.json (<project>/.claude/settings.json,
  * ~/.claude/settings.json) the check is CONTENT-TARGETED, not blanket: the
@@ -20,12 +20,12 @@
  * config) pass through untouched; toolfab being installed must not make the
  * harness's main configuration files uneditable.
  *
- * Read is also matched, for exactly one target: .claude/toolfab/
- * history.jsonl (either scope), which stores commands verbatim and can
+ * Read is also matched for history.jsonl in either scope's state directory.
+ * The log stores commands verbatim and can
  * contain inline secrets. Raw reads are denied with a steer to the redacting
  * reader, scripts/toolfab-history.mjs. All other Read targets pass.
  *
- * Staging directories (.claude/toolfab/staging/ in either scope) are
+ * Staging directories (staging/ in either scope's state directory) are
  * deliberately never checked here — the agent is expected to write there
  * constantly; that write activity is exactly what the staged/live split is
  * for.
@@ -49,9 +49,9 @@
  */
 import { parseInput } from './input.ts';
 import type { HookInput } from './input.ts';
+import { legacyUserStateDir, resolveHome, USER_LIVE_DIR, userStateDir, userStateSpellings } from './user-state-dir.ts';
 import { readFileSync, realpathSync, existsSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
-import { homedir } from 'node:os';
 
 /** Apply the inherited write/read guidance for live paths, targeted grants and raw history. */
 function main() {
@@ -79,16 +79,15 @@ function main() {
 
   const root = projectRoot(input);
   const home = resolveHome();
+  const userDir = home ? userStateDir(home, process.env, process.platform) : null;
+  const legacyDir = home ? legacyUserStateDir(home) : null;
 
   const target = resolvePath(rawPath, root, home);
   if (!target) return; // fail-open: couldn't resolve, don't guess
 
   // history.jsonl stores commands verbatim and can contain inline secrets;
   // Read (and any write tool) on it is redirected to the redacting reader.
-  const historyPaths = [
-    join(root, '.claude', 'toolfab', 'history.jsonl'),
-    ...(home ? [join(home, '.claude', 'toolfab', 'history.jsonl')] : []),
-  ];
+  const historyPaths = [join(root, '.claude', 'toolfab', 'history.jsonl')];
   for (const historyPath of historyPaths) {
     if (samePath(target, resolveExistingOrLexical(historyPath))) {
       deny(
@@ -102,21 +101,33 @@ function main() {
       return;
     }
   }
+  // At home this is the project history handled above. Other sessions cannot
+  // read or edit that file through their own project history workflow.
+  if (legacyDir && samePath(target, resolveExistingOrLexical(join(legacyDir, 'history.jsonl')))) {
+    deny('The legacy user history is retired and can contain secrets. Leave it untouched.', isCursor);
+    return;
+  }
 
   if (input.tool_name === 'Read') return; // Read is only guarded for history.jsonl
 
+  // Leftover grants can still name these files. Their old live directory
+  // stays protected while the registry and direct invocation treat it as retired.
+  if (legacyDir && isUnder(target, resolveExistingOrLexical(join(legacyDir, 'tools')))) {
+    deny('The legacy user live directory is retired and write-protected. Re-draft and approve tools with --user in the current user state directory.', isCursor);
+    return;
+  }
+
   const liveDirs = [
-    { dir: join(root, 'scripts', 'use-only-toolfab-to-run'), scope: 'project' },
-    { dir: join(root, 'scripts', 'agent-tools'), scope: 'project' },
-    ...(home ? [{ dir: join(home, '.claude', 'toolfab', 'tools'), scope: 'user' }] : []),
+    { dir: join(root, 'scripts', 'use-only-toolfab-to-run'), staging: '.claude/toolfab/staging/' },
+    { dir: join(root, 'scripts', 'agent-tools'), staging: '.claude/toolfab/staging/' },
+    ...(userDir ? [{ dir: join(userDir, USER_LIVE_DIR), staging: join(userDir, 'staging') }] : []),
   ];
-  for (const { dir } of liveDirs) {
+  for (const { dir, staging } of liveDirs) {
     if (isUnder(target, resolveExistingOrLexical(dir))) {
       deny(
         `Live toolfab tools are write-protected (staged/live split — ` +
           `docs/toolfab/staged-live-split.md). Author your change under the ` +
-          `matching staging directory (\`.claude/toolfab/staging/\` for a ` +
-          `project tool, \`~/.claude/toolfab/staging/\` for a user tool) ` +
+          `matching staging directory (\`${staging}\`) ` +
           `instead, then have the user run \`/toolfab:approve\` to promote it.`,
         isCursor,
       );
@@ -132,7 +143,8 @@ function main() {
     if (samePath(target, resolveExistingOrLexical(settingsPath))) {
       // Targeted, not blanket: only the toolfab self-grant is reserved for
       // the promotion handshake. Every other settings.json edit is allowed.
-      if (introducesToolfabGrant(input, target)) {
+      const userLivePaths = userDir && home ? userStateSpellings(userDir, home, USER_LIVE_DIR) : [];
+      if (introducesToolfabGrant(input, target, userLivePaths)) {
         deny(
           `Permission rules for toolfab live tool paths are only granted by ` +
             `the promotion handshake (\`/toolfab:approve\`), never by a ` +
@@ -147,16 +159,16 @@ function main() {
   }
 }
 
-// A Bash allowlist rule whose target lives under a toolfab-managed live
-// tool directory (project `scripts/use-only-toolfab-to-run/` or `scripts/agent-tools/`, or any scope's
-// `.claude/toolfab/tools/`). Matched textually — settings.json rules always
-// carry these substrings regardless of the absolute prefix.
-const TOOLFAB_RULE_RE = /Bash\([^)"']*(?:scripts\/agent-tools\/|scripts\/use-only-toolfab-to-run\/|\.claude\/toolfab\/tools\/)[^)"']*\)/g;
-
-/** Identify only legacy live-tool permission text; this is inherited textual guard behavior, not a settings schema. */
-function toolfabGrants(text: unknown) {
-  if (typeof text !== 'string') return [];
-  return text.match(TOOLFAB_RULE_RE) ?? [];
+/** Match project grants by their reserved paths and user grants by the selected directory's exact prefix. */
+function toolfabGrantPattern(userLivePaths: readonly string[]): RegExp {
+  const inherited = String.raw`[^)"']*(?:scripts/(?:agent-tools|use-only-toolfab-to-run)/|\.claude/toolfab/tools/)`;
+  const user = userLivePaths.flatMap((dir) => {
+    const prefixes = process.platform === 'win32' ? [`${dir}\\`, `${dir.replaceAll('\\', '/')}/`] : [`${dir}/`];
+    return prefixes.flatMap((prefix) => [prefix, JSON.stringify(prefix).slice(1, -1)]);
+  });
+  const escaped = [...new Set(user)].map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const paths = [inherited, ...escaped.map((prefix) => String.raw`(?:[^)"']*\s)?${prefix}`)];
+  return new RegExp(String.raw`Bash\((?:${paths.join('|')})[^)"']*\)`, 'g');
 }
 
 /**
@@ -166,7 +178,7 @@ function toolfabGrants(text: unknown) {
  * contents (empty when the file doesn't exist yet). Fail-open (false) on any
  * analysis error, consistent with the rest of this hook.
  */
-function introducesToolfabGrant(input: HookInput, settingsFile: string) {
+function introducesToolfabGrant(input: HookInput, settingsFile: string, userLivePaths: readonly string[]) {
   try {
     const ti = input.tool_input ?? {};
     let before;
@@ -178,20 +190,11 @@ function introducesToolfabGrant(input: HookInput, settingsFile: string) {
       after = ti['new_string'] ?? ti['new_source'];
       before = ti['old_string'] ?? ti['old_source'] ?? '';
     }
-    const existing = new Set(toolfabGrants(before));
-    return toolfabGrants(after).some((rule) => !existing.has(rule));
+    const pattern = toolfabGrantPattern(userLivePaths);
+    const existing = new Set(typeof before === 'string' ? before.match(pattern) : []);
+    return typeof after === 'string' && (after.match(pattern) ?? []).some((rule) => !existing.has(rule));
   } catch {
     return false; // fail-open
-  }
-}
-
-/** Resolve os.homedir() defensively: never let a homedir failure crash the fail-open hook. */
-function resolveHome() {
-  try {
-    const h = homedir();
-    return typeof h === 'string' && h ? h : null;
-  } catch {
-    return null;
   }
 }
 

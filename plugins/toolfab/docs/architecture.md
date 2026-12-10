@@ -23,7 +23,8 @@ The [write gate](../scripts/toolfab-write-gate.sh) and
 [checker](../src/toolfab-write-check.ts) inspect editing and reading tool payloads for live paths,
 self-grants, and raw history reads. The [logger](../scripts/toolfab-log.sh) records bounded project
 Bash history for `analyze`. The shared [payload adapter](../hooks/payload-adapter) serves other
-hook paths; the Bash gate has its own fast path. `CLAUDE_TOOLFAB_HOOK=off` disables the hooks,
+hook paths. The Bash gate delegates lookup to the same resolver that reads the registries.
+`CLAUDE_TOOLFAB_HOOK=off` disables the hooks,
 and internal hook errors fail open. Hook delivery depends on the host; these controls are not a
 sandbox, and disabling or bypassing a hook also bypasses its checks.
 
@@ -41,7 +42,7 @@ settings grant before clearing staging. `revoke` removes the grant, retires the 
 the live file. These are local operations. A registry entry is retained for a retired tool.
 
 Project scope uses `scripts/use-only-toolfab-to-run/` (older tools: `scripts/agent-tools/`), `.claude/toolfab/registry.json`, and
-`.claude/settings.json`; user scope uses `~/.claude/toolfab/tools/`, its adjacent registry, and
+`.claude/settings.json`; user scope uses `<user-state-dir>/use-only-toolfab-to-run/`, its adjacent registry, and
 `~/.claude/settings.json`. Project entries shadow user entries of the same name. The hook's hash
 check depends on hook execution and registry state; file mode and optional flags also have host and
 permission limits. See the [staged/live design](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md) for

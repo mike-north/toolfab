@@ -10,10 +10,11 @@
  * trust boundary stays `toolfab approve`, run by a human.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
+import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _isPlainObject, _readJsonOrNull, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
-import { _resolveHome, _resolveScope, _userRegistryPath } from "../lib/scope.js";
+import { _resolveHome, _resolveScope, _USER_LIVE_DIR, _userRegistryPath } from "../lib/scope.js";
 import { _toRegExp } from "../lib/watchlist.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
@@ -88,7 +89,7 @@ export function _runDraft(opts: _DraftOptions): number {
   const scope = resolution.scope;
   // A project tool's folder tells an agent that lists it how its tools run.
   // A tool an older draft placed in scripts/agent-tools/ keeps its path.
-  const defaultPath = scope.kind === "user" ? `tools/${name}` : `scripts/use-only-toolfab-to-run/${name}`;
+  const defaultPath = scope.kind === "user" ? `${_USER_LIVE_DIR}/${name}` : `scripts/use-only-toolfab-to-run/${name}`;
   const previousPath = scope.kind === "user" ? defaultPath : `scripts/agent-tools/${name}`;
   const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
   const stagedAbs = scope.stagedAbs(stagedPath);
@@ -108,8 +109,7 @@ export function _runDraft(opts: _DraftOptions): number {
     registry = { version: 1, tools: [] };
   }
 
-  // Both scopes keep config.json beside their registry: <root>/.claude/toolfab/config.json.
-  const configPath = join(scope.root, ".claude", "toolfab", "config.json");
+  const configPath = join(scope.stateDir, "config.json");
   let config: Record<string, unknown> | null = null;
   if (opts.watch && opts.watch.length > 0) {
     const raw = existsSync(configPath) ? _readJsonOrNull(configPath) : {};
@@ -138,11 +138,11 @@ export function _runDraft(opts: _DraftOptions): number {
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing: _ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
   const livePath =
-    existing && typeof existing.path === "string" && scope.normalize(existing.path) === scope.normalize(previousPath)
+    existing && typeof existing.path === "string" && scope.normalizeRegistered(existing.path) === scope.normalize(previousPath)
       ? existing.path
       : defaultPath;
   const liveAbs = scope.scriptAbs(livePath);
-  if (existing && typeof existing.path === "string" && existing.path !== livePath && scope.normalize(existing.path) !== scope.normalize(livePath)) {
+  if (existing && typeof existing.path === "string" && scope.normalizeRegistered(existing.path) !== scope.normalize(livePath)) {
     process.stderr.write(
       `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". ` +
         `Edit that entry by hand or pick another name. Nothing written.\n`,
@@ -174,7 +174,8 @@ export function _runDraft(opts: _DraftOptions): number {
   let shadowNote = "";
   const home = _resolveHome();
   if (scope.kind === "project" && home && !existing) {
-    const userRegistry = _readRegistry(_userRegistryPath(home));
+    const userRegistryPath = _userRegistryPath(home);
+    const userRegistry = userRegistryPath ? _readRegistry(userRegistryPath) : null;
     if (userRegistry?.tools.some((t) => t !== null && t.name === name)) {
       shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.\n`;
     }
@@ -211,11 +212,15 @@ export function _runDraft(opts: _DraftOptions): number {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync(dirname(stagedAbs), { recursive: true });
-    // Staging must be a real directory under the scope root: a symlinked staging dir could point at the live tree.
-    const expectedStaging = join(realpathSync(scope.root), ".claude", "toolfab", "staging");
+    // The configured base may be an alias. Inside it, toolfab's state and
+    // staging directories must be plain directories so drafts stay out of live paths.
+    const expectedState = scope.kind === "user"
+      ? join(realpathSync(dirname(scope.stateDir)), basename(scope.stateDir))
+      : join(realpathSync(scope.root), relative(scope.root, scope.stateDir));
+    const expectedStaging = join(expectedState, "staging");
     if (realpathSync(dirname(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
-        `Error: ${dirname(stagedAbs)} is not a plain directory under ${scope.root} (is it a symlink?). Nothing written.\n`,
+        `Error: ${dirname(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.\n`,
       );
       return 1;
     }
@@ -239,14 +244,14 @@ export function _runDraft(opts: _DraftOptions): number {
       `Nothing is live or granted until a human runs \`toolfab approve\`.\n\n` +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +
-      `  2. toolfab lint ${lintTarget}\n` +
+      `  2. toolfab lint ${_formatPathArgument(lintTarget)}\n` +
       (entryCovers.length > 0
         ? `  3. toolfab check "<a command this tool replaces>"\n` +
           `     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:\n` +
           `     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.\n`
         : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it\n` +
           `     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").\n`) +
-      `  4. toolfab approve ${approveTarget}${userFlag} --dry-run   # what your operator will review\n`,
+      `  4. toolfab approve ${_formatPathArgument(approveTarget)}${userFlag} --dry-run   # what your operator will review\n`,
   );
   return 0;
 }

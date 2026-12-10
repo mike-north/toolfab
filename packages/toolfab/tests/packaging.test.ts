@@ -102,19 +102,18 @@ describe("npm artifact with stale pre-rename dist output", () => {
     const project = join(state, "project");
     const home = join(state, "home");
     const cli = join(unpacked, "package", "dist", "toolfab.mjs");
-    for (const [scope, name, livePath] of [
-      [project, "new-project", "scripts/agent-tools/new-project"],
-      [home, "new-user", "tools/new-user"],
+    for (const [scope, stateDir, name, livePath] of [
+      [project, join(project, ".claude/toolfab"), "new-project", "scripts/agent-tools/new-project"],
+      [home, join(home, ".config/toolfab"), "new-user", "use-only-toolfab-to-run/new-user"],
     ] as const) {
-      mkdirSync(join(scope, ".claude", "toolfab", "staging"), { recursive: true });
-      mkdirSync(join(scope, ".claude", "toolfab", "tools"), { recursive: true });
+      mkdirSync(join(stateDir, "staging"), { recursive: true });
       mkdirSync(join(scope, ".claude", retiredName), { recursive: true });
       writeFileSync(join(scope, ".claude", retiredName, "registry.json"), JSON.stringify({
         version: 1, tools: [{ name: "OLD_SENTINEL", path: "old-tool", status: "draft" }],
       }));
       writeFileSync(join(scope, ".claude", retiredName, "history.jsonl"), "old history sentinel\n");
-      writeFileSync(join(scope, ".claude", "toolfab", "staging", name), draft);
-      writeFileSync(join(scope, ".claude", "toolfab", "registry.json"), JSON.stringify({
+      writeFileSync(join(stateDir, "staging", name), draft);
+      writeFileSync(join(stateDir, "registry.json"), JSON.stringify({
         version: 1, tools: [{ name, path: livePath, status: "draft", staged: {
           path: scope === project ? `.claude/toolfab/staging/${name}` : `staging/${name}`,
         } }],
@@ -125,7 +124,7 @@ describe("npm artifact with stale pre-rename dist output", () => {
     /** Use no plugin tree or installed user state: this is the unpacked npm consumer. */
     const run = (args: string[]) => spawnSync(process.execPath, [cli, ...args], {
       cwd: project, encoding: "utf8",
-      env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: "" },
+      env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: "", APPDATA: "", CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: "" },
     });
     const help = run(["--help"]);
     expect(help.status).toBe(0);
@@ -141,9 +140,9 @@ describe("npm artifact with stale pre-rename dist output", () => {
       expect(result.status, result.stderr).toBe(0);
     }
     expect(readFileSync(join(project, "scripts/agent-tools/new-project"), "utf8")).toBe(draft);
-    expect(readFileSync(join(home, ".claude/toolfab/tools/new-user"), "utf8")).toBe(draft);
-    for (const scope of [project, home]) {
-      expect(readFileSync(join(scope, ".claude/toolfab/registry.json"), "utf8")).toContain('"status": "approved"');
+    expect(readFileSync(join(home, ".config/toolfab/use-only-toolfab-to-run/new-user"), "utf8")).toBe(draft);
+    for (const [scope, stateDir] of [[project, ".claude/toolfab"], [home, ".config/toolfab"]] as const) {
+      expect(readFileSync(join(scope, stateDir, "registry.json"), "utf8")).toContain('"status": "approved"');
       expect(existsSync(join(scope, ".claude", "settings.json"))).toBe(true);
     }
     expect(snapshot(join(project, ".claude", retiredName))).toEqual(oldProject);

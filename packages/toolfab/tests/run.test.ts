@@ -40,10 +40,10 @@ function liveProjectTool(proj: string, name: string, content: string, extra: Par
 
 /** Place a live user tool file without the execute bit and return its registry entry. */
 function liveUserTool(home: string, name: string, content: string): RegistryToolInit {
-  const abs = join(home, ".claude", "toolfab", "tools", name);
+  const abs = join(home, ".config", "toolfab", "use-only-toolfab-to-run", name);
   writeFileSync(abs, content);
   chmodSync(abs, 0o444);
-  return { name, path: `tools/${name}`, status: "approved", approvedSha256: sha256Hex(content), interpreter: "bash" };
+  return { name, path: `use-only-toolfab-to-run/${name}`, status: "approved", approvedSha256: sha256Hex(content), interpreter: "bash" };
 }
 
 const ECHO_ARGS = '#!/bin/bash\nprintf "%s|" "$(basename "$0")" "$@"\necho\n';
@@ -188,6 +188,49 @@ describe("toolfab run", () => {
     const r = runCli(["run", "same"], { proj, home });
     expect(r.status).not.toBe(0);
     expect(r.stdout).toBe("");
+  });
+
+  it("refuses a pinned user entry with a bare registry path", () => {
+    const proj = newProj();
+    const home = newHome();
+    const tool = liveUserTool(home, "mine", "#!/bin/bash\necho user\n");
+    writeUserRegistry(home, [{ ...tool, path: "mine" }]);
+    const result = runCli(["run", "mine"], { proj, home });
+    expect(result.status).toBe(126);
+    expect(result.stderr).toContain("invalid path");
+    expect(result.stdout).toBe("");
+    const verified = runCli(["verify", "--user"], { proj, home });
+    expect(verified.status).not.toBe(0);
+    expect(verified.stdout).toContain("MISSING");
+  });
+
+  it("runs home project tools and ignores legacy-shaped registry entries", () => {
+    const home = newHome();
+    mkdirSync(join(home, ".claude", "toolfab"), { recursive: true });
+    mkdirSync(join(home, "tools"));
+    mkdirSync(join(home, "scripts", "agent-tools"), { recursive: true });
+    const bytes = "#!/bin/bash\necho retired\n";
+    writeFileSync(join(home, "tools", "retired"), bytes);
+    const tool = liveProjectTool(home, "local", "#!/bin/bash\necho local\n");
+    writeProjectRegistry(home, [
+      { name: "retired", path: "tools/retired", status: "approved", approvedSha256: sha256Hex(bytes), interpreter: "bash" },
+      tool,
+    ]);
+    const result = runCli(["run", "retired"], { proj: home, home });
+    expect(result.status).toBe(127);
+    expect(result.stdout).toBe("");
+    const local = runCli(["run", "local"], { proj: home, home });
+    expect(local.status).toBe(0);
+    expect(local.stdout).toBe("local\n");
+  });
+
+  it("runs a project tool when XDG_CONFIG_HOME is the home's .claude directory", () => {
+    const home = newHome();
+    const proj = newProj();
+    writeProjectRegistry(proj, [liveProjectTool(proj, "local", "#!/bin/bash\necho local\n")]);
+    const result = runCli(["run", "local"], { proj, home, env: { XDG_CONFIG_HOME: join(home, ".claude") } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("local\n");
   });
 
   it("refuses everything when the project registry cannot be read", () => {
@@ -374,7 +417,7 @@ describe("toolfab run", () => {
     const home = newHome();
     writeProjectRegistry(proj, [liveProjectTool(proj, "tidy", "#!/bin/bash\necho ok\n")]);
     runCli(["run", "tidy"], { proj, home });
-    const runRoot = join(home, ".claude", "toolfab", "run");
+    const runRoot = join(home, ".config", "toolfab", "run");
     expect(readdirSync(runRoot).filter((entry) => entry.startsWith("r-"))).toEqual([]);
   });
 

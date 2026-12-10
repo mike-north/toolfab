@@ -54,6 +54,25 @@ Description
 </td></tr>
 <tr><td>
 
+[homeProject](./toolfab._scope.homeproject.md)
+
+
+</td><td>
+
+
+</td><td>
+
+boolean
+
+
+</td><td>
+
+A project at home can share its registry's history with the retired user namespace.
+
+
+</td></tr>
+<tr><td>
+
 [invalidPathMessage](./toolfab._scope.invalidpathmessage.md)
 
 
@@ -136,6 +155,25 @@ The rule an older approve granted, naming the tool's own path; revoke still remo
 
 
 </td><td>
+
+
+</td></tr>
+<tr><td>
+
+[normalizeRegistered](./toolfab._scope.normalizeregistered.md)
+
+
+</td><td>
+
+
+</td><td>
+
+(rawPath: unknown) =&gt; string \| null
+
+
+</td><td>
+
+Validate stored live paths without applying command-line shorthand.
 
 
 </td></tr>
@@ -240,6 +278,25 @@ string
 
 
 </td><td>
+
+
+</td></tr>
+<tr><td>
+
+[stateDir](./toolfab._scope.statedir.md)
+
+
+</td><td>
+
+
+</td><td>
+
+string
+
+
+</td><td>
+
+Directory containing this scope's registry, configuration and staging area. User live paths are relative to this directory.
 
 
 </td></tr>

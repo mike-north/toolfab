@@ -436,8 +436,8 @@ describe("revoke leaves an unrelated pending staged draft untouched", () => {
 describe("--user scope: revoke resolves against the user registry", () => {
   const home = newHome();
   const NO_PROJ = "/nonexistent-should-not-be-used";
-  const userLiveAbsOf = (h: string, name: string): string => join(h, ".claude", "toolfab", "tools", name);
-  const userRegPathOf = (h: string): string => join(h, ".claude", "toolfab", "registry.json");
+  const userLiveAbsOf = (h: string, name: string): string => join(h, ".config", "toolfab", "use-only-toolfab-to-run", name);
+  const userRegPathOf = (h: string): string => join(h, ".config", "toolfab", "registry.json");
   const userSettingsPathOf = (h: string): string => join(h, ".claude", "settings.json");
 
   writeFileSync(userLiveAbsOf(home, "mytool"), LIVE);
@@ -445,7 +445,7 @@ describe("--user scope: revoke resolves against the user registry", () => {
   const abs = userLiveAbsOf(home, "mytool");
   const rule = `Bash(${abs}:*)`;
   writeUserRegistry(home, [
-    { name: "mytool", path: "tools/mytool", status: "approved", approvedSha256: sha, permissionRule: rule },
+    { name: "mytool", path: "use-only-toolfab-to-run/mytool", status: "approved", approvedSha256: sha, permissionRule: rule },
   ]);
   writeFileSync(userSettingsPathOf(home), JSON.stringify({ permissions: { allow: [rule] } }, null, 2) + "\n");
 

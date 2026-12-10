@@ -15,7 +15,7 @@ import { registry as registryJson } from '../../../tests/json.js';
  * @see docs/toolfab/staged-live-split.md
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -59,13 +59,13 @@ const liveAbsOf = (proj: string, name: string): string => join(proj, "scripts", 
 function newUserDraftTool(name: string, note = "initial draft"): RegistryToolInit {
   return {
     name,
-    path: `tools/${name}`,
+    path: `use-only-toolfab-to-run/${name}`,
     status: "draft",
     staged: { path: `staging/${name}`, sha256: "advisory-only-not-trusted", note, since: SINCE },
   };
 }
 
-const userLiveAbsOf = (home: string, name: string): string => join(home, ".claude", "toolfab", "tools", name);
+const userLiveAbsOf = (home: string, name: string): string => join(home, ".config", "toolfab", "use-only-toolfab-to-run", name);
 
 // A fake project dir so --user runs never fall back to the real cwd project.
 const NO_PROJ = "/nonexistent-should-not-be-used";
@@ -244,19 +244,32 @@ describe("user scope: verify --user reports OK / DRIFTED / MISSING", () => {
 });
 
 // ============================================================================
-// $HOME-rooted session (issue #36): verifying WITHOUT --user must refuse with
-// a clear pointer to --user (fail-closed).
+// A configuration override can give both scopes the same registry path.
 // ============================================================================
-describe("$HOME-rooted session (issue #36): verify without --user refuses", () => {
-  const home = newHome();
-  writeUserStaged(home, "mytool", DRAFT);
-  writeUserRegistry(home, [newUserDraftTool("mytool")]);
-
-  const out = runCli(["verify"], { proj: home, home });
-
-  it("$HOME-rooted verify without --user refuses", () => {
+describe("verification of a shared registry", () => {
+  it("requires --user when XDG_CONFIG_HOME aliases project state", () => {
+    const home = newHome();
+    const proj = newProj();
+    const out = runCli(["verify"], { proj, home, env: { XDG_CONFIG_HOME: join(proj, ".claude") } });
     expect(out.status).not.toBe(0);
     expect(out.stderr.toLowerCase()).toContain("--user");
+  });
+
+  it("verifies project entries at home while ignoring legacy-shaped entries", () => {
+    const home = newHome();
+    mkdirSync(join(home, ".claude", "toolfab"));
+    writeProjectRegistry(home, [
+      { ...newDraftTool("old-user"), path: "tools/old-user" },
+      newDraftTool("local"),
+    ]);
+    writeUserRegistry(home, [newUserDraftTool("mytool")]);
+    const out = runCli(["verify"], { proj: home, home });
+    expect(out.status).toBe(0);
+    expect(out.stdout).toContain("local");
+    expect(out.stdout).not.toContain("old-user");
+    expect(out.stdout).not.toContain("mytool");
+    const user = runCli(["verify", "--user"], { proj: home, home });
+    expect(user.stdout).toContain("mytool");
   });
 });
 

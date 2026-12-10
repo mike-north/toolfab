@@ -54,6 +54,11 @@ commit run is the same human act, in reverse. Agents may run run, draft,
 check, lint, verify, list, analyze and the --dry-run forms; none of those
 grant anything.
 
+User state (<user-state-dir>) uses $XDG_CONFIG_HOME/toolfab when
+XDG_CONFIG_HOME is absolute. On Windows, %APPDATA%\\toolfab is the second
+choice, and overrides must use an absolute drive path or a UNC share.
+The fallback is ~/.config/toolfab.
+
 Run \`toolfab <verb> --help\` for verb details.
 `;
 
@@ -98,7 +103,7 @@ What the commit run does (deterministic, idempotent):
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
-"tools/<name>", resolved against ~/.claude/toolfab/.
+"use-only-toolfab-to-run/<name>", relative to the user state directory.
 
 Fail-closed: any validation failure before placement writes nothing. If
 interrupted mid-apply, live is refused-closed (its pin won't match) until you
@@ -130,7 +135,7 @@ hash, the rule it held) stays auditable.
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
-"tools/<name>", resolved against ~/.claude/toolfab/.
+"use-only-toolfab-to-run/<name>", relative to the user state directory.
 
 Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
@@ -180,11 +185,11 @@ Usage:
                 [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
                 [--note "<text>"]
 
-Creates the registry if it is missing, then adds (or updates) the entry for
-<name> with status "draft", the live path it will get on approval
-(scripts/use-only-toolfab-to-run/<name>, or ~/.claude/toolfab/tools/<name> with --user),
-and a "staged" field pointing at .claude/toolfab/staging/<name>
-(~/.claude/toolfab/staging/<name>). If no staged script exists it writes a
+Creates the registry if it is missing and adds or updates the draft entry.
+Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
+to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
+use-only-toolfab-to-run/<name> are under the user state directory.
+If no staged script exists it writes a
 skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
@@ -195,8 +200,8 @@ replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:
 test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
 --watch "<regex>" to add a pattern to watchlist.add in the scope's
-config.json (.claude/toolfab/config.json, or ~/.claude/toolfab/config.json
-with --user). Watching a command only makes the hook stricter.
+config.json (.claude/toolfab/config.json, or <user-state-dir>/config.json
+with --user). See toolfab --help for the user state location.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs \`toolfab approve\`.
@@ -209,7 +214,7 @@ Usage:
   toolfab check "<command>"
 
 Prints which effective watchlist pattern watches the command (shipped
-defaults, then ~/.claude/toolfab/config.json, then the project's
+defaults, then <user-state-dir>/config.json, then the project's
 .claude/toolfab/config.json), which registered tools' covers match it (both
 scopes, any status), and the result: redirected to an approved tool, will be
 redirected once a draft is approved, or passed through to the normal
@@ -224,7 +229,7 @@ Usage:
   toolfab list
 
 Reads both registries (.claude/toolfab/registry.json and
-~/.claude/toolfab/registry.json), verifies every live pin, and renders
+<user-state-dir>/registry.json), verifies every live pin, and renders
 per-scope tables plus pending staged drafts with a three-way drift state
 (pending / live-drifted-too / staged-missing / new). A retired tool (revoked
 via \`toolfab revoke\`) is reported distinctly from draft — it was live once
@@ -261,7 +266,7 @@ Usage:
 Everything after <name> goes to the tool unchanged, flags included.
 
 run finds <name> in the session's project registry, then in
-~/.claude/toolfab/registry.json; a project entry shadows a user entry of the
+<user-state-dir>/registry.json; a project entry shadows a user entry of the
 same name. The project is the one the session started in (TOOLFAB_PROJECT_DIR,
 which the toolfab SessionStart hook exports, or the host's CLAUDE_PROJECT_DIR
 or CURSOR_PROJECT_DIR), never the

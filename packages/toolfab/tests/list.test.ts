@@ -152,7 +152,7 @@ describe("toolfab list", () => {
     writeProjectRegistry(proj, [
       { name: "gh-x", path: "scripts/agent-tools/gh-x", status: "approved", approvedSha256: shaP },
     ]);
-    writeUserRegistry(home, [{ name: "gh-x", path: "tools/gh-x", status: "draft" }]);
+    writeUserRegistry(home, [{ name: "gh-x", path: "use-only-toolfab-to-run/gh-x", status: "draft" }]);
     const r = runCli(["list"], { proj, home });
     expect(r.stdout).toContain("shadowed by project tool");
     expect(r.stdout).toContain("the project entry governs");

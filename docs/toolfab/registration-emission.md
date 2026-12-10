@@ -118,7 +118,7 @@ promoted. This is the cheap, deterministic half of the redirect-runnability inva
 invariant 2 / the #36 §1 deadlock rule); the other half is that `invocationTemplate`'s rendered form
 must match what `permissionRule` allowlists — also lint-checkable, since both are in the same record.
 
-## Scope layering (unchanged semantics, now contractual)
+## Scope layering
 
 Registration inherits the shipped, tested resolution rules — **this spec adds no new layering
 semantics**, it declares the existing ones part of the read contract:
@@ -127,9 +127,11 @@ semantics**, it declares the existing ones part of the read contract:
   (`registry-schema.md` shared-contract table).
 - Config layering is defaults → user → project (#68/#69, toolfab 0.4.0).
 - Path resolution is scope-relative exactly as the shared-contract table specifies (project-relative;
-  user entries relative to `<home>/.claude/toolfab/` with the `tools/` prefix rule).
-- `$HOME`-rooted sessions resolve the two registries to one file and read it **once**
-  (`projectIsUserRegistry`, #36/#45).
+  user entries relative to `<user-state-dir>/` with the `use-only-toolfab-to-run/` prefix rule).
+- A configured location can make both registry paths resolve to the same file. Read a
+  shared registry once as user scope so its paths resolve from the user state directory.
+  A session rooted at home uses `~/.claude/toolfab/` for its project state, including
+  history. Old user registry entries there with the `tools/` prefix are ignored.
 - Malformed registry in either scope = absent **for that scope only**, fail-open (that scope's
   registrations simply don't exist; the other scope is unaffected). Note the asymmetry that makes
   this safe: a missing registration removes a *redirect* (a hint) and removes an *integrity pin* — and

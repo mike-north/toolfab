@@ -4,7 +4,7 @@
 
 ## \_userRegistryPath() function
 
-User lifecycle metadata belongs under the renamed home registry only.
+Resolve the user registry from the same state directory as its artifacts.
 
 **Signature:**
 

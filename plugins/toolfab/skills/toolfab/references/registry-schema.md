@@ -6,12 +6,19 @@ table below):
 
 - **Project registry** — `<project>/.claude/toolfab/registry.json`. Commit
   it to git so approvals are reviewable in PRs.
-- **User (global) registry** — `~/.claude/toolfab/registry.json`. Personal,
+- **User (global) registry** — `<user-state-dir>/registry.json`. Personal,
   reused across every project, **not** committed.
 
 The hook builds an *effective* tool set from both: all project tools, plus
 any user tool whose `name` isn't already defined by a project tool — a
 project tool **shadows** a same-named user tool.
+
+## User state directory
+
+Use `$XDG_CONFIG_HOME/toolfab` for `<user-state-dir>` when `XDG_CONFIG_HOME`
+is absolute. On Windows, the next choice is `%APPDATA%\toolfab`. Windows
+overrides require an absolute drive path or a UNC share. The fallback is
+`~/.config/toolfab`.
 
 ## The staged/live split
 
@@ -89,14 +96,14 @@ partial write.
 ### Staging namespace
 
 - **Project scope**: `<projectRoot>/.claude/toolfab/staging/<name>`.
-- **User scope**: `<home>/.claude/toolfab/staging/<name>`.
+- **User scope**: `<user-state-dir>/staging/<name>`.
 
 A project entry's `staged.path` is project-root-relative and **must** resolve
 strictly under `.claude/toolfab/staging/` — validated with the same strict
 `normalizePath` rules used for the live `path` field, plus a check that its
 first three segments are exactly `.claude`, `toolfab`, `staging`. A user
-entry's `staged.path` is relative to `<home>/.claude/toolfab/` (e.g.
-`staging/<name>`) and validated the same way the live `tools/<name>` path is,
+entry's `staged.path` is relative to `<user-state-dir>/` (e.g.
+`staging/<name>`) and validated the same way the live `use-only-toolfab-to-run/<name>` path is,
 with `staging` required as the first segment instead of `tools`.
 
 ## `registry.json`
@@ -193,7 +200,7 @@ outside the sealed `.claude/toolfab/` surface):
 
 A project that has never run `approve --setup` is entirely unaffected — promotion behaves exactly
 as documented above (today's pin-only ceremony). User scope does not have this gate at all (D-018;
-`~/.claude/toolfab/` isn't a git repo, and attest-it seals committed content in a clean tree).
+attest-it seals committed project content in a clean tree).
 
 ## Project vs. user scope — the shared contract
 
@@ -201,18 +208,18 @@ Both the PreToolUse hook and the `toolfab` CLI agree on this table:
 
 | Concern | Project scope | User scope |
 |---|---|---|
-| Registry file | `<projectRoot>/.claude/toolfab/registry.json` | `<home>/.claude/toolfab/registry.json` |
-| Entry `path` field | project-relative, e.g. `scripts/use-only-toolfab-to-run/gh-x` | home-subdir-relative, e.g. `tools/gh-x` (relative to `<home>/.claude/toolfab/`) |
-| Script file resolves to | `<projectRoot>/<path>` | `<home>/.claude/toolfab/<path>` (i.e. `<home>/.claude/toolfab/tools/gh-x`) |
+| Registry file | `<projectRoot>/.claude/toolfab/registry.json` | `<user-state-dir>/registry.json` |
+| Entry `path` field | project-relative, e.g. `scripts/use-only-toolfab-to-run/gh-x` | user-state-relative, e.g. `use-only-toolfab-to-run/gh-x` (relative to `<user-state-dir>/`) |
+| Script file resolves to | `<projectRoot>/<path>` | `<user-state-dir>/<path>` (i.e. `<user-state-dir>/use-only-toolfab-to-run/gh-x`) |
 | Settings file for the grant | `<projectRoot>/.claude/settings.json` | `<home>/.claude/settings.json` |
 | `permissionRule` | `Bash(toolfab run <name>:*)` | `Bash(toolfab run <name>:*)` |
 | sha256 | of the script file bytes | of the script file bytes (unchanged) |
 
 `<home>` is `os.homedir()`. A user-scope entry's `path` **must** be under
-`tools/` — it is validated with the same strict `normalizePath` used for
+`use-only-toolfab-to-run/` — it is validated with the same strict `normalizePath` used for
 project paths (no `..`, no absolute, safe characters only), plus a check that
-its first path segment is exactly `tools`, so it can only resolve inside
-`<home>/.claude/toolfab/tools/`. New approvals grant
+its first path segment is exactly `use-only-toolfab-to-run`, so it resolves inside
+`<user-state-dir>/use-only-toolfab-to-run/`. New approvals grant
 `Bash(toolfab run <name>:*)`; in Claude Code such a tool runs as
 `toolfab run <name> [args]`, which checks the file's hash before running it
 (on other hosts it runs by the path the redirect or session inventory
@@ -227,7 +234,7 @@ Overrides the shipped default watchlist. Like the registry, `config.json`
 exists at both scopes and is merged **broad → specific**:
 
 ```
-shipped defaults  ->  user config (~/.claude/toolfab/config.json)  ->  project config (<projectRoot>/.claude/toolfab/config.json)
+shipped defaults  ->  user config (<user-state-dir>/config.json)  ->  project config (<projectRoot>/.claude/toolfab/config.json)
 ```
 
 At each layer, `watchlist.add` unions in new patterns and `watchlist.remove`
@@ -256,9 +263,9 @@ It is not restricted to shipped defaults only.
 }
 ```
 
-When the project root resolves to `$HOME` itself, the user and project
-`config.json` are the same file; it is applied once, not twice (mirrors the
-registry's same-file guard for issue #36).
+If an override or symbolic link makes the project and user config paths
+resolve to the same file, toolfab applies that config once. A shared
+registry is read as user scope because its paths are relative to the user state directory.
 
 ## Write denial on live: the harness deny-rule layer
 
@@ -272,7 +279,7 @@ mirrors). It denies any of those tools when the resolved target path falls
 under a scope's live tool directory:
 
 - project live dir: `<project>/scripts/use-only-toolfab-to-run/`
-- user live dir: `~/.claude/toolfab/tools/`
+- user live dir: `<user-state-dir>/use-only-toolfab-to-run/`
 
 For either scope's settings file (`<project>/.claude/settings.json`,
 `~/.claude/settings.json`) the check is **content-targeted, not blanket**: an
@@ -285,7 +292,7 @@ configuration files uneditable.
 The live-dir rule is unconditional — it fires whether or not the project has
 a toolfab registry at all, unlike the redirect/hash-pin logic in
 `toolfab-check.mjs`. Staging directories (`.claude/toolfab/staging/` and
-`~/.claude/toolfab/staging/`) are deliberately never checked — the agent is
+`<user-state-dir>/staging/`) are deliberately never checked — the agent is
 expected to write there constantly; that write activity is exactly what the
 split is for. The settings guard does not break the promotion handshake
 either: `toolfab-approve.mjs` writes settings via `node:fs`, not the
@@ -304,16 +311,17 @@ plugin does not enforce — that is host-config the plugin doesn't own. As
       "Edit(scripts/use-only-toolfab-to-run/**)",
       "Write(scripts/use-only-toolfab-to-run/**)",
       "NotebookEdit(scripts/use-only-toolfab-to-run/**)",
-      "Edit(~/.claude/toolfab/tools/**)",
-      "Write(~/.claude/toolfab/tools/**)",
-      "NotebookEdit(~/.claude/toolfab/tools/**)"
+      "Edit(<user-state-dir>/use-only-toolfab-to-run/**)",
+      "Write(<user-state-dir>/use-only-toolfab-to-run/**)",
+      "NotebookEdit(<user-state-dir>/use-only-toolfab-to-run/**)"
     ]
   }
 }
 ```
 
 Adjust the project-scope glob to match wherever `scripts/use-only-toolfab-to-run/` (or
-this repo's chosen live directory) actually lives.
+this repo's chosen live directory) actually lives. Substitute the absolute
+user state directory for `<user-state-dir>` in the three user-scope rules.
 
 **Honest limit:** the hook only runs where this plugin's hooks are wired for
 a given host and tool. Where it can't fire (an unsupported host, or a tool
@@ -327,7 +335,7 @@ agent's own tool, before ever reaching the filesystem).
 `toolfab run <name> [args...]` runs an approved tool by its registry `name`.
 It reads the file once and checks the sha256 of those bytes against
 `approvedSha256`. It then writes them, read-only, to a fresh private folder
-under `~/.claude/toolfab/run/` (whose empty `package.json` keeps Node from
+under `<user-state-dir>/run/` (whose empty `package.json` keeps Node from
 taking a module type from your home folder), checks the copy, runs the pinned
 `interpreter` on it, and removes it when the tool exits. Bash is the program
 the shebang names (`/bin/bash`, or `bash` on PATH for `#!/usr/bin/env
@@ -362,7 +370,7 @@ adds `runs.jsonl` to the `.gitignore` next to it.
 
 ## `history.jsonl` (generated, gitignored)
 
-One JSON object per Bash call appended by the PostToolUse logger:
+The project logger appends one JSON object per Bash call:
 `{ "ts", "cwd", "command", "exitCode" }`. Bounded to ~2000 lines. Mined by
 `/toolfab:analyze`. The logger writes a `.gitignore` next to it so it is
 never committed.
@@ -375,7 +383,9 @@ the kind of thing to replace with a narrow, reviewed script.
 
 **Agents never read the log raw.** The PreToolUse hook denies `Read` (and any
 write tool) targeting `history.jsonl` and steers to the redacting reader,
-`scripts/toolfab-history.mjs [--grep <regex>] [--limit <N>]`, which replaces
+`scripts/toolfab-history.mjs [--grep <regex>] [--limit <N>]`. Command history
+belongs to projects. The history in the retired user directory stays guarded.
+The reader replaces
 secret-like spans (provider token formats informed by
 [secrets-patterns-db](https://github.com/mazen160/secrets-patterns-db), plus
 auth headers, URL credentials, and secret-named env assignments) with

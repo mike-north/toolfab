@@ -114,7 +114,7 @@ attest-it seals **committed content in a clean git tree** — it is git-shaped b
 - **Project scope**: works today. The project repo hosts `.attest-it/` policy and the sealed
   registry/staging paths; admission requires the staged tool + registry entry committed
   (which also gives admission a durable review artifact for free).
-- **User scope** (`~/.claude/toolfab/`): not a git repo today. Making it one just for
+- **User scope** (`<user-state-dir>/`): not a git repo today. Making it one just for
   seals would hand-scaffold exactly the runtime state D-003 says the ratification
   bootstrap creates (the config monorepo is user-scope config's eventual home). **Ruled
   (D-018, 2026-07-20): user-scope admission waits for the ratification bootstrap (`ratify

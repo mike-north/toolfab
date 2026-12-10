@@ -118,6 +118,9 @@ export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: stri
 };
 
 // @internal
+export function _formatPathArgument(path: string): string;
+
+// @internal
 export type _Interpreter = "bash" | "node";
 
 // @internal
@@ -130,6 +133,9 @@ export function _isArray(value: unknown): value is unknown[];
 export function _isInterpreter(value: unknown): value is _Interpreter;
 
 // @internal
+export function _isLegacyUserRegistryPath(path: unknown): boolean;
+
+// @internal
 export function _isPlainObject(value: unknown): value is Record<string, unknown>;
 
 // @internal
@@ -137,6 +143,9 @@ export function _isPresenceBackedKeyType(type: string): boolean;
 
 // @internal
 export function _isRecord(value: unknown): value is Record<string, unknown>;
+
+// @internal
+export function _legacyUserStateDir(home: string): string;
 
 // @internal
 export interface _LintFinding {
@@ -175,6 +184,9 @@ export function _metadataText(value: unknown): string;
 export const _MIN_NODE_VERSION: readonly [number, number];
 
 // @internal
+export function _needsInvocationPathQuoting(path: string): boolean;
+
+// @internal
 export function _nodeVersionWarning(version: string): string | null;
 
 // @internal
@@ -188,6 +200,9 @@ export function _normalizeStagedProjectPath(rawPath: unknown): string | null;
 
 // @internal
 export function _normalizeUserPath(rawPath: unknown): string | null;
+
+// @internal
+export function _normalizeUserRegistryPath(rawPath: unknown): string | null;
 
 // @internal
 export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): string | null;
@@ -306,6 +321,7 @@ export function _sameFile(a: string, b: string): boolean;
 export interface _Scope {
     // (undocumented)
     displayPath: (path: string, scriptAbs: string) => string;
+    homeProject: boolean;
     // (undocumented)
     invalidPathMessage: (rawPath: string) => string;
     // (undocumented)
@@ -315,6 +331,7 @@ export interface _Scope {
     legacyRuleFor: (path: string, scriptAbs: string) => string;
     // (undocumented)
     normalize: (rawPath: unknown) => string | null;
+    normalizeRegistered: (rawPath: unknown) => string | null;
     // (undocumented)
     normalizeStaged: (rawPath: unknown) => string | null;
     // (undocumented)
@@ -326,6 +343,7 @@ export interface _Scope {
     settingsFile: string;
     // (undocumented)
     stagedAbs: (stagedPath: string) => string;
+    stateDir: string;
 }
 
 // @internal
@@ -459,10 +477,19 @@ export function _tryChflags(flag: "uchg" | "nouchg", absPath: string): _ChflagsR
 export function _unifiedLineDiff(oldText: string, newText: string): string;
 
 // @internal
+export function _unsupportedInvocationPathNote(userScope: boolean): string;
+
+// @internal
+export const _USER_LIVE_DIR = "use-only-toolfab-to-run";
+
+// @internal
 export function _userRegistryPath(home: string): string;
 
 // @internal
 export function _userSettingsPath(home: string): string;
+
+// @internal
+export function _userStateDir(home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string;
 
 // @internal
 export function _verifyAdmissionSeal(root: string, pin: _SignerPin): _SealCheckResult;

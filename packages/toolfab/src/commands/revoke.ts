@@ -50,6 +50,7 @@ import { _required } from '../lib/validation.js';
  */
 import { existsSync, unlinkSync } from "node:fs";
 import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
+import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
 
@@ -237,7 +238,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
             `  flag: uchg (chflags nouchg failed: ${nouchgResult.reason})`,
             `  State so far: the permission rule and registry registration are already removed —`,
             `  this tool cannot be invoked via the standing grant regardless. Only the on-disk file remains.`,
-            `  Remedy: run \`chflags nouchg ${liveAbs}\` by hand to diagnose (permissions, ownership), then re-run revoke.`,
+            `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run revoke.`,
           ].join("\n") + "\n",
         );
         return 1;

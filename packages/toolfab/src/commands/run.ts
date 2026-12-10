@@ -48,12 +48,13 @@ import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _isInterpreter, _readShebang, type _Interpreter } from "../lib/interpreter.js";
 import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
 import {
+  _isLegacyUserRegistryPath,
   _normalizePath,
-  _normalizeUserPath,
+  _normalizeUserRegistryPath,
   _registryPathFor,
   _resolveHome,
   _sameFile,
-  _userRegistryPath,
+  _userStateDir,
 } from "../lib/scope.js";
 import { _errorMessage } from "../lib/validation.js";
 import { _TOOL_NAME as TOOL_NAME } from "../lib/run-rule.js";
@@ -117,12 +118,12 @@ function named(tools: readonly (_ToolEntry | null)[], name: string): _ToolEntry[
 }
 
 /** Pick the tool: a project entry of that name shadows any user entry, whatever its status. */
-function select(name: string, projectDir: string | null, home: string | null): Selection {
-  const userRegPath = home ? _userRegistryPath(home) : null;
+function select(name: string, projectDir: string | null, home: string, userStateDir: string): Selection {
+  const userRegPath = join(userStateDir, "registry.json");
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
     const stateDir = join(projectDir, ".claude", "toolfab");
-    const isUserRegistry = userRegPath !== null && _sameFile(regPath, userRegPath);
+    const isUserRegistry = _sameFile(regPath, userRegPath);
     if (!isUserRegistry && existsSync(regPath)) {
       const registry = _readRegistry(regPath);
       if (!registry) {
@@ -132,7 +133,8 @@ function select(name: string, projectDir: string | null, home: string | null): S
           error: `Error: the project registry ${regPath} is not valid JSON with a "tools" array, so no tool runs until it is fixed.\n`,
         };
       }
-      const matches = named(registry.tools, name);
+      const homeProject = _sameFile(projectDir, home);
+      const matches = named(registry.tools, name).filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool.path));
       if (matches.length > 1) {
         return { ok: false, notFound: false, error: `Error: more than one project registry entry is named "${name}". Edit ${regPath} so exactly one is.\n` };
       }
@@ -144,21 +146,20 @@ function select(name: string, projectDir: string | null, home: string | null): S
       }
     }
   }
-  if (home && userRegPath && existsSync(userRegPath)) {
-    const stateDir = join(home, ".claude", "toolfab");
+  if (existsSync(userRegPath)) {
     const registry = _readRegistry(userRegPath);
     if (!registry) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.\n` };
     }
-    const matches = named(registry.tools, name);
+    const matches = named(registry.tools, name).filter((tool) => !_isLegacyUserRegistryPath(tool.path));
     if (matches.length > 1) {
       return { ok: false, notFound: false, error: `Error: more than one user registry entry is named "${name}". Edit ${userRegPath} so exactly one is.\n` };
     }
     const [entry] = matches;
     if (entry) {
-      const path = _normalizeUserPath(entry.path);
+      const path = _normalizeUserRegistryPath(entry.path);
       if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.\n` };
-      return { ok: true, tool: { entry, scope: "user", abs: resolve(home, ".claude", "toolfab", path), stateDir } };
+      return { ok: true, tool: { entry, scope: "user", abs: join(userStateDir, path), stateDir: userStateDir } };
     }
   }
   const where = projectDir
@@ -260,18 +261,18 @@ const STALE_COPY_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Write the verified bytes, read-only, into a fresh private folder under
- * ~/.claude/toolfab/run and read them back, so what the interpreter opens is
+ * the user state directory's run/ and read them back, so what the interpreter opens is
  * exactly what was hashed. The folder is the user's own, so a bare package
- * import walks up through the user's folders rather than a shared /tmp, and
+ * import walks up through the configured state directory's ancestors, and
  * an empty package.json at its root keeps Node from taking a module "type"
  * from one further up: a tool runs as CommonJS or ES module by its own
  * syntax. The file is named for the tool without its extension, so a tool
  * that prints its own name shows that name, and Node goes by its syntax.
  */
-function privateCopy(bytes: Buffer, name: string, home: string): { dir: string; file: string } | string {
+function privateCopy(bytes: Buffer, name: string, userStateDir: string): { dir: string; file: string } | string {
   let dir: string | undefined;
   try {
-    const root = join(home, ".claude", "toolfab", "run");
+    const root = join(userStateDir, "run");
     mkdirSync(root, { recursive: true, mode: 0o700 });
     const pkg = join(root, "package.json");
     if (!existsSync(pkg) || lstatSync(pkg).isSymbolicLink() || readFileSync(pkg, "utf8") !== "{}\n") {
@@ -359,8 +360,9 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     process.stderr.write(`Error: could not resolve the home directory, where toolfab keeps the private copy a tool runs from.\n`);
     return EXIT_REFUSED;
   }
+  const userStateDir = _userStateDir(home, process.env, process.platform);
   const project = projectDir ? resolve(projectDir) : sessionProject;
-  const selection = select(name, project, home);
+  const selection = select(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
     process.stderr.write(selection.error);
@@ -385,7 +387,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     process.stderr.write(checked.error);
     return EXIT_REFUSED;
   }
-  const copy = privateCopy(checked.bytes, name, home);
+  const copy = privateCopy(checked.bytes, name, userStateDir);
   if (typeof copy === "string") {
     record("refused", null, checked.sha256);
     process.stderr.write(`Error: could not prepare "${name}" to run: ${copy}.\n`);

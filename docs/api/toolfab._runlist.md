@@ -4,7 +4,7 @@
 
 ## \_runList() function
 
-Report both registries and drift while avoiding double-reporting when project root equals the user home.
+Report registries and drift, with one user report for a registry shared by both scopes.
 
 **Signature:**
 
