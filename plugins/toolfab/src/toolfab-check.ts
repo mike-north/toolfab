@@ -287,60 +287,92 @@ function shellWords(command: string): string | null {
   return out;
 }
 
-/**
- * Where a command starts: the start of the text or a line, or after a
- * separator, pipe, subshell, group or command substitution.
- */
-const COMMAND_START = String.raw`(?:^|[\n;&|(\x60{]|\$\()`;
-/**
- * Words that can sit before the command they run on the same line:
- * assignments, keywords, wrappers with their options, package runners,
- * `node`, and `_` (a quoted span, which may name any program). A wrapper's
- * options are flags, numbers or variable names (`env -u NAME`).
- */
-const COMMAND_PREFIX =
-  String.raw`(?:[ \t]*(?:[A-Za-z_]\w*=\S*|_|!|if|then|do|else|elif|while|until|` +
-  String.raw`(?:\S*\/)?(?:env|sudo|doas|nohup|time|nice|timeout|xargs|command|exec|builtin|eval|stdbuf|` +
-  String.raw`npx|bunx|node|(?:pnpm|yarn|npm)[ \t]+(?:exec|dlx))` +
-  String.raw`(?:[ \t]+(?:-\S*|\d\S*|[A-Z][A-Z0-9_]*))*)(?=\s))*[ \t]*`;
-/**
- * A package manager's workspace or folder selector. The word after it names
- * a package or folder, so `pnpm --filter toolfab run build` runs a script
- * of the toolfab package, never the CLI.
- */
-const NOT_AFTER_SELECTOR = String.raw`(?<!(?:^|\s)(?:--filter|-F|--dir|-C|--prefix|--cwd|workspace)\s+)`;
-/** The CLI name or a path ending in it, starting a word. */
-const CLI_WORD = String.raw`(?:^|(?<=[\s;&|(\x60$!{]))(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?`;
+/** Words that start a command's text: separators, groups, substitutions, negation. */
+const COMMAND_BREAK = /[\n\r;&|()`{}!]|\$\(/;
+/** Keywords and wrappers that run the command after them on the same line. */
+const RUNS_NEXT = new Set([
+  'if', 'then', 'do', 'else', 'elif', 'while', 'until', 'env', 'sudo', 'doas', 'nohup', 'time',
+  'nice', 'timeout', 'xargs', 'command', 'exec', 'builtin', 'eval', 'stdbuf', 'npx', 'bunx', 'node',
+]);
+/** Package managers whose workspace or folder selector takes a package name or folder. */
+const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
+const SELECTORS = new Set(['--filter', '-F', '--dir', '-C', '--prefix', '--cwd', 'workspace', '-w', '--workspace']);
 
-/** In the shell words: the CLI anywhere a word starts, followed by `run`. */
-const RUN_IN_WORDS = new RegExp(NOT_AFTER_SELECTOR + CLI_WORD + String.raw`\s+run(?=\s|$)`);
+/** The basename of a word, for comparing against program names. */
+function programName(word: string) {
+  return word.slice(word.lastIndexOf('/') + 1);
+}
+
 /**
- * In the raw command, used when its quoting can't be read: the CLI anywhere
- * a word starts followed by a literal `run`, or the CLI in command position
- * (its name possibly quoted or under a variable path) followed by a word
- * that is `run`, quoted, or built by expansion.
+ * The words of each simple command, split at every place a command can
+ * start. Linear in the text, so a padded command can't stall the hook.
  */
-const RUN_IN_RAW = [
-  new RegExp(NOT_AFTER_SELECTOR + CLI_WORD + String.raw`\s+run(?=\s|$)`),
-  new RegExp(
-    COMMAND_START +
-      COMMAND_PREFIX +
-      String.raw`["']?(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)`,
-  ),
-];
+function commandWords(text: string): string[][] {
+  return text.split(COMMAND_BREAK).map((part) => part.split(/[ \t]+/).filter(Boolean));
+}
+
+/**
+ * True when `words[at]` is the argument of a package manager's workspace or
+ * folder selector, so `pnpm --filter toolfab run build` names the toolfab
+ * package and runs its script, never the CLI.
+ */
+function isSelectorArgument(words: string[], at: number) {
+  return at >= 2 && PACKAGE_MANAGERS.has(programName(words[0] ?? '')) && SELECTORS.has(words[at - 1] ?? '');
+}
+
+/**
+ * True when `words[at]` is where the command runs its program: after any
+ * assignments, keywords, wrappers and a wrapper's flags, numbers or
+ * variable names (`env -u NAME`), or a quoted span (`_`), which may name
+ * any program.
+ */
+function inCommandPosition(words: string[], at: number) {
+  let wrapped = false;
+  for (let i = 0; i < at; i += 1) {
+    const word = words[i] ?? '';
+    if (/^[A-Za-z_]\w*=/.test(word) || word === '_') continue;
+    if (RUNS_NEXT.has(programName(word))) {
+      wrapped = true;
+      continue;
+    }
+    if (PACKAGE_MANAGERS.has(programName(word)) && (words[i + 1] === 'exec' || words[i + 1] === 'dlx')) {
+      wrapped = true;
+      i += 1;
+      continue;
+    }
+    if (wrapped && /^(?:-|\d|[A-Z][A-Z0-9_]*$)/.test(word)) continue;
+    return false;
+  }
+  return true;
+}
+
+const CLI_WORD = /^(?:.*\/)?toolfab(?:\.mjs)?$/;
 
 /**
  * True when the command may run the toolfab CLI with its `run` verb. Any
- * word that names the CLI and is followed by `run` counts, wherever it sits,
- * since a wrapper (`sudo -u me`, `env -C /x`, `xargs -I {}`) can run it from
+ * word naming the CLI followed by `run` counts, wherever it sits, since a
+ * wrapper (`sudo -u me`, `env -C /x`, `xargs -I {}`) can run it from
  * anywhere in the line; only a package manager's selector argument is
- * excluded. When the quoting can't be read, the raw text is matched more
- * loosely where the CLI starts a command, so the caller fails closed.
+ * excluded. When the quoting can't be read, quotes are dropped from each
+ * word, a next word ending in `run` counts, and a CLI word where a command
+ * starts also counts when the next word is quoted or built by expansion,
+ * so the caller fails closed.
  */
 function invokesToolfabRun(command: string) {
   const words = shellWords(command);
-  if (words === null) return RUN_IN_RAW.some((pattern) => pattern.test(command));
-  return RUN_IN_WORDS.test(words);
+  const raw = words === null;
+  for (const spelled of commandWords(words ?? command)) {
+    const simple = raw ? spelled.map((word) => word.replace(/["'\\]/g, '')) : spelled;
+    for (let at = 0; at < simple.length - 1; at += 1) {
+      if (!CLI_WORD.test(simple[at] ?? '') || isSelectorArgument(simple, at)) continue;
+      const next = simple[at + 1] ?? '';
+      if (next === 'run') return true;
+      if (!raw) continue;
+      if (next.endsWith('run')) return true;
+      if (/["'$\\]/.test(spelled[at + 1] ?? '') && inCommandPosition(simple, at)) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -355,7 +387,7 @@ function invokesToolfabRun(command: string) {
  */
 function runsToolfabRunAlone(command: string) {
   const words = shellWords(command);
-  if (words === null || words.includes('\n')) return false;
+  if (words === null || /[\n\r]/.test(words)) return false;
   const text = words.replace(/\d*>&\d+-?/g, ' ').replace(/&>>?/g, '>');
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split('|')) {

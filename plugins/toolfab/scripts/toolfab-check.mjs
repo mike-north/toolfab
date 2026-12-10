@@ -141,25 +141,82 @@ function shellWords(command) {
   }
   return out;
 }
-var COMMAND_START = String.raw`(?:^|[\n;&|(\x60{]|\$\()`;
-var COMMAND_PREFIX = String.raw`(?:[ \t]*(?:[A-Za-z_]\w*=\S*|_|!|if|then|do|else|elif|while|until|` + String.raw`(?:\S*\/)?(?:env|sudo|doas|nohup|time|nice|timeout|xargs|command|exec|builtin|eval|stdbuf|` + String.raw`npx|bunx|node|(?:pnpm|yarn|npm)[ \t]+(?:exec|dlx))` + String.raw`(?:[ \t]+(?:-\S*|\d\S*|[A-Z][A-Z0-9_]*))*)(?=\s))*[ \t]*`;
-var NOT_AFTER_SELECTOR = String.raw`(?<!(?:^|\s)(?:--filter|-F|--dir|-C|--prefix|--cwd|workspace)\s+)`;
-var CLI_WORD = String.raw`(?:^|(?<=[\s;&|(\x60$!{]))(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?`;
-var RUN_IN_WORDS = new RegExp(NOT_AFTER_SELECTOR + CLI_WORD + String.raw`\s+run(?=\s|$)`);
-var RUN_IN_RAW = [
-  new RegExp(NOT_AFTER_SELECTOR + CLI_WORD + String.raw`\s+run(?=\s|$)`),
-  new RegExp(
-    COMMAND_START + COMMAND_PREFIX + String.raw`["']?(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)`
-  )
-];
+var COMMAND_BREAK = /[\n\r;&|()`{}!]|\$\(/;
+var RUNS_NEXT = /* @__PURE__ */ new Set([
+  "if",
+  "then",
+  "do",
+  "else",
+  "elif",
+  "while",
+  "until",
+  "env",
+  "sudo",
+  "doas",
+  "nohup",
+  "time",
+  "nice",
+  "timeout",
+  "xargs",
+  "command",
+  "exec",
+  "builtin",
+  "eval",
+  "stdbuf",
+  "npx",
+  "bunx",
+  "node"
+]);
+var PACKAGE_MANAGERS = /* @__PURE__ */ new Set(["pnpm", "npm", "yarn", "bun"]);
+var SELECTORS = /* @__PURE__ */ new Set(["--filter", "-F", "--dir", "-C", "--prefix", "--cwd", "workspace", "-w", "--workspace"]);
+function programName(word) {
+  return word.slice(word.lastIndexOf("/") + 1);
+}
+function commandWords(text) {
+  return text.split(COMMAND_BREAK).map((part) => part.split(/[ \t]+/).filter(Boolean));
+}
+function isSelectorArgument(words, at) {
+  return at >= 2 && PACKAGE_MANAGERS.has(programName(words[0] ?? "")) && SELECTORS.has(words[at - 1] ?? "");
+}
+function inCommandPosition(words, at) {
+  let wrapped = false;
+  for (let i = 0; i < at; i += 1) {
+    const word = words[i] ?? "";
+    if (/^[A-Za-z_]\w*=/.test(word) || word === "_") continue;
+    if (RUNS_NEXT.has(programName(word))) {
+      wrapped = true;
+      continue;
+    }
+    if (PACKAGE_MANAGERS.has(programName(word)) && (words[i + 1] === "exec" || words[i + 1] === "dlx")) {
+      wrapped = true;
+      i += 1;
+      continue;
+    }
+    if (wrapped && /^(?:-|\d|[A-Z][A-Z0-9_]*$)/.test(word)) continue;
+    return false;
+  }
+  return true;
+}
+var CLI_WORD = /^(?:.*\/)?toolfab(?:\.mjs)?$/;
 function invokesToolfabRun(command) {
   const words = shellWords(command);
-  if (words === null) return RUN_IN_RAW.some((pattern) => pattern.test(command));
-  return RUN_IN_WORDS.test(words);
+  const raw = words === null;
+  for (const spelled of commandWords(words ?? command)) {
+    const simple = raw ? spelled.map((word) => word.replace(/["'\\]/g, "")) : spelled;
+    for (let at = 0; at < simple.length - 1; at += 1) {
+      if (!CLI_WORD.test(simple[at] ?? "") || isSelectorArgument(simple, at)) continue;
+      const next = simple[at + 1] ?? "";
+      if (next === "run") return true;
+      if (!raw) continue;
+      if (next.endsWith("run")) return true;
+      if (/["'$\\]/.test(spelled[at + 1] ?? "") && inCommandPosition(simple, at)) return true;
+    }
+  }
+  return false;
 }
 function runsToolfabRunAlone(command) {
   const words = shellWords(command);
-  if (words === null || words.includes("\n")) return false;
+  if (words === null || /[\n\r]/.test(words)) return false;
   const text = words.replace(/\d*>&\d+-?/g, " ").replace(/&>>?/g, ">");
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split("|")) {

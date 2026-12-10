@@ -1369,6 +1369,17 @@ describe("toolfab run must run on its own, in the session's project", () => {
     "ls | xargs -I {} toolfab run {}",
     "npx -p toolfab toolfab run x",
     "cd /tmp && setsid toolfab run x",
+    "ls -C\ntoolfab run x",
+    "echo --filter\ntoolfab run x",
+    "# --filter\ntoolfab run x",
+    "echo -C\r\ntoolfab run x",
+    "echo --filter\n'toolfab' run x",
+    'echo --filter\ntoolfab run "${X}"',
+    "strace -o /dev/null -C toolfab run x",
+    "unshare -C toolfab run x",
+    "watch -C toolfab run x",
+    "pnpm -C /x exec toolfab run y",
+    "pnpm --filter toolfab toolfab run x",
     "find . -exec toolfab run x \\;",
   ])("denies %s", (command) => {
     expectDeny(pre(command), "toolfab run");
@@ -1406,6 +1417,10 @@ describe("toolfab run must run on its own, in the session's project", () => {
     'cat toolfab.mjs "$(pwd)/x"',
     "echo toolfab ${VAR}",
     "mytoolfab run x && echo done",
+    "npm -w toolfab run build",
+    "npm --workspace toolfab run build",
+    "bun --filter toolfab run build",
+    'pnpm --filter "toolfab" run build "${X}"',
     'toolfab verify "${X}"',
   ])("lets %s through", (command) => {
     expectAllow(pre(command));
