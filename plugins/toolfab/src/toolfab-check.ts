@@ -99,11 +99,16 @@ function main() {
   if (typeof command !== 'string' || !command.trim()) return;
 
   // Run guard: `toolfab run` takes its project from TOOLFAB_PROJECT_DIR,
-  // which the SessionStart hook exports, and an allow rule may let it run
-  // without a prompt. Anything in the same shell that runs before it (an
-  // assignment, `export`, a loop variable, `env`, `eval`) or `--project`
-  // could point it at another project's tools, so a command that runs it
-  // must start with it. A pipe or redirect around it changes nothing it reads.
+  // which the SessionStart hook exports. Anything in the same shell that runs
+  // before it (an assignment, `export`, a loop variable, `env`, `eval`) or
+  // `--project` could point it at another project's tools, so this steers an
+  // agent to run it on its own. A pipe or redirect around it changes nothing
+  // it reads. This is steering, not the boundary: a command the shell expands
+  // into `toolfab run` (brace expansion, `$IFS`, a variable, `eval "..."`,
+  // `bash -c '...'`) is not recognized here. The boundary is the host's
+  // permission check, which asks the human unless every part of the command
+  // matches an allow rule, and the rules toolfab grants name only
+  // `<toolfab> run <name>` itself.
   if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
     deny(
       'Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. ' +
