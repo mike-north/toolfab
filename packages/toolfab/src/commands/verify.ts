@@ -9,6 +9,7 @@
 import { existsSync } from "node:fs";
 import { _sha256OfFile } from "../lib/fsutil.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _registeredToolName } from "../lib/run-rule.js";
 import { _isLegacyUserRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
@@ -25,7 +26,7 @@ export interface _VerifyLine {
  * @internal
  */
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine {
-  const name = _metadataText(tool?.name ?? "(unnamed)");
+  const name = _metadataText((tool ? _registeredToolName(tool) : null) ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
   // A revoked tool is reported as its own status, distinct from "draft" — it
   // was live once and no longer is, which reads very differently from "not

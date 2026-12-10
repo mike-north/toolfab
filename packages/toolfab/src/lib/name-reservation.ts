@@ -1,7 +1,7 @@
 /**
  * Draft and approval must agree on which registry entries reserve a name.
- * The current registry must resolve names uniquely. In a peer registry, an
- * approval reserves its name and any name still carried by its execution grant.
+ * The current registry must resolve names uniquely. In a peer registry, only
+ * an active approval reserves its identity.
  */
 import { _metadataText, _readRegistry, type _Registry } from "./registry.js";
 import { _registeredToolName } from "./run-rule.js";
@@ -33,6 +33,7 @@ export function _nameReservationError(scope: _Scope, registry: _Registry, index:
         return `Error: the ${kind} registry entry for "${name}" in ${path} has an invalid path. Fix the registry first. Nothing written.\n`;
       }
       if (tool.status === "approved") {
+        // Display the editable field so the operator can locate this record.
         return `Error: approved ${kind} tool "${_metadataText(tool.name ?? "(unnamed)")}" in ${path} holds the approved name "${name}". ` +
           "Revoke that entry by its recorded live path in its own scope before re-drafting. Nothing written.\n";
       }

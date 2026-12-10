@@ -205,6 +205,44 @@ it("puts the documented args in the skeleton's usage line", () => {
 
 
 describe("toolfab draft safety", () => {
+  it.each(["project", "user"] as const)("updates the real draft when an approved record's edited field duplicates its name (%s)", (scope) => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const user = scope === "user";
+    const flags = user ? ["--user"] : [];
+    const root = user ? home : proj;
+    const state = user ? join(home, ".config", "toolfab") : join(proj, ".claude", "toolfab");
+    const dir = user ? "use-only-toolfab-to-run" : "scripts/use-only-toolfab-to-run";
+    const regPath = join(state, "registry.json");
+    for (const args of [
+      ["draft", "report", ...flags, "--replaces", "git status"],
+      ["approve", `${dir}/report`, ...flags],
+      ["draft", "other", ...flags, "--replaces", "git branch"],
+    ]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace('"name": "report"', '"name": "other"'));
+    const [reportBefore] = registryOf(root, state).tools;
+
+    const result = runCli(["draft", "other", ...flags, "--replaces", "git log"], opts);
+    expect(result.status, result.stderr).toBe(0);
+    const entries = registryOf(root, state).tools;
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toEqual(reportBefore);
+    expect(entries[1]).toMatchObject({ name: "other", path: `${dir}/other`, status: "draft" });
+    expect(entries[1]?.["staged"]).toMatchObject({ replaces: ["git log"] });
+    const approved = runCli(["approve", `${dir}/other`, ...flags], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    expect(registryOf(root, state).tools.map((tool) => tool["approvedName"])).toEqual(["report", "other"]);
+
+    const peerFlags = user ? [] : ["--user"];
+    const reserved = runCli(["draft", "report", ...peerFlags, "--replaces", "git status"], opts);
+    expect(reserved.status, reserved.stdout).toBe(1);
+    expect(reserved.stderr).toContain('holds the approved name "report"');
+  });
+
   it("refuses to change an approved tool's live metadata", () => {
     const proj = newProj();
     const sha = writeLive(proj, "gh-pr-list", "#!/usr/bin/env bash\necho live\n");

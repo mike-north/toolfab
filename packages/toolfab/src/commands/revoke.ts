@@ -53,7 +53,7 @@ import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _try
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
-import { _approvedToolName } from "../lib/run-rule.js";
+import { _registeredToolName } from "../lib/run-rule.js";
 
 /**
  * Test-only fault injection: exits immediately after the named apply step,
@@ -115,7 +115,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   }
   const idx = found.index;
   const entry: _ToolEntry | null = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
-  const approvedName = entry && _approvedToolName(entry);
+  const identity = entry && _registeredToolName(entry);
   const noRegistryEntryNote = registry
     ? `No registry entry found for "${path}"`
     : `No registry found at ${regPath}`;
@@ -153,7 +153,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       : `Permission rule: ${rule}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${_metadataText(approvedName ?? entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${_metadataText(identity ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
@@ -267,7 +267,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   if (!ruleRemoved && !statusChanged && !liveRemoved) {
     process.stdout.write(
       entry
-        ? `Already retired: ${_metadataText(approvedName ?? entry.name ?? path)} — nothing to do.\n`
+        ? `Already retired: ${_metadataText(identity ?? path)} — nothing to do.\n`
         : `${noRegistryEntryNote} — no stale grant or live file either. Nothing to do.\n`,
     );
     return 0;
@@ -276,7 +276,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   process.stdout.write(
     [
       entry
-        ? `Revoked ${_metadataText(approvedName ?? entry.name ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
+        ? `Revoked ${_metadataText(identity ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
         : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved
         ? `Removed rule from ${settingsFile} permissions.allow.`

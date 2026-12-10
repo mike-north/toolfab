@@ -16,7 +16,7 @@ import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _isPlainObject, _metadataText, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _nameReservationError } from "../lib/name-reservation.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _approvedToolName } from "../lib/run-rule.js";
+import { _registeredToolName, _wasRetiredAs } from "../lib/run-rule.js";
 import { _isQuarantinedRegistryPath, _resolveScope, _USER_LIVE_DIR, type _Scope } from "../lib/scope.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
@@ -69,7 +69,7 @@ type DraftTarget =
 /** Keep the artifact at its registered path when a retired tool is re-drafted under either name. */
 function draftTarget(registry: _Registry, scope: _Scope, name: string, defaultPath: string): DraftTarget {
   const { tools } = registry;
-  let index = tools.findIndex((tool) => tool?.name === name &&
+  let index = tools.findIndex((tool) => tool !== null && _registeredToolName(tool) === name &&
     !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject));
   if (index === -1) {
     const defaultEntry = _findToolEntry(tools, defaultPath);
@@ -80,7 +80,7 @@ function draftTarget(registry: _Registry, scope: _Scope, name: string, defaultPa
     // The old approval name is useful after revocation when neither the
     // edited name nor a custom path can be inferred from the draft argument.
     const retired = tools.flatMap((tool, i) =>
-      tool?.status === "retired" && _approvedToolName(tool) === name &&
+      tool !== null && _wasRetiredAs(tool, name) &&
       !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject) ? [i] : []);
     if (retired.length > 1) {
       return { ok: false, error: `Error: more than one retired tool was approved as "${name}". Draft using its current name. Nothing written.\n` };
@@ -152,10 +152,12 @@ export function _runDraft(opts: _DraftOptions): number {
   }
   const { index, existing, livePath } = target;
   if (existing?.status === "approved") {
-    const approvedName = _approvedToolName(existing);
-    if (existing.name !== name || approvedName !== name) {
+    const identity = _registeredToolName(existing);
+    // Read the edited field only to catch a proposed rename of this approval.
+    const proposedName = existing.name;
+    if (proposedName !== identity || name !== identity) {
       process.stderr.write(
-        `Error: "${_metadataText(existing.name)}" was approved as "${approvedName ?? "(unnamed)"}". ` +
+        `Error: "${_metadataText(proposedName)}" was approved as "${_metadataText(identity ?? "(unnamed)")}". ` +
         `Run \`toolfab revoke ${_formatPathArgument(livePath)}${userFlag}\` and re-draft. Nothing written.\n`,
       );
       return 1;

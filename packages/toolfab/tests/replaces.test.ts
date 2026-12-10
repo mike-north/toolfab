@@ -475,6 +475,16 @@ describe("replacement lifecycle", () => {
       expect.soft(unapproved.stdout).toBe("");
       expect.soft(pre("claude", prefix, proj, home)).toContain("Run `toolfab run report`");
       expect.soft(pre("claude", direct, proj, home)).toContain("Run it as `toolfab run report`");
+      const check = runCli(["check", prefix], opts);
+      expect.soft(check.stdout).toContain("would redirect this command to `toolfab run report`");
+      writeFileSync(join(proj, ".claude", "toolfab", "history.jsonl"), JSON.stringify({
+        ts: "2024-01-15T10:30:00Z", command: prefix, exitCode: 0,
+      }) + "\n");
+      const analyze = runCli(["analyze"], opts);
+      expect.soft(analyze.stdout).toContain("`report`");
+      expect.soft(analyze.stdout).not.toContain("`renamed`");
+      expect.soft(runCli(["list"], opts).stdout).toContain("| report |");
+      expect.soft(runCli(["verify", live, ...flags], opts).stdout).toMatch(/^OK\s+report\t/m);
 
       const inventory = spawnSync(process.execPath, [join(dirname(GATE), "toolfab-inventory.mjs")], {
         input: '{"hook_event_name":"SessionStart"}',

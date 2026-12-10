@@ -34,7 +34,7 @@ import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
-import { _approvedToolName, _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
+import { _registeredToolName, _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readReplaces } from "../lib/replaces.js";
 import {
   _ADMISSION_SUITE_NAME,
@@ -226,12 +226,14 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const entry = _required(registry.tools[idx]);
-  const approvedName = entry.status === "approved" ? _approvedToolName(entry) : null;
-  if (approvedName !== null && entry.name !== approvedName) {
+  const toolName = _registeredToolName(entry);
+  // Read the editable proposal field only to detect an attempted rename.
+  const proposedName = entry.name;
+  if (entry.status === "approved" && typeof toolName === "string" && proposedName !== toolName) {
     // Revoke identifies the approval by its recorded artifact, even if its name was edited.
     const revoke = `toolfab revoke ${_formatPathArgument(path)}${userScope ? " --user" : ""}`;
     process.stderr.write(
-      `Error: "${_metadataText(entry.name)}" was approved as "${approvedName}". ` +
+      `Error: "${_metadataText(proposedName)}" was approved as "${toolName}". ` +
         `Run \`${revoke}\` and re-draft. Nothing written.\n`,
     );
     return 1;
@@ -305,7 +307,6 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
 
   // The rule runs the tool through the CLI by name, so the name must be one
   // `toolfab run` accepts.
-  const toolName = entry.name;
   if (typeof toolName !== "string" || !_TOOL_NAME.test(toolName)) {
     process.stderr.write(
       `Error: registry entry "${path}" needs a "name" of letters, digits, ".", "_" or "-" (not starting ` +
@@ -350,7 +351,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       : stagedBytes.toString("utf8");
     process.stdout.write(
       [
-        `Tool: ${_metadataText(entry.name ?? "(unnamed)")}`,
+        `Tool: ${toolName}`,
         `Kind: ${isRevision ? "revision (diff against current live)" : "new tool (full text)"}`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Staged draft: ${staged.path}${staged.note ? ` — ${_metadataText(staged.note)}` : ""}`,

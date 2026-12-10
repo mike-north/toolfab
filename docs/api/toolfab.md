@@ -32,17 +32,6 @@ The refusal for a path that more than one hand-edited entry spells.
 </td></tr>
 <tr><td>
 
-[\_approvedToolName(tool)](./toolfab._approvedtoolname.md)
-
-
-</td><td>
-
-Use the fixed approval name or recover it from an older approval's recorded run grant.
-
-
-</td></tr>
-<tr><td>
-
 [\_atomicWrite(path, content)](./toolfab._atomicwrite.md)
 
 
@@ -523,7 +512,7 @@ Redact obvious secret material before anything is emitted. Belt-and- suspenders 
 
 </td><td>
 
-An approved entry keeps the name of its approval until retirement.
+Use the recorded identity for active approvals and the draft name for other entries.
 
 
 </td></tr>
@@ -876,6 +865,17 @@ VERIFY (canon §Promotion integration step 4): `attest-it verify --json` (signat
 </td><td>
 
 Compute one tool's live-pin verification status. Never throws.
+
+
+</td></tr>
+<tr><td>
+
+[\_wasRetiredAs(tool, name)](./toolfab._wasretiredas.md)
+
+
+</td><td>
+
+A historical name can locate a retired artifact for re-drafting without reserving that name.
 
 
 </td></tr>

@@ -427,16 +427,19 @@ var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 function _runRuleFor(name) {
   return `Bash(toolfab run ${name}:*)`;
 }
-function _approvedToolName(tool) {
+function recordedApprovalName(tool) {
   if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
   if (typeof tool.permissionRule === "string") {
     const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
     if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
   }
-  return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+  return null;
 }
 function _registeredToolName(tool) {
-  return tool.status === "approved" ? _approvedToolName(tool) ?? tool.name : tool.name;
+  return tool.status === "approved" ? recordedApprovalName(tool) ?? tool.name : tool.name;
+}
+function _wasRetiredAs(tool, name) {
+  return tool.status === "retired" && recordedApprovalName(tool) === name;
 }
 
 // src/lib/name-reservation.ts
@@ -7435,11 +7438,12 @@ function _runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   const entry = _required(registry.tools[idx]);
-  const approvedName = entry.status === "approved" ? _approvedToolName(entry) : null;
-  if (approvedName !== null && entry.name !== approvedName) {
+  const toolName = _registeredToolName(entry);
+  const proposedName = entry.name;
+  if (entry.status === "approved" && typeof toolName === "string" && proposedName !== toolName) {
     const revoke = `toolfab revoke ${_formatPathArgument(path2)}${userScope ? " --user" : ""}`;
     process.stderr.write(
-      `Error: "${_metadataText(entry.name)}" was approved as "${approvedName}". Run \`${revoke}\` and re-draft. Nothing written.
+      `Error: "${_metadataText(proposedName)}" was approved as "${toolName}". Run \`${revoke}\` and re-draft. Nothing written.
 `
     );
     return 1;
@@ -7498,7 +7502,6 @@ function _runApprove({ rawPath, commit, userScope }) {
       liveTextBefore = "";
     }
   }
-  const toolName = entry.name;
   if (typeof toolName !== "string" || !_TOOL_NAME.test(toolName)) {
     process.stderr.write(
       `Error: registry entry "${path2}" needs a "name" of letters, digits, ".", "_" or "-" (not starting with "." or "-"): it is the name \`toolfab run\` runs the tool by. Nothing written.
@@ -7533,7 +7536,7 @@ function _runApprove({ rawPath, commit, userScope }) {
     const reviewSurface = isRevision ? _unifiedLineDiff(liveTextBefore, stagedBytes.toString("utf8")) : stagedBytes.toString("utf8");
     process.stdout.write(
       [
-        `Tool: ${_metadataText(entry.name ?? "(unnamed)")}`,
+        `Tool: ${toolName}`,
         `Kind: ${isRevision ? "revision (diff against current live)" : "new tool (full text)"}`,
         `Live path: ${scope.displayPath(path2, liveAbs)}`,
         `Staged draft: ${staged.path}${staged.note ? ` \u2014 ${_metadataText(staged.note)}` : ""}`,
@@ -7994,7 +7997,7 @@ function _runRevoke({ rawPath, commit, userScope }) {
   }
   const idx = found.index;
   const entry = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
-  const approvedName = entry && _approvedToolName(entry);
+  const identity = entry && _registeredToolName(entry);
   const noRegistryEntryNote = registry ? `No registry entry found for "${path2}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path2);
   const liveExistsNow = existsSync6(liveAbs);
@@ -8015,7 +8018,7 @@ function _runRevoke({ rawPath, commit, userScope }) {
 Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${_metadataText(approvedName ?? entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${_metadataText(identity ?? "(unnamed)")}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path2, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
@@ -8091,7 +8094,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   killAfter2("revoke-live");
   if (!ruleRemoved && !statusChanged && !liveRemoved) {
     process.stdout.write(
-      entry ? `Already retired: ${_metadataText(approvedName ?? entry.name ?? path2)} \u2014 nothing to do.
+      entry ? `Already retired: ${_metadataText(identity ?? path2)} \u2014 nothing to do.
 ` : `${noRegistryEntryNote} \u2014 no stale grant or live file either. Nothing to do.
 `
     );
@@ -8099,7 +8102,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
   }
   process.stdout.write(
     [
-      entry ? `Revoked ${_metadataText(approvedName ?? entry.name ?? "(unnamed)")} (${scope.displayPath(path2, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path2, liveAbs)} (no registry entry for this path):`,
+      entry ? `Revoked ${_metadataText(identity ?? "(unnamed)")} (${scope.displayPath(path2, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path2, liveAbs)} (no registry entry for this path):`,
       ruleRemoved ? `Removed rule from ${settingsFile} permissions.allow.` : `Rule already absent from ${settingsFile} (no-op).`,
       entry ? statusChanged ? `Registry entry marked status: retired.` : `Registry entry already status: retired (no-op).` : `No registry entry to update.`,
       liveRemoved ? `Live file removed.` : `Live file already absent (no-op).`
@@ -8111,7 +8114,7 @@ Rule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already 
 // src/commands/verify.ts
 import { existsSync as existsSync7 } from "node:fs";
 function _verifyTool(tool, scope) {
-  const name = _metadataText(tool?.name ?? "(unnamed)");
+  const name = _metadataText((tool ? _registeredToolName(tool) : null) ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
   if (tool?.status === "retired") {
     return { status: "retired", name, path: _metadataText(rawToolPath) };
@@ -8208,7 +8211,7 @@ function buildScopeReport(label, scope) {
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = _verifyTool(entry, scope);
-    return { entry, verify: line.status, verifiedPath: line.path };
+    return { entry, identity: _registeredToolName(entry), verify: line.status, verifiedPath: line.path };
   });
   const draftEntries = entries.flatMap((entry) => {
     if (entry === null) return [];
@@ -8227,7 +8230,7 @@ function buildScopeReport(label, scope) {
       const line = _verifyTool(entry, scope);
       state = line.status === "OK" ? "pending" : "live-drifted-too";
     }
-    return { entry, staged, state };
+    return { identity: _registeredToolName(entry), staged, state };
   });
   return { label, regPath, parseError: false, absent: false, tools, drafts };
 }
@@ -8258,9 +8261,9 @@ function renderScope(report, shadowedNames) {
   lines.push(`| name | path | status | integrity | purpose | args |`);
   lines.push(`|---|---|---|---|---|---|`);
   for (const t of report.tools) {
-    const shadowNote = report.label === "User" && typeof t.entry.name === "string" && shadowedNames.has(t.entry.name) ? " (shadowed by project tool)" : "";
+    const shadowNote = report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity) ? " (shadowed by project tool)" : "";
     lines.push(
-      `| ${mdEscape(t.entry.name)}${shadowNote} | \`${mdEscape(t.entry.path)}\` | ${mdEscape(t.entry.status)} | ${t.verify} | ${mdEscape(t.entry.purpose)} | \`${mdEscape(t.entry.args)}\` |`
+      `| ${mdEscape(t.identity)}${shadowNote} | \`${mdEscape(t.entry.path)}\` | ${mdEscape(t.entry.status)} | ${t.verify} | ${mdEscape(t.entry.purpose)} | \`${mdEscape(t.entry.args)}\` |`
     );
   }
   lines.push("");
@@ -8271,7 +8274,7 @@ function renderScope(report, shadowedNames) {
     lines.push(`|---|---|---|---|`);
     for (const d of report.drafts) {
       lines.push(
-        `| ${mdEscape(d.entry.name)} | ${mdEscape(d.staged.note)} | ${mdEscape(d.staged.since)} | ${d.state} |`
+        `| ${mdEscape(d.identity)} | ${mdEscape(d.staged.note)} | ${mdEscape(d.staged.since)} | ${d.state} |`
       );
     }
     lines.push("");
@@ -8316,7 +8319,7 @@ function _runList() {
   if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope));
   const projectReport = reports.find((r) => r.label === "Project");
   const shadowedNames = new Set(
-    (projectReport?.tools ?? []).map((t) => t.entry.name).filter((n) => typeof n === "string")
+    (projectReport?.tools ?? []).map((t) => t.identity).filter((n) => typeof n === "string")
   );
   const lines = ["# Toolfab registry", ""];
   if (conflated) {
@@ -8330,11 +8333,11 @@ function _runList() {
   }
   const userReport = reports.find((r) => r.label === "User");
   const shadowed = (userReport?.tools ?? []).filter(
-    (t) => typeof t.entry.name === "string" && shadowedNames.has(t.entry.name)
+    (t) => typeof t.identity === "string" && shadowedNames.has(t.identity)
   );
   if (shadowed.length > 0) {
     lines.push(
-      `_A project tool shadows a same-named user tool: ${shadowed.map((t) => `\`${String(t.entry.name)}\``).join(", ")} \u2014 the project entry governs while this project is active._`,
+      `_A project tool shadows a same-named user tool: ${shadowed.map((t) => `\`${String(t.identity)}\``).join(", ")} \u2014 the project entry governs while this project is active._`,
       ""
     );
   }
@@ -8447,11 +8450,13 @@ function approvedTools() {
   const projectNames = /* @__PURE__ */ new Set();
   for (const [index, registry] of registries.entries()) {
     for (const tool of registry) {
-      if (typeof tool?.path !== "string" || projectNames.has(tool.name)) continue;
+      if (typeof tool?.path !== "string") continue;
+      const identity = _registeredToolName(tool);
+      if (projectNames.has(identity)) continue;
       const prefixes = _readReplaces(tool.replaces);
-      if (index === 0 && !conflated) projectNames.add(tool.name);
+      if (index === 0 && !conflated) projectNames.add(identity);
       if (tool.status !== "approved" || !prefixes) continue;
-      tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", prefixes });
+      tools.push({ name: typeof identity === "string" ? identity : "(unnamed)", prefixes });
     }
   }
   return tools;
@@ -8593,14 +8598,14 @@ function lstatExists(path2) {
 }
 function draftTarget(registry, scope, name, defaultPath) {
   const { tools } = registry;
-  let index = tools.findIndex((tool) => tool?.name === name && !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject));
+  let index = tools.findIndex((tool) => tool !== null && _registeredToolName(tool) === name && !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject));
   if (index === -1) {
     const defaultEntry = _findToolEntry(tools, defaultPath);
     if (defaultEntry.ambiguous) return { ok: false, error: _ambiguousEntryMessage(defaultPath) };
     index = defaultEntry.index;
   }
   if (index === -1) {
-    const retired = tools.flatMap((tool, i) => tool?.status === "retired" && _approvedToolName(tool) === name && !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject) ? [i] : []);
+    const retired = tools.flatMap((tool, i) => tool !== null && _wasRetiredAs(tool, name) && !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject) ? [i] : []);
     if (retired.length > 1) {
       return { ok: false, error: `Error: more than one retired tool was approved as "${name}". Draft using its current name. Nothing written.
 ` };
@@ -8666,10 +8671,11 @@ function _runDraft(opts) {
   }
   const { index, existing, livePath } = target;
   if (existing?.status === "approved") {
-    const approvedName = _approvedToolName(existing);
-    if (existing.name !== name || approvedName !== name) {
+    const identity = _registeredToolName(existing);
+    const proposedName = existing.name;
+    if (proposedName !== identity || name !== identity) {
       process.stderr.write(
-        `Error: "${_metadataText(existing.name)}" was approved as "${approvedName ?? "(unnamed)"}". Run \`toolfab revoke ${_formatPathArgument(livePath)}${userFlag}\` and re-draft. Nothing written.
+        `Error: "${_metadataText(proposedName)}" was approved as "${_metadataText(identity ?? "(unnamed)")}". Run \`toolfab revoke ${_formatPathArgument(livePath)}${userFlag}\` and re-draft. Nothing written.
 `
       );
       return 1;
@@ -8809,23 +8815,24 @@ function _runCheck(command) {
         continue;
       }
       const tool = entry;
+      const identity = _registeredToolName(tool);
+      const name = _metadataText(identity);
       if (typeof tool.path !== "string") {
-        invalid.push(`${_metadataText(tool.name)}: path is not a string, so the hook ignores this tool.`);
+        invalid.push(`${name}: path is not a string, so the hook ignores this tool.`);
         continue;
       }
-      const shadowed = s.userScope && projectNames.has(tool.name);
+      const shadowed = s.userScope && projectNames.has(identity);
       if (s.label === "user") {
         if (!_normalizeUserRegistryPath(tool.path)) {
           invalid.push(
-            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, so the hook ignores this tool.`
+            `${name}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, so the hook ignores this tool.`
           );
           continue;
         }
       } else {
         if (homeProject && _isLegacyUserRegistryPath(tool.path)) continue;
-        projectNames.add(tool.name);
+        projectNames.add(identity);
       }
-      const name = _metadataText(tool.name);
       const status = typeof tool.status === "string" ? tool.status : "unknown";
       const staged = _readStagedDraft(tool.staged);
       const awaitingApproval = status !== "approved" && staged !== null;
@@ -8848,7 +8855,7 @@ function _runCheck(command) {
           purpose: _metadataText(tool.purpose || "see the registry"),
           scopeLabel: s.label,
           status: state,
-          call: callFor(tool, s.userScope ? userStateDir : null),
+          call: callFor(tool, identity, s.userScope ? userStateDir : null, state === "draft" || state === "pending revision"),
           prefix: match.text
         });
       }
@@ -8883,13 +8890,13 @@ function _runCheck(command) {
   process.stdout.write(lines.join("\n") + "\n");
   return 0;
 }
-function callFor(tool, userToolsDir) {
+function callFor(tool, identity, userToolsDir, pendingApproval) {
   const raw = typeof tool.path === "string" ? tool.path : "";
   const path2 = userToolsDir ? join6(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
   const hostUsesRunRule = !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"];
   const needsQuoting = _needsInvocationPathQuoting(path2);
-  const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
-  const byName = hostUsesRunRule && name !== null && (tool.permissionRule === _runRuleFor(name) || userToolsDir !== null && needsQuoting);
+  const name = typeof identity === "string" && _TOOL_NAME.test(identity) ? identity : null;
+  const byName = hostUsesRunRule && name !== null && (pendingApproval || tool.permissionRule === _runRuleFor(name) || userToolsDir !== null && needsQuoting);
   if (!byName && needsQuoting) return null;
   const shown = byName ? `toolfab run ${name}` : path2;
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";

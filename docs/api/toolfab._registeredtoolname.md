@@ -4,7 +4,7 @@
 
 ## \_registeredToolName() function
 
-An approved entry keeps the name of its approval until retirement.
+Use the recorded identity for active approvals and the draft name for other entries.
 
 **Signature:**
 

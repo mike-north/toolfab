@@ -10,7 +10,7 @@ const skill = readFileSync('plugins/toolfab/skills/toolfab/SKILL.md', 'utf8');
 function assertDocumentedLimits(document: string): void {
   const patterns = [
     [/const OUTPUT_LIMIT = (\d+)/, /\b(\d+)-byte output cap/],
-    [/clean\(entry\.name, (\d+)\)/, /names: (\d+) code points/],
+    [/clean\(entry\.identity, (\d+)\)/, /names: (\d+) code points/],
     [/clean\(entry\.purpose, (\d+)\)/, /purposes: (\d+) code points/],
     [/clean\(entry\.args, (\d+)\)/, /argument summaries: (\d+) code points/],
     [/clean\(path, (\d+)\)/, /limited to (\d+) code points/],

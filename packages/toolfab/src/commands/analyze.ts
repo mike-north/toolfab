@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { _readRegistry, _isPlainObject } from "../lib/registry.js";
 import { _hookRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath, _userStateDir } from "../lib/scope.js";
 import { _matchReplacement, _readReplaces, _replacementArgv, type _ReplacementPrefix } from "../lib/replaces.js";
+import { _registeredToolName } from "../lib/run-rule.js";
 import { _miningWatchlist } from "../lib/mining-watchlist.js";
 
 /** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
@@ -135,11 +136,13 @@ function approvedTools(): { name: string; prefixes: readonly _ReplacementPrefix[
   const projectNames = new Set<unknown>();
   for (const [index, registry] of registries.entries()) {
     for (const tool of registry) {
-      if (typeof tool?.path !== "string" || projectNames.has(tool.name)) continue;
+      if (typeof tool?.path !== "string") continue;
+      const identity = _registeredToolName(tool);
+      if (projectNames.has(identity)) continue;
       const prefixes = _readReplaces(tool.replaces);
-      if (index === 0 && !conflated) projectNames.add(tool.name);
+      if (index === 0 && !conflated) projectNames.add(identity);
       if (tool.status !== "approved" || !prefixes) continue;
-      tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", prefixes });
+      tools.push({ name: typeof identity === "string" ? identity : "(unnamed)", prefixes });
     }
   }
   return tools;

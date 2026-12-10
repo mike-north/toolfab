@@ -6549,16 +6549,16 @@ var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 function _runRuleFor(name) {
   return `Bash(toolfab run ${name}:*)`;
 }
-function _approvedToolName(tool) {
+function recordedApprovalName(tool) {
   if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
   if (typeof tool.permissionRule === "string") {
     const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
     if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
   }
-  return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+  return null;
 }
 function _registeredToolName(tool) {
-  return tool.status === "approved" ? _approvedToolName(tool) ?? tool.name : tool.name;
+  return tool.status === "approved" ? recordedApprovalName(tool) ?? tool.name : tool.name;
 }
 
 // packages/toolfab/src/lib/scope.ts
@@ -6643,14 +6643,14 @@ function main() {
   const homeProject = home !== null && sameFile(root, home);
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
-  const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool).filter((tool) => _hookRegistryPath(tool.path, "project", homeProject) !== null).map((tool) => ({ ...tool, name: _registeredToolName(tool) }));
-  const projectNames = new Set(projectTools.map((t) => t.name));
+  const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool).filter((tool) => _hookRegistryPath(tool.path, "project", homeProject) !== null).map((tool) => ({ ...tool, identity: _registeredToolName(tool) }));
+  const projectNames = new Set(projectTools.map((t) => t.identity));
   const userRegistry = userToolsDir ? readJson(userRegistryPath) : null;
   const rawUserTools = (isArray(userRegistry?.["tools"]) ? userRegistry["tools"] : []).filter(isTool);
   const userTools = rawUserTools.flatMap((t) => {
     const path2 = _hookRegistryPath(t.path, "user");
-    const name = _registeredToolName(t);
-    return path2 === null || projectNames.has(name) ? [] : [{ ...t, path: path2, name, _scope: "user", _root: userToolsDir ?? root }];
+    const identity = _registeredToolName(t);
+    return path2 === null || projectNames.has(identity) ? [] : [{ ...t, path: path2, identity, _scope: "user", _root: userToolsDir ?? root }];
   });
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
   if (tools.length === 0) return;
@@ -6661,7 +6661,7 @@ function main() {
   if (invoked) {
     if (hostUsesRunRule && hasRunRule(invoked)) {
       deny(
-        `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}${typeof invoked.args === "string" && invoked.args ? " " + invoked.args : ""}\`, on its own, not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.`,
+        `\`${metadataText(invoked.identity)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.identity)}${typeof invoked.args === "string" && invoked.args ? " " + invoked.args : ""}\`, on its own, not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.`,
         isCursor
       );
       return;
@@ -6688,18 +6688,18 @@ function main() {
     const path2 = displayPath(tool);
     const userScope = tool._scope === "user";
     const needsQuoting = _needsInvocationPathQuoting(path2);
-    const byName = hostUsesRunRule && (hasRunRule(tool) || userScope && needsQuoting && validToolName(tool.name));
+    const byName = hostUsesRunRule && (hasRunRule(tool) || userScope && needsQuoting && validToolName(tool.identity));
     if (!byName && needsQuoting) {
       deny(
-        `The approved tool \`${metadataText(tool.name)}\` replaces this command \u2014 ${metadataText(tool.purpose || "see the registry")}. ` + _unsupportedInvocationPathNote(userScope),
+        `The approved tool \`${metadataText(tool.identity)}\` replaces this command \u2014 ${metadataText(tool.purpose || "see the registry")}. ` + _unsupportedInvocationPathNote(userScope),
         isCursor
       );
       return;
     }
-    const runnable = byName ? `toolfab run ${String(tool.name)}` : path2;
+    const runnable = byName ? `toolfab run ${String(tool.identity)}` : path2;
     const call = `${runnable}${typeof tool.args === "string" && tool.args ? " " + tool.args : ""}`;
     deny(
-      `A purpose-built, pre-approved tool replaces this command. Run \`${call}\` (the approved \`${metadataText(tool.name)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
+      `A purpose-built, pre-approved tool replaces this command. Run \`${call}\` (the approved \`${metadataText(tool.identity)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
       isCursor
     );
     return;
@@ -6709,7 +6709,7 @@ function validToolName(name) {
   return typeof name === "string" && _TOOL_NAME.test(name);
 }
 function hasRunRule(tool) {
-  return validToolName(tool.name) && tool.permissionRule === _runRuleFor(tool.name);
+  return validToolName(tool.identity) && tool.permissionRule === _runRuleFor(tool.identity);
 }
 var TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
 function shellWords(command) {
@@ -6803,7 +6803,7 @@ function invokesLegacyUserTool(command, cwd, home) {
 }
 function matchesTool(exec, tool, cwd, home) {
   const base = basename(tool.path);
-  if (exec === base || exec === tool.name) return true;
+  if (exec === base || exec === tool.identity) return true;
   if (tool._scope === "project") return tool.path === exec || tool.path === exec.replace(/^\.\//, "") || basename(exec) === base;
   const userFile = join2(tool._root, tool.path);
   if (home && userStateSpellings(tool._root, home, tool.path).includes(exec)) return true;
@@ -6885,18 +6885,18 @@ function hashDenial(tool) {
   const shown = displayPath(tool);
   const approveCmd = tool._scope === "user" ? `/toolfab:approve ${_formatPathArgument(tool.path.trim().replace(/^\.\//, ""))} --user` : `/toolfab:approve ${_formatPathArgument(projectRulePath(tool.path))}`;
   if (tool.status !== "approved") {
-    return `\`${metadataText(tool.name)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
+    return `\`${metadataText(tool.identity)}\` is registered but not yet approved. Have the user proofread it, then run \`${approveCmd}\` before using it.`;
   }
   const abs = isAbsolute2(tool.path) ? tool.path : join2(tool._root, tool.path);
   let contents;
   try {
     contents = readFileSync(abs);
   } catch {
-    return `\`${metadataText(tool.name)}\` is approved in the registry but its file (${shown}) could not be read. Restore it or re-run \`${approveCmd}\`.`;
+    return `\`${metadataText(tool.identity)}\` is approved in the registry but its file (${shown}) could not be read. Restore it or re-run \`${approveCmd}\`.`;
   }
   const sha = createHash("sha256").update(contents).digest("hex");
   if (sha !== tool.approvedSha256) {
-    return `\`${metadataText(tool.name)}\` (${shown}) has changed since it was approved (sha256 mismatch), so its prior approval no longer applies. Have the user re-review the new contents and run \`${approveCmd}\` to re-pin it.`;
+    return `\`${metadataText(tool.identity)}\` (${shown}) has changed since it was approved (sha256 mismatch), so its prior approval no longer applies. Have the user re-review the new contents and run \`${approveCmd}\` to re-pin it.`;
   }
   return null;
 }

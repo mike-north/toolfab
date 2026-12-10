@@ -85,13 +85,19 @@ describe("toolfab check", () => {
     expect(r.stdout).toMatch(/Result: .*normal permission flow/);
   });
 
-  it("explains when only a draft matches", () => {
+  it("previews a first draft using the same invocation as the hook after approval", () => {
     const proj = newProj();
-    writeProjectRegistry(proj, [{ ...newDraftTool("pr-list"), replaces: [PR_LIST] }]);
-    const r = runCli(["check", "gh pr list --state open"], { proj, home: newHome() });
+    const home = newHome();
+    const opts = { proj, home };
+    const command = "gh pr list --state open";
+    writeProjectRegistry(proj, [{ ...newDraftTool("pr-list"), replaces: [PR_LIST], args: "" }]);
+    const r = runCli(["check", command], opts);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("once approved");
-    expect(r.stdout).toContain("scripts/agent-tools/pr-list");
+    expect.soft(r.stdout).toContain("will redirect to `toolfab run pr-list` once approved");
+    writeFileSync(join(proj, ".claude", "toolfab", "staging", "pr-list"), "#!/bin/bash\nprintf 'ready\\n'\n");
+    const approved = runCli(["approve", "scripts/agent-tools/pr-list"], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    expect(hookRedirect(command, proj, home, { CLAUDE_PROJECT_DIR: proj })).toBe("toolfab run pr-list");
   });
 
   it("names the tool the hook would redirect to when an approved prefix matches", () => {

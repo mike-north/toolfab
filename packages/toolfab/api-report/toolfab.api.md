@@ -23,13 +23,6 @@ export type _AdmissionLoadResult = {
 export function _ambiguousEntryMessage(path: string): string;
 
 // @internal
-export function _approvedToolName(tool: {
-    approvedName?: unknown;
-    permissionRule?: unknown;
-    name?: unknown;
-}): string | null;
-
-// @internal
 export interface _ApproveOptions {
     // (undocumented)
     commit: boolean;
@@ -543,6 +536,13 @@ export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 
 // @internal
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
+
+// @internal
+export function _wasRetiredAs(tool: {
+    status?: unknown;
+    approvedName?: unknown;
+    permissionRule?: unknown;
+}, name: string): boolean;
 
 // @internal
 export function _writeSettings(path: string, content: string | Buffer | null): void;

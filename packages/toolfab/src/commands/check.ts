@@ -3,7 +3,7 @@
  * step would do with a command, including the matching registry prefix and
  * any pending draft that would match after approval. It is read-only.
  */
-import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
+import { _registeredToolName, _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
@@ -88,26 +88,27 @@ export function _runCheck(command: string): number {
         continue;
       }
       const tool: _ToolEntry = entry;
+      const identity = _registeredToolName(tool);
+      const name = _metadataText(identity);
       if (typeof tool.path !== "string") {
-        invalid.push(`${_metadataText(tool.name)}: path is not a string, so the hook ignores this tool.`);
+        invalid.push(`${name}: path is not a string, so the hook ignores this tool.`);
         continue;
       }
-      const shadowed = s.userScope && projectNames.has(tool.name);
+      const shadowed = s.userScope && projectNames.has(identity);
       if (s.label === "user") {
         // The hook ignores a user tool whose path is outside the live namespace, and one
         // that a project tool of the same name shadows.
         if (!_normalizeUserRegistryPath(tool.path)) {
           invalid.push(
-            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, ` +
+            `${name}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, ` +
               `so the hook ignores this tool.`,
           );
           continue;
         }
       } else {
         if (homeProject && _isLegacyUserRegistryPath(tool.path)) continue;
-        projectNames.add(tool.name);
+        projectNames.add(identity);
       }
-      const name = _metadataText(tool.name);
       const status = typeof tool.status === "string" ? tool.status : "unknown";
       const staged = _readStagedDraft(tool.staged);
       const awaitingApproval = status !== "approved" && staged !== null;
@@ -133,7 +134,7 @@ export function _runCheck(command: string): number {
           purpose: _metadataText(tool.purpose || "see the registry"),
           scopeLabel: s.label,
           status: state,
-          call: callFor(tool, s.userScope ? userStateDir : null),
+          call: callFor(tool, identity, s.userScope ? userStateDir : null, state === "draft" || state === "pending revision"),
           prefix: match.text,
         });
       }
@@ -179,10 +180,10 @@ export function _runCheck(command: string): number {
 
 /**
  * Mirror the redirect's invocation: use a name when the host sets up the CLI
- * and a run rule applies or the user path needs quoting. Withhold a direct
- * spelling that the hook cannot check.
+ * and a run rule applies or the user path needs quoting. A pending match
+ * previews the run rule that approval will grant.
  */
-function callFor(tool: _ToolEntry, userToolsDir: string | null): string | null {
+function callFor(tool: _ToolEntry, identity: unknown, userToolsDir: string | null, pendingApproval: boolean): string | null {
   const raw = typeof tool.path === "string" ? tool.path : "";
   const path = userToolsDir ? join(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
   // CODEX_HOME selects a config directory. The hook identifies a Codex
@@ -192,9 +193,9 @@ function callFor(tool: _ToolEntry, userToolsDir: string | null): string | null {
     !process.env["CURSOR_PROJECT_DIR"] &&
     !process.env["CURSOR_PLUGIN_ROOT"];
   const needsQuoting = _needsInvocationPathQuoting(path);
-  const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+  const name = typeof identity === "string" && _TOOL_NAME.test(identity) ? identity : null;
   const byName = hostUsesRunRule && name !== null && (
-    tool.permissionRule === _runRuleFor(name) || (userToolsDir !== null && needsQuoting)
+    pendingApproval || tool.permissionRule === _runRuleFor(name) || (userToolsDir !== null && needsQuoting)
   );
   if (!byName && needsQuoting) return null;
   const shown = byName ? `toolfab run ${name}` : path;
