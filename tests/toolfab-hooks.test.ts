@@ -1493,7 +1493,7 @@ describe("a tool approved with the toolfab run rule", () => {
     writeRegistry(SHA, "approved");
     const file = join(PROJ, ".claude", "toolfab", "registry.json");
     const registry = registryJson(readFileSync(file, "utf8"));
-    const tool = registry.tools[0] as Record<string, unknown>;
+    const tool = _required(registry.tools[0]);
     tool["permissionRule"] = `Bash(toolfab run ${TOOL_NAME}:*)`;
     writeFileSync(file, JSON.stringify(registry));
   });
