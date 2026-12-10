@@ -142,16 +142,19 @@ function shellWords(command) {
   return out;
 }
 var COMMAND_START = String.raw`(?:^|[\n;&|(\x60{]|\$\()`;
-var COMMAND_PREFIX = String.raw`(?:\s*(?:[A-Za-z_]\w*=\S*|_|!|if|then|do|else|elif|while|until|` + String.raw`(?:\S*\/)?(?:env|sudo|doas|nohup|time|nice|timeout|xargs|command|exec|builtin|eval|stdbuf|` + String.raw`npx|bunx|node|(?:pnpm|yarn|npm)\s+(?:exec|dlx))` + String.raw`(?:\s+(?:-\S*|\d\S*|[A-Z][A-Z0-9_]*))*)(?=\s))*\s*`;
-var RUN_IN_WORDS = new RegExp(
-  COMMAND_START + COMMAND_PREFIX + String.raw`(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)`
-);
-var RUN_IN_RAW = new RegExp(
-  COMMAND_START + COMMAND_PREFIX + String.raw`["']?(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)`
-);
+var COMMAND_PREFIX = String.raw`(?:[ \t]*(?:[A-Za-z_]\w*=\S*|_|!|if|then|do|else|elif|while|until|` + String.raw`(?:\S*\/)?(?:env|sudo|doas|nohup|time|nice|timeout|xargs|command|exec|builtin|eval|stdbuf|` + String.raw`npx|bunx|node|(?:pnpm|yarn|npm)[ \t]+(?:exec|dlx))` + String.raw`(?:[ \t]+(?:-\S*|\d\S*|[A-Z][A-Z0-9_]*))*)(?=\s))*[ \t]*`;
+var NOT_AFTER_SELECTOR = String.raw`(?<!(?:^|\s)(?:--filter|-F|--dir|-C|--prefix|--cwd|workspace)\s+)`;
+var CLI_WORD = String.raw`(?:^|(?<=[\s;&|(\x60$!{]))(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?`;
+var RUN_IN_WORDS = new RegExp(NOT_AFTER_SELECTOR + CLI_WORD + String.raw`\s+run(?=\s|$)`);
+var RUN_IN_RAW = [
+  new RegExp(NOT_AFTER_SELECTOR + CLI_WORD + String.raw`\s+run(?=\s|$)`),
+  new RegExp(
+    COMMAND_START + COMMAND_PREFIX + String.raw`["']?(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)`
+  )
+];
 function invokesToolfabRun(command) {
   const words = shellWords(command);
-  if (words === null) return RUN_IN_RAW.test(command);
+  if (words === null) return RUN_IN_RAW.some((pattern) => pattern.test(command));
   return RUN_IN_WORDS.test(words);
 }
 function runsToolfabRunAlone(command) {

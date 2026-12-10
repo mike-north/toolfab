@@ -1353,6 +1353,23 @@ describe("toolfab run must run on its own, in the session's project", () => {
     "pnpm exec toolfab run x",
     "(cd /x; toolfab run x)",
     "{ cd /x; toolfab run x; }",
+    "env -C /tmp toolfab run x",
+    "sudo -D /tmp toolfab run x",
+    "sudo -u me toolfab run x",
+    "pnpm -C /tmp exec toolfab run x",
+    "pnpm --dir /tmp exec toolfab run x",
+    "pnpm exec --dir /tmp toolfab run x",
+    "npm --prefix /tmp exec toolfab run x",
+    "yarn --cwd /tmp exec toolfab run x",
+    "cd /tmp; >log toolfab run x",
+    "cd /tmp && </dev/null toolfab run x",
+    'cd /tmp; 2>/dev/null toolfab run x "${X}"',
+    "cd /tmp; case a in a) toolfab run x;; esac",
+    "cd /tmp && exec -a foo toolfab run x",
+    "ls | xargs -I {} toolfab run {}",
+    "npx -p toolfab toolfab run x",
+    "cd /tmp && setsid toolfab run x",
+    "find . -exec toolfab run x \\;",
   ])("denies %s", (command) => {
     expectDeny(pre(command), "toolfab run");
   });
