@@ -252,9 +252,12 @@ Otherwise toolfab uses `~/.config/toolfab`. This directory holds personal
 registries, configuration, drafts, live scripts, and run files. Command
 history is project-scoped.
 
-If `toolfab check` finds a registry at `~/.claude/toolfab/registry.json`, it
-prints the active user state directory. Use `toolfab draft <name> --user` and
-`toolfab approve <name> --user` to approve those tools in the new location.
+If `toolfab check` finds `registry.json` or `config.json` in
+`~/.claude/toolfab/`, it prints the active user state directory. Files left
+in the old directory act as project files when you work from home. Move
+personal files out of that directory, then use `toolfab draft <name> --user`
+and `toolfab approve <name> --user` to approve personal tools in the user
+state directory.
 
 ## Commands
 

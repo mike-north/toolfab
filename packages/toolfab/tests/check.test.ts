@@ -85,6 +85,21 @@ describe("toolfab check", () => {
     expect(output).not.toContain("legacy-prs");
   });
 
+  it("reports legacy config alone and still applies it to a project rooted at home", () => {
+    const home = newHome();
+    const configHome = join(home, "custom-config");
+    const command = "printf legacy-watch";
+    watchInProject(home, ["^printf legacy-watch$"]);
+
+    const result = runCli(["check", command], { proj: home, home, env: { XDG_CONFIG_HOME: configHome } });
+    expect(result.status).toBe(0);
+    expect(result.stderr.trim().split("\n")).toHaveLength(1);
+    expect(result.stderr).toContain(`Toolfab now reads user state from ${join(configHome, "toolfab")}.`);
+    expect(result.stderr).toContain("Files left in ~/.claude/toolfab act as the home directory's project files.");
+    expect(result.stderr).toMatch(/move.*re-draft.*approv.*--user/i);
+    expect(result.stdout).toContain("Watched: yes");
+  });
+
   it("reports a watched command with no covering tool as passing through", () => {
     const r = runCli(["check", "curl https://example.com"], { proj: newProj(), home: newHome() });
     expect(r.status).toBe(0);

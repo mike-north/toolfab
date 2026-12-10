@@ -2226,9 +2226,11 @@ function _runCheck(command) {
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const legacyStateDir = home ? _legacyUserStateDir(home) : null;
-  if (legacyStateDir && userStateDir && existsSync11(join7(legacyStateDir, "registry.json"))) {
-    process.stderr.write(`Toolfab now reads user state from ${userStateDir}. Re-draft and approve those tools with --user.
-`);
+  if (legacyStateDir && userStateDir && (existsSync11(join7(legacyStateDir, "registry.json")) || existsSync11(join7(legacyStateDir, "config.json")))) {
+    process.stderr.write(
+      `Toolfab now reads user state from ${userStateDir}. Files left in ~/.claude/toolfab act as the home directory's project files. Move personal files out of that directory, then re-draft and approve personal tools with --user.
+`
+    );
   }
   const projectRegistryPath = _registryPathFor(root);
   const userRegistryPath = userStateDir ? join7(userStateDir, "registry.json") : null;

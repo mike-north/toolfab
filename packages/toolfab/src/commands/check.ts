@@ -62,8 +62,14 @@ export function _runCheck(command: string): number {
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const legacyStateDir = home ? _legacyUserStateDir(home) : null;
-  if (legacyStateDir && userStateDir && existsSync(join(legacyStateDir, "registry.json"))) {
-    process.stderr.write(`Toolfab now reads user state from ${userStateDir}. Re-draft and approve those tools with --user.\n`);
+  // The notice explains how files left at home are interpreted without changing project lookup.
+  if (legacyStateDir && userStateDir && (
+    existsSync(join(legacyStateDir, "registry.json")) || existsSync(join(legacyStateDir, "config.json"))
+  )) {
+    process.stderr.write(
+      `Toolfab now reads user state from ${userStateDir}. Files left in ~/.claude/toolfab act as the home directory's project files. ` +
+      "Move personal files out of that directory, then re-draft and approve personal tools with --user.\n",
+    );
   }
   const projectRegistryPath = _registryPathFor(root);
   const userRegistryPath = userStateDir ? join(userStateDir, "registry.json") : null;
