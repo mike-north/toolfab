@@ -266,7 +266,8 @@ const STALE_COPY_MS = 7 * 24 * 60 * 60 * 1000;
  * import walks up through the user's folders rather than a shared /tmp, and
  * an empty package.json at its root keeps Node from taking a module "type"
  * from one further up: a tool runs as CommonJS or ES module by its own
- * syntax. The file keeps the tool's name, which a tool may print as its own.
+ * syntax. The file is named for the tool without its extension, so a tool
+ * that prints its own name shows that name, and Node goes by its syntax.
  */
 function privateCopy(bytes: Buffer, name: string, home: string): { dir: string; file: string } | string {
   let dir: string | undefined;

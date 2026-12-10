@@ -141,10 +141,18 @@ function shellWords(command) {
   }
   return out;
 }
+var COMMAND_START = String.raw`(?:^|[\n;&|(\x60{]|\$\()`;
+var COMMAND_PREFIX = String.raw`(?:\s*(?:[A-Za-z_]\w*=\S*|_|!|if|then|do|else|elif|while|until|` + String.raw`(?:\S*\/)?(?:env|sudo|doas|nohup|time|nice|timeout|xargs|command|exec|builtin|eval|stdbuf|` + String.raw`npx|bunx|node|(?:pnpm|yarn|npm)\s+(?:exec|dlx))` + String.raw`(?:\s+(?:-\S*|\d\S*|[A-Z][A-Z0-9_]*))*)(?=\s))*\s*`;
+var RUN_IN_WORDS = new RegExp(
+  COMMAND_START + COMMAND_PREFIX + String.raw`(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)`
+);
+var RUN_IN_RAW = new RegExp(
+  COMMAND_START + COMMAND_PREFIX + String.raw`["']?(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)`
+);
 function invokesToolfabRun(command) {
   const words = shellWords(command);
-  if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
-  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(words);
+  if (words === null) return RUN_IN_RAW.test(command);
+  return RUN_IN_WORDS.test(words);
 }
 function runsToolfabRunAlone(command) {
   const words = shellWords(command);

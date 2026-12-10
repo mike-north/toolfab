@@ -1343,6 +1343,16 @@ describe("toolfab run must run on its own, in the session's project", () => {
     'toolfab run x > "a $(id) b"',
     '"X=1 " toolfab run x',
     '"/tmp/a b/wrapper" toolfab run x',
+    'node "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab.mjs" run x',
+    'cd /x && toolfab "${R}" x',
+    "cd /x && toolfab $'run' x",
+    "if toolfab run x; then echo ok; fi",
+    "timeout 5 toolfab run x",
+    "sudo -u USER toolfab run x",
+    "xargs toolfab run x < list",
+    "pnpm exec toolfab run x",
+    "(cd /x; toolfab run x)",
+    "{ cd /x; toolfab run x; }",
   ])("denies %s", (command) => {
     expectDeny(pre(command), "toolfab run");
   });
@@ -1362,6 +1372,24 @@ describe("toolfab run must run on its own, in the session's project", () => {
     'ls "${HOME}/.claude/toolfab"',
     'echo "$(pwd)" > /tmp/toolfab-notes',
     'toolfab run x "a;b" "c&d"',
+    "pnpm --filter toolfab run build",
+    "pnpm -F toolfab run test",
+    'pnpm --filter "toolfab" run build',
+    "pnpm --filter=toolfab run build",
+    "yarn workspace toolfab run build",
+    "pnpm --dir packages/toolfab run build",
+    "pnpm -C packages/toolfab run test",
+    "npm --prefix packages/toolfab run build",
+    "cd packages/toolfab && pnpm run build",
+    'git add plugins/toolfab "${CHANGED}"',
+    'git diff packages/toolfab "$(git merge-base HEAD origin/main)"',
+    'grep -rn toolfab "${DIR}"',
+    "grep toolfab ${LOG}",
+    'rg -l toolfab "$(git rev-parse --show-toplevel)"',
+    'cat toolfab.mjs "$(pwd)/x"',
+    "echo toolfab ${VAR}",
+    "mytoolfab run x && echo done",
+    'toolfab verify "${X}"',
   ])("lets %s through", (command) => {
     expectAllow(pre(command));
   });

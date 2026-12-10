@@ -287,14 +287,51 @@ function shellWords(command: string): string | null {
   return out;
 }
 
-/** True when the command runs the toolfab CLI with its `run` verb. */
+/**
+ * Where a command starts: the start of the text or a line, or after a
+ * separator, pipe, subshell, group or command substitution.
+ */
+const COMMAND_START = String.raw`(?:^|[\n;&|(\x60{]|\$\()`;
+/**
+ * Words that can sit before the command they run: assignments, keywords,
+ * wrappers with their options, package runners, `node`, and `_` (a quoted
+ * span, which may name any program). A wrapper's options are flags, numbers
+ * or variable names (`env -u NAME`), so `pnpm --filter toolfab
+ * run build` and `git add plugins/toolfab` never put `toolfab` in command
+ * position.
+ */
+const COMMAND_PREFIX =
+  String.raw`(?:\s*(?:[A-Za-z_]\w*=\S*|_|!|if|then|do|else|elif|while|until|` +
+  String.raw`(?:\S*\/)?(?:env|sudo|doas|nohup|time|nice|timeout|xargs|command|exec|builtin|eval|stdbuf|` +
+  String.raw`npx|bunx|node|(?:pnpm|yarn|npm)\s+(?:exec|dlx))` +
+  String.raw`(?:\s+(?:-\S*|\d\S*|[A-Z][A-Z0-9_]*))*)(?=\s))*\s*`;
+
+/** The CLI in command position, read from the shell words. */
+const RUN_IN_WORDS = new RegExp(
+  COMMAND_START + COMMAND_PREFIX + String.raw`(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)`,
+);
+/**
+ * The CLI in command position, read from the raw command when its quoting
+ * can't be read: the name may be quoted or built from a variable path, and
+ * a next word that is `run`, quoted, or built by expansion counts.
+ */
+const RUN_IN_RAW = new RegExp(
+  COMMAND_START +
+    COMMAND_PREFIX +
+    String.raw`["']?(?:[^\s;&|()\x60]*\/)?toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)`,
+);
+
+/**
+ * True when the command runs the toolfab CLI with its `run` verb: the name
+ * must be in command position, so text that only mentions toolfab (a
+ * workspace filter, a path argument, a grep pattern) is not a run. When the
+ * quoting can't be read, the raw text is matched more loosely, so the
+ * caller's checks fail closed rather than miss one.
+ */
 function invokesToolfabRun(command: string) {
   const words = shellWords(command);
-  // When the quoting can't be read, a CLI name followed by a word that is
-  // `run`, quoted, or built by expansion is treated as an invocation, so the
-  // caller's checks fail closed rather than miss one.
-  if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
-  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(words);
+  if (words === null) return RUN_IN_RAW.test(command);
+  return RUN_IN_WORDS.test(words);
 }
 
 /**
