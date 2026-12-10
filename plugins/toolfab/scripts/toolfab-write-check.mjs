@@ -51,6 +51,7 @@ function main() {
   }
   if (input.tool_name === "Read") return;
   const liveDirs = [
+    { dir: join(root, "scripts", "use-only-toolfab-to-run"), scope: "project" },
     { dir: join(root, "scripts", "agent-tools"), scope: "project" },
     ...home ? [{ dir: join(home, ".claude", "toolfab", "tools"), scope: "user" }] : []
   ];
@@ -79,7 +80,7 @@ function main() {
     }
   }
 }
-var TOOLFAB_RULE_RE = /Bash\([^)"']*(?:scripts\/agent-tools\/|\.claude\/toolfab\/tools\/)[^)"']*\)/g;
+var TOOLFAB_RULE_RE = /Bash\([^)"']*(?:scripts\/agent-tools\/|scripts\/use-only-toolfab-to-run\/|\.claude\/toolfab\/tools\/)[^)"']*\)/g;
 function toolfabGrants(text) {
   if (typeof text !== "string") return [];
   return text.match(TOOLFAB_RULE_RE) ?? [];

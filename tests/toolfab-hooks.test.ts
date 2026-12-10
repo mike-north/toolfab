@@ -1017,6 +1017,14 @@ describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
     );
   });
 
+  it("Write to the use-only-toolfab-to-run folder is denied", () => {
+    mkdirSync(join(PROJ, "scripts", "use-only-toolfab-to-run"), { recursive: true });
+    expectDeny(
+      preWrite("Write", { file_path: join(PROJ, "scripts", "use-only-toolfab-to-run", "x") }),
+      "write-protected",
+    );
+  });
+
   it("Write to the project staging dir is allowed", () => {
     expectAllow(
       preWrite("Write", { file_path: join(PROJ, ".claude", "toolfab", "staging", "x") }),
@@ -1066,6 +1074,16 @@ describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
         preWrite("Write", {
           file_path: projSettings(),
           content: '{"permissions":{"allow":["Bash(scripts/agent-tools/x:*)"]}}',
+        }),
+        "/toolfab:approve",
+      );
+    });
+
+    it("Write whose content adds a grant for the use-only-toolfab-to-run folder is denied", () => {
+      expectDeny(
+        preWrite("Write", {
+          file_path: projSettings(),
+          content: '{"permissions":{"allow":["Bash(scripts/use-only-toolfab-to-run/x:*)"]}}',
         }),
         "/toolfab:approve",
       );
@@ -1216,6 +1234,8 @@ describe("approve-guard: toolfab CLI commit runs are human-only", () => {
 
   it("CLI approve commit run via node is denied (no registry needed)", () => {
     expectDeny(pre("node plugins/toolfab/scripts/toolfab.mjs approve scripts/agent-tools/gh-x"), "human");
+    expectDeny(pre("node -r foo plugins/toolfab/scripts/toolfab.mjs approve scripts/agent-tools/gh-x"), "human");
+    expectDeny(pre("node --env-file .env plugins/toolfab/scripts/toolfab.mjs approve scripts/agent-tools/gh-x"), "human");
   });
 
   it("direct CLI approve commit run is denied", () => {
@@ -1510,5 +1530,34 @@ describe("a tool approved with the toolfab run rule", () => {
     const out = pre("gh api repos/o/r/pulls/1/comments", { projectDir: "" });
     expectDeny(out, "scripts/agent-tools/gh-pr-reactions");
     expect(out).not.toContain("toolfab run");
+  });
+
+  it.each([
+    "scripts/agent-tools/gh-pr-reactions 1",
+    "./scripts/agent-tools/gh-pr-reactions 1",
+    "bash scripts/agent-tools/gh-pr-reactions 1",
+    "sh ./scripts/agent-tools/gh-pr-reactions",
+    "source scripts/agent-tools/gh-pr-reactions",
+    ". scripts/agent-tools/gh-pr-reactions",
+    "node scripts/agent-tools/gh-pr-reactions",
+    "cd /tmp && bash scripts/agent-tools/gh-pr-reactions",
+  ])("refuses running its file directly in Claude Code: %s", (command) => {
+    expectDeny(pre(command), `Run it as \`toolfab run ${TOOL_NAME} <pr-number>\``);
+  });
+
+  it("still lets the file be read", () => {
+    expect(pre("cat scripts/agent-tools/gh-pr-reactions")).toBe("");
+  });
+
+  it("does not refuse running it by path on a host that gives no CLAUDE_PROJECT_DIR", () => {
+    expect(pre("scripts/agent-tools/gh-pr-reactions 1", { projectDir: "" })).toBe("");
+  });
+
+  it("leaves node -e alone when its script names no tool", () => {
+    expect(pre('node -e "console.log(1)"')).toBe("");
+  });
+
+  it("does not refuse running it by path in Cursor", () => {
+    expect(preCursor("scripts/agent-tools/gh-pr-reactions 1")).toBe("");
   });
 });

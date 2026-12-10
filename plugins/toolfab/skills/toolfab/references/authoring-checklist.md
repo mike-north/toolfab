@@ -44,7 +44,7 @@ docs/toolfab/staged-live-split.md). You always write to staging; only
 `/toolfab:approve` ever places bytes at the live path.
 
 - **Project scope** (repo-specific, committed, reviewed in PRs): the live
-  script will be `scripts/agent-tools/<name>`; author the draft at
+  script will be `scripts/use-only-toolfab-to-run/<name>`; author the draft at
   `.claude/toolfab/staging/<name>` and add a `draft` entry (with a `staged`
   field pointing at that draft) to `.claude/toolfab/registry.json`.
 - **User/global scope** (personal, reused across every project, not

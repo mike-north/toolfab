@@ -182,7 +182,7 @@ Usage:
 
 Creates the registry if it is missing, then adds (or updates) the entry for
 <name> with status "draft", the live path it will get on approval
-(scripts/agent-tools/<name>, or ~/.claude/toolfab/tools/<name> with --user),
+(scripts/use-only-toolfab-to-run/<name>, or ~/.claude/toolfab/tools/<name> with --user),
 and a "staged" field pointing at .claude/toolfab/staging/<name>
 (~/.claude/toolfab/staging/<name>). If no staged script exists it writes a
 skeleton there; for an approved tool it copies the live script so you can

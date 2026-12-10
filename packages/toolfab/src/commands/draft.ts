@@ -86,9 +86,11 @@ export function _runDraft(opts: _DraftOptions): number {
     return 1;
   }
   const scope = resolution.scope;
-  const livePath = scope.kind === "user" ? `tools/${name}` : `scripts/agent-tools/${name}`;
+  // A project tool's folder tells an agent that lists it how its tools run.
+  // A tool an older draft placed in scripts/agent-tools/ keeps its path.
+  const defaultPath = scope.kind === "user" ? `tools/${name}` : `scripts/use-only-toolfab-to-run/${name}`;
+  const previousPath = scope.kind === "user" ? defaultPath : `scripts/agent-tools/${name}`;
   const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
-  const liveAbs = scope.scriptAbs(livePath);
   const stagedAbs = scope.stagedAbs(stagedPath);
 
   let registry: _Registry;
@@ -135,6 +137,11 @@ export function _runDraft(opts: _DraftOptions): number {
 
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing: _ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
+  const livePath =
+    existing && typeof existing.path === "string" && scope.normalize(existing.path) === scope.normalize(previousPath)
+      ? existing.path
+      : defaultPath;
+  const liveAbs = scope.scriptAbs(livePath);
   if (existing && typeof existing.path === "string" && existing.path !== livePath && scope.normalize(existing.path) !== scope.normalize(livePath)) {
     process.stderr.write(
       `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". ` +

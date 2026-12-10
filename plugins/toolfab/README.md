@@ -39,8 +39,8 @@ from the previous plugin, follow the
 The approval step is yours to run, in your own terminal, from the root of your project:
 
 ```sh
-npx toolfab approve scripts/agent-tools/<name> --dry-run   # read what will be installed
-npx toolfab approve scripts/agent-tools/<name>             # install, pin and allowlist it
+npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # read what will be installed
+npx toolfab approve scripts/use-only-toolfab-to-run/<name>             # install, pin and allowlist it
 ```
 
 `npx toolfab` runs the [npm package](https://www.npmjs.com/package/toolfab), which is the same
@@ -71,7 +71,7 @@ your agent host installed the plugin into). Either works.
    forges the draft at `.claude/toolfab/staging/gh-pr-comments` — never the
    live path directly — and a matching `draft` entry in
    `.claude/toolfab/registry.json` recording the eventual live path
-   `scripts/agent-tools/gh-pr-comments`. (A `use-existing-tool` or
+   `scripts/use-only-toolfab-to-run/gh-pr-comments`. (A `use-existing-tool` or
    `no-tool-needed` verdict is just as valid an outcome — the curator never
    promotes either way; only a `curated` verdict produces a staging draft.)
 
@@ -88,19 +88,24 @@ your agent host installed the plugin into). Either works.
    *covered*: the PreToolUse hook denies it and redirects to the tool instead:
 
    ```
-   A purpose-built, pre-approved tool already covers this. Run `scripts/agent-tools/gh-pr-comments <pr-number>`
+   A purpose-built, pre-approved tool already covers this. Run `toolfab run gh-pr-comments <pr-number>`
    (the approved `gh-pr-comments` tool) instead of a one-off command — Read review comments on a PR in this
    repo. It exists precisely so this narrow operation is allowlisted while the broad command stays gated.
    If it genuinely does not fit, tell the user why and ask them to run the raw command.
    ```
 
+   (That is Claude Code. Other hosts are shown the tool's path instead.) The
+   tool's file sits in a `use-only-toolfab-to-run/` folder, and in Claude Code the
+   hook also refuses running it by path or through `bash`, `sh`, `source`,
+   `.` or `node`, steering back to `toolfab run`.
+
 6. **A changed script no longer matches its sha256 pin.** When the hook runs
    and recognizes the invocation, it can deny the changed script until re-approval:
 
    ```
-   `gh-pr-comments` (scripts/agent-tools/gh-pr-comments) has changed since it was approved (sha256 mismatch),
+   `gh-pr-comments` (scripts/use-only-toolfab-to-run/gh-pr-comments) has changed since it was approved (sha256 mismatch),
    so its prior approval no longer applies. Have the user re-review the new contents and run
-   `/toolfab:approve scripts/agent-tools/gh-pr-comments` to re-pin it.
+   `/toolfab:approve scripts/use-only-toolfab-to-run/gh-pr-comments` to re-pin it.
    ```
 
 For the rationale and implementation details, see [concept](docs/concept.md) and
@@ -121,7 +126,7 @@ Building and testing locally does not install the plugin or modify user registri
 ## Two scopes
 
 - **Project scope** — repo-specific, committed to git, reviewed in PRs. Script
-  at `<repo>/scripts/agent-tools/<name>`, registry at
+  at `<repo>/scripts/use-only-toolfab-to-run/<name>`, registry at
   `<repo>/.claude/toolfab/registry.json`, grant in
   `<repo>/.claude/settings.json`.
 - **User/global scope** — personal, reused across every project, **not**
@@ -198,7 +203,7 @@ Under `<project>/.claude/toolfab/` (see
 - `config.json` — optional watchlist overrides (`add`/`remove` patterns).
 - `history.jsonl` — the Bash log (generated, gitignored automatically).
 
-Purpose-built project scripts live at `scripts/agent-tools/<name>`. The
+Purpose-built project scripts live at `scripts/use-only-toolfab-to-run/<name>`. The
 `/toolfab:approve` command runs only the `--dry-run` preview, using
 `<absolute-plugin-root>/scripts/toolfab.mjs approve <path> --dry-run`. It gives
 the expanded committing command to the human to run in their own terminal:

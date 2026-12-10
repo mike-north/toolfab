@@ -49,7 +49,7 @@ describe("toolfab draft", () => {
     expect(reg.tools).toHaveLength(1);
     const entry = reg.tools[0] ?? {};
     expect(entry["name"]).toBe("pr-list");
-    expect(entry["path"]).toBe("scripts/agent-tools/pr-list");
+    expect(entry["path"]).toBe("scripts/use-only-toolfab-to-run/pr-list");
     expect(entry["status"]).toBe("draft");
     expect(entry["purpose"]).toBe("List open pull requests in acme/widgets");
     expect(entry["args"]).toBe("[--state open|closed]");
@@ -62,12 +62,12 @@ describe("toolfab draft", () => {
     expect(script.startsWith("#!/usr/bin/env bash\n")).toBe(true);
     expect(script).toContain("List open pull requests in acme/widgets");
     // Nothing live, nothing executable: drafting grants nothing.
-    expect(existsSync(join(proj, "scripts", "agent-tools", "pr-list"))).toBe(false);
+    expect(existsSync(join(proj, "scripts", "use-only-toolfab-to-run", "pr-list"))).toBe(false);
     expect(existsSync(join(proj, ".claude", "settings.json"))).toBe(false);
     expect(statSync(join(proj, ".claude", "toolfab", "staging", "pr-list")).mode & 0o111).toBe(0);
     // Next steps name the real commands.
     expect(r.stdout).toContain("toolfab lint .claude/toolfab/staging/pr-list");
-    expect(r.stdout).toContain("toolfab approve scripts/agent-tools/pr-list --dry-run");
+    expect(r.stdout).toContain("toolfab approve scripts/use-only-toolfab-to-run/pr-list --dry-run");
     expect(r.stdout).toContain("toolfab check");
   });
 

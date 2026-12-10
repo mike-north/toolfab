@@ -2014,9 +2014,9 @@ function _runDraft(opts) {
     return 1;
   }
   const scope = resolution.scope;
-  const livePath = scope.kind === "user" ? `tools/${name}` : `scripts/agent-tools/${name}`;
+  const defaultPath = scope.kind === "user" ? `tools/${name}` : `scripts/use-only-toolfab-to-run/${name}`;
+  const previousPath = scope.kind === "user" ? defaultPath : `scripts/agent-tools/${name}`;
   const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
-  const liveAbs = scope.scriptAbs(livePath);
   const stagedAbs = scope.stagedAbs(stagedPath);
   let registry;
   if (existsSync10(scope.regPath)) {
@@ -2063,6 +2063,8 @@ function _runDraft(opts) {
   }
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing = index >= 0 ? registry.tools[index] ?? null : null;
+  const livePath = existing && typeof existing.path === "string" && scope.normalize(existing.path) === scope.normalize(previousPath) ? existing.path : defaultPath;
+  const liveAbs = scope.scriptAbs(livePath);
   if (existing && typeof existing.path === "string" && existing.path !== livePath && scope.normalize(existing.path) !== scope.normalize(livePath)) {
     process.stderr.write(
       `Error: the registry already has a tool named "${name}" at "${existing.path}", not "${livePath}". Edit that entry by hand or pick another name. Nothing written.
@@ -2730,7 +2732,7 @@ Usage:
 
 Creates the registry if it is missing, then adds (or updates) the entry for
 <name> with status "draft", the live path it will get on approval
-(scripts/agent-tools/<name>, or ~/.claude/toolfab/tools/<name> with --user),
+(scripts/use-only-toolfab-to-run/<name>, or ~/.claude/toolfab/tools/<name> with --user),
 and a "staged" field pointing at .claude/toolfab/staging/<name>
 (~/.claude/toolfab/staging/<name>). If no staged script exists it writes a
 skeleton there; for an approved tool it copies the live script so you can

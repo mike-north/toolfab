@@ -25,7 +25,7 @@ network wrappers, no secrets on the command line), see
    Drafts are inert: nothing runs them and nothing grants them.
 3. **You review and approve it** in your own terminal. `toolfab approve --dry-run` shows you the
    exact script and the permission it will get; `toolfab approve` installs it at
-   `scripts/agent-tools/<name>`, pins its SHA-256 and adds one allowlist rule for it.
+   `scripts/use-only-toolfab-to-run/<name>`, pins its SHA-256 and adds one allowlist rule for it.
    Agents are not allowed to run this step.
 4. **The agent uses it** without prompts. Each new session starts with a list of approved tools,
    and if the agent reaches for the broad command anyway, toolfab points it at the tool.
@@ -92,7 +92,7 @@ broad command. The agent writes two files and tells you what to run next:
   "tools": [
     {
       "name": "pr-comments",
-      "path": "scripts/agent-tools/pr-comments",
+      "path": "scripts/use-only-toolfab-to-run/pr-comments",
       "purpose": "Read the review comments on one pull request in acme/widgets",
       "args": "<pr-number>",
       "scope": "repo:acme/widgets (read-only)",
@@ -147,7 +147,7 @@ result. For a draft it says the command will be redirected once the tool is appr
 
 ```sh
 npx toolfab lint .claude/toolfab/staging/pr-comments           # ends with PASS
-npx toolfab approve scripts/agent-tools/pr-comments --dry-run  # shows exactly what will be installed
+npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments --dry-run  # shows exactly what will be installed
 ```
 
 `lint` ends with `PASS.`, or `PASS (shellcheck not run).` when shellcheck is not installed.
@@ -156,17 +156,17 @@ npx toolfab approve scripts/agent-tools/pr-comments --dry-run  # shows exactly w
 **4. Approve it**, if you are happy with what the dry run showed:
 
 ```sh
-npx toolfab approve scripts/agent-tools/pr-comments
+npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments
 npx toolfab verify                                   # OK       pr-comments ...
 ```
 
-Approving writes the script to `scripts/agent-tools/pr-comments` (mode `0555`, plus the immutable
+Approving writes the script to `scripts/use-only-toolfab-to-run/pr-comments` (mode `0555`, plus the immutable
 flag on macOS and BSD; on Linux only the mode applies), records its SHA-256
 in the registry, marks it `approved`, and adds `Bash(toolfab run pr-comments:*)` to
 `.claude/settings.json`. Agents are not allowed to run this step. Before approval, `verify` and
 `list` show the tool as `draft`.
 
-**5. Commit** `scripts/agent-tools/`, `.claude/toolfab/registry.json`, `.claude/settings.json`
+**5. Commit** `scripts/use-only-toolfab-to-run/`, `.claude/toolfab/registry.json`, `.claude/settings.json`
 and, if you have one, `.claude/toolfab/config.json`, so the tool and its approval travel with the
 repository and show up in code review. Drafts in `.claude/toolfab/staging/` don't need to be
 committed; approving removes them. The command log the agent's history mining reads,
@@ -201,7 +201,7 @@ The first prints the inventory; the second prints a `deny` decision naming the t
 command is watched and covered, and nothing when it would be let through.
 
 To change a tool later, the agent drafts a new version in staging and you approve it the same way;
-`--dry-run` then shows a diff. To remove one, run `npx toolfab revoke scripts/agent-tools/<name>`.
+`--dry-run` then shows a diff. To remove one, run `npx toolfab revoke scripts/use-only-toolfab-to-run/<name>`.
 
 ## Pointing the agent at a tool
 
@@ -235,11 +235,11 @@ tool that takes no arguments.
 
 | | Project tool | Personal tool |
 |---|---|---|
-| Script | `scripts/agent-tools/<name>` | `~/.claude/toolfab/tools/<name>` |
+| Script | `scripts/use-only-toolfab-to-run/<name>` | `~/.claude/toolfab/tools/<name>` |
 | Registry | `.claude/toolfab/registry.json` | `~/.claude/toolfab/registry.json` |
 | Allowlist rule | `.claude/settings.json` | `~/.claude/settings.json` |
 | Committed to git | Yes | No |
-| Approve with | `npx toolfab approve scripts/agent-tools/<name>` | `npx toolfab approve <name> --user` |
+| Approve with | `npx toolfab approve scripts/use-only-toolfab-to-run/<name>` | `npx toolfab approve <name> --user` |
 
 Use a project tool when it is specific to the repository. Use a personal tool for a helper you
 want in every project.
