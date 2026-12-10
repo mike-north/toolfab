@@ -297,24 +297,39 @@ function shellWords(command: string): string | null {
 
 /**
  * A package manager's workspace or folder selector given the toolfab
- * package, as the manager's first argument, where a command starts:
- * `pnpm --filter toolfab run build` runs the package's script, never the
- * CLI. Only real separators start a command here (shellWords turns an
- * escaped one into `_`, and `>|` or `>&` is a redirection), each manager is
- * named bare with nothing before it (an assignment could change PATH), and
- * only selectors that take a value are listed (pnpm's `-w` takes none). A
- * command that may define a function or alias (any `()`, `function` or
- * `alias` in it) could rename the manager, so it gets no exception.
+ * package as the manager's first argument: `pnpm --filter toolfab run
+ * build` runs the package's script, never the CLI. Each manager is named
+ * bare with nothing before it (an assignment could change PATH), and only
+ * selectors that take a value are listed (pnpm's `-w` takes none).
  */
-const PACKAGE_SELECTOR =
-  /(^|\n|(?<![<>])[;&|(]|\$\()([ \t]*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace)|bun[ \t]+(?:--filter|-F|--cwd))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/g;
+const SELECTOR_COMMAND =
+  /^([ \t]*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/;
+
+/**
+ * The words with the toolfab package name blanked in the selector commands
+ * that open the command. Only a leading run of such commands counts:
+ * anything earlier in the line (`hash -p`, a PATH change, a function or
+ * alias) could make the manager's name run something else, so a selector
+ * after it is read as a possible run. A command with `()`, `function` or
+ * `alias` anywhere gets no exception.
+ */
+function blankLeadingSelectors(words: string) {
+  if (/\(\s*\)|function|alias/.test(words)) return words;
+  const parts = words.split(/(\|\||&&|[\n;&|])/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const part = parts[i] ?? '';
+    if (!SELECTOR_COMMAND.test(part)) break;
+    parts[i] = part.replace(SELECTOR_COMMAND, '$1_');
+  }
+  return parts.join('');
+}
 
 /**
  * True when the command runs the toolfab CLI with its `run` verb: the CLI
  * name or a path to it, wherever a word starts, followed by `run`, so a
  * wrapper (`sudo -u me`, `env -C /x`, `find -exec`) can't hide one. The
  * one exception is a package manager's selector naming the toolfab
- * package. When the quoting can't be read, a CLI name followed by a word
+ * package at the start of the command. When the quoting can't be read, a CLI name followed by a word
  * that is `run`, quoted, or built by expansion counts, so the caller's
  * checks fail closed rather than miss one.
  */
@@ -322,7 +337,7 @@ function invokesToolfabRun(command: string) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    /\(\s*\)|function|alias/.test(words) ? words : words.replace(PACKAGE_SELECTOR, '$1$2_'),
+    blankLeadingSelectors(words),
   );
 }
 
