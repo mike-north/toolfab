@@ -25,6 +25,7 @@ afterAll(cleanupTmpDirs);
 function liveProjectTool(proj: string, name: string, content: string, extra: Partial<RegistryToolInit> = {}): RegistryToolInit {
   const path = `scripts/agent-tools/${name}`;
   const abs = join(proj, path);
+  if (existsSync(abs)) chmodSync(abs, 0o644);
   writeFileSync(abs, content);
   chmodSync(abs, 0o444);
   return {
