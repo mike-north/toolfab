@@ -1079,6 +1079,16 @@ describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
       );
     });
 
+    it("Write whose content adds a grant for the use-only-toolfab-to-run folder is denied", () => {
+      expectDeny(
+        preWrite("Write", {
+          file_path: projSettings(),
+          content: '{"permissions":{"allow":["Bash(scripts/use-only-toolfab-to-run/x:*)"]}}',
+        }),
+        "/toolfab:approve",
+      );
+    });
+
     it("Write without any toolfab grant is allowed", () => {
       expectAllow(
         preWrite("Write", {
@@ -1224,6 +1234,8 @@ describe("approve-guard: toolfab CLI commit runs are human-only", () => {
 
   it("CLI approve commit run via node is denied (no registry needed)", () => {
     expectDeny(pre("node plugins/toolfab/scripts/toolfab.mjs approve scripts/agent-tools/gh-x"), "human");
+    expectDeny(pre("node -r foo plugins/toolfab/scripts/toolfab.mjs approve scripts/agent-tools/gh-x"), "human");
+    expectDeny(pre("node --env-file .env plugins/toolfab/scripts/toolfab.mjs approve scripts/agent-tools/gh-x"), "human");
   });
 
   it("direct CLI approve commit run is denied", () => {
@@ -1535,6 +1547,14 @@ describe("a tool approved with the toolfab run rule", () => {
 
   it("still lets the file be read", () => {
     expect(pre("cat scripts/agent-tools/gh-pr-reactions")).toBe("");
+  });
+
+  it("does not refuse running it by path on a host that gives no CLAUDE_PROJECT_DIR", () => {
+    expect(pre("scripts/agent-tools/gh-pr-reactions 1", { projectDir: "" })).toBe("");
+  });
+
+  it("leaves node -e alone when its script names no tool", () => {
+    expect(pre('node -e "console.log(1)"')).toBe("");
   });
 
   it("does not refuse running it by path in Cursor", () => {

@@ -40,7 +40,7 @@ immutable flag, hashes the bytes actually placed, updates the registry pin and s
 settings grant before clearing staging. `revoke` removes the grant, retires the entry, and removes
 the live file. These are local operations. A registry entry is retained for a retired tool.
 
-Project scope uses `scripts/agent-tools/`, `.claude/toolfab/registry.json`, and
+Project scope uses `scripts/use-only-toolfab-to-run/` (older tools: `scripts/agent-tools/`), `.claude/toolfab/registry.json`, and
 `.claude/settings.json`; user scope uses `~/.claude/toolfab/tools/`, its adjacent registry, and
 `~/.claude/settings.json`. Project entries shadow user entries of the same name. The hook's hash
 check depends on hook execution and registry state; file mode and optional flags also have host and

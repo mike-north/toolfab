@@ -148,10 +148,10 @@ function main() {
 }
 
 // A Bash allowlist rule whose target lives under a toolfab-managed live
-// tool directory (project `scripts/agent-tools/` or any scope's
+// tool directory (project `scripts/use-only-toolfab-to-run/` or `scripts/agent-tools/`, or any scope's
 // `.claude/toolfab/tools/`). Matched textually — settings.json rules always
 // carry these substrings regardless of the absolute prefix.
-const TOOLFAB_RULE_RE = /Bash\([^)"']*(?:scripts\/agent-tools\/|\.claude\/toolfab\/tools\/)[^)"']*\)/g;
+const TOOLFAB_RULE_RE = /Bash\([^)"']*(?:scripts\/agent-tools\/|scripts\/use-only-toolfab-to-run\/|\.claude\/toolfab\/tools\/)[^)"']*\)/g;
 
 /** Identify only legacy live-tool permission text; this is inherited textual guard behavior, not a settings schema. */
 function toolfabGrants(text: unknown) {

@@ -80,7 +80,7 @@ function main() {
     }
   }
 }
-var TOOLFAB_RULE_RE = /Bash\([^)"']*(?:scripts\/agent-tools\/|\.claude\/toolfab\/tools\/)[^)"']*\)/g;
+var TOOLFAB_RULE_RE = /Bash\([^)"']*(?:scripts\/agent-tools\/|scripts\/use-only-toolfab-to-run\/|\.claude\/toolfab\/tools\/)[^)"']*\)/g;
 function toolfabGrants(text) {
   if (typeof text !== "string") return [];
   return text.match(TOOLFAB_RULE_RE) ?? [];

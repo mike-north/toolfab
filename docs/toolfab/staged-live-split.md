@@ -28,7 +28,7 @@ mechanism and its honest limits, the promotion step, and the registry/schema cha
 1. **Existing tool locations *become* live — no path migration.** Live is not a new
    directory; it is the write-protection + promotion discipline applied to the paths that
    already exist (`<home>/.claude/toolfab/tools/` for user scope,
-   `<projectRoot>/scripts/agent-tools/` for project scope). Rationale: every approved tool's
+   `<projectRoot>/scripts/use-only-toolfab-to-run/`, or the older `scripts/agent-tools/`, for project scope). Rationale: every approved tool's
    `permissionRule` embeds its path (`Bash(<path>:*)`); relocating live would void every
    grant and force a global re-approval — maximal churn for zero security gain. The split is
    a *state machine*, not a re-homing.

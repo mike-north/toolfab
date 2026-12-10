@@ -15,8 +15,8 @@ Run it from the root of your project. You need Node.js 22.18 or later; on an old
 ```sh
 npx toolfab draft <name> --purpose "..." --covers '<regex>'  # start a draft (agent or you)
 npx toolfab check "<command>"                              # would the hook redirect it?
-npx toolfab approve scripts/agent-tools/<name> --dry-run   # review a staged draft
-npx toolfab approve scripts/agent-tools/<name>             # install, pin and allowlist it
+npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # review a staged draft
+npx toolfab approve scripts/use-only-toolfab-to-run/<name>             # install, pin and allowlist it
 npx toolfab verify                                         # check pinned hashes
 npx toolfab list                                           # project and personal tools
 ```
