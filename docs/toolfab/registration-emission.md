@@ -70,10 +70,13 @@ replacement decision.
   [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
 - If a shell function is redefined before it is called, the hook can deny the
   call based on a replacement prefix in an earlier definition.
-- Function matching reads definitions in source order across conditional
-  branches and visits each loop body once. A definition in a branch Bash
-  skips can still count. A call that reaches a definition on a later loop
-  iteration can be missed. Determining which branches and iterations run
+- Function matching follows the parsed command structure. It reads
+  definitions in source order across branches and visits each loop body
+  once, so definitions in skipped branches can count and calls on later
+  iterations can be missed. Bash evaluation order also matters for
+  expansions. For example, Bash can run a command substitution in a
+  redirect before invoking a function, while the matcher visits the
+  function call first. Determining which commands Bash actually runs
   requires executing the shell.
 - When a project tool shadows a personal tool of the same name, the hook uses
   the project tool's prefixes.

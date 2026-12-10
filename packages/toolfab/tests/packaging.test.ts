@@ -6,8 +6,8 @@ import { record as recordJson } from '../../../tests/json.js';
  * cannot race other suites that rebuild the repository's committed bundle.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { constants, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { constants, cpSync, existsSync, globSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CLI, REPO_ROOT, cleanupTmpDirs, makeTmpDir } from "./helpers.js";
 
@@ -20,7 +20,37 @@ const retiredBundle = readFileSync(CLI, "utf8")
 /** Reviewed shell bytes need no external service or presence-backed admission fixture. */
 const draft = "#!/bin/bash\nprintf 'packaged tool\\n'\n";
 
-/** Mirror the build inputs and pnpm's dependency layout without sharing mutable module links. */
+/** Copy only the installed pnpm entries reached by toolfab's importer and its dependency links. */
+function mirrorDependencies(mirror: string, pkg: string): void {
+  const root = realpathSync(REPO_ROOT);
+  const store = join(root, "node_modules", ".pnpm");
+  const mirrorStore = join(mirror, "node_modules", ".pnpm");
+  const importer = join(root, "packages", "toolfab", "node_modules");
+  const pending = [importer];
+  const copied = new Set<string>();
+  const copy = { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE };
+  for (let modules = pending.pop(); modules !== undefined; modules = pending.pop()) {
+    // A dependency link sits directly under node_modules or inside one npm scope.
+    for (const entry of globSync(["*", "@*/*"], { cwd: modules })) {
+      const link = join(modules, entry);
+      if (!lstatSync(link).isSymbolicLink()) continue;
+      const target = relative(store, realpathSync(link));
+      const [key, child] = target.split(sep);
+      if (isAbsolute(readlinkSync(link)) || isAbsolute(target) || !key || key === ".." || child !== "node_modules") {
+        throw new Error(`Expected a relative link into the pnpm virtual store at ${link}`);
+      }
+      if (copied.has(key)) continue;
+      copied.add(key);
+      cpSync(join(store, key), join(mirrorStore, key), copy);
+      pending.push(join(store, key, "node_modules"));
+    }
+  }
+  // Keep pnpm's relative layout inside the fixture so its lifecycle scripts
+  // can relink dependencies without touching the checkout's importer.
+  cpSync(importer, join(pkg, "node_modules"), copy);
+}
+
+/** Mirror the build inputs without sharing writable dependencies or outputs with the checkout. */
 function sourceMirror(): string {
   const mirror = makeTmpDir("toolfab-pack-source-");
   const pkg = join(mirror, "packages", "toolfab");
@@ -28,11 +58,7 @@ function sourceMirror(): string {
   for (const input of ["package.json", "README.md", "scripts", "src", "tsconfig.api.json"]) {
     cpSync(join(REPO_ROOT, "packages", "toolfab", input), join(pkg, input), { recursive: true });
   }
-  // Importer links point at the workspace's virtual store. Copy both sides
-  // at matching relative paths so pnpm can relink only within the fixture.
-  const copyDependencies = { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE };
-  cpSync(join(REPO_ROOT, "node_modules/.pnpm"), join(mirror, "node_modules/.pnpm"), copyDependencies);
-  cpSync(join(REPO_ROOT, "packages/toolfab/node_modules"), join(pkg, "node_modules"), copyDependencies);
+  mirrorDependencies(mirror, pkg);
   return pkg;
 }
 
@@ -98,6 +124,13 @@ describe("npm artifact with stale pre-rename dist output", () => {
 
   it("removes stale output during prepack instead of leaving an old local executable", () => {
     expect(readdirSync(join(pkg, "dist")).sort()).toEqual(["sh-ast-NOTICES.md", "sh-ast.wasm", "toolfab.mjs"]);
+  });
+
+  it("omits workspace-only tooling from the isolated package dependencies", () => {
+    const workspaceTool = realpathSync(join(REPO_ROOT, "node_modules", "vitest"));
+    const workspacePath = relative(realpathSync(REPO_ROOT), workspaceTool);
+
+    expect(existsSync(join(dirname(dirname(pkg)), workspacePath))).toBe(false);
   });
 
   it("ordinary build also replaces stale dist output", () => {

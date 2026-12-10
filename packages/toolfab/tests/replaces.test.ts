@@ -320,6 +320,21 @@ describe("function call sites", () => {
       expect(pre(host, command, proj, home).includes(denial)).toBe(denied);
     }
   });
+
+  it("visits a function call before commands in its redirect expansion", () => {
+    const proj = newProj();
+    const home = newHome();
+    const command = 'setup() { git() { command git status; }; }; setup > "$(git --version >/dev/null; printf out)"';
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: ["git status"] }]);
+
+    const check = runCli(["check", command], { proj, home });
+    expect(check.status, check.stderr).toBe(0);
+    expect(check.stdout).toContain("would redirect");
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      const denial = host === "cursor" ? '"permission":"deny"' : '"permissionDecision":"deny"';
+      expect(pre(host, command, proj, home)).toContain(denial);
+    }
+  });
 });
 
 describe("replacement lifecycle", () => {
