@@ -567,7 +567,7 @@ Render recurrence, approved replacements and watchlist candidates as facts for a
 
 </td><td>
 
-Preview or apply the inherited staged-to-live promotion, retaining pin-before-grant ordering and admission checks.
+Preview a draft or publish its pin and replacements after admission and placement succeed.
 
 
 </td></tr>

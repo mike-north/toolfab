@@ -145,7 +145,7 @@ function approvedTools(): { name: string; prefixes: readonly _ReplacementPrefix[
   return tools;
 }
 
-/** Bound relay output to the most recurrent command shapes rather than exposing an unbounded history dump. */
+/** Limit the supplementary cluster table independently of the list of forge candidates. */
 const TOP_CLUSTERS = 20;
 
 /** Render recurrence, approved replacements and watchlist candidates as facts for authoring review. @internal */
@@ -213,12 +213,11 @@ export function _runAnalyze(): number {
 
   // Watchlist matches can warrant attention even at low frequency.
   // Deterministic order: count desc, then signature asc.
-  const interesting = [...clusters.values()]
-    .filter((c) => c.count >= 3 || c.watched || c.replacedBy.length > 0 || c.stages >= 3)
-    .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0))
+  const ranked = [...clusters.values()]
+    .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0));
+  const candidates = ranked.filter((c) => c.watched && c.replacedBy.length === 0);
+  const interesting = ranked.filter((c) => c.count >= 3 || c.watched || c.replacedBy.length > 0 || c.stages >= 3)
     .slice(0, TOP_CLUSTERS);
-
-  const candidates = interesting.filter((c) => c.watched && c.replacedBy.length === 0);
   const lines: string[] = [
     `# Toolfab usage analysis`,
     ``,
@@ -249,7 +248,7 @@ export function _runAnalyze(): number {
 
   lines.push(`## Watched but uncovered`, ``);
   if (candidates.length === 0) {
-    lines.push(`No watched clusters above lack an approved replacement.`, ``);
+    lines.push(`No watched clusters lack an approved replacement.`, ``);
   } else {
     lines.push(`These watched clusters have no approved replacement and are candidates for forging.`, ``);
     for (const c of candidates) {

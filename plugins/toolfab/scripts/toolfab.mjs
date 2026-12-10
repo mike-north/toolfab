@@ -17,6 +17,7 @@ function _errorMessage(value) {
 
 // src/commands/approve.ts
 import { chmodSync, existsSync as existsSync4, readFileSync as readFileSync5, statSync as statSync2, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 // src/lib/fsutil.ts
 import {
@@ -7156,6 +7157,49 @@ function maybeCorruptRegistryForTest(regPath) {
     writeFileSync3(regPath, "not valid json {{{ this simulates corruption", "utf8");
   }
 }
+function restoreApproval(rollback) {
+  for (const { path: path2, undo } of rollback.reverse()) {
+    try {
+      undo();
+    } catch (error) {
+      process.stderr.write(`Error: could not restore ${path2}: ${_errorMessage(error)}.
+`);
+    }
+  }
+}
+function restoreLive(path2, placed, previous) {
+  if (!readFileSync5(path2).equals(placed)) return;
+  if (_chflagsAvailable()) {
+    const cleared = _tryChflags("nouchg", path2);
+    if (!cleared.ok) throw new Error(cleared.reason);
+  }
+  if (previous === null) {
+    unlinkSync(path2);
+    return;
+  }
+  _atomicWrite(path2, previous.bytes);
+  chmodSync(path2, previous.mode);
+  if (previous.mode === 365) _tryChflags("uchg", path2);
+}
+function restoreGrant(path2, before, written, added, removed) {
+  if (before?.equals(Buffer.from(written))) return;
+  if (!existsSync4(path2)) return;
+  if (readFileSync5(path2, "utf8") === written) {
+    if (before === null) unlinkSync(path2);
+    else _atomicWrite(path2, before);
+    return;
+  }
+  if (added === null && removed === null) return;
+  const current = _readSettingsStrict(path2);
+  if (!current.ok) throw new Error(current.reason);
+  const permissions = _isRecord(current.value["permissions"]) ? current.value["permissions"] : {};
+  const allow = _isArray(permissions["allow"]) ? permissions["allow"] : [];
+  const restored = added === null ? [...allow] : allow.filter((grant) => grant !== added);
+  if (removed !== null && !restored.includes(removed)) restored.push(removed);
+  if (!isDeepStrictEqual(restored, allow)) {
+    _atomicWrite(path2, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
+  }
+}
 function migrateProtection(registry, scope) {
   const notes = [];
   for (const tool of registry.tools) {
@@ -7432,107 +7476,107 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       `Admission sealed and verified (attest-it gate "${_ADMISSION_SUITE_NAME}", fingerprint ${verifyResult.fingerprint}).`
     );
   }
-  const migrationNotes = migrateProtection(registry, scope);
-  if (isRevision && _chflagsAvailable()) {
-    const nouchgResult = _tryChflags("nouchg", liveAbs);
-    if (!nouchgResult.ok) {
-      process.stderr.write(
-        [
-          `Error: could not clear the immutable flag before promotion.`,
-          `  path: ${liveAbs}`,
-          `  flag: uchg (chflags nouchg failed: ${nouchgResult.reason})`,
-          `  Live is untouched \u2014 nothing was written.`,
-          `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run approve.`
-        ].join("\n") + "\n"
-      );
-      return 1;
-    }
-  }
-  killAfter("nouchg");
-  try {
-    _atomicWrite(liveAbs, stagedBytes);
-  } catch (err) {
-    process.stderr.write(
-      `Error: could not place the staged bytes at ${liveAbs}: ${_errorMessage(err)}. The place step is atomic (write to a temp file, then rename) \u2014 it either fully happens or not at all, and it did not: live is unchanged. Fix the underlying issue (disk space, parent directory permissions) and re-run approve.
-`
-    );
-    return 1;
-  }
-  killAfter("place");
-  try {
-    chmodSync(liveAbs, 365);
-  } catch (err) {
-    process.stderr.write(
-      `Error: staged bytes were placed at ${liveAbs} but chmod 0555 failed: ${_errorMessage(err)}. Live now holds the new bytes but is neither mode-protected nor re-pinned; its hash no longer matches the registered pin, so invocation already fails closed. Re-run approve to converge.
-`
-    );
-    return 1;
-  }
-  const uchgResult = _tryChflags("uchg", liveAbs);
-  killAfter("mode");
-  let placedBytes;
-  try {
-    placedBytes = readFileSync5(liveAbs);
-  } catch (err) {
-    process.stderr.write(
-      `Error: promotion placed ${liveAbs} but it could not be re-read to pin the hash: ${_errorMessage(err)}. Live is now in an unpinned state \u2014 re-run approve to converge.
-`
-    );
-    return 1;
-  }
-  const placedSha = _sha256OfBytes(placedBytes);
-  const placedInterpreter = _readShebang(placedBytes.toString("utf8")).interpreter;
-  if (!placedInterpreter) {
-    process.stderr.write(
-      `Error: the bytes placed at ${liveAbs} do not name an interpreter toolfab can run, so they were not pinned. Live is refused closed until approve is re-run.
-`
-    );
-    return 1;
-  }
-  const pinnedEntry = {
-    ...entry,
-    ...replacements ? { replaces: replacements.map(({ text }) => text) } : {},
-    path: path2,
-    status: "approved",
-    approvedName: toolName,
-    approvedSha256: placedSha,
-    interpreter: placedInterpreter,
-    permissionRule: rule
-  };
-  const toolsWithPin = registry.tools.slice();
-  toolsWithPin[idx] = pinnedEntry;
-  _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
-  killAfter("pin");
-  const settingsBefore = settingsCheck.value;
-  const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
-  const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
-  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? entry.permissionRule : null;
-  const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
-  const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
-  _atomicWrite(
-    settingsFile,
-    _toJsonFile({
-      ...settingsBefore,
-      permissions: { ...permissionsBefore, allow: allowAfter }
-    })
-  );
-  killAfter("rule");
-  maybeCorruptRegistryForTest(regPath);
-  let registryAfterRule = _readRegistry(regPath);
+  const rollback = [];
+  let action = "preserve the current live script";
+  let allowBefore;
+  let placedSha;
+  let placedInterpreter;
+  let uchgResult;
   let staleRegistryNote = null;
-  if (!registryAfterRule) {
-    staleRegistryNote = `Warning: ${regPath} could not be re-read as a valid registry after the rule was granted (missing "tools" array \u2014 concurrent edit or corruption?); falling back to this promotion's in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
-    registryAfterRule = { ...registry, tools: toolsWithPin };
+  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? entry.permissionRule : null;
+  try {
+    const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync2(liveAbs).mode & 4095 } : null;
+    if (isRevision && _chflagsAvailable()) {
+      const cleared = _tryChflags("nouchg", liveAbs);
+      if (!cleared.ok) {
+        process.stderr.write(
+          [
+            `Error: could not clear the immutable flag before promotion.`,
+            `  path: ${liveAbs}`,
+            `  flag: uchg (chflags nouchg failed: ${cleared.reason})`,
+            `  Live is untouched.`,
+            `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run approve.`
+          ].join("\n") + "\n"
+        );
+        return 1;
+      }
+    }
+    killAfter("nouchg");
+    let placed = false;
+    rollback.push({ path: liveAbs, undo() {
+      if (placed) restoreLive(liveAbs, stagedBytes, previousLive);
+      else if (previousLive?.mode === 365) _tryChflags("uchg", liveAbs);
+    } });
+    action = `place the staged script at ${liveAbs}`;
+    _atomicWrite(liveAbs, stagedBytes);
+    placed = true;
+    killAfter("place");
+    action = `protect the staged script at ${liveAbs}`;
+    chmodSync(liveAbs, 365);
+    uchgResult = _tryChflags("uchg", liveAbs);
+    killAfter("mode");
+    action = `pin the staged script at ${liveAbs}`;
+    const placedBytes = readFileSync5(liveAbs);
+    if (!placedBytes.equals(stagedBytes)) throw new Error("the placed script differs from the reviewed bytes");
+    placedSha = _sha256OfBytes(placedBytes);
+    placedInterpreter = _readShebang(placedBytes.toString("utf8")).interpreter;
+    if (!placedInterpreter) throw new Error("the placed script does not name a supported interpreter");
+    action = `write the grant in ${settingsFile}`;
+    const freshSettings = _readSettingsStrict(settingsFile);
+    if (!freshSettings.ok) throw new Error(freshSettings.reason);
+    const { value: settingsBefore } = freshSettings;
+    const settingsBeforeBytes = existsSync4(settingsFile) ? readFileSync5(settingsFile) : null;
+    const permissions = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
+    allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
+    const removed = previousRule !== null && allowBefore.includes(previousRule) ? previousRule : null;
+    const allowKept = removed === null ? allowBefore : allowBefore.filter((grant) => grant !== removed);
+    const added = allowKept.includes(rule) ? null : rule;
+    const allowAfter = added === null ? allowKept : [...allowKept, added];
+    const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
+    _atomicWrite(settingsFile, settingsWritten);
+    rollback.push({
+      path: settingsFile,
+      undo() {
+        restoreGrant(settingsFile, settingsBeforeBytes, settingsWritten, added, removed);
+      }
+    });
+    killAfter("rule");
+    action = `publish the approval in ${regPath}`;
+    maybeCorruptRegistryForTest(regPath);
+    const current = _readRegistry(regPath);
+    if (current === null) {
+      staleRegistryNote = `Warning: ${regPath} could not be re-read as a valid registry after the grant write. Falling back to the registry read at the start of approval.`;
+    }
+    const publication = current ?? registry;
+    const selected = _findToolEntry(publication.tools, path2);
+    if (selected.ambiguous || !isDeepStrictEqual(publication.tools[selected.index], entry)) {
+      throw new Error("the registry entry changed during approval");
+    }
+    const { staged: _staged, ...withoutStaged } = entry;
+    const approvedEntry = {
+      ...withoutStaged,
+      ...replacements ? { replaces: replacements.map(({ text }) => text) } : {},
+      path: path2,
+      status: "approved",
+      approvedName: toolName,
+      approvedSha256: placedSha,
+      interpreter: placedInterpreter,
+      permissionRule: rule
+    };
+    const finalTools = publication.tools.slice();
+    finalTools[selected.index] = approvedEntry;
+    _atomicWrite(regPath, _toJsonFile({ ...publication, tools: finalTools }));
+  } catch (error) {
+    process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged. Re-run approve after fixing the issue.
+`);
+    restoreApproval(rollback);
+    return 1;
   }
-  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t?.path === path2);
-  const finalTools = registryAfterRule.tools.slice();
-  if (idxAfterRule !== -1) {
-    const { staged: _staged, ...withoutStaged } = _required(registryAfterRule.tools[idxAfterRule]);
-    finalTools[idxAfterRule] = withoutStaged;
-  }
-  _atomicWrite(regPath, _toJsonFile({ ...registryAfterRule, tools: finalTools }));
+  const migrationNotes = migrateProtection(registry, scope);
+  let stagingRemoved = false;
   try {
     if (existsSync4(stagedAbs)) unlinkSync(stagedAbs);
+    stagingRemoved = true;
   } catch (err) {
     process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${_errorMessage(err)}
 `);
@@ -7549,7 +7593,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       allowBefore.includes(rule) ? `Rule already present in ${settingsFile} (no-op).` : `Added rule to ${settingsFile} permissions.allow.`,
       ...previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : [],
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
-      `Staging draft removed.`
+      ...stagingRemoved ? ["Staging draft removed."] : []
     ].join("\n") + "\n"
   );
   return 0;
@@ -8310,8 +8354,9 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
       });
     }
   }
-  const interesting = [...clusters.values()].filter((c) => c.count >= 3 || c.watched || c.replacedBy.length > 0 || c.stages >= 3).sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0)).slice(0, TOP_CLUSTERS);
-  const candidates = interesting.filter((c) => c.watched && c.replacedBy.length === 0);
+  const ranked = [...clusters.values()].sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0));
+  const candidates = ranked.filter((c) => c.watched && c.replacedBy.length === 0);
+  const interesting = ranked.filter((c) => c.count >= 3 || c.watched || c.replacedBy.length > 0 || c.stages >= 3).slice(0, TOP_CLUSTERS);
   const lines = [
     `# Toolfab usage analysis`,
     ``,
@@ -8335,7 +8380,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
   }
   lines.push(`## Watched but uncovered`, ``);
   if (candidates.length === 0) {
-    lines.push(`No watched clusters above lack an approved replacement.`, ``);
+    lines.push(`No watched clusters lack an approved replacement.`, ``);
   } else {
     lines.push(`These watched clusters have no approved replacement and are candidates for forging.`, ``);
     for (const c of candidates) {
@@ -8471,19 +8516,23 @@ function _runDraft(opts) {
   const since = (/* @__PURE__ */ new Date()).toISOString();
   const previousStaged = existing && _isPlainObject(existing.staged) ? existing.staged : {};
   const isRevision = existing?.status === "approved";
+  const isDraft = !existing || existing.status === "draft";
+  const { replaces: registeredReplaces, ...existingFields } = existing ?? {};
+  const previousReplaces = previousStaged["replaces"];
+  const pendingReplaces = opts.replaces ?? (previousReplaces === void 0 && isDraft ? registeredReplaces : previousReplaces);
   const entry = {
-    ...existing ?? {},
+    ...existingFields,
     name,
     path: existing?.path ?? livePath,
     ...opts.purpose !== void 0 ? { purpose: opts.purpose } : existing?.purpose !== void 0 ? {} : { purpose: "" },
     ...opts.args !== void 0 ? { args: opts.args } : existing?.args !== void 0 ? {} : { args: "" },
     ...opts.scope !== void 0 ? { scope: opts.scope } : {},
-    ...!isRevision && opts.replaces !== void 0 ? { replaces: opts.replaces } : {},
+    ...!isDraft && registeredReplaces !== void 0 ? { replaces: registeredReplaces } : {},
     status: existing?.status ?? "draft",
     // The staged hash is advisory bookkeeping that approve never trusts; a stale one is dropped.
     staged: {
       ...Object.fromEntries(Object.entries(previousStaged).filter(([key]) => key !== "sha256")),
-      ...isRevision && opts.replaces !== void 0 ? { replaces: opts.replaces } : {},
+      ...pendingReplaces !== void 0 ? { replaces: pendingReplaces } : {},
       path: stagedPath,
       note: opts.note ?? (typeof previousStaged["note"] === "string" ? previousStaged["note"] : isRevision ? "proposed revision" : "new tool"),
       since
@@ -8594,19 +8643,22 @@ function _runCheck(command) {
         projectNames.add(tool.name);
       }
       const name = _metadataText(tool.name);
-      const replacements = _readReplaces(tool.replaces);
+      const status = typeof tool.status === "string" ? tool.status : "unknown";
+      const stagedReplaces = _readStagedDraft(tool.staged)?.replaces;
+      const awaitingApproval = status !== "approved" && stagedReplaces !== void 0;
+      const declaration = awaitingApproval ? stagedReplaces : tool.replaces;
+      const replacements = _readReplaces(declaration);
       if (tool.status === "approved" && tool.replaces === void 0) {
         invalid.push(
           `${name} (${s.label}): no replaces declaration. Add replaces by re-drafting and approving this tool.` + ("covers" in tool ? " Leftover covers data is ignored." : "")
         );
-      } else if (tool.replaces !== void 0 && replacements === null) {
+      } else if (declaration !== void 0 && replacements === null) {
         invalid.push(`${name}: replaces must be a non-empty list of one-line prefixes.`);
       }
       if (shadowed) continue;
-      const status = typeof tool.status === "string" ? tool.status : "unknown";
       const liveMatch = _matchReplacement(replacements, invocations);
-      const pending = status === "approved" ? _matchReplacement(_readReplaces(_readStagedDraft(tool.staged)?.replaces), invocations) : void 0;
-      for (const [match, state] of [[liveMatch, status], [pending, "pending revision"]]) {
+      const pending = status === "approved" ? _matchReplacement(_readReplaces(stagedReplaces), invocations) : void 0;
+      for (const [match, state] of [[liveMatch, awaitingApproval ? "draft" : status], [pending, "pending revision"]]) {
         if (!match) continue;
         hits.push({
           name,
@@ -9018,17 +9070,18 @@ What the commit run does (deterministic, idempotent):
   - places the staged bytes at the live path (atomic write + rename)
   - sets the live file to mode 0555 (+ BSD immutable flag where available)
   - computes sha256 from the placed bytes
-  - records the pin, name, and replacement prefixes and marks the entry approved
-  - adds exactly one Bash(...) rule to the scope's settings.json allowlist
-  - clears the entry's "staged" field and removes the staging file
+  - ensures one Bash(...) rule in the scope's settings.json allowlist
+  - publishes the pin, name, and replacement prefixes and clears "staged"
+    in one registry update
+  - removes the staging file
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
 
-Validation failures before placement write nothing. A new tool remains a
-draft until approval is recorded. The staged draft stays available for retry
-if approval is interrupted. Future edits go through staging.
+Validation failures before placement write nothing. If a write fails before
+publication, approval attempts to restore the prior live script and grant.
+The staged draft stays available for retry. Future edits go through staging.
 `;
 var REVOKE_HELP = `toolfab revoke \u2014 retire a live tool (the symmetric inverse of approve)
 

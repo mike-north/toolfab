@@ -55,8 +55,9 @@ describe("toolfab draft", () => {
     expect(entry["purpose"]).toBe("List open pull requests in acme/widgets");
     expect(entry["args"]).toBe("[--state open|closed]");
     expect(entry["scope"]).toBe("repo:acme/widgets (read-only)");
-    expect(entry["replaces"]).toEqual(["gh pr list"]);
     const staged = asRecord(entry["staged"]);
+    expect(entry).not.toHaveProperty("replaces");
+    expect(staged["replaces"]).toEqual(["gh pr list"]);
     expect(staged["path"]).toBe(".claude/toolfab/staging/pr-list");
     expect(String(staged["since"])).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
     const script = readFileSync(join(proj, ".claude", "toolfab", "staging", "pr-list"), "utf8");
@@ -96,7 +97,8 @@ describe("toolfab draft", () => {
     expect(tools).toHaveLength(1);
     expect(tools[0]?.["purpose"]).toBe("List PRs");
     expect(tools[0]?.["args"]).toBe("<state>");
-    expect(tools[0]?.["replaces"]).toEqual(["gh pr list"]);
+    expect(tools[0]).not.toHaveProperty("replaces");
+    expect(asRecord(tools[0]?.["staged"])["replaces"]).toEqual(["gh pr list"]);
   });
 
   it("stages a revision of an approved tool without touching its pin or status", () => {
@@ -134,7 +136,8 @@ describe("toolfab draft", () => {
     expect(entry["path"]).toBe("use-only-toolfab-to-run/whoami-gh");
     expect(asRecord(entry["staged"])["path"]).toBe("staging/whoami-gh");
     expect(existsSync(join(stateDir, "staging", "whoami-gh"))).toBe(true);
-    expect(entry["replaces"]).toEqual(["gh auth"]);
+    expect(entry).not.toHaveProperty("replaces");
+    expect(asRecord(entry["staged"])["replaces"]).toEqual(["gh auth"]);
     expect(existsSync(join(home, ".claude", "toolfab"))).toBe(false);
     expect(existsSync(join(proj, ".claude", "toolfab", "registry.json"))).toBe(false);
     expect(r.stdout).toContain("toolfab approve whoami-gh --user --dry-run");

@@ -78,6 +78,22 @@ describe("toolfab analyze", () => {
     expect(r.stdout).toMatch(/## Watched but uncovered[\s\S]*`gh api user`/);
   });
 
+  it("reports uncovered candidates even when replaced shapes fill the top-20 table", () => {
+    const proj = newProj();
+    writeProjectRegistry(proj, [{
+      name: "show-ref", path: "scripts/agent-tools/show-ref", status: "approved", replaces: ["git show"],
+    }]);
+    const commands = Array.from({ length: 20 }, (_, index) => `git show branch-${String.fromCharCode(97 + index)}`);
+    writeHistory(proj, [...commands, ...commands, "gh api rate_limit"].map((command) => historyLine(command)));
+
+    const r = runCli(["analyze"], { proj, home: newHome() });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("Command clusters (top 20");
+    const [table, candidates] = r.stdout.split("## Watched but uncovered");
+    expect(table).not.toContain("gh api rate_limit");
+    expect(candidates ?? "").toContain("`gh api rate_limit`");
+  });
+
   it("honors user and project watchlist layers for mining", () => {
     const proj = newProj();
     const home = newHome();

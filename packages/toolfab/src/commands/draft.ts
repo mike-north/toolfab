@@ -170,19 +170,28 @@ export function _runDraft(opts: _DraftOptions): number {
   const since = new Date().toISOString();
   const previousStaged = existing && _isPlainObject(existing.staged) ? existing.staged : {};
   const isRevision = existing?.status === "approved";
+  const isDraft = !existing || existing.status === "draft";
+  const { replaces: registeredReplaces, ...existingFields } = existing ?? {};
+  // Every CLI-authored proposal uses the staged field. Move forward the list
+  // in a legacy draft when no new prefixes were supplied. An approved or
+  // retired entry keeps its last published list as part of its record.
+  const previousReplaces = previousStaged["replaces"];
+  const pendingReplaces = opts.replaces ?? (
+    previousReplaces === undefined && isDraft ? registeredReplaces : previousReplaces
+  );
   const entry: _ToolEntry = {
-    ...(existing ?? {}),
+    ...existingFields,
     name,
     path: existing?.path ?? livePath,
     ...(opts.purpose !== undefined ? { purpose: opts.purpose } : existing?.purpose !== undefined ? {} : { purpose: "" }),
     ...(opts.args !== undefined ? { args: opts.args } : existing?.args !== undefined ? {} : { args: "" }),
     ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
-    ...(!isRevision && opts.replaces !== undefined ? { replaces: opts.replaces } : {}),
+    ...(!isDraft && registeredReplaces !== undefined ? { replaces: registeredReplaces } : {}),
     status: existing?.status ?? "draft",
     // The staged hash is advisory bookkeeping that approve never trusts; a stale one is dropped.
     staged: {
       ...Object.fromEntries(Object.entries(previousStaged).filter(([key]) => key !== "sha256")),
-      ...(isRevision && opts.replaces !== undefined ? { replaces: opts.replaces } : {}),
+      ...(pendingReplaces !== undefined ? { replaces: pendingReplaces } : {}),
       path: stagedPath,
       note: opts.note ?? (typeof previousStaged["note"] === "string" ? previousStaged["note"] : isRevision ? "proposed revision" : "new tool"),
       since,

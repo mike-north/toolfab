@@ -98,17 +98,18 @@ What the commit run does (deterministic, idempotent):
   - places the staged bytes at the live path (atomic write + rename)
   - sets the live file to mode 0555 (+ BSD immutable flag where available)
   - computes sha256 from the placed bytes
-  - records the pin, name, and replacement prefixes and marks the entry approved
-  - adds exactly one Bash(...) rule to the scope's settings.json allowlist
-  - clears the entry's "staged" field and removes the staging file
+  - ensures one Bash(...) rule in the scope's settings.json allowlist
+  - publishes the pin, name, and replacement prefixes and clears "staged"
+    in one registry update
+  - removes the staging file
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
 
-Validation failures before placement write nothing. A new tool remains a
-draft until approval is recorded. The staged draft stays available for retry
-if approval is interrupted. Future edits go through staging.
+Validation failures before placement write nothing. If a write fails before
+publication, approval attempts to restore the prior live script and grant.
+The staged draft stays available for retry. Future edits go through staging.
 `;
 
 /** Retirement guidance explains the inherited local grant and artifact removal contract. */

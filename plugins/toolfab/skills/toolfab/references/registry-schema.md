@@ -39,10 +39,11 @@ promotion apply manifest, rollout):
 
 **An edit to a live tool never touches live.** The agent always authors into
 staging; `/toolfab:approve <path>` is the only path that moves bytes from
-staging to live (the promotion apply manifest: place → mode+flag → compute
-the hash from the placed bytes → publish approval and replacement prefixes → install the execution grant → clear `staged` →
-remove the staging file). The last-approved live version keeps running the
-whole time a revision is pending, so there is no re-sign lockout.
+staging to live. Promotion places and protects the script, computes its hash,
+and writes the execution grant. One registry update publishes the pin and
+replacement prefixes and clears `staged`. Staging file cleanup follows
+publication. If a write fails before publication, approval attempts to
+restore the previous script and grant and leaves the draft available for retry.
 
 ### Revoke: demotion/retirement
 
@@ -142,13 +143,13 @@ Field reference:
 | `purpose` | One sentence: what the tool does. Shown to the agent in redirect messages. |
 | `args` | Human-readable argument summary (e.g. `<pr-number>`), shown in the suggested call. |
 | `scope` | What the tool is bounded to (repo/org/read-only). Documentation for the reviewer. |
-| `replaces` | Non-empty list of command prefixes. Each lists the leading argv words, with `*` matching inside one nonempty whitespace-free word. Trailing words are allowed. Only approved entries redirect. |
+| `replaces` | Last approved list of command prefixes. Each lists the leading argv words, with `*` matching inside one nonempty whitespace-free word. Trailing words are allowed. Only approved entries redirect. |
 | `status` | `draft` (registered, not yet approved), `approved`, or `retired` (revoked via `toolfab revoke <path>` — see "Revoke: demotion/retirement" above and the design doc's Rollout/Demotion notes). Only `approved` tools redirect; invoking a `draft`/`retired`/unapproved tool is denied. |
 | `approvedSha256` | sha256 of the **live** script's bytes, recomputed from the bytes actually placed at promotion time (never trusted from `staged.sha256`) and pinned by `/toolfab:approve`. The hook denies execution if the on-disk live file no longer matches. |
 | `interpreter` | `bash` or `node`: what `toolfab run` hands the verified bytes to. Pinned by approve from the reviewed shebang (a script without one is `bash`); `toolfab run` refuses an approved entry without it, or one whose shebang names a different interpreter. |
 | `approvedName` | The fixed name recorded at approval. Revoke and re-draft to change it. |
 | `permissionRule` | The exact allowlist rule owned by the approval in the scope's `settings.json`. Null means the entry owns no grant. |
-| `staged` (optional) | Present iff a draft is pending promotion. `path` — the staging draft's location (see "Staging namespace" above). `sha256` — advisory only, shown by `/toolfab:list`; promotion always recomputes from the placed bytes. `note` — one-line agent-authored summary of the change. `since` — ISO 8601 timestamp of the draft. `replaces` — proposed list for a revision, installed on promotion. |
+| `staged` (optional) | Present iff a draft is pending promotion. `path` — the staging draft's location (see "Staging namespace" above). `sha256` — advisory only, shown by `/toolfab:list`. Promotion recomputes it from the placed bytes. `note` — one-line agent-authored summary of the change. `since` — ISO 8601 timestamp of the draft. `replaces` — proposed list, installed on promotion. |
 
 Supply at least one `--replaces "<prefix>"` when creating a tool. Use additional
 flags for additional prefixes. List independent wrapper binaries explicitly,

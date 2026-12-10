@@ -202,7 +202,7 @@ unknown
 
 </td><td>
 
-_(Optional)_ Prefixes for the registered version; only approved entries can redirect.
+_(Optional)_ Last published prefixes, retained as history after revocation. Only approved entries redirect.
 
 
 </td></tr>

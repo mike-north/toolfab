@@ -155,14 +155,15 @@ entry's approved replacement prefixes.
    without a valid seal. Until #76: the existing approve confirmation stands in.
 4. **Apply** (the manifest, executed deterministically and idempotently):
    `nouchg` live path (if exists) → atomic place (write temp, rename) → `0555` + `uchg` →
-   recompute + write pin → ensure `permissionRule` in the target settings → clear `staged`
-   from the entry → remove the staging file.
+   compute pin → ensure `permissionRule` in the target settings → atomically publish the
+   pin and replacement prefixes and clear `staged` → remove the staging file.
 5. **Register**: emit/update the steering registration per contract §1 (#77's artifact once
    specified; today, the registry fields the hook already reads).
 
-Failure anywhere before step 4 leaves live untouched and the draft in staging. A failure
-*inside* step 4 leaves at worst a live file whose pin doesn't match — which fails closed to
-ask (layer 3) until approve is re-run; the apply is idempotent so re-running converges.
+Validation failure leaves live untouched and the draft in staging. For a write failure
+before publication, approval attempts to restore the previous live file and grant. An
+interruption can leave new bytes under the old pin, which prevents execution until a
+retry completes the approval.
 Nothing in promotion is reachable without the human act (step 2/3) — only humans loosen.
 
 **Demotion/retirement** (`revoke`, small and symmetric): remove rule → remove registration →

@@ -304,11 +304,9 @@ describe("AC4 (continued): a second re-run after full success is a clean no-op",
 });
 
 // ============================================================================
-// review finding #4: step 6's post-rule registry re-read comes back corrupted
-// (concurrent edit / on-disk corruption) — approve must degrade gracefully
-// (fall back to the in-memory pinned state) instead of throwing. The tool is
-// already placed+pinned+granted by this point (steps 1-5 completed); the
-// corrupted-read fault only affects step 6's "clear staged" bookkeeping.
+// A corrupt final registry re-read after the grant write falls back to the
+// original registry snapshot. The final write publishes the pin and clears
+// staging together.
 // ============================================================================
 describe("finding #4: corrupted post-rule registry re-read degrades gracefully", () => {
   const proj = newProj();

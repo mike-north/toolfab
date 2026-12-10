@@ -96,10 +96,10 @@ broad command. The agent writes two files and tells you what to run next:
       "purpose": "Read the review comments on one pull request in acme/widgets",
       "args": "<pr-number>",
       "scope": "repo:acme/widgets (read-only)",
-      "replaces": ["gh api repos/acme/widgets/pulls/*/comments"],
       "status": "draft",
       "staged": {
         "path": ".claude/toolfab/staging/pr-comments",
+        "replaces": ["gh api repos/acme/widgets/pulls/*/comments"],
         "note": "new tool: read PR review comments",
         "since": "2026-01-15T09:30:00Z"
       }

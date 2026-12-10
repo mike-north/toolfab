@@ -26,7 +26,7 @@ export interface _ToolEntry {
   purpose?: unknown;
   args?: unknown;
   scope?: unknown;
-  /** Prefixes for the registered version; only approved entries can redirect. */
+  /** Last published prefixes, retained as history after revocation. Only approved entries redirect. */
   replaces?: unknown;
   status?: unknown;
   /** The fixed identity of the approved tool, independent of mutable registry edits. */

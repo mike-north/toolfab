@@ -3,7 +3,7 @@
  * Fixtures only write to disposable project and home paths.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { _readRegistry } from "../src/lib/registry.js";
@@ -402,7 +402,104 @@ describe("replacement lifecycle", () => {
     expect(existsSync(join(state, live))).toBe(false);
     expect(readFileSync(settings, "utf8")).not.toContain(`Bash(toolfab run ${original}:*)`);
     expect(pre("claude", prefix, proj, home)).toBe("");
+
+    const redrafted = runCli(["draft", "edited-report", "--user", "--replaces", "git log"], opts);
+    expect(redrafted.status, redrafted.stderr).toBe(0);
+    const reapproved = runCli(["approve", live, "--user"], opts);
+    expect(reapproved.status, reapproved.stderr).toBe(0);
+    expect.soft(pre("claude", "git log", proj, home)).toContain('"permissionDecision":"deny"');
+    expect.soft(pre("claude", "git branch", proj, home)).toBe("");
+    expect(pre("claude", prefix, proj, home)).toBe("");
   });
+
+  it("approves the latest replacement list when a retired tool is re-drafted", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    for (const args of [
+      ["draft", TOOL, "--replaces", "git status"],
+      ["approve", LIVE],
+      ["draft", TOOL, "--replaces", "git branch"],
+      ["revoke", LIVE],
+      ["draft", TOOL, "--replaces", "git log"],
+    ]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+
+    const preview = runCli(["check", "git log"], opts);
+    expect.soft(preview.stdout).toMatch(/will redirect .* once approved/);
+    const approved = runCli(["approve", LIVE], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    expect.soft(pre("claude", "git log", proj, home)).toContain('"permissionDecision":"deny"');
+    expect.soft(pre("claude", "git branch", proj, home)).toBe("");
+    expect(pre("claude", "git status", proj, home)).toBe("");
+  });
+
+  // Files stay readable, but atomic replacement needs write permission on
+  // their containing directories. A superuser bypasses that check.
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32").each([
+    { deniedWrite: "settings", revision: false },
+    { deniedWrite: "settings", revision: true },
+    { deniedWrite: "registry", revision: false },
+    { deniedWrite: "registry", revision: true },
+  ])("preserves the published state when $deniedWrite cannot be replaced (revision: $revision)",
+    ({ deniedWrite, revision }) => {
+      const proj = newProj();
+      const home = newHome();
+      const opts = { proj, home };
+      const settingsDir = join(proj, ".claude");
+      const settings = join(settingsDir, "settings.json");
+      const registryDir = join(settingsDir, "toolfab");
+      const regPath = join(registryDir, "registry.json");
+      const staged = join(registryDir, "staging", TOOL);
+      const live = join(proj, LIVE);
+      const oldBytes = "#!/bin/bash\nprintf 'original\\n'\n";
+      const newBytes = "#!/bin/bash\nprintf 'revision\\n'\n";
+      writeFileSync(settings, "{}\n");
+      if (revision) {
+        const draft = runCli(["draft", TOOL, "--replaces", "git status"], opts);
+        expect(draft.status, draft.stderr).toBe(0);
+        writeFileSync(staged, oldBytes);
+        const approved = runCli(["approve", LIVE], opts);
+        expect(approved.status, approved.stderr).toBe(0);
+      }
+      const draft = runCli(["draft", TOOL, "--replaces", "git branch"], opts);
+      expect(draft.status, draft.stderr).toBe(0);
+      writeFileSync(staged, newBytes);
+      const settingsBefore = readFileSync(settings, "utf8");
+      const registryBefore = readFileSync(regPath, "utf8");
+
+      const lockedDir = deniedWrite === "settings" ? settingsDir : registryDir;
+      chmodSync(lockedDir, 0o555);
+      try {
+        const failed = runCli(["approve", LIVE], opts);
+        expect(failed.status, failed.stdout).toBe(1);
+        expect(failed.stderr).toContain("EACCES");
+        expect.soft(pre("claude", "git branch", proj, home)).toBe("");
+        const oldResult = pre("claude", "git status", proj, home);
+        if (revision) {
+          expect.soft(oldResult).toContain('"permissionDecision":"deny"');
+          expect.soft(readFileSync(live, "utf8")).toBe(oldBytes);
+          const executed = runCli(["run", TOOL], opts);
+          expect.soft(executed.status, executed.stderr).toBe(0);
+          expect.soft(executed.stdout).toBe("original\n");
+        } else {
+          expect.soft(oldResult).toBe("");
+          expect.soft(existsSync(live)).toBe(false);
+        }
+        expect.soft(readFileSync(regPath, "utf8")).toBe(registryBefore);
+        expect.soft(readFileSync(settings, "utf8")).toBe(settingsBefore);
+        expect(readFileSync(staged, "utf8")).toBe(newBytes);
+      } finally {
+        chmodSync(lockedDir, 0o755);
+      }
+      const retried = runCli(["approve", LIVE], opts);
+      expect(retried.status, retried.stderr).toBe(0);
+      expect(pre("claude", "git branch", proj, home)).toContain('"permissionDecision":"deny"');
+      expect(pre("claude", "git status", proj, home)).toBe("");
+    },
+  );
 
   it.each([false, true])("requires replaces on first approval of a registry draft (preview: %s)", (preview) => {
     const proj = newProj();

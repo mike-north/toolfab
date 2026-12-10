@@ -4,20 +4,20 @@ import { _required } from '../lib/validation.js';
 /**
  * `toolfab approve` — the one trust boundary (docs/toolfab/cli-surface.md
  * §Verbs): promotes an agent-authored staging draft into the tool's live path
- * as a deterministic apply manifest (nouchg -> atomic place -> chmod 0555 +
- * uchg -> recompute+pin -> grant rule -> clear staged -> remove the staging
- * file), per docs/toolfab/staged-live-split.md §Promotion.
+ * as a deterministic apply manifest. The registry publishes the script pin,
+ * replacement prefixes and cleared draft together after placement and the
+ * grant write succeed. See docs/toolfab/staged-live-split.md §Promotion.
  *
  * The commit run is a HUMAN act, run in the human's own terminal — the
  * toolfab PreToolUse hook denies agent-run commit invocations, and this
  * command's help is written for that human. Agents preview with --dry-run.
  *
- * Fail-closed: any validation failure before the apply begins exits non-zero
- * and writes nothing; a failure mid-apply leaves live refused-closed (its pin
- * won't match) until a re-run, and the apply is idempotent so a re-run
- * converges rather than double-applying.
+ * Errors before publication leave the previous pin and prefixes in force
+ * and restore completed writes. An interrupted process can leave unpinned
+ * bytes, which the run path rejects until a retry completes the approval.
  */
 import { chmodSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import {
   _atomicWrite,
   _chflagsAvailable,
@@ -64,15 +64,72 @@ function killAfter(step: string): void {
   }
 }
 
-/**
- * Test-only fault injection: clobbers the on-disk registry with invalid JSON
- * immediately before step 6 re-reads it, simulating a concurrent edit or
- * corruption between step 4's pin-write and step 6's read. Never engages
- * unless TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6 is set.
- */
+/** Simulate registry corruption just before the final publication read. */
 function maybeCorruptRegistryForTest(regPath: string): void {
   if (process.env["TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6"] === "1") {
     writeFileSync(regPath, "not valid json {{{ this simulates corruption", "utf8");
+  }
+}
+
+/** A completed write remains reversible until the single registry publication commits the approval. */
+interface ApprovalRollback {
+  path: string;
+  undo: () => void;
+}
+
+/** Restore independent writes in reverse order, even if one restore fails. */
+function restoreApproval(rollback: ApprovalRollback[]): void {
+  for (const { path, undo } of rollback.reverse()) {
+    try {
+      undo();
+    } catch (error) {
+      process.stderr.write(`Error: could not restore ${path}: ${_errorMessage(error)}.\n`);
+    }
+  }
+}
+
+/** The earlier byte and mode state may belong to a live approval or to an interrupted promotion. */
+interface LiveSnapshot {
+  bytes: Buffer;
+  mode: number;
+}
+
+/** Restore the earlier script only while this approval's bytes are still in place. */
+function restoreLive(path: string, placed: Buffer, previous: LiveSnapshot | null): void {
+  if (!readFileSync(path).equals(placed)) return;
+  if (_chflagsAvailable()) {
+    const cleared = _tryChflags("nouchg", path);
+    if (!cleared.ok) throw new Error(cleared.reason);
+  }
+  if (previous === null) {
+    unlinkSync(path);
+    return;
+  }
+  _atomicWrite(path, previous.bytes);
+  chmodSync(path, previous.mode);
+  if (previous.mode === 0o555) _tryChflags("uchg", path);
+}
+
+/** Reverse only this approval's grant changes if shared settings were edited after our write. */
+function restoreGrant(
+  path: string, before: Buffer | null, written: string, added: string | null, removed: string | null,
+): void {
+  if (before?.equals(Buffer.from(written))) return;
+  if (!existsSync(path)) return;
+  if (readFileSync(path, "utf8") === written) {
+    if (before === null) unlinkSync(path);
+    else _atomicWrite(path, before);
+    return;
+  }
+  if (added === null && removed === null) return;
+  const current = _readSettingsStrict(path);
+  if (!current.ok) throw new Error(current.reason);
+  const permissions = _isRecord(current.value["permissions"]) ? current.value["permissions"] : {};
+  const allow = _isArray(permissions["allow"]) ? permissions["allow"] : [];
+  const restored = added === null ? [...allow] : allow.filter((grant) => grant !== added);
+  if (removed !== null && !restored.includes(removed)) restored.push(removed);
+  if (!isDeepStrictEqual(restored, allow)) {
+    _atomicWrite(path, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
   }
 }
 
@@ -121,7 +178,7 @@ export interface _ApproveOptions {
   userScope: boolean;
 }
 
-/** Preview or apply the inherited staged-to-live promotion, retaining pin-before-grant ordering and admission checks. @internal */
+/** Preview a draft or publish its pin and replacements after admission and placement succeed. @internal */
 export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): number {
   const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
@@ -264,6 +321,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const rule = _runRuleFor(toolName);
+  // Older drafts stored their list at the top level. An approved tool can
+  // also inherit its current list when the revision proposes only new bytes.
   const declaration = staged.replaces === undefined ? entry.replaces : staged.replaces;
   if (declaration === undefined && entry.status !== "approved") {
     process.stderr.write('Error: first approval requires a non-empty "replaces" list. Add a prefix with toolfab draft --replaces before approving. Nothing written.\n');
@@ -428,158 +487,131 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     );
   }
 
-  // Rollout migration (§Rollout): protect any pre-existing approved live
-  // tools in this scope that predate the split. Never aborts this promotion
-  // on a per-file failure.
-  const migrationNotes = migrateProtection(registry, scope);
-
-  // Step 1: nouchg the live path, if it exists and carries the flag from a
-  // prior promotion. A genuine `chflags nouchg` failure on a platform that
-  // HAS the binary aborts BEFORE any write with a legible, actionable error;
-  // chflags being absent entirely is a known graceful degradation.
-  if (isRevision && _chflagsAvailable()) {
-    const nouchgResult = _tryChflags("nouchg", liveAbs);
-    if (!nouchgResult.ok) {
-      process.stderr.write(
-        [
-          `Error: could not clear the immutable flag before promotion.`,
-          `  path: ${liveAbs}`,
-          `  flag: uchg (chflags nouchg failed: ${nouchgResult.reason})`,
-          `  Live is untouched — nothing was written.`,
-          `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run approve.`,
-        ].join("\n") + "\n",
-      );
-      return 1;
-    }
-  }
-  killAfter("nouchg");
-
-  // Step 2: atomic place — the rename itself is atomic, so a thrown error
-  // here means it did NOT happen: live is exactly as it was before.
-  try {
-    _atomicWrite(liveAbs, stagedBytes);
-  } catch (err) {
-    process.stderr.write(
-      `Error: could not place the staged bytes at ${liveAbs}: ${_errorMessage(err)}. ` +
-        `The place step is atomic (write to a temp file, then rename) — it either fully happens or not at all, ` +
-        `and it did not: live is unchanged. Fix the underlying issue (disk space, parent directory permissions) and re-run approve.\n`,
-    );
-    return 1;
-  }
-  killAfter("place");
-
-  // Step 3: chmod 0555 (r-x, no write bit) + uchg (best-effort BSD immutable
-  // flag) — write-denial layer 1. By this point the new bytes are placed but
-  // the registry pin has not been updated, so invocation already fails closed
-  // (layer 3) on its own; state that honestly rather than crashing.
-  try {
-    chmodSync(liveAbs, 0o555);
-  } catch (err) {
-    process.stderr.write(
-      `Error: staged bytes were placed at ${liveAbs} but chmod 0555 failed: ${_errorMessage(err)}. ` +
-        `Live now holds the new bytes but is neither mode-protected nor re-pinned; its hash no longer matches ` +
-        `the registered pin, so invocation already fails closed. Re-run approve to converge.\n`,
-    );
-    return 1;
-  }
-  const uchgResult = _tryChflags("uchg", liveAbs);
-  killAfter("mode");
-
-  // Step 4: recompute the pin from the bytes actually PLACED on disk — never
-  // trust the staged.sha256 bookkeeping field or the sha computed before the
-  // write (time-of-check != time-of-use guard).
-  let placedBytes: Buffer;
-  try {
-    placedBytes = readFileSync(liveAbs);
-  } catch (err) {
-    process.stderr.write(
-      `Error: promotion placed ${liveAbs} but it could not be re-read to pin the hash: ${_errorMessage(err)}. ` +
-        `Live is now in an unpinned state — re-run approve to converge.\n`,
-    );
-    return 1;
-  }
-  const placedSha = _sha256OfBytes(placedBytes);
-  // Pin the interpreter from the placed bytes too, so the pin and the name
-  // describe the same file even if staging changed after the gate read it.
-  const placedInterpreter = _readShebang(placedBytes.toString("utf8")).interpreter;
-  if (!placedInterpreter) {
-    process.stderr.write(
-      `Error: the bytes placed at ${liveAbs} do not name an interpreter toolfab can run, so they were not pinned. ` +
-        `Live is refused closed until approve is re-run.\n`,
-    );
-    return 1;
-  }
-
-  // The entry takes the normalized path, the one the rule names, so the
-  // registry and the allowlist agree from here on.
-  const pinnedEntry: _ToolEntry = {
-    ...entry,
-    ...(replacements ? { replaces: replacements.map(({ text }) => text) } : {}),
-    path,
-    status: "approved",
-    approvedName: toolName,
-    approvedSha256: placedSha,
-    interpreter: placedInterpreter,
-    permissionRule: rule,
-  };
-  const toolsWithPin = registry.tools.slice();
-  toolsWithPin[idx] = pinnedEntry;
-  _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
-  killAfter("pin");
-
-  // Step 5: ensure the permission rule is granted in the scope's settings.json.
-  const settingsBefore = settingsCheck.value;
-  const permissionsBefore =
-    _isRecord(settingsBefore["permissions"])
-      ? settingsBefore["permissions"]
-      : {};
-  const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
-  // A revision approved under a new rule (an older approve's path rule, or
-  // a renamed tool) drops the rule this entry had before, unless another
-  // entry still records it, so a later revoke leaves nothing behind.
+  const rollback: ApprovalRollback[] = [];
+  let action = "preserve the current live script";
+  let allowBefore: readonly unknown[];
+  let placedSha: string;
+  let placedInterpreter: ReturnType<typeof _readShebang>["interpreter"];
+  let uchgResult: ReturnType<typeof _tryChflags>;
+  let staleRegistryNote: string | null = null;
+  // Only remove an earlier grant owned by this entry alone.
   const previousRule =
     typeof entry.permissionRule === "string" &&
     entry.permissionRule !== rule &&
     !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule)
       ? entry.permissionRule
       : null;
-  const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
-  const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
-  _atomicWrite(
-    settingsFile,
-    _toJsonFile({
-      ...settingsBefore,
-      permissions: { ...permissionsBefore, allow: allowAfter },
-    }),
-  );
-  killAfter("rule");
-
-  // Step 6: clear "staged" from the registry entry (a second registry write)
-  // and remove the staging file. Re-read the registry from disk in case a
-  // concurrent process touched other entries; if the re-read comes back
-  // corrupted, fall back to the in-memory state from step 4 rather than
-  // throwing — the tool is already placed, pinned, and granted, so step 6
-  // must degrade gracefully, not crash.
-  maybeCorruptRegistryForTest(regPath);
-  let registryAfterRule = _readRegistry(regPath);
-  let staleRegistryNote: string | null = null;
-  if (!registryAfterRule) {
-    staleRegistryNote =
-      `Warning: ${regPath} could not be re-read as a valid registry after the rule was granted ` +
-      `(missing "tools" array — concurrent edit or corruption?); falling back to this promotion's ` +
-      `in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
-    registryAfterRule = { ...registry, tools: toolsWithPin };
-  }
-  const idxAfterRule = registryAfterRule.tools.findIndex((t) => t?.path === path);
-  const finalTools = registryAfterRule.tools.slice();
-  if (idxAfterRule !== -1) {
-    const { staged: _staged, ...withoutStaged } = _required(registryAfterRule.tools[idxAfterRule]);
-    finalTools[idxAfterRule] = withoutStaged;
-  }
-  _atomicWrite(regPath, _toJsonFile({ ...registryAfterRule, tools: finalTools }));
 
   try {
+    const previousLive = isRevision
+      ? { bytes: readFileSync(liveAbs), mode: statSync(liveAbs).mode & 0o7777 }
+      : null;
+    if (isRevision && _chflagsAvailable()) {
+      const cleared = _tryChflags("nouchg", liveAbs);
+      if (!cleared.ok) {
+        process.stderr.write(
+          [
+            `Error: could not clear the immutable flag before promotion.`,
+            `  path: ${liveAbs}`,
+            `  flag: uchg (chflags nouchg failed: ${cleared.reason})`,
+            `  Live is untouched.`,
+            `  Remedy: run \`chflags nouchg ${_formatPathArgument(liveAbs)}\` by hand to diagnose (permissions, ownership), then re-run approve.`,
+          ].join("\n") + "\n",
+        );
+        return 1;
+      }
+    }
+    killAfter("nouchg");
+
+    // Keep the old pin and replacement list visible while preparing the
+    // new script. Until publication the old pin rejects different bytes.
+    let placed = false;
+    rollback.push({ path: liveAbs, undo() {
+      if (placed) restoreLive(liveAbs, stagedBytes, previousLive);
+      else if (previousLive?.mode === 0o555) _tryChflags("uchg", liveAbs);
+    } });
+    action = `place the staged script at ${liveAbs}`;
+    _atomicWrite(liveAbs, stagedBytes);
+    placed = true;
+    killAfter("place");
+
+    action = `protect the staged script at ${liveAbs}`;
+    chmodSync(liveAbs, 0o555);
+    uchgResult = _tryChflags("uchg", liveAbs);
+    killAfter("mode");
+
+    // The pin comes from the file in place and must identify the reviewed bytes.
+    action = `pin the staged script at ${liveAbs}`;
+    const placedBytes = readFileSync(liveAbs);
+    if (!placedBytes.equals(stagedBytes)) throw new Error("the placed script differs from the reviewed bytes");
+    placedSha = _sha256OfBytes(placedBytes);
+    placedInterpreter = _readShebang(placedBytes.toString("utf8")).interpreter;
+    if (!placedInterpreter) throw new Error("the placed script does not name a supported interpreter");
+
+    // Merge into current shared settings after the script is ready. The
+    // new grant still depends on a matching approved pin to run the tool.
+    action = `write the grant in ${settingsFile}`;
+    const freshSettings = _readSettingsStrict(settingsFile);
+    if (!freshSettings.ok) throw new Error(freshSettings.reason);
+    const { value: settingsBefore } = freshSettings;
+    const settingsBeforeBytes = existsSync(settingsFile) ? readFileSync(settingsFile) : null;
+    const permissions = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
+    allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
+    const removed = previousRule !== null && allowBefore.includes(previousRule) ? previousRule : null;
+    const allowKept = removed === null ? allowBefore : allowBefore.filter((grant) => grant !== removed);
+    const added = allowKept.includes(rule) ? null : rule;
+    const allowAfter = added === null ? allowKept : [...allowKept, added];
+    const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
+    _atomicWrite(settingsFile, settingsWritten);
+    rollback.push({
+      path: settingsFile,
+      undo() {
+        restoreGrant(settingsFile, settingsBeforeBytes, settingsWritten, added, removed);
+      },
+    });
+    killAfter("rule");
+
+    // Commit the pin and replacement list together. If a peer edited the
+    // registry, keep their changes and require our own reviewed entry to match.
+    action = `publish the approval in ${regPath}`;
+    maybeCorruptRegistryForTest(regPath);
+    const current = _readRegistry(regPath);
+    if (current === null) {
+      staleRegistryNote = `Warning: ${regPath} could not be re-read as a valid registry after the grant write. ` +
+        "Falling back to the registry read at the start of approval.";
+    }
+    const publication = current ?? registry;
+    const selected = _findToolEntry(publication.tools, path);
+    if (selected.ambiguous || !isDeepStrictEqual(publication.tools[selected.index], entry)) {
+      throw new Error("the registry entry changed during approval");
+    }
+    const { staged: _staged, ...withoutStaged } = entry;
+    const approvedEntry: _ToolEntry = {
+      ...withoutStaged,
+      ...(replacements ? { replaces: replacements.map(({ text }) => text) } : {}),
+      path,
+      status: "approved",
+      approvedName: toolName,
+      approvedSha256: placedSha,
+      interpreter: placedInterpreter,
+      permissionRule: rule,
+    };
+    const finalTools = publication.tools.slice();
+    finalTools[selected.index] = approvedEntry;
+    _atomicWrite(regPath, _toJsonFile({ ...publication, tools: finalTools }));
+  } catch (error) {
+    process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged. Re-run approve after fixing the issue.\n`);
+    restoreApproval(rollback);
+    return 1;
+  }
+
+  // The successful approval can now migrate other approved artifacts.
+  const migrationNotes = migrateProtection(registry, scope);
+
+  let stagingRemoved = false;
+  try {
     if (existsSync(stagedAbs)) unlinkSync(stagedAbs);
+    stagingRemoved = true;
   } catch (err) {
     process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${_errorMessage(err)}\n`);
   }
@@ -598,7 +630,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
         : `Added rule to ${settingsFile} permissions.allow.`,
       ...(previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : []),
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
-      `Staging draft removed.`,
+      ...(stagingRemoved ? ["Staging draft removed."] : []),
     ].join("\n") + "\n",
   );
   return 0;

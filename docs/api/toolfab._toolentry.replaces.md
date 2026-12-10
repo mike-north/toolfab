@@ -4,7 +4,7 @@
 
 ## \_ToolEntry.replaces property
 
-Prefixes for the registered version; only approved entries can redirect.
+Last published prefixes, retained as history after revocation. Only approved entries redirect.
 
 **Signature:**
 

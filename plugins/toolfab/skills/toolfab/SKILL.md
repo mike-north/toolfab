@@ -171,9 +171,13 @@ The entry it writes looks like this; you can also add it by hand to the
   "purpose": "Read the review comments on one pull request in acme/widgets",
   "args": "<pr-number>",
   "scope": "repo:acme/widgets (read-only)",
-  "replaces": ["gh api repos/acme/widgets/pulls/*/comments"],
   "status": "draft",
-  "staged": { "path": ".claude/toolfab/staging/pr-comments", "note": "new tool", "since": "2026-01-01T00:00:00Z" }
+  "staged": {
+    "path": ".claude/toolfab/staging/pr-comments",
+    "replaces": ["gh api repos/acme/widgets/pulls/*/comments"],
+    "note": "new tool",
+    "since": "2026-01-01T00:00:00Z"
+  }
 }
 ```
 

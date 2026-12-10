@@ -108,22 +108,25 @@ export function _runCheck(command: string): number {
         projectNames.add(tool.name);
       }
       const name = _metadataText(tool.name);
-      const replacements = _readReplaces(tool.replaces);
+      const status = typeof tool.status === "string" ? tool.status : "unknown";
+      const stagedReplaces = _readStagedDraft(tool.staged)?.replaces;
+      const awaitingApproval = status !== "approved" && stagedReplaces !== undefined;
+      const declaration = awaitingApproval ? stagedReplaces : tool.replaces;
+      const replacements = _readReplaces(declaration);
       if (tool.status === "approved" && tool.replaces === undefined) {
         invalid.push(
           `${name} (${s.label}): no replaces declaration. Add replaces by re-drafting and approving this tool.` +
           ("covers" in tool ? " Leftover covers data is ignored." : ""),
         );
-      } else if (tool.replaces !== undefined && replacements === null) {
+      } else if (declaration !== undefined && replacements === null) {
         invalid.push(`${name}: replaces must be a non-empty list of one-line prefixes.`);
       }
       if (shadowed) continue;
-      const status = typeof tool.status === "string" ? tool.status : "unknown";
       const liveMatch = _matchReplacement(replacements, invocations);
       const pending = status === "approved"
-        ? _matchReplacement(_readReplaces(_readStagedDraft(tool.staged)?.replaces), invocations)
+        ? _matchReplacement(_readReplaces(stagedReplaces), invocations)
         : undefined;
-      for (const [match, state] of [[liveMatch, status], [pending, "pending revision"]] as const) {
+      for (const [match, state] of [[liveMatch, awaitingApproval ? "draft" : status], [pending, "pending revision"]] as const) {
         if (!match) continue;
         hits.push({
           name,

@@ -68,12 +68,13 @@ replacement decision.
 
 First approval requires at least one replacement prefix. Declare it with
 `toolfab draft <name> --replaces "<prefix>"`.
-For an approved tool, the new list is stored in `staged.replaces` until
-approval. The project admission seal fingerprints the registry including
-both lists and the staged script. `toolfab approve --dry-run` shows the
-prefixes to be installed.
+Drafts store the proposed list in `staged.replaces`. During a revision,
+`replaces` still records the last approved list. The project admission seal
+fingerprints the registry and the staged script. `toolfab approve --dry-run`
+shows the prefixes ready for approval.
 
-Approval publishes the reviewed prefixes with the tool's pin and name.
+Approval publishes the reviewed prefixes with the tool's pin and name after
+the script placement and grant write succeed.
 Revocation marks the entry retired so the hook stops using its prefixes.
 To change an approved name, revoke the tool by its recorded live path and
 re-draft. Drafts cannot claim a name held by another approval in either scope.
