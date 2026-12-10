@@ -117,7 +117,7 @@ function shellWords(command) {
     const c = command[i] ?? "";
     if (c === "\\") {
       const escaped = command[i + 1] ?? "";
-      out += escaped === "\n" ? " " : /[;&|()<>{}!`$]/.test(escaped) ? "_" : escaped;
+      out += escaped === "\n" ? "" : /[;&|()<>{}!`$]/.test(escaped) ? "_" : escaped;
       i += 2;
     } else if (c === "'" || c === '"') {
       let span = "";
@@ -142,12 +142,12 @@ function shellWords(command) {
   }
   return out;
 }
-var PACKAGE_SELECTOR = /(^|[\n;&|(]|\$\()([ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace)|bun[ \t]+(?:--filter|-F|--cwd))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/g;
+var PACKAGE_SELECTOR = /(^|\n|(?<![<>])[;&|(]|\$\()([ \t]*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace)|bun[ \t]+(?:--filter|-F|--cwd))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/g;
 function invokesToolfabRun(command) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
-  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    words.replace(PACKAGE_SELECTOR, "$1$2_")
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
+    /\(\s*\)|(?:^|\s)(?:function|alias)\s/.test(words) ? words : words.replace(PACKAGE_SELECTOR, "$1$2_")
   );
 }
 function runsToolfabRunAlone(command) {

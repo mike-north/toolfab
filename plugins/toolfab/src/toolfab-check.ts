@@ -262,10 +262,10 @@ function shellWords(command: string): string | null {
   while (i < command.length) {
     const c = command[i] ?? '';
     if (c === '\\') {
-      // A backslash-newline joins lines; an escaped separator is part of a
-      // word, so it must not start a command here.
+      // A backslash-newline is removed, joining lines; an escaped
+      // separator is part of a word, so it must not start a command here.
       const escaped = command[i + 1] ?? '';
-      out += escaped === '\n' ? ' ' : /[;&|()<>{}!`$]/.test(escaped) ? '_' : escaped;
+      out += escaped === '\n' ? '' : /[;&|()<>{}!`$]/.test(escaped) ? '_' : escaped;
       i += 2;
     } else if (c === "'" || c === '"') {
       let span = '';
@@ -298,11 +298,14 @@ function shellWords(command: string): string | null {
  * package, as the manager's first argument, where a command starts:
  * `pnpm --filter toolfab run build` runs the package's script, never the
  * CLI. Only real separators start a command here (shellWords turns an
- * escaped one into `_`), each manager is named bare, and only selectors
- * that take a value are listed (pnpm's `-w` takes none).
+ * escaped one into `_`, and `>|` or `>&` is a redirection), each manager is
+ * named bare with nothing before it (an assignment could change PATH), and
+ * only selectors that take a value are listed (pnpm's `-w` takes none). A
+ * command that defines a function or alias could rename the manager, so
+ * it gets no exception.
  */
 const PACKAGE_SELECTOR =
-  /(^|[\n;&|(]|\$\()([ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace)|bun[ \t]+(?:--filter|-F|--cwd))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/g;
+  /(^|\n|(?<![<>])[;&|(]|\$\()([ \t]*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace)|bun[ \t]+(?:--filter|-F|--cwd))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/g;
 
 /**
  * True when the command runs the toolfab CLI with its `run` verb: the CLI
@@ -316,8 +319,8 @@ const PACKAGE_SELECTOR =
 function invokesToolfabRun(command: string) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
-  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    words.replace(PACKAGE_SELECTOR, '$1$2_'),
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
+    /\(\s*\)|(?:^|\s)(?:function|alias)\s/.test(words) ? words : words.replace(PACKAGE_SELECTOR, '$1$2_'),
   );
 }
 
