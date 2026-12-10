@@ -142,8 +142,8 @@ user `path`).
 
 ## Promotion
 
-See [replacement registration](registration-emission.md) for the shipped host policy
-changes applied on approval and revocation.
+See [replacement registration](registration-emission.md) for how hooks use an
+entry's approved replacement prefixes.
 
 `/toolfab:approve <name>` (interim; flag-compatible with today's path argument) becomes:
 

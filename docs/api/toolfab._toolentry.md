@@ -94,25 +94,6 @@ _(Optional)_
 </td></tr>
 <tr><td>
 
-[codexRulesPath?](./toolfab._toolentry.codexrulespath.md)
-
-
-</td><td>
-
-
-</td><td>
-
-unknown
-
-
-</td><td>
-
-_(Optional)_ Owned Codex policy location, relative for a project and absolute for a personal tool. Null means no file is owned.
-
-
-</td></tr>
-<tr><td>
-
 [interpreter?](./toolfab._toolentry.interpreter.md)
 
 
@@ -183,7 +164,7 @@ unknown
 
 </td><td>
 
-_(Optional)_ The exact execution grant, or null when this entry owns no grant.
+_(Optional)_ The exact execution grant recorded at approval.
 
 
 </td></tr>
@@ -241,25 +222,6 @@ unknown
 </td><td>
 
 _(Optional)_
-
-
-</td></tr>
-<tr><td>
-
-[softDenyRules?](./toolfab._toolentry.softdenyrules.md)
-
-
-</td><td>
-
-
-</td><td>
-
-unknown
-
-
-</td><td>
-
-_(Optional)_ Exact Claude classifier entries installed for this approval and still owned by it.
 
 
 </td></tr>

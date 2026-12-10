@@ -4,7 +4,7 @@
 
 ## \_ToolEntry.permissionRule property
 
-The exact execution grant, or null when this entry owns no grant.
+The exact execution grant recorded at approval.
 
 **Signature:**
 

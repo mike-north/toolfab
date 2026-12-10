@@ -6,6 +6,7 @@ import { _errorMessage } from './validation.js';
  * docs/toolfab/staged-live-split.md §Write denial).
  */
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -58,15 +59,10 @@ export function _toJsonFile(obj: unknown): string {
   return JSON.stringify(obj, null, 2) + "\n";
 }
 
-/** Preserve file presence separately from its contents so rollback can remove a new settings file. @internal */
+/** Settings failures remain distinguishable from an empty settings object so mutations can fail closed. @internal */
 export type _SettingsRead =
-  | { ok: true; value: Record<string, unknown>; exists: boolean }
+  | { ok: true; value: Record<string, unknown> }
   | { ok: false; reason: string };
-
-/** A removed target and a missing directory along its path both leave nothing to withdraw. @internal */
-export function _isMissingPath(error: unknown): boolean {
-  return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
-}
 
 /**
  * Strictly resolve the settings.json object we're about to merge into, for
@@ -78,11 +74,11 @@ export function _isMissingPath(error: unknown): boolean {
  * @internal
  */
 export function _readSettingsStrict(path: string): _SettingsRead {
+  if (!existsSync(path)) return { ok: true, value: {} };
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
   } catch (err) {
-    if (_isMissingPath(err)) return { ok: true, value: {}, exists: false };
     return { ok: false, reason: `could not read ${path}: ${_errorMessage(err)}` };
   }
   let parsed: unknown;
@@ -116,7 +112,7 @@ export function _readSettingsStrict(path: string): _SettingsRead {
       reason: `${path} has a "permissions.allow" field that is not a JSON array; refusing to overwrite it — fix the JSON and re-run.`,
     };
   }
-  return { ok: true, value: parsed, exists: true };
+  return { ok: true, value: parsed };
 }
 
 // --- write-denial layer 1: mode + BSD immutable flag ------------------------

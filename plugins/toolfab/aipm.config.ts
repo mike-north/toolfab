@@ -6,6 +6,6 @@ export default defineConfig({
   version: identity.version,
   targets: ['claude', 'cursor', 'codex', 'open-plugins'],
   description:
-    "Drafts, approves, and runs narrow tools. Registry replacement prefixes redirect shell commands to the approved tool and generate host policy. Toolfab verifies the installed script against its approved SHA-256.",
+    "Drafts, approves, and runs narrow tools. Hooks redirect matching shell commands to approved tools. Toolfab verifies each installed script against its approved SHA-256.",
   keywords: ['permissions', 'hooks', 'bash', 'scripts', 'allowlist', 'gh', 'agents', 'security'],
 });

@@ -23,7 +23,11 @@ export type _AdmissionLoadResult = {
 export function _ambiguousEntryMessage(path: string): string;
 
 // @internal
-export function _approvedToolName(scope: _Scope["kind"], tool: _ToolEntry): string | null;
+export function _approvedToolName(tool: {
+    approvedName?: unknown;
+    permissionRule?: unknown;
+    name?: unknown;
+}): string | null;
 
 // @internal
 export interface _ApproveOptions {
@@ -128,9 +132,6 @@ export function _isInterpreter(value: unknown): value is _Interpreter;
 export function _isLegacyUserRegistryPath(path: unknown): boolean;
 
 // @internal
-export function _isMissingPath(error: unknown): boolean;
-
-// @internal
 export function _isPlainObject(value: unknown): value is Record<string, unknown>;
 
 // @internal
@@ -209,12 +210,6 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 
 // @internal
-export function _pendingReplacementPolicy(scope: _Scope, tool: _ToolEntry): {
-    name: string | null;
-    softDenies: string[];
-};
-
-// @internal
 export function _projectRoot(): string;
 
 // @internal
@@ -239,9 +234,6 @@ export function _readSignerPin(root: string): _SignerPin | null;
 export function _readStagedDraft(value: unknown): _StagedDraft | null;
 
 // @internal
-export function _recordedReplacementSoftDenies(scope: Pick<_Scope, "kind" | "homeProject">, tool: _ToolEntry): string[];
-
-// @internal
 export function _redactSecrets(text: string): string;
 
 // @internal
@@ -260,12 +252,6 @@ export function _registryPathFor(root: string): string;
 export function _renderLintReport(result: _LintResult): string;
 
 // @internal
-export function _renderReplacementPolicy(scope: _Scope["kind"], name: string, prefixes: readonly _ReplacementPrefix[], path: string, args: unknown): {
-    readonly codex: string;
-    readonly claude: readonly string[];
-};
-
-// @internal
 export type _ReplacementArgv = readonly (string | null)[];
 
 // @internal
@@ -278,21 +264,6 @@ export interface _ReplacementPrefix {
     // (undocumented)
     readonly words: readonly string[];
 }
-
-// @internal
-export function _replacementRulesName(scope: _Scope["kind"], path: string): string | null;
-
-// @internal
-export function _replacementRulesOwnedByPeer(scope: _Scope, path: string | null, approvedPeers: readonly (_ToolEntry | null)[]): boolean;
-
-// @internal
-export function _replacementRulesPath(scope: _Scope, recorded: unknown): string | null;
-
-// @internal
-export function _replacementRulesRecord(scope: _Scope, name: string): string | null;
-
-// @internal
-export function _replacementSoftDenyLabel(scope: _Scope["kind"], name: string): string;
 
 // @internal
 export function _required<T>(value: T): NonNullable<T>;
@@ -349,9 +320,6 @@ export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
 export function _runRuleFor(name: string): string;
-
-// @internal
-export function _runRuleName(rule: unknown): string | null;
 
 // @internal
 export function _runTool(input: _RunOptions): Promise<number>;
@@ -431,7 +399,6 @@ export function _settingsPathFor(root: string): string;
 export type _SettingsRead = {
     ok: true;
     value: Record<string, unknown>;
-    exists: boolean;
 } | {
     ok: false;
     reason: string;
@@ -489,7 +456,6 @@ export interface _ToolEntry {
     approvedSha256?: unknown;
     // (undocumented)
     args?: unknown;
-    codexRulesPath?: unknown;
     interpreter?: unknown;
     // (undocumented)
     name?: unknown;
@@ -501,7 +467,6 @@ export interface _ToolEntry {
     replaces?: unknown;
     // (undocumented)
     scope?: unknown;
-    softDenyRules?: unknown;
     // (undocumented)
     staged?: unknown;
     // (undocumented)
@@ -555,12 +520,6 @@ export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 
 // @internal
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
-
-// @internal
-export function _withReplacementSoftDenies(settings: Record<string, unknown>, remove: (entry: string) => boolean, entries: readonly string[]): Record<string, unknown>;
-
-// @internal
-export function _writeReplacementRules(path: string, content: string): void;
 
 // @internal
 export function _writeSignerPin(root: string, pin: _SignerPin): void;

@@ -7,7 +7,7 @@
  * Project artifacts belong to a repository. User artifacts share one state
  * directory across host installations, while grants remain in host settings.
  */
-import { realpathSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, resolve, win32 } from "node:path";
 
@@ -135,20 +135,14 @@ export function _resolveHome(): string | null {
 }
 
 /**
- * Detect state or policy files reached through the same path or a link.
- * Canonical paths cover symlinks, while device and inode cover hard links.
+ * Detect project and user state reached through the same path or a link.
  * A lexical comparison also catches a shared location before the file exists.
 
  * @internal*/
 export function _sameFile(a: string, b: string): boolean {
   try {
-    if (realpathSync(a) === realpathSync(b)) return true;
-  } catch {
-    // Filesystem identity can still be available through stat.
-  }
-  try {
-    const left = statSync(a, { bigint: true });
-    const right = statSync(b, { bigint: true });
+    const left = statSync(a);
+    const right = statSync(b);
     return left.dev === right.dev && left.ino === right.ino;
   } catch {
     return resolve(a) === resolve(b);

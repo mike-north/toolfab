@@ -40,7 +40,7 @@ promotion apply manifest, rollout):
 **An edit to a live tool never touches live.** The agent always authors into
 staging; `/toolfab:approve <path>` is the only path that moves bytes from
 staging to live (the promotion apply manifest: place → mode+flag → compute
-the hash from the placed bytes → install host policy and grant → publish approval → clear `staged` →
+the hash from the placed bytes → publish approval and replacement prefixes → install the execution grant → clear `staged` →
 remove the staging file). The last-approved live version keeps running the
 whole time a revision is pending, so there is no re-sign lockout.
 
@@ -52,8 +52,7 @@ inverse of promotion (docs/toolfab/staged-live-split.md §Promotion,
 as its own safety-ordered apply manifest — deliberately in the opposite
 order from promotion, so the capability is always gone before the artifact:
 
-1. Remove the `permissionRule`, generated Claude Code soft denials and Codex
-   forbidden rules for the tool.
+1. Remove the tool's `permissionRule` from the allowlist.
 2. Mark the registry entry `status: "retired"` to withdraw its replacement prefixes.
 3. Clear the BSD immutable flag where available (`chflags nouchg` — its
    absence is the same honest platform degradation as promotion's, not an
@@ -149,8 +148,6 @@ Field reference:
 | `interpreter` | `bash` or `node`: what `toolfab run` hands the verified bytes to. Pinned by approve from the reviewed shebang (a script without one is `bash`); `toolfab run` refuses an approved entry without it, or one whose shebang names a different interpreter. |
 | `approvedName` | The fixed name recorded at approval. Revoke and re-draft to change it. |
 | `permissionRule` | The exact allowlist rule owned by the approval in the scope's `settings.json`. Null means the entry owns no grant. |
-| `softDenyRules` | Exact entries the approval owns in Claude Code's `autoMode.soft_deny` list. |
-| `codexRulesPath` | Owned Codex rule file, relative to the project for project tools and absolute for personal tools. Null means the entry owns no Codex rule file. |
 | `staged` (optional) | Present iff a draft is pending promotion. `path` — the staging draft's location (see "Staging namespace" above). `sha256` — advisory only, shown by `/toolfab:list`; promotion always recomputes from the placed bytes. `note` — one-line agent-authored summary of the change. `since` — ISO 8601 timestamp of the draft. `replaces` — proposed list for a revision, installed on promotion. |
 
 Supply at least one `--replaces "<prefix>"` when creating a tool. Use additional
@@ -199,7 +196,6 @@ Both the PreToolUse hook and the `toolfab` CLI agree on this table:
 | Entry `path` field | project-relative, e.g. `scripts/use-only-toolfab-to-run/gh-x` | user-state-relative, e.g. `use-only-toolfab-to-run/gh-x` (relative to `<user-state-dir>/`) |
 | Script file resolves to | `<projectRoot>/<path>` | `<user-state-dir>/<path>` (i.e. `<user-state-dir>/use-only-toolfab-to-run/gh-x`) |
 | Claude Code settings file | `<projectRoot>/.claude/settings.json` | `<home>/.claude/settings.json` |
-| Codex rules directory | `<projectRoot>/.codex/rules/` | `$CODEX_HOME/rules/` or `<home>/.codex/rules/` |
 | `permissionRule` | `Bash(toolfab run <name>:*)` | `Bash(toolfab run <name>:*)` |
 | sha256 | of the script file bytes | of the script file bytes (unchanged) |
 
@@ -217,7 +213,7 @@ tool's own path (from an older approve) still works until revoked, but new
 approvals never write one.
 
 See the [registration reference](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/registration-emission.md)
-for Codex and Claude Code native policy behavior.
+for hook matching and invocation advice.
 
 ## Write denial on live: the harness deny-rule layer
 

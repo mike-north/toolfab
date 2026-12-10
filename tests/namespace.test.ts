@@ -168,9 +168,9 @@ describe("plugin documentation", () => {
   it("describes the local lifecycle users get from the plugin", () => {
     const readme = readFileSync(join(plugin, "README.md"), "utf8").replace(/\s+/g, " ");
     expect(readme).toMatch(/review a staged script and its replacement prefixes/i);
-    expect(readme).toMatch(/approval promotes the script.*?SHA-256 pin.*?host rules/i);
-    expect(readme).toMatch(/matches an approved prefix.*?hook directs you to the tool/i);
-    expect(readme).toMatch(/revocation withdraws the rules and retires the tool/i);
+    expect(readme).toMatch(/approval promotes the script.*?SHA-256 pin.*?prefixes/i);
+    expect(readme).toMatch(/hook denies matching shell commands and directs agents to the approved tool/i);
+    expect(readme).toMatch(/revocation withdraws the grant and retires the entry/i);
     expect(readme).toMatch(/attest-it admission seal/i);
     expect(readme).not.toMatch(/extraction debt/i);
   });

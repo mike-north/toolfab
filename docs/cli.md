@@ -67,9 +67,8 @@ What the commit run does (deterministic, idempotent):
   - places the staged bytes at the live path (atomic write + rename)
   - sets the live file to mode 0555 (+ BSD immutable flag where available)
   - computes sha256 from the placed bytes
-  - writes applicable Codex rules and Claude Code soft denials from replaces
+  - records the pin, name, and replacement prefixes and marks the entry approved
   - adds exactly one Bash(...) rule to the scope's settings.json allowlist
-  - records the pin and marks the entry approved after installing host policy
   - clears the entry's "staged" field and removes the staging file
 
 <path> is a project-relative path naming a registry entry in
@@ -93,7 +92,7 @@ Usage:
 
 What the commit run does (deterministic, idempotent, in this order — the
 capability is always removed before the artifact):
-  1. removes the tool's Bash(...) grant, Claude Code soft denials and Codex rules
+  1. removes the tool's Bash(...) grant from the scope's settings.json allowlist
   2. marks the registry entry status: "retired" (this is also the
      de-registration — steering only honors "approved" entries)
   3. clears the BSD immutable flag where available and removes the live file

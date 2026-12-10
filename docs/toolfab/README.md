@@ -29,8 +29,7 @@ TypeScript ESLint ecosystem. No new checker is specified here.
 
 Command-steering owns invocation matching and the externally registrable rule
 schema. The shipped plugin's [registration reference](registration-emission.md)
-describes local replacement prefixes, matching over shell argv facts and native
-host policy generated at approval.
+describes local replacement prefixes and how the hooks match shell argv facts.
 
 ## Inherited behavior and gaps
 

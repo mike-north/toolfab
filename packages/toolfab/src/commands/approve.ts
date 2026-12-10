@@ -5,7 +5,7 @@ import { _required } from '../lib/validation.js';
  * `toolfab approve` — the one trust boundary (docs/toolfab/cli-surface.md
  * §Verbs): promotes an agent-authored staging draft into the tool's live path
  * as a deterministic apply manifest (nouchg -> atomic place -> chmod 0555 +
- * uchg -> compute pin -> apply host policy -> publish approval -> remove the staging
+ * uchg -> recompute+pin -> grant rule -> clear staged -> remove the staging
  * file), per docs/toolfab/staged-live-split.md §Promotion.
  *
  * The commit run is a HUMAN act, run in the human's own terminal — the
@@ -15,15 +15,12 @@ import { _required } from '../lib/validation.js';
  * Fail-closed: any validation failure before the apply begins exits non-zero
  * and writes nothing; a failure mid-apply leaves live refused-closed (its pin
  * won't match) until a re-run, and the apply is idempotent so a re-run
- * converges rather than double-applying. A failed first approval withdraws its
- * host policy additions before the approval is published.
+ * converges rather than double-applying.
  */
 import { chmodSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 import {
   _atomicWrite,
   _chflagsAvailable,
-  _isMissingPath,
   _readSettingsStrict,
   _sha256OfBytes,
   _toJsonFile,
@@ -32,12 +29,11 @@ import {
 import { _unifiedLineDiff } from "../lib/diff.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
-import { _resolveScope, _sameFile, type _Scope } from "../lib/scope.js";
+import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
-import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
+import { _approvedToolName, _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _approvedToolName, _recordedReplacementSoftDenies, _renderReplacementPolicy, _replacementRulesOwnedByPeer, _replacementRulesPath, _replacementRulesRecord, _replacementSoftDenyLabel, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -77,89 +73,6 @@ function killAfter(step: string): void {
 function maybeCorruptRegistryForTest(regPath: string): void {
   if (process.env["TOOLFAB_APPROVE_CORRUPT_REGISTRY_STEP6"] === "1") {
     writeFileSync(regPath, "not valid json {{{ this simulates corruption", "utf8");
-  }
-}
-
-/** An inverse for one completed promotion write before approval publication. */
-interface HostPolicyRollback {
-  readonly path: string;
-  readonly undo: () => void;
-}
-
-/** A missing dedicated rules file has no prior contents to restore. */
-function readRulesFile(path: string): Buffer | null {
-  try {
-    return readFileSync(path);
-  } catch (error) {
-    if (!_isMissingPath(error)) throw error;
-    return null;
-  }
-}
-
-/** Restore a dedicated Codex file only while it still reflects this approval's change. */
-function writeCodexPolicy(path: string, content: string, rollback: HostPolicyRollback[]): void {
-  const before = readRulesFile(path);
-  const written = content ? Buffer.from(content) : null;
-  _writeReplacementRules(path, content);
-  rollback.push({ path, undo: () => {
-    const current = readRulesFile(path);
-    if (written === null ? current !== null : !current?.equals(written)) return;
-    if (before === null) _writeReplacementRules(path, "");
-    else _atomicWrite(path, before);
-  } });
-}
-
-/** Undo this approval's own changes in fresh shared settings. */
-function undoClaudePolicy(
-  path: string,
-  addedGrant: string | null,
-  addedDenials: readonly string[],
-  createdSettings: Record<string, unknown> | null,
-  removedGrant: string | null,
-  removedDenials: readonly string[],
-): void {
-  if (addedGrant === null && addedDenials.length === 0 && removedGrant === null && removedDenials.length === 0) return;
-  const current = _readSettingsStrict(path);
-  if (!current.ok) throw new Error(current.reason);
-  // Only remove a file created by this approval if it still contains
-  // exactly that initial policy, including the generated defaults.
-  if (createdSettings !== null && isDeepStrictEqual(current.value, createdSettings)) {
-    try {
-      unlinkSync(path);
-    } catch (error) {
-      if (!_isMissingPath(error)) throw error;
-    }
-    return;
-  }
-  let settings = current.value;
-  // A surviving approval can inherit the explicit Claude defaults. Only the
-  // generated per-tool prose and the execution grant belong to this approval.
-  const changes = [
-    { section: "permissions", key: "allow", added: addedGrant === null ? [] : [addedGrant], removed: removedGrant === null ? [] : [removedGrant] },
-    { section: "autoMode", key: "soft_deny", added: addedDenials, removed: removedDenials },
-  ];
-  for (const { section, key, added, removed } of changes) {
-    const fields = settings[section];
-    if (!_isRecord(fields) || !_isArray(fields[key]) || (added.length === 0 && removed.length === 0)) continue;
-    const before = fields[key];
-    const kept = before.filter((entry) => typeof entry !== "string" || !added.includes(entry));
-    const restored = removed.filter((entry) => !kept.includes(entry));
-    if (before.length !== kept.length || restored.length) {
-      const after = [...kept, ...restored];
-      settings = { ...settings, [section]: { ...fields, [key]: after } };
-    }
-  }
-  if (settings !== current.value) _atomicWrite(path, _toJsonFile(settings));
-}
-
-/** Restore all completed writes independently so one unavailable host cannot strand the other. */
-function restoreHostPolicy(rollback: HostPolicyRollback[]): void {
-  for (const { path, undo } of rollback.reverse()) {
-    try {
-      undo();
-    } catch (error) {
-      process.stderr.write(`Error: could not restore host policy at ${path}: ${_errorMessage(error)}.\n`);
-    }
   }
 }
 
@@ -255,8 +168,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   const entry = _required(registry.tools[idx]);
-  const wasApproved = entry.status === "approved";
-  const approvedName = wasApproved ? _approvedToolName(scope.kind, entry) : null;
+  const approvedName = entry.status === "approved" ? _approvedToolName(entry) : null;
   if (approvedName !== null && entry.name !== approvedName) {
     process.stderr.write(
       `Error: "${_metadataText(entry.name)}" was approved as "${approvedName}". ` +
@@ -341,6 +253,14 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     );
     return 1;
   }
+  if (registry.tools.some((t, i) =>
+    i !== idx && (t?.name === toolName || (t?.status === "approved" && _approvedToolName(t) === toolName)))) {
+    process.stderr.write(
+      `Error: another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by ` +
+        `name, so each name must be unique. Rename one. Nothing written.\n`,
+    );
+    return 1;
+  }
   const rule = _runRuleFor(toolName);
   const declaration = staged.replaces === undefined ? entry.replaces : staged.replaces;
   if (declaration === undefined && entry.status !== "approved") {
@@ -352,75 +272,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     process.stderr.write('Error: "replaces" must be a non-empty list of one-line command prefixes. Nothing written.\n');
     return 1;
   }
-  const policy = _renderReplacementPolicy(scope.kind, toolName, replacements ?? [], scope.displayPath(path, liveAbs), entry.args);
-  const codexRulesRecord = replacements ? _replacementRulesRecord(scope, toolName) : null;
-  const codexRulesPath = _replacementRulesPath(scope, codexRulesRecord);
-  let previousCodexRulesPath: string | null;
-  try {
-    previousCodexRulesPath = _replacementRulesPath(scope, entry.codexRulesPath);
-  } catch (error) {
-    process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
-    return 1;
-  }
-  const otherApproved = registry.tools.filter((tool, i) => i !== idx && tool?.status === "approved");
   const settingsFile = scope.settingsFile;
-  const claudePolicy = scope.homeProject ? [] : policy.claude;
-  const claudeLabel = _replacementSoftDenyLabel(scope.kind, toolName);
-  const previousDenials = wasApproved ? _recordedReplacementSoftDenies(scope, entry) : [];
-
-  /** The requested name can issue host policy only after its prior owners release their recorded artifacts. */
-  const assertPolicyAvailable = (current: _Registry, toolIndex: number): void => {
-    for (const [index, peer] of current.tools.entries()) {
-      if (index === toolIndex || peer?.status !== "approved") continue;
-      const owned = [];
-      if (_replacementRulesOwnedByPeer(scope, codexRulesPath, [peer])) owned.push("Codex rules");
-      if (_recordedReplacementSoftDenies(scope, peer).some((denial) => denial.startsWith(claudeLabel))) {
-        owned.push("Claude Code soft denials");
-      }
-      if (peer.permissionRule === rule) owned.push("run grant");
-      if (owned.length === 0) continue;
-      const owner = _metadataText(peer.name ?? "(unnamed)");
-      const ownerPath = typeof peer.path === "string" ? ` (${_metadataText(peer.path)})` : "";
-      throw new Error(`approved tool "${owner}"${ownerPath} owns host policy for "${toolName}" ` +
-        `(${owned.join(", ")}). Reapprove or revoke it first`);
-    }
-    if (current.tools.some((tool, index) => index !== toolIndex && tool?.name === toolName)) {
-      throw new Error(`another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by name, ` +
-        "so each name must be unique. Rename one");
-    }
-  };
-
-  try {
-    assertPolicyAvailable(registry, idx);
-  } catch (error) {
-    process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
-    return 1;
-  }
-
-  /** Withdraw exact old entries unless a peer still owns them. */
-  function claudeCleanup(current: _Registry, toolIndex: number): { grant: string | null; denials: Set<string> } {
-    const peers = current.tools.filter((tool, i): tool is _ToolEntry => i !== toolIndex && tool?.status === "approved");
-    const peerDenials = new Set(peers.flatMap((tool) => _recordedReplacementSoftDenies(scope, tool)));
-    const previousGrantShared = peers.some((tool) => tool.permissionRule === entry.permissionRule);
-    const grant = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !previousGrantShared
-      ? entry.permissionRule
-      : null;
-    const denials = new Set([...previousDenials.filter((denial) => !peerDenials.has(denial)), ...claudePolicy]);
-    return { grant, denials };
-  }
-
-  /** Take a fresh registry view before a write so publishing this tool preserves other approvals. */
-  const readCurrentEntry = (): { registry: _Registry; index: number } => {
-    const current = _readRegistry(regPath);
-    if (!current) throw new Error(`could not read a valid registry at ${regPath}`);
-    const foundCurrent = _findToolEntry(current.tools, path);
-    if (foundCurrent.ambiguous) throw new Error(_ambiguousEntryMessage(path).trim());
-    if (foundCurrent.index === -1) throw new Error(`registry entry "${path}" disappeared`);
-    assertPolicyAvailable(current, foundCurrent.index);
-    return { registry: current, index: foundCurrent.index };
-  };
-
-  const initialCleanup = claudeCleanup(registry, idx);
   // Tri-state for the preview: "yes"/"no" when settings.json is readable (or
   // absent), "unknown" when it exists but is malformed — the commit run will
   // refuse fail-closed on a malformed settings.json, so the preview must not
@@ -448,23 +300,12 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
         `Computed sha256 (staged): ${stagedSha}`,
         `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
-        ...(replacements ? [
-          "Replacement prefixes:",
-          ...replacements.map(({ text }) => `  ${text}`),
-          codexRulesPath
-            ? `Codex rules: ${codexRulesPath} (native forbidden prefixes)`
-            : "Codex rules: skipped because the project root is the home directory. The hook enforces these prefixes.",
-          ...(codexRulesPath && replacements.some(({ text }) => text.includes("*"))
-            ? ["Codex native rules match literal asterisks. The hook enforces wildcard matching."]
-            : []),
-          scope.homeProject
-            ? "Claude Code soft denials: skipped because the project root is the home directory. The hook enforces these prefixes."
-            : scope.kind === "project"
-              ? `Claude Code soft denials: ${settingsFile} (project settings are ignored in auto mode. The hook enforces these prefixes.)`
-              : `Claude Code soft denials: ${settingsFile} (user settings for the native auto mode classifier. Soft denials can be overridden.)`,
-        ] : []),
-        ...(initialCleanup.grant !== null && allowList?.includes(initialCleanup.grant)
-          ? [`Previous rule to remove: ${_metadataText(initialCleanup.grant)}`]
+        ...(replacements ? ["Replacement prefixes:", ...replacements.map(({ text }) => `  ${text}`)] : []),
+        ...(typeof entry.permissionRule === "string" &&
+        entry.permissionRule !== rule &&
+        allowList?.includes(entry.permissionRule) &&
+        !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule)
+          ? [`Previous rule to remove: ${_metadataText(entry.permissionRule)}`]
           : []),
         `Already in settings.json: ${
           settingsMalformed
@@ -492,12 +333,6 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   const settingsCheck = _readSettingsStrict(settingsFile);
   if (!settingsCheck.ok) {
     process.stderr.write(`Error: ${settingsCheck.reason} Nothing written.\n`);
-    return 1;
-  }
-  try {
-    _withReplacementSoftDenies(settingsCheck.value, (denial) => initialCleanup.denials.has(denial), claudePolicy);
-  } catch (error) {
-    process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
   }
 
@@ -594,16 +429,6 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   // Rollout migration (§Rollout): protect any pre-existing approved live
   // tools in this scope that predate the split. Never aborts this promotion
   // on a per-file failure.
-  const rollback: HostPolicyRollback[] = [];
-  let oldLive: { bytes: Buffer; mode: number } | undefined;
-  if (wasApproved && isRevision) {
-    try {
-      oldLive = { bytes: readFileSync(liveAbs), mode: statSync(liveAbs).mode & 0o777 };
-    } catch (error) {
-      process.stderr.write(`Error: could not preserve the approved script at ${liveAbs}: ${_errorMessage(error)}. Nothing written.\n`);
-      return 1;
-    }
-  }
   const migrationNotes = migrateProtection(registry, scope);
 
   // Step 1: nouchg the live path, if it exists and carries the flag from a
@@ -638,19 +463,6 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
         `and it did not: live is unchanged. Fix the underlying issue (disk space, parent directory permissions) and re-run approve.\n`,
     );
     return 1;
-  }
-  if (oldLive) {
-    const { bytes, mode } = oldLive;
-    rollback.push({ path: liveAbs, undo() {
-      if (!readFileSync(liveAbs).equals(stagedBytes)) return;
-      if (_chflagsAvailable()) {
-        const result = _tryChflags("nouchg", liveAbs);
-        if (!result.ok) throw new Error(result.reason);
-      }
-      _atomicWrite(liveAbs, bytes);
-      chmodSync(liveAbs, mode);
-      _tryChflags("uchg", liveAbs);
-    } });
   }
   killAfter("place");
 
@@ -696,11 +508,11 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
 
+  // The entry takes the normalized path, the one the rule names, so the
+  // registry and the allowlist agree from here on.
   const pinnedEntry: _ToolEntry = {
     ...entry,
     ...(replacements ? { replaces: replacements.map(({ text }) => text) } : {}),
-    codexRulesPath: codexRulesRecord,
-    softDenyRules: claudePolicy,
     path,
     status: "approved",
     approvedName: toolName,
@@ -708,76 +520,42 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     interpreter: placedInterpreter,
     permissionRule: rule,
   };
-  // Step 5: apply native policies before publishing the new approval.
-  // A failed reapproval restores its live bytes and host policy under the
-  // existing pin. A first approval has no earlier live version to restore.
-  let action = "apply host policy";
-  let addedGrant: string | null;
-  let removedGrant: string | null;
-  let publishedRegistry: _Registry;
-  try {
-    // A first approval records its intended destination for interruption
-    // recovery. A revision keeps its published destination until commit.
-    if (!wasApproved && entry.codexRulesPath !== codexRulesRecord) {
-      const pending = readCurrentEntry();
-      const pendingTools = pending.registry.tools.slice();
-      pendingTools[pending.index] = { ...pendingTools[pending.index], codexRulesPath: codexRulesRecord };
-      _atomicWrite(regPath, _toJsonFile({ ...pending.registry, tools: pendingTools }));
-    }
-    if (codexRulesPath !== null) {
-      readCurrentEntry();
-      writeCodexPolicy(codexRulesPath, policy.codex, rollback);
-    }
-    const current = readCurrentEntry();
-    const cleanup = claudeCleanup(current.registry, current.index);
-    // Codex installation can overlap another approval. Only the settings
-    // read at this write boundary may supply the permissions and labels.
-    const freshSettings = _readSettingsStrict(settingsFile);
-    if (!freshSettings.ok) throw new Error(freshSettings.reason);
-    const withSoftDenials = _withReplacementSoftDenies(freshSettings.value, (denial) => cleanup.denials.has(denial), claudePolicy);
-    const permissions = _isRecord(withSoftDenials["permissions"]) ? withSoftDenials["permissions"] : {};
-    const allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
-    removedGrant = cleanup.grant !== null && allowBefore.includes(cleanup.grant) ? cleanup.grant : null;
-    const allowKept = removedGrant === null ? allowBefore : allowBefore.filter((existing) => existing !== removedGrant);
-    addedGrant = allowKept.includes(rule) ? null : rule;
-    const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
-    const settingsAfter = { ...withSoftDenials, permissions: { ...permissions, allow: allowAfter } };
-    _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
-    const autoMode = freshSettings.value["autoMode"];
-    const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
-    const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
-    const removedSoftDenials = wasApproved ? beforeSoftDenials.filter((denial): denial is string =>
-      typeof denial === "string" && cleanup.denials.has(denial) && !claudePolicy.includes(denial)) : [];
-    rollback.push({ path: settingsFile, undo() {
-      undoClaudePolicy(settingsFile, addedGrant, addedSoftDenials, freshSettings.exists ? null : settingsAfter,
-        wasApproved ? removedGrant : null, removedSoftDenials);
-    } });
-    // Only withdraw a separate old file once its successor is installed.
-    // Compare after installation so a directory symlink cannot hide that
-    // the two paths still point at the same file.
-    if (previousCodexRulesPath !== null &&
-      (codexRulesPath === null || !_sameFile(previousCodexRulesPath, codexRulesPath)) &&
-      !_replacementRulesOwnedByPeer(scope, previousCodexRulesPath, otherApproved)) {
-      writeCodexPolicy(previousCodexRulesPath, "", rollback);
-    }
-    killAfter("rule");
-    action = "publish approval";
-    const publication = readCurrentEntry();
-    const toolsWithPin = publication.registry.tools.slice();
-    toolsWithPin[publication.index] = pinnedEntry;
-    publishedRegistry = { ...publication.registry, tools: toolsWithPin };
-    _atomicWrite(regPath, _toJsonFile(publishedRegistry));
-  } catch (error) {
-    process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
-    restoreHostPolicy(rollback);
-    return 1;
-  }
+  const toolsWithPin = registry.tools.slice();
+  toolsWithPin[idx] = pinnedEntry;
+  _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
   killAfter("pin");
+
+  // Step 5: ensure the permission rule is granted in the scope's settings.json.
+  const settingsBefore = settingsCheck.value;
+  const permissionsBefore =
+    _isRecord(settingsBefore["permissions"])
+      ? settingsBefore["permissions"]
+      : {};
+  const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
+  // A revision approved under a new rule (an older approve's path rule, or
+  // a renamed tool) drops the rule this entry had before, unless another
+  // entry still records it, so a later revoke leaves nothing behind.
+  const previousRule =
+    typeof entry.permissionRule === "string" &&
+    entry.permissionRule !== rule &&
+    !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule)
+      ? entry.permissionRule
+      : null;
+  const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
+  const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
+  _atomicWrite(
+    settingsFile,
+    _toJsonFile({
+      ...settingsBefore,
+      permissions: { ...permissionsBefore, allow: allowAfter },
+    }),
+  );
+  killAfter("rule");
 
   // Step 6: clear "staged" from the registry entry (a second registry write)
   // and remove the staging file. Re-read the registry from disk in case a
   // concurrent process touched other entries; if the re-read comes back
-  // corrupted, fall back to the in-memory approved state rather than
+  // corrupted, fall back to the in-memory state from step 4 rather than
   // throwing — the tool is already placed, pinned, and granted, so step 6
   // must degrade gracefully, not crash.
   maybeCorruptRegistryForTest(regPath);
@@ -788,7 +566,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       `Warning: ${regPath} could not be re-read as a valid registry after the rule was granted ` +
       `(missing "tools" array — concurrent edit or corruption?); falling back to this promotion's ` +
       `in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
-    registryAfterRule = publishedRegistry;
+    registryAfterRule = { ...registry, tools: toolsWithPin };
   }
   const idxAfterRule = registryAfterRule.tools.findIndex((t) => t?.path === path);
   const finalTools = registryAfterRule.tools.slice();
@@ -813,10 +591,10 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       `Promoted ${staged.path} -> ${scope.displayPath(path, liveAbs)}`,
       `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
-      addedGrant === null
+      allowBefore.includes(rule)
         ? `Rule already present in ${settingsFile} (no-op).`
         : `Added rule to ${settingsFile} permissions.allow.`,
-      ...(removedGrant === null ? [] : [`Removed the previous rule ${removedGrant}.`]),
+      ...(previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : []),
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
       `Staging draft removed.`,
     ].join("\n") + "\n",

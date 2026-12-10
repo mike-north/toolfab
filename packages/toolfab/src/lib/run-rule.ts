@@ -20,9 +20,12 @@ export function _runRuleFor(name: string): string {
   return `Bash(toolfab run ${name}:*)`;
 }
 
-/** A recorded canonical grant retains the name under which the tool was published. @internal */
-export function _runRuleName(rule: unknown): string | null {
-  if (typeof rule !== "string") return null;
-  const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(rule)?.[1];
-  return name && _TOOL_NAME.test(name) && _runRuleFor(name) === rule ? name : null;
+/** Use the fixed approval name or recover it from an older approval's recorded run grant. @internal */
+export function _approvedToolName(tool: { approvedName?: unknown; permissionRule?: unknown; name?: unknown }): string | null {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  if (typeof tool.permissionRule === "string") {
+    const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+  }
+  return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
 }

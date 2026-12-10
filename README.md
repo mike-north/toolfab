@@ -198,10 +198,10 @@ lists. Extra trailing arguments still match. `*` matches within a single nonempt
 without whitespace, including inside paths such as `repos/*/pulls/*/comments`. All other
 characters are literal. Use `toolfab check "<command>"` to confirm a match.
 
-Approval updates the scope's Claude Code settings and generates a Codex `.rules` file.
-Claude Code uses `toolfab run <name>` for approvals that grant that invocation. Cursor
-and Codex point to the tool's path. Revocation removes the generated policy for the tool.
-See the [registration reference](docs/toolfab/registration-emission.md) for native format limits.
+On Claude Code, Cursor, and Codex, the hook denies matching shell commands and
+points agents to the approved tool. Claude Code uses `toolfab run <name>` for
+approvals that grant that invocation. Cursor and Codex get the tool's path.
+See the [registration reference](docs/toolfab/registration-emission.md) for matching limits.
 
 Previously approved entries without `replaces` remain runnable and replace no commands.
 If present, leftover `covers` data is ignored. Add the new declaration with

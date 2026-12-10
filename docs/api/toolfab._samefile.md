@@ -4,7 +4,7 @@
 
 ## \_sameFile() function
 
-Detect state or policy files reached through the same path or a link. Canonical paths cover symlinks, while device and inode cover hard links. A lexical comparison also catches a shared location before the file exists.
+Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
 
 **Signature:**
 

@@ -38,9 +38,9 @@ a previous preview does not cryptographically bind changed bytes.
 
 The committing `approve` places the staged bytes, sets mode `0555` and, where available, a BSD
 immutable flag, hashes the bytes actually placed, updates the registry pin and status, and adds a
-settings grant and native replacement rules before clearing staging. `revoke` removes the
-native policy, retires the entry, and removes
-the live file. These are local operations. A registry entry is retained for a retired tool.
+settings grant before clearing staging. The hook reads replacement prefixes from
+approved entries. `revoke` removes the grant, retires the entry, and removes the
+live file. These are local operations. A registry entry is retained for a retired tool.
 
 Project scope uses `scripts/use-only-toolfab-to-run/` (older tools: `scripts/agent-tools/`), `.claude/toolfab/registry.json`, and
 `.claude/settings.json`; user scope uses `<user-state-dir>/use-only-toolfab-to-run/`, its adjacent registry, and

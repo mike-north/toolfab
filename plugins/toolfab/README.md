@@ -204,7 +204,7 @@ Purpose-built project scripts live at `scripts/use-only-toolfab-to-run/<name>`. 
 the expanded committing command to the human to run in their own terminal:
 `<absolute-plugin-root>/scripts/toolfab.mjs approve <path>`. That committing
 run pins the SHA-256 and adds `Bash(toolfab run <name>:*)` to `.claude/settings.json`.
-It also derives Claude Code soft denials and Codex rules from `replaces`.
+The installed hook reads the approved `replaces` list from the registry.
 
 Under `<user-state-dir>/` (same registry schema):
 
@@ -236,10 +236,11 @@ Bash/`PreToolUse` dialect (Claude, Codex) and the Shell/`preToolUse` dialect
 ## Where this is heading
 
 You can review a staged script and its replacement prefixes before approving
-it locally. Approval promotes the script, records its SHA-256 pin, and installs
-the applicable host rules. When a shell command matches an approved prefix, the
-hook directs you to the tool. Revocation withdraws the rules and retires the
-tool. Projects can also require an attest-it admission seal. Verifying that
+it locally. Approval promotes the script, records its SHA-256 pin and prefixes,
+and grants its invocation in Claude Code settings. On all three hosts, the hook
+denies matching shell commands and directs agents to the approved tool.
+Revocation withdraws the grant and retires the entry. Projects can also require
+an attest-it admission seal. Verifying that
 admission requires the owner's presence is a manual test.
 
 The [product principles](https://github.com/mike-north/toolfab/blob/main/docs/product-principles.md)

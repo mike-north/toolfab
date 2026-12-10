@@ -14,8 +14,8 @@ import { basename, dirname, join, relative } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _isPlainObject, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
-import { _approvedToolName } from "../lib/replacement-policy.js";
 import { _readReplaces } from "../lib/replaces.js";
+import { _approvedToolName } from "../lib/run-rule.js";
 import { _projectRoot, _registryPathFor, _resolveHome, _resolveScope, _sameFile, _USER_LIVE_DIR, _userRegistryPath } from "../lib/scope.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
@@ -104,7 +104,7 @@ export function _runDraft(opts: _DraftOptions): number {
 
   const index = registry.tools.findIndex((t) => t !== null && t.name === name);
   const existing: _ToolEntry | null = index >= 0 ? (registry.tools[index] ?? null) : null;
-  const approvedName = existing?.status === "approved" ? _approvedToolName(scope.kind, existing) : null;
+  const approvedName = existing?.status === "approved" ? _approvedToolName(existing) : null;
   if (approvedName !== null && approvedName !== name) {
     process.stderr.write(`Error: "${name}" was approved as "${approvedName}". Revoke it under its approved name "${approvedName}" and re-draft. Nothing written.\n`);
     return 1;
@@ -123,7 +123,7 @@ export function _runDraft(opts: _DraftOptions): number {
       : []),
   ] as const;
   for (const peer of peers) {
-    const owner = peer.tools.find((tool) => tool?.status === "approved" && _approvedToolName(peer.kind, tool) === name);
+    const owner = peer.tools.find((tool) => tool?.status === "approved" && _approvedToolName(tool) === name);
     if (owner) {
       const ownerName = typeof owner.name === "string" ? owner.name : name;
       process.stderr.write(

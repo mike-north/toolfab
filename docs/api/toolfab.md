@@ -32,12 +32,12 @@ The refusal for a path that more than one hand-edited entry spells.
 </td></tr>
 <tr><td>
 
-[\_approvedToolName(scope, tool)](./toolfab._approvedtoolname.md)
+[\_approvedToolName(tool)](./toolfab._approvedtoolname.md)
 
 
 </td><td>
 
-Resolve the fixed approval name, including registries written before it was stored explicitly.
+Use the fixed approval name or recover it from an older approval's recorded run grant.
 
 
 </td></tr>
@@ -172,17 +172,6 @@ Narrow an untrusted registry value to a supported interpreter name.
 </td><td>
 
 The old user live namespace is ambiguous only in the home project registry.
-
-
-</td></tr>
-<tr><td>
-
-[\_isMissingPath(error)](./toolfab._ismissingpath.md)
-
-
-</td><td>
-
-A removed target and a missing directory along its path both leave nothing to withdraw.
 
 
 </td></tr>
@@ -375,17 +364,6 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
-[\_pendingReplacementPolicy(scope, tool)](./toolfab._pendingreplacementpolicy.md)
-
-
-</td><td>
-
-Recover a staged approval's possible additions so revoke can withdraw an interrupted publication.
-
-
-</td></tr>
-<tr><td>
-
 [\_projectRoot()](./toolfab._projectroot.md)
 
 
@@ -474,17 +452,6 @@ Staged-path consumers establish the path they need without rejecting unrelated o
 </td></tr>
 <tr><td>
 
-[\_recordedReplacementSoftDenies(scope, tool)](./toolfab._recordedreplacementsoftdenies.md)
-
-
-</td><td>
-
-Older approvals can reconstruct exact prose from the issued artifact and reviewed fields.
-
-
-</td></tr>
-<tr><td>
-
 [\_redactSecrets(text)](./toolfab._redactsecrets.md)
 
 
@@ -518,78 +485,12 @@ Render a lint result as deterministic, relay-friendly text.
 </td></tr>
 <tr><td>
 
-[\_renderReplacementPolicy(scope, name, prefixes, path, args)](./toolfab._renderreplacementpolicy.md)
-
-
-</td><td>
-
-Render the two native formats from the same prefixes and the appropriate host invocations.
-
-
-</td></tr>
-<tr><td>
-
 [\_replacementArgv(command)](./toolfab._replacementargv.md)
 
 
 </td><td>
 
 Shell facts identify each statically known command position in a wrapper chain.
-
-
-</td></tr>
-<tr><td>
-
-[\_replacementRulesName(scope, path)](./toolfab._replacementrulesname.md)
-
-
-</td><td>
-
-Recover the name used in the Claude policy label when the Codex file was issued.
-
-
-</td></tr>
-<tr><td>
-
-[\_replacementRulesOwnedByPeer(scope, path, approvedPeers)](./toolfab._replacementrulesownedbypeer.md)
-
-
-</td><td>
-
-A peer's recorded Codex destination establishes ownership independently of its current name.
-
-
-</td></tr>
-<tr><td>
-
-[\_replacementRulesPath(scope, recorded)](./toolfab._replacementrulespath.md)
-
-
-</td><td>
-
-Locate the approval's recorded destination within its scope's generated policy namespace.
-
-
-</td></tr>
-<tr><td>
-
-[\_replacementRulesRecord(scope, name)](./toolfab._replacementrulesrecord.md)
-
-
-</td><td>
-
-Approval records where its rule belongs. A project rooted at home uses the hook because its .codex directory is personal.
-
-
-</td></tr>
-<tr><td>
-
-[\_replacementSoftDenyLabel(scope, name)](./toolfab._replacementsoftdenylabel.md)
-
-
-</td><td>
-
-The generated label identifies the name under which Claude policy was issued.
 
 
 </td></tr>
@@ -727,17 +628,6 @@ The allow rule for running one tool by name.
 </td></tr>
 <tr><td>
 
-[\_runRuleName(rule)](./toolfab._runrulename.md)
-
-
-</td><td>
-
-A recorded canonical grant retains the name under which the tool was published.
-
-
-</td></tr>
-<tr><td>
-
 [\_runTool({ name, args, projectDir }, input)](./toolfab._runtool.md)
 
 
@@ -765,7 +655,7 @@ Check live artifact pins and signal missing or drifted approved files with a fai
 
 </td><td>
 
-Detect state or policy files reached through the same path or a link. Canonical paths cover symlinks, while device and inode cover hard links. A lexical comparison also catches a shared location before the file exists.
+Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
 
 
 </td></tr>
@@ -920,28 +810,6 @@ VERIFY (canon §Promotion integration step 4): `attest-it verify --json` (signat
 </td><td>
 
 Compute one tool's live-pin verification status. Never throws.
-
-
-</td></tr>
-<tr><td>
-
-[\_withReplacementSoftDenies(settings, remove, entries)](./toolfab._withreplacementsoftdenies.md)
-
-
-</td><td>
-
-Merge the classifier's prose rules while retaining existing choices and built-in defaults.
-
-
-</td></tr>
-<tr><td>
-
-[\_writeReplacementRules(path, content)](./toolfab._writereplacementrules.md)
-
-
-</td><td>
-
-Install or withdraw only the selected tool's Codex policy.
 
 
 </td></tr>
@@ -1349,7 +1217,7 @@ Promotion must branch on admission success before consuming signed evidence.
 
 </td><td>
 
-Preserve file presence separately from its contents so rollback can remove a new settings file.
+Settings failures remain distinguishable from an empty settings object so mutations can fail closed.
 
 
 </td></tr>

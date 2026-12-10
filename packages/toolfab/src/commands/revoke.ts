@@ -17,8 +17,9 @@ import { _required } from '../lib/validation.js';
  *      being live;
  *   2. if a registry entry exists, mark it status: "retired" — steering
  *      only ever treats a status:"approved" entry as registered (per the
- *      steering <-> toolfab contract), so changing status withdraws the
- *      registry prefixes after native policy has been removed;
+ *      steering <-> toolfab contract), so flipping status away from
+ *      "approved" IS the de-registration; there is no separate
+ *      registration artifact to touch, and no second write for it;
  *   3. clear the BSD immutable flag where available and remove the live
  *      file.
  *
@@ -40,20 +41,19 @@ import { _required } from '../lib/validation.js';
  * either way.
  *
  * Retired entries are KEPT, not deleted — approvedSha256/permissionRule/
- * replaces and other registration metadata survive so a tool's history stays auditable.
+ * covers/etc. all survive so a tool's history stays auditable.
  *
  * Like approve, the commit run is a HUMAN act, run in the human's own
  * terminal — the toolfab PreToolUse hook denies agent-run commit
  * invocations, and this command's help is written for that human. Agents
  * preview with --dry-run.
  */
-import { existsSync, statSync, unlinkSync } from "node:fs";
-import { _atomicWrite, _chflagsAvailable, _isMissingPath, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
+import { existsSync, unlinkSync } from "node:fs";
+import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
-import { _registryPathFor, _resolveScope, _sameFile, _userRegistryPath } from "../lib/scope.js";
-import { _approvedToolName, _pendingReplacementPolicy, _recordedReplacementSoftDenies, _replacementRulesOwnedByPeer, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
-import { _runRuleFor } from "../lib/run-rule.js";
+import { _resolveScope } from "../lib/scope.js";
+import { _approvedToolName } from "../lib/run-rule.js";
 
 /**
  * Test-only fault injection: exits immediately after the named apply step,
@@ -115,52 +115,20 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   }
   const idx = found.index;
   const entry: _ToolEntry | null = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
-  const approvedName = entry && _approvedToolName(scope.kind, entry);
+  const approvedName = entry && _approvedToolName(entry);
   const noRegistryEntryNote = registry
     ? `No registry entry found for "${path}"`
     : `No registry found at ${regPath}`;
 
   const liveAbs = scope.scriptAbs(path);
   const liveExistsNow = existsSync(liveAbs);
-  // Older or unrecorded path grants can still be withdrawn, even without a registry.
-  const recordedRule = typeof entry?.permissionRule === "string" && entry.permissionRule
-    ? entry.permissionRule
-    : scope.legacyRuleFor(path, liveAbs);
+  // With no registry entry there is no trusted permissionRule to read — the
+  // rule is derived the same way promotion computes it, from the path
+  // itself, so a stale grant can still be found and torn down.
+  const rule =
+    typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
-  const otherApproved = registry?.tools.filter((tool, index): tool is _ToolEntry =>
-    index !== idx && tool?.status === "approved") ?? [];
-  let codexRulesPath: string | null;
-  try {
-    const recordedCodexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
-    codexRulesPath = _replacementRulesOwnedByPeer(scope, recordedCodexRulesPath, otherApproved) ? null : recordedCodexRulesPath;
-  } catch (error) {
-    process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
-    return 1;
-  }
-  const presentCodexRulesPath = codexRulesPath !== null && existsSync(codexRulesPath) ? codexRulesPath : null;
-  // A staged promotion may have written settings before publishing the grant
-  // and exact prose. In either case, the peer's recorded artifacts take precedence.
-  const pending = entry ? _pendingReplacementPolicy(scope, entry) : null;
-  const rules = new Set([recordedRule]);
-  if (pending?.name) rules.add(_runRuleFor(pending.name));
-  const denials = new Set(entry ? [..._recordedReplacementSoftDenies(scope, entry), ...(pending?.softDenies ?? [])] : []);
-  for (const peer of otherApproved) {
-    if (typeof peer.permissionRule === "string") rules.delete(peer.permissionRule);
-    for (const denial of _recordedReplacementSoftDenies(scope, peer)) denials.delete(denial);
-  }
-  // A project rooted at home and personal tools share Claude settings.
-  // Their separate registries can both claim the same canonical run grant.
-  const sharedRegistry = scope.kind === "user" ? _registryPathFor(scope.root)
-    : scope.homeProject ? _userRegistryPath(scope.root) : null;
-  if (sharedRegistry && !_sameFile(sharedRegistry, regPath)) {
-    const peerScope = { kind: scope.kind === "user" ? "project" : "user", homeProject: scope.kind === "user" } as const;
-    for (const peer of _readRegistry(sharedRegistry)?.tools ?? []) {
-      if (peer?.status !== "approved") continue;
-      if (typeof peer.permissionRule === "string") rules.delete(peer.permissionRule);
-      for (const denial of _recordedReplacementSoftDenies(peerScope, peer)) denials.delete(denial);
-    }
-  }
 
   if (!commit) {
     // Preview only, but it must not overclaim what it can determine: a
@@ -178,23 +146,21 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       ? settingsPreview.value["permissions"]
           : {};
       const allowList = _isArray(permissions["allow"]) ? (permissions["allow"]) : null;
-      ruleGranted = allowList?.some((rule) => typeof rule === "string" && rules.has(rule)) ?? false;
+      ruleGranted = allowList?.includes(rule) ?? false;
     }
     const ruleLine = !settingsPreview.ok
       ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)`
-      : `Permission rule: ${[...rules].join(", ")}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
+      : `Permission rule: ${rule}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${_metadataText(approvedName ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${_metadataText(approvedName ?? entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
-        ...(presentCodexRulesPath ? [`Codex rules to remove: ${presentCodexRulesPath}`] : []),
-        ...(denials.size ? [`Toolfab soft denials would be removed from ${settingsFile}, if present.`] : []),
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
           ? "DRY RUN — nothing written; the commit run would fail closed until settings.json is fixed."
-          : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow && !presentCodexRulesPath
+          : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow
             ? "Already fully retired — revoke would be a clean no-op."
             : "DRY RUN — nothing written; re-run without --dry-run to apply.",
       ].join("\n") + "\n",
@@ -222,41 +188,25 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       ? settingsBefore["permissions"]
       : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
-  const allowAfter = allowBefore.filter((rule) => typeof rule !== "string" || !rules.has(rule));
-  const ruleRemoved = allowAfter.length !== allowBefore.length;
-  let replacementSettings = settingsBefore;
-  try {
-    replacementSettings = _withReplacementSoftDenies(settingsBefore, (denial) => denials.has(denial), []);
-  } catch (error) {
-    process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
-    return 1;
-  }
-  const softDeniesRemoved = replacementSettings !== settingsBefore;
-  try {
-    if (ruleRemoved || softDeniesRemoved) {
-      const settingsAfter = ruleRemoved
-        ? { ...replacementSettings, permissions: { ...permissionsBefore, allow: allowAfter } }
-        : replacementSettings;
-      try {
-        statSync(settingsFile);
-        _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
-      } catch (error) {
-        // A concurrent removal of the settings path has already withdrawn the grant.
-        if (!_isMissingPath(error)) throw error;
-      }
-    }
-    if (codexRulesPath) _writeReplacementRules(codexRulesPath, "");
-  } catch (error) {
-    process.stderr.write(`Error: could not remove host policy: ${_errorMessage(error)}. Re-run revoke to finish.\n`);
-    return 1;
+  const ruleRemoved = allowBefore.includes(rule);
+  if (ruleRemoved) {
+    const allowAfter = allowBefore.filter((r) => r !== rule);
+    _atomicWrite(
+      settingsFile,
+      _toJsonFile({
+        ...settingsBefore,
+        permissions: { ...permissionsBefore, allow: allowAfter },
+      }),
+    );
   }
   killAfter("revoke-rule");
 
   // Step 2: de-register + mark retired — only when there's a registry entry
   // to change. Per the steering <-> toolfab contract, steering only ever
-  // treats a status:"approved" entry as registered, so changing the status
-  // withdraws the entry from hook matching.
-  // Provenance is kept, not scrubbed (approvedSha256/permissionRule/replaces/
+  // treats a status:"approved" entry as registered, so flipping status away
+  // from "approved" IS the de-registration — there is no separate
+  // registration artifact to touch, and thus no second write for it.
+  // Provenance is kept, not scrubbed (approvedName/approvedSha256/permissionRule/replaces/
   // etc. all survive) — a retired entry's history remains auditable. With no
   // entry at all (orphaned grant/file, no registry record), this step is a
   // no-op by construction: there is nothing to retire, only the grant and
@@ -314,10 +264,10 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   }
   killAfter("revoke-live");
 
-  if (!ruleRemoved && !softDeniesRemoved && !presentCodexRulesPath && !statusChanged && !liveRemoved) {
+  if (!ruleRemoved && !statusChanged && !liveRemoved) {
     process.stdout.write(
       entry
-        ? `Already retired: ${_metadataText(approvedName ?? path)} — nothing to do.\n`
+        ? `Already retired: ${_metadataText(approvedName ?? entry.name ?? path)} — nothing to do.\n`
         : `${noRegistryEntryNote} — no stale grant or live file either. Nothing to do.\n`,
     );
     return 0;
@@ -326,13 +276,11 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   process.stdout.write(
     [
       entry
-        ? `Revoked ${_metadataText(approvedName ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
+        ? `Revoked ${_metadataText(approvedName ?? entry.name ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
         : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved
         ? `Removed rule from ${settingsFile} permissions.allow.`
         : `Rule already absent from ${settingsFile} (no-op).`,
-      ...(softDeniesRemoved ? [`Removed soft denials from ${settingsFile}.`] : []),
-      ...(presentCodexRulesPath ? [`Removed Codex rules from ${presentCodexRulesPath}.`] : []),
       entry
         ? statusChanged
           ? `Registry entry marked status: retired.`

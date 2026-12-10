@@ -4,12 +4,16 @@
 
 ## \_approvedToolName() function
 
-Resolve the fixed approval name, including registries written before it was stored explicitly.
+Use the fixed approval name or recover it from an older approval's recorded run grant.
 
 **Signature:**
 
 ```typescript
-export declare function _approvedToolName(scope: _Scope["kind"], tool: _ToolEntry): string | null;
+export declare function _approvedToolName(tool: {
+    approvedName?: unknown;
+    permissionRule?: unknown;
+    name?: unknown;
+}): string | null;
 ```
 
 ## Parameters
@@ -32,26 +36,12 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-scope
-
-
-</td><td>
-
-[\_Scope](./toolfab._scope.md)<!-- -->\["kind"\]
-
-
-</td><td>
-
-
-</td></tr>
-<tr><td>
-
 tool
 
 
 </td><td>
 
-[\_ToolEntry](./toolfab._toolentry.md)
+{ approvedName?: unknown; permissionRule?: unknown; name?: unknown; }
 
 
 </td><td>
