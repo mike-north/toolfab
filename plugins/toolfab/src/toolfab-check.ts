@@ -100,10 +100,10 @@ function main() {
 
   // Run guard: `toolfab run` takes its project from TOOLFAB_PROJECT_DIR,
   // which the SessionStart hook exports, and an allow rule may let it run
-  // without a prompt. Anything in the same command that runs before it (a
-  // `cd`, an assignment, a loop variable, `env`, `eval`) or `--project` could
-  // point it at another project's tools, so a command that runs it must start
-  // with it. A pipe or redirect around it changes nothing it reads.
+  // without a prompt. Anything in the same shell that runs before it (an
+  // assignment, `export`, a loop variable, `env`, `eval`) or `--project`
+  // could point it at another project's tools, so a command that runs it
+  // must start with it. A pipe or redirect around it changes nothing it reads.
   if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
     deny(
       'Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. ' +
@@ -236,41 +236,75 @@ function main() {
 const TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
 
 /**
- * The command as the shell would see its words, roughly: quoted strings that
- * contain whitespace are data (a commit message, a PR body) and are dropped,
- * while quotes and backslashes inside a word are removed, so `"toolfab" run`
- * and `\toolfab run` read as `toolfab run`.
+ * The command as the shell would see its words, roughly: a quoted span that
+ * contains whitespace is data (a commit message, a PR body) and becomes a
+ * space, while quotes and backslashes inside a word are removed, so
+ * `"toolfab" run` and `\toolfab run` read as `toolfab run`. Null when the
+ * quoting does not close, or when a word is built by expansion (`$'…'`,
+ * `${…}`), which this reading cannot follow; callers fail closed then.
  */
-function shellWords(command: string) {
-  return command
-    .replace(/'[^']*\s[^']*'|"(?:[^"\\]|\\.)*\s(?:[^"\\]|\\.)*"/g, ' ')
-    .replace(/\$'/g, '')
-    .replace(/['"\\]/g, '');
+function shellWords(command: string): string | null {
+  if (/\$'|\$\{/.test(command)) return null;
+  let out = '';
+  let i = 0;
+  while (i < command.length) {
+    const c = command[i] ?? '';
+    if (c === '\\') {
+      out += command[i + 1] ?? '';
+      i += 2;
+    } else if (c === "'" || c === '"') {
+      let span = '';
+      let j = i + 1;
+      while (j < command.length && command[j] !== c) {
+        if (c === '"' && command[j] === '\\') {
+          span += command[j + 1] ?? '';
+          j += 2;
+        } else {
+          span += command[j] ?? '';
+          j += 1;
+        }
+      }
+      if (j >= command.length) return null;
+      out += /\s/.test(span) ? ' ' : span;
+      i = j + 1;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
 }
 
 /** True when the command runs the toolfab CLI with its `run` verb. */
 function invokesToolfabRun(command: string) {
-  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(shellWords(command));
+  const words = shellWords(command);
+  // Unreadable quoting near the CLI's name is treated as an invocation, so
+  // the caller's checks fail closed rather than miss one.
+  if (words === null) return command.includes('toolfab');
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(words);
 }
 
 /**
  * True when every place the command runs `toolfab run` starts a pipeline
  * segment of a single-line command with no sequencing (`;`, `&&`, `||`),
  * negation, background job, command substitution or process substitution,
- * and gives no `--project`. Each pipeline segment runs in its own process,
+ * names the CLI directly or by path (never through `npx`), and gives no
+ * `--project`. Each pipeline segment runs in its own process,
  * so nothing earlier in a pipe can change the environment or folder
  * `toolfab run` starts with. Textual, like the rest of this hook;
  * command-steering owns real matching.
  */
 function runsToolfabRunAlone(command: string) {
   const words = shellWords(command);
-  if (words.includes('\n')) return false;
+  if (words === null || words.includes('\n')) return false;
   const text = words.replace(/\d*>&\d+-?/g, ' ').replace(/&>>?/g, '>');
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split('|')) {
     if (!invokesToolfabRun(segment)) continue;
     const tokens = segment.trim().split(/\s+/);
-    const at = tokens[0] === 'node' || tokens[0] === 'npx' ? 1 : 0;
+    // `node <path>/toolfab.mjs` names the CLI by path; `npx toolfab` would
+    // look it up from the current folder's node_modules, so it is refused.
+    const at = /^(?:\S*\/)?node$/.test(tokens[0] ?? '') ? 1 : 0;
     if (!TOOLFAB_TOKEN.test(tokens[at] ?? '') || tokens[at + 1] !== 'run') return false;
     if (tokens[at + 2] === '--project' || tokens[at + 2]?.startsWith('--project=')) return false;
   }

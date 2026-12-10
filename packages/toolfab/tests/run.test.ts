@@ -4,7 +4,7 @@
  * read against the pin, and hands those same bytes to the interpreter the
  * registry names. The tool file itself is never executed.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -356,5 +356,24 @@ describe("toolfab run", () => {
     const r = runCli(["run", "bom"], { proj, home });
     expect(r.status).toBe(126);
     expect(r.stdout).toBe("");
+  });
+
+  it("runs a CommonJS tool as CommonJS whatever package.json the home folder holds", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeFileSync(join(home, "package.json"), '{"type":"module"}');
+    writeProjectRegistry(proj, [liveProjectTool(proj, "cjs", '#!/usr/bin/env node\nconst { basename } = require("node:path");\nconsole.log(basename("/a/b"));\n')]);
+    const r = runCli(["run", "cjs"], { proj, home });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("b\n");
+  });
+
+  it("removes its private copy after the run", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [liveProjectTool(proj, "tidy", "#!/bin/bash\necho ok\n")]);
+    runCli(["run", "tidy"], { proj, home });
+    const runRoot = join(home, ".claude", "toolfab", "run");
+    expect(readdirSync(runRoot).filter((entry) => entry.startsWith("r-"))).toEqual([]);
   });
 });

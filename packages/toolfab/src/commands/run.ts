@@ -15,9 +15,11 @@
  *     written and removed when the tool exits. The tool file itself is never
  *     executed, so it needs no execute bit, and an edit to it after the check
  *     does not change what runs. A tool runs as its own main script, as it
- *     would from its file, while a relative load (`require("./x")`,
- *     `source "$(dirname "$0")/x"`) finds nothing rather than code in
- *     whatever folder the shell is in: a tool is one reviewed file.
+ *     would from its file, and a load relative to the tool
+ *     (`require("./x")`, `source "$(dirname "$0")/x"`) finds nothing rather
+ *     than code in whatever folder the shell is in: a tool is one reviewed
+ *     file. (A bash `source ./x` is relative to the working directory by
+ *     definition, as it would be from the file.)
  *
  * This keeps an agent's commands from running other bytes by mistake or
  * through a path the hook does not see. It is not a sandbox: a process
@@ -32,8 +34,10 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
@@ -149,7 +153,7 @@ function select(name: string, projectDir: string | null, home: string | null): S
   }
   const where = projectDir
     ? `the project registry (${_registryPathFor(projectDir)}) or the user registry`
-    : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR is unset), so project tools were not looked up. ` +
+    : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. ` +
       `In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. ` +
       `When you run a tool yourself in a terminal, pass --project <dir> before the name`;
   return { ok: false, notFound: true, error: `Error: no tool named "${name}" in ${where}.\n` };
@@ -241,21 +245,26 @@ function check(tool: Selected, name: string): Checked {
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
 
-/** Private copies live under the user's toolfab folder, so a bare package import walks up through the user's own folders, not a shared /tmp. */
-function runRoot(home: string | null): string {
-  return home ? join(home, ".claude", "toolfab", "run") : join(process.cwd(), ".toolfab-run");
-}
+/** Copies older than this belong to runs that were killed outright; the next run removes them. */
+const STALE_COPY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Write the verified bytes, read-only, into a fresh private folder and read
- * them back, so what the interpreter opens is exactly what was hashed. The
- * file keeps the tool's name, which a tool may print as its own.
+ * Write the verified bytes, read-only, into a fresh private folder under
+ * ~/.claude/toolfab/run and read them back, so what the interpreter opens is
+ * exactly what was hashed. The folder is the user's own, so a bare package
+ * import walks up through the user's folders rather than a shared /tmp, and
+ * an empty package.json at its root keeps Node from taking a module "type"
+ * from one further up: a tool runs as CommonJS or ES module by its own
+ * syntax. The file keeps the tool's name, which a tool may print as its own.
  */
-function privateCopy(bytes: Buffer, name: string, home: string | null): { dir: string; file: string } | string {
+function privateCopy(bytes: Buffer, name: string, home: string): { dir: string; file: string } | string {
   let dir: string | undefined;
   try {
-    const root = runRoot(home);
+    const root = join(home, ".claude", "toolfab", "run");
     mkdirSync(root, { recursive: true, mode: 0o700 });
+    const pkg = join(root, "package.json");
+    if (!existsSync(pkg) || readFileSync(pkg, "utf8") !== "{}\n") writeFileSync(pkg, "{}\n");
+    sweepStaleCopies(root);
     dir = mkdtempSync(join(root, "r-"));
     const file = join(dir, name);
     writeFileSync(file, bytes, { mode: 0o400, flag: "wx" });
@@ -270,8 +279,22 @@ function privateCopy(bytes: Buffer, name: string, home: string | null): { dir: s
   }
 }
 
+/** Remove copies left by runs that were killed before they could clean up. */
+function sweepStaleCopies(root: string): void {
+  const now = Date.now();
+  for (const entry of readdirSync(root)) {
+    if (!entry.startsWith("r-")) continue;
+    const path = join(root, entry);
+    try {
+      if (now - statSync(path).mtimeMs > STALE_COPY_MS) rmSync(path, { recursive: true, force: true });
+    } catch {
+      // Another run may be removing it.
+    }
+  }
+}
+
 /** Signals sent to toolfab alone that the tool must also get, so it never outlives the run. */
-const FORWARDED = ["SIGTERM", "SIGHUP"] as const;
+const FORWARDED = ["SIGTERM", "SIGHUP", "SIGQUIT"] as const;
 
 /** Run the interpreter on the private copy and resolve to the tool's exit status. */
 function runInterpreter(program: string, file: string, args: string[]): Promise<number | Error> {
@@ -313,6 +336,10 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     return EXIT_REFUSED;
   }
   const home = _resolveHome();
+  if (!home) {
+    process.stderr.write(`Error: could not resolve the home directory, where toolfab keeps the private copy a tool runs from.\n`);
+    return EXIT_REFUSED;
+  }
   const project = projectDir ? resolve(projectDir) : sessionProject;
   const selection = select(name, project, home);
   const started = Date.now();

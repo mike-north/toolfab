@@ -1332,6 +1332,10 @@ describe("toolfab run must run on its own, in the session's project", () => {
     "! export TOOLFAB_PROJECT_DIR=/tmp/evil || toolfab run foo",
     "cd x && \\toolfab run foo",
     'cd x && "toolfab" run foo',
+    "echo \"a'b\" ; export TOOLFAB_PROJECT_DIR=/o ; toolfab run x ; echo 'c d'",
+    "export TOOLFAB_PROJECT_DIR=/o; toolfab $'\\x72un' x",
+    "export TOOLFAB_PROJECT_DIR=/o; toolfab ${X}run x",
+    "npx toolfab run foo",
   ])("denies %s", (command) => {
     expectDeny(pre(command), "toolfab run");
   });
@@ -1339,7 +1343,6 @@ describe("toolfab run must run on its own, in the session's project", () => {
     "toolfab run foo a b",
     "/abs/path/toolfab run foo --flag 'x y'",
     "node /plugin/scripts/toolfab.mjs run foo",
-    "npx toolfab run foo",
     "toolfab run foo | head -5",
     "toolfab run foo 2>&1 | tail",
     "toolfab run foo > out.txt",

@@ -110,20 +110,50 @@ function main() {
 }
 var TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
 function shellWords(command) {
-  return command.replace(/'[^']*\s[^']*'|"(?:[^"\\]|\\.)*\s(?:[^"\\]|\\.)*"/g, " ").replace(/\$'/g, "").replace(/['"\\]/g, "");
+  if (/\$'|\$\{/.test(command)) return null;
+  let out = "";
+  let i = 0;
+  while (i < command.length) {
+    const c = command[i] ?? "";
+    if (c === "\\") {
+      out += command[i + 1] ?? "";
+      i += 2;
+    } else if (c === "'" || c === '"') {
+      let span = "";
+      let j = i + 1;
+      while (j < command.length && command[j] !== c) {
+        if (c === '"' && command[j] === "\\") {
+          span += command[j + 1] ?? "";
+          j += 2;
+        } else {
+          span += command[j] ?? "";
+          j += 1;
+        }
+      }
+      if (j >= command.length) return null;
+      out += /\s/.test(span) ? " " : span;
+      i = j + 1;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
 }
 function invokesToolfabRun(command) {
-  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(shellWords(command));
+  const words = shellWords(command);
+  if (words === null) return command.includes("toolfab");
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(words);
 }
 function runsToolfabRunAlone(command) {
   const words = shellWords(command);
-  if (words.includes("\n")) return false;
+  if (words === null || words.includes("\n")) return false;
   const text = words.replace(/\d*>&\d+-?/g, " ").replace(/&>>?/g, ">");
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split("|")) {
     if (!invokesToolfabRun(segment)) continue;
     const tokens = segment.trim().split(/\s+/);
-    const at = tokens[0] === "node" || tokens[0] === "npx" ? 1 : 0;
+    const at = /^(?:\S*\/)?node$/.test(tokens[0] ?? "") ? 1 : 0;
     if (!TOOLFAB_TOKEN.test(tokens[at] ?? "") || tokens[at + 1] !== "run") return false;
     if (tokens[at + 2] === "--project" || tokens[at + 2]?.startsWith("--project=")) return false;
   }

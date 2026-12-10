@@ -2280,8 +2280,10 @@ import {
   lstatSync as lstatSync2,
   mkdirSync as mkdirSync5,
   mkdtempSync as mkdtempSync2,
+  readdirSync,
   readFileSync as readFileSync9,
   rmSync as rmSync2,
+  statSync as statSync2,
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
@@ -2347,7 +2349,7 @@ function select(name, projectDir, home) {
       return { ok: true, tool: { entry, scope: "user", abs: resolve2(home, ".claude", "toolfab", path), stateDir } };
     }
   }
-  const where = projectDir ? `the project registry (${_registryPathFor(projectDir)}) or the user registry` : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR is unset), so project tools were not looked up. In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. When you run a tool yourself in a terminal, pass --project <dir> before the name`;
+  const where = projectDir ? `the project registry (${_registryPathFor(projectDir)}) or the user registry` : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. When you run a tool yourself in a terminal, pass --project <dir> before the name`;
   return { ok: false, notFound: true, error: `Error: no tool named "${name}" in ${where}.
 ` };
 }
@@ -2414,14 +2416,15 @@ function check(tool, name) {
   const program = entry.interpreter === "node" ? process.execPath : shebang.program;
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
-function runRoot(home) {
-  return home ? join8(home, ".claude", "toolfab", "run") : join8(process.cwd(), ".toolfab-run");
-}
+var STALE_COPY_MS = 24 * 60 * 60 * 1e3;
 function privateCopy(bytes, name, home) {
   let dir;
   try {
-    const root = runRoot(home);
+    const root = join8(home, ".claude", "toolfab", "run");
     mkdirSync5(root, { recursive: true, mode: 448 });
+    const pkg = join8(root, "package.json");
+    if (!existsSync12(pkg) || readFileSync9(pkg, "utf8") !== "{}\n") writeFileSync6(pkg, "{}\n");
+    sweepStaleCopies(root);
     dir = mkdtempSync2(join8(root, "r-"));
     const file = join8(dir, name);
     writeFileSync6(file, bytes, { mode: 256, flag: "wx" });
@@ -2435,7 +2438,18 @@ function privateCopy(bytes, name, home) {
     return _errorMessage(err);
   }
 }
-var FORWARDED = ["SIGTERM", "SIGHUP"];
+function sweepStaleCopies(root) {
+  const now = Date.now();
+  for (const entry of readdirSync(root)) {
+    if (!entry.startsWith("r-")) continue;
+    const path = join8(root, entry);
+    try {
+      if (now - statSync2(path).mtimeMs > STALE_COPY_MS) rmSync2(path, { recursive: true, force: true });
+    } catch {
+    }
+  }
+}
+var FORWARDED = ["SIGTERM", "SIGHUP", "SIGQUIT"];
 function runInterpreter(program, file, args) {
   return new Promise((done) => {
     const child = spawn(program, [file, ...args], { stdio: "inherit" });
@@ -2472,6 +2486,11 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_REFUSED;
   }
   const home = _resolveHome();
+  if (!home) {
+    process.stderr.write(`Error: could not resolve the home directory, where toolfab keeps the private copy a tool runs from.
+`);
+    return EXIT_REFUSED;
+  }
   const project = projectDir ? resolve2(projectDir) : sessionProject;
   const selection = select(name, project, home);
   const started = Date.now();
@@ -2747,7 +2766,8 @@ Everything after <name> goes to the tool unchanged, flags included.
 run finds <name> in the session's project registry, then in
 ~/.claude/toolfab/registry.json; a project entry shadows a user entry of the
 same name. The project is the one the session started in (TOOLFAB_PROJECT_DIR,
-which the toolfab SessionStart hook exports, or CLAUDE_PROJECT_DIR), never the
+which the toolfab SessionStart hook exports, or the host's CLAUDE_PROJECT_DIR
+or CURSOR_PROJECT_DIR), never the
 current directory, so changing directory never selects another project's
 tools. When you run a tool yourself outside an agent session, pass
 --project <dir> before the name; inside a session it is refused.
@@ -2802,7 +2822,7 @@ function parseDraftArgs(rest) {
 function main() {
   const argv = process.argv.slice(2);
   const versionWarning = _nodeVersionWarning(process.versions.node);
-  if (versionWarning) process.stderr.write(versionWarning);
+  if (versionWarning && argv[0] !== "run") process.stderr.write(versionWarning);
   if (argv[0] !== "run" && (argv.includes("--version") || argv[0] === "version")) {
     process.stdout.write(`${VERSION}
 `);

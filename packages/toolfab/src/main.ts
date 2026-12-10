@@ -263,7 +263,8 @@ Everything after <name> goes to the tool unchanged, flags included.
 run finds <name> in the session's project registry, then in
 ~/.claude/toolfab/registry.json; a project entry shadows a user entry of the
 same name. The project is the one the session started in (TOOLFAB_PROJECT_DIR,
-which the toolfab SessionStart hook exports, or CLAUDE_PROJECT_DIR), never the
+which the toolfab SessionStart hook exports, or the host's CLAUDE_PROJECT_DIR
+or CURSOR_PROJECT_DIR), never the
 current directory, so changing directory never selects another project's
 tools. When you run a tool yourself outside an agent session, pass
 --project <dir> before the name; inside a session it is refused.
@@ -321,8 +322,9 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
 /** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
 function main(): void {
   const argv = process.argv.slice(2);
+  // A tool's stderr belongs to the tool, so run stays quiet about Node.
   const versionWarning = _nodeVersionWarning(process.versions.node);
-  if (versionWarning) process.stderr.write(versionWarning);
+  if (versionWarning && argv[0] !== "run") process.stderr.write(versionWarning);
 
   if (argv[0] !== "run" && (argv.includes("--version") || argv[0] === "version")) {
     process.stdout.write(`${VERSION}\n`);
