@@ -275,7 +275,9 @@ function shellWords(command: string): string | null {
       }
       if (j >= command.length) return null;
       if (span.includes('\n') || (c === '"' && (span.includes('$(') || span.includes('`')))) return null;
-      out += /\s/.test(span) ? '_' : span;
+      // A span with whitespace or shell punctuation is one argument, never
+      // structure; only a plain word keeps its text, so `"toolfab"` still reads.
+      out += /[\s;&|!`<>()]/.test(span) ? '_' : span;
       i = j + 1;
     } else {
       out += c;
@@ -288,9 +290,10 @@ function shellWords(command: string): string | null {
 /** True when the command runs the toolfab CLI with its `run` verb. */
 function invokesToolfabRun(command: string) {
   const words = shellWords(command);
-  // Unreadable quoting near the CLI's name is treated as an invocation, so
-  // the caller's checks fail closed rather than miss one.
-  if (words === null) return command.includes('toolfab');
+  // When the quoting can't be read, a CLI name followed by a word that is
+  // `run`, quoted, or built by expansion is treated as an invocation, so the
+  // caller's checks fail closed rather than miss one.
+  if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(words);
 }
 

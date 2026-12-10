@@ -132,7 +132,7 @@ function shellWords(command) {
       }
       if (j >= command.length) return null;
       if (span.includes("\n") || c === '"' && (span.includes("$(") || span.includes("`"))) return null;
-      out += /\s/.test(span) ? "_" : span;
+      out += /[\s;&|!`<>()]/.test(span) ? "_" : span;
       i = j + 1;
     } else {
       out += c;
@@ -143,7 +143,7 @@ function shellWords(command) {
 }
 function invokesToolfabRun(command) {
   const words = shellWords(command);
-  if (words === null) return command.includes("toolfab");
+  if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(words);
 }
 function runsToolfabRunAlone(command) {

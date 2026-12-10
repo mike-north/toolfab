@@ -1358,6 +1358,10 @@ describe("toolfab run must run on its own, in the session's project", () => {
     'echo "$TOOLFAB_PROJECT_DIR"',
     'git commit -m "add toolfab run docs"',
     "git commit -m 'cd x && toolfab run y'",
+    'node "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab.mjs" list',
+    'ls "${HOME}/.claude/toolfab"',
+    'echo "$(pwd)" > /tmp/toolfab-notes',
+    'toolfab run x "a;b" "c&d"',
   ])("lets %s through", (command) => {
     expectAllow(pre(command));
   });

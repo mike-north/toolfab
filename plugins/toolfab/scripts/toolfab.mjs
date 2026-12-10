@@ -2293,9 +2293,16 @@ import { constants } from "node:os";
 var TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
+var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
 function _sessionProjectDir() {
-  const dir = process.env["TOOLFAB_PROJECT_DIR"] || process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"];
-  return dir && isAbsolute(dir) ? resolve2(dir) : null;
+  for (const key of PROJECT_VARIABLES) {
+    const dir = process.env[key];
+    if (dir && isAbsolute(dir)) return resolve2(dir);
+  }
+  return null;
+}
+function hostNamesProject() {
+  return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function named(tools, name) {
   return tools.filter((t) => t !== null && t.name === name);
@@ -2432,7 +2439,7 @@ function privateCopy(bytes, name, home) {
     }
     sweepStaleCopies(root);
     dir = mkdtempSync2(join8(root, "r-"));
-    const file = join8(dir, name);
+    const file = join8(dir, name.replace(/\..*$/, ""));
     writeFileSync6(file, bytes, { mode: 256, flag: "wx" });
     if (!readFileSync9(file).equals(bytes)) {
       rmSync2(dir, { recursive: true, force: true });
@@ -2484,9 +2491,9 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && sessionProject) {
+  if (projectDir && hostNamesProject()) {
     process.stderr.write(
-      `Error: this session's project is ${sessionProject}, so --project is refused: an agent session runs only its own project's tools. --project is for running a tool yourself outside an agent session.
+      `Error: this session's project is ${sessionProject ?? "named by the host"}, so --project is refused: an agent session runs only its own project's tools. --project is for running a tool yourself outside an agent session.
 `
     );
     return EXIT_REFUSED;

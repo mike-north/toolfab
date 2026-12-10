@@ -377,4 +377,27 @@ describe("toolfab run", () => {
     const runRoot = join(home, ".claude", "toolfab", "run");
     expect(readdirSync(runRoot).filter((entry) => entry.startsWith("r-"))).toEqual([]);
   });
+
+  it("runs a tool named like a file extension by its own syntax", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [liveProjectTool(proj, "x.mjs", '#!/usr/bin/env node\nconsole.log(typeof require);\n')]);
+    expect(runCli(["run", "x.mjs"], { proj, home }).stdout).toBe("function\n");
+  });
+
+  it("refuses --project when any host project variable is set, even one it cannot use", () => {
+    const other = newProj();
+    const home = newHome();
+    writeProjectRegistry(other, [liveProjectTool(other, "theirs", "#!/bin/bash\necho theirs\n")]);
+    const r = runCli(["run", "--project", other, "theirs"], { home, env: { TOOLFAB_PROJECT_DIR: "relative" } });
+    expect(r.status).toBe(126);
+  });
+
+  it("skips a relative project variable for an absolute one", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [liveProjectTool(proj, "mine", "#!/bin/bash\necho mine\n")]);
+    const r = runCli(["run", "mine"], { home, env: { TOOLFAB_PROJECT_DIR: "relative", CLAUDE_PROJECT_DIR: proj } });
+    expect(r.stdout).toBe("mine\n");
+  });
 });

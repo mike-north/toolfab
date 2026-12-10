@@ -65,6 +65,9 @@ const EXIT_REFUSED = 126;
 /** Exit status when no tool has the name, as a shell does for an unknown command. */
 const EXIT_NOT_FOUND = 127;
 
+/** Where a host names the session's project, most specific first. */
+const PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"] as const;
+
 /** Options for one run; `projectDir` is an explicit --project given before the name. @internal */
 export interface _RunOptions {
   name: string;
@@ -85,9 +88,16 @@ export interface _RunOptions {
  * @internal
  */
 export function _sessionProjectDir(): string | null {
-  const dir =
-    process.env["TOOLFAB_PROJECT_DIR"] || process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"];
-  return dir && isAbsolute(dir) ? resolve(dir) : null;
+  for (const key of PROJECT_VARIABLES) {
+    const dir = process.env[key];
+    if (dir && isAbsolute(dir)) return resolve(dir);
+  }
+  return null;
+}
+
+/** True when the host has named a project in any form, usable or not; --project is then refused. */
+function hostNamesProject(): boolean {
+  return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 
 /** The tool run selected, with the file its scope resolves it to. */
@@ -273,7 +283,9 @@ function privateCopy(bytes: Buffer, name: string, home: string): { dir: string; 
     }
     sweepStaleCopies(root);
     dir = mkdtempSync(join(root, "r-"));
-    const file = join(dir, name);
+    // The copy keeps the tool's name without any extension, which would
+    // otherwise decide Node's module type instead of the tool's own syntax.
+    const file = join(dir, name.replace(/\..*$/, ""));
     writeFileSync(file, bytes, { mode: 0o400, flag: "wx" });
     if (!readFileSync(file).equals(bytes)) {
       rmSync(dir, { recursive: true, force: true });
@@ -335,9 +347,9 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && sessionProject) {
+  if (projectDir && hostNamesProject()) {
     process.stderr.write(
-      `Error: this session's project is ${sessionProject}, so --project is refused: an agent session runs only ` +
+      `Error: this session's project is ${sessionProject ?? "named by the host"}, so --project is refused: an agent session runs only ` +
         `its own project's tools. --project is for running a tool yourself outside an agent session.\n`,
     );
     return EXIT_REFUSED;
