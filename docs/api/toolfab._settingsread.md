@@ -4,7 +4,7 @@
 
 ## \_SettingsRead type
 
-Settings failures remain distinguishable from an empty settings object so mutations can fail closed.
+Preserve file presence separately from its contents so rollback can remove a new settings file.
 
 **Signature:**
 
@@ -12,6 +12,7 @@ Settings failures remain distinguishable from an empty settings object so mutati
 export type _SettingsRead = {
     ok: true;
     value: Record<string, unknown>;
+    exists: boolean;
 } | {
     ok: false;
     reason: string;

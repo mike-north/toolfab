@@ -53,7 +53,7 @@ import { _atomicWrite, _chflagsAvailable, _isMissingPath, _readSettingsStrict, _
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
-import { _replacementRulesName, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _replacementRulesName, _replacementRulesOwnedByPeer, _replacementRulesPath, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import { _runRuleFor, _runRuleName, _TOOL_NAME } from "../lib/run-rule.js";
 
 /**
@@ -135,19 +135,16 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
     !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
   const otherApproved = registry?.tools.filter((tool, index) => index !== idx && tool?.status === "approved") ?? [];
   let recordedCodexRulesPath: string | null;
+  let codexRulesPath: string | null;
   try {
     recordedCodexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
+    codexRulesPath = _replacementRulesOwnedByPeer(scope, recordedCodexRulesPath, otherApproved) ? null : recordedCodexRulesPath;
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
   }
-  // The issued filename retains the original name after a rename. An
-  // approved entry with that name and location owns the file.
+  // The issued filename retains the original Claude label after a rename.
   const previousName = recordedCodexRulesPath && _replacementRulesName(scope.kind, recordedCodexRulesPath);
-  const codexRulesPath = otherApproved.some((tool) =>
-    tool?.name === previousName && tool.codexRulesPath === entry?.codexRulesPath)
-    ? null
-    : recordedCodexRulesPath;
   const presentCodexRulesPath = codexRulesPath !== null && existsSync(codexRulesPath) ? codexRulesPath : null;
   const recordedGrantName = _runRuleName(recordedRule);
   const policyNames = new Set([policyName, previousName, recordedGrantName]

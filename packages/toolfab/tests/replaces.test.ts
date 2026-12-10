@@ -6,7 +6,7 @@
  * @see https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { _isPlainObject } from "../src/lib/registry.js";
@@ -314,7 +314,15 @@ describe("replacement policy lifecycle", () => {
     expect(existsSync(join(home, ".codex/rules", `toolfab-user-${TOOL}.rules`))).toBe(true);
   });
 
-  it.each([false, true])("rolls back a failed first approval's policy (overlapping approval: %s)", (overlap) => {
+  it.each([
+    ["fails with existing settings", "fail", "none", true],
+    ["fails with no settings", "fail", "none", false],
+    ["fails after another approval completes at publication", "fail", "at publication", true],
+    ["fails after another approval adds policy to the settings it created", "fail", "at publication", false],
+    ["succeeds after another approval completes after the Codex write", "succeed", "after Codex", true],
+    ["fails after another approval completes after the Codex write", "fail", "after Codex", true],
+    ["fails after another approval creates the settings before its own settings write", "fail", "after Codex", false],
+  ] as const)("preserves the approval policy when the first approval %s", (_description, outcome, overlap, hasSettings) => {
     const proj = newProj();
     const home = newHome();
     const opts = { proj, home };
@@ -328,58 +336,79 @@ describe("replacement policy lifecycle", () => {
     const originalSettings = '{ "autoMode": {"soft_deny": ["Existing guidance."]}, "permissions": {"allow": ["Bash(git log:*)"]} }\n';
     const originalRules = "# Pre-existing local rules\n";
     mkdirSync(rulesDir, { recursive: true });
-    writeFileSync(settings, originalSettings);
+    if (hasSettings) writeFileSync(settings, originalSettings);
     writeFileSync(rules, originalRules);
     expect(runCli(["draft", TOOL, "--replaces", "gh pr view"], opts).status).toBe(0);
-    if (overlap) {
+    if (overlap !== "none") {
       expect(runCli(["draft", other, "--replaces", "git branch --show-current"], opts).status).toBe(0);
     }
 
-    // Pause A at publication, after its native writes. In the overlap case B
-    // completes a real approval against those files before A reports failure.
+    // Pause A at a native-write boundary and let B complete a real approval
+    // against the shared registry and settings before A continues.
     const fault = join(makeTmpDir("toolfab-publish-fault-"), "reject-publish.cjs");
     writeFileSync(fault, `
       const fs = require("node:fs");
       const { syncBuiltinESMExports } = require("node:module");
       const rename = fs.renameSync;
+      const approveOther = () => {
+        const env = { ...process.env };
+        delete env.NODE_OPTIONS;
+        require("node:child_process").execFileSync(
+          process.execPath, [process.argv[1], "approve", ${JSON.stringify(otherPath)}], { env },
+        );
+      };
       fs.renameSync = (from, to) => {
-        if (to === ${JSON.stringify(regPath)} &&
-            fs.readFileSync(from, "utf8").includes('"status": "approved"') &&
-            fs.readFileSync(${JSON.stringify(rules)}, "utf8").includes("prefix_rule") &&
-            fs.readFileSync(${JSON.stringify(settings)}, "utf8").includes("Bash(toolfab run ${TOOL}:*)")) {
-          if (${JSON.stringify(overlap)}) {
-            const env = { ...process.env };
-            delete env.NODE_OPTIONS;
-            require("node:child_process").execFileSync(
-              process.execPath, [process.argv[1], "approve", ${JSON.stringify(otherPath)}], { env },
-            );
+        if (to === ${JSON.stringify(rules)} && ${JSON.stringify(overlap)} === "after Codex") {
+          rename(from, to);
+          if (fs.existsSync(${JSON.stringify(settings)}) &&
+              fs.readFileSync(${JSON.stringify(settings)}, "utf8").includes("Bash(toolfab run ${TOOL}:*)")) {
+            throw new Error("fixture did not pause before A's settings write");
           }
+          approveOther();
+          return;
+        }
+        if (to === ${JSON.stringify(regPath)} && ${JSON.stringify(outcome)} === "fail" &&
+            JSON.parse(fs.readFileSync(from, "utf8")).tools.some(tool => tool.name === ${JSON.stringify(TOOL)} && tool.status === "approved")) {
+          if (${JSON.stringify(overlap)} === "at publication") approveOther();
           throw new Error("fixture refused to publish approval");
         }
         rename(from, to);
       };
       syncBuiltinESMExports();
     `);
-    const failed = runCli(["approve", LIVE], { ...opts, env: { NODE_OPTIONS: `--require=${fault}` } });
-    expect(failed.status, failed.stdout).toBe(1);
-    expect(failed.stderr).toContain("fixture refused to publish approval");
-    expect(readFileSync(rules, "utf8")).toBe(originalRules);
-    const grants = ["Bash(git log:*)"];
-    const softDenials: unknown[] = ["Existing guidance."];
-    const expectedEntries = [{ name: TOOL, status: "draft" }];
-    if (overlap) {
+    const result = runCli(["approve", LIVE], { ...opts, env: { NODE_OPTIONS: `--require=${fault}` } });
+    const grants = hasSettings ? ["Bash(git log:*)"] : [];
+    const softDenials: unknown[] = [hasSettings ? "Existing guidance." : "$defaults"];
+    const expectedEntries = [{ name: TOOL, status: outcome === "fail" ? "draft" : "approved" }];
+    if (overlap !== "none") {
       grants.push(`Bash(toolfab run ${other}:*)`);
       softDenials.push(expect.stringContaining(`Toolfab (project tool ${other}):`));
       expectedEntries.push({ name: other, status: "approved" });
       expect(readFileSync(otherRules, "utf8")).toContain('["git","branch","--show-current"]');
     }
-    expect(JSON.parse(readFileSync(settings, "utf8"))).toMatchObject({
-      permissions: { allow: grants },
-      autoMode: { soft_deny: softDenials },
-    });
+    if (outcome === "fail") {
+      expect(result.status, result.stdout).toBe(1);
+      expect(result.stderr).toContain("fixture refused to publish approval");
+      expect(readFileSync(rules, "utf8")).toBe(originalRules);
+    } else {
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(rules, "utf8")).toContain('["gh","pr","view"]');
+      grants.push(`Bash(toolfab run ${TOOL}:*)`);
+      softDenials.push(expect.stringContaining(`Toolfab (project tool ${TOOL}):`));
+    }
+    if (outcome === "fail" && !hasSettings && overlap === "none") {
+      expect(existsSync(settings)).toBe(false);
+    } else {
+      expect(JSON.parse(readFileSync(settings, "utf8"))).toMatchObject({
+        permissions: { allow: grants },
+        autoMode: { soft_deny: softDenials },
+      });
+    }
     expect(JSON.parse(readFileSync(regPath, "utf8"))).toMatchObject({ tools: expectedEntries });
-    const retry = runCli(["approve", LIVE], opts);
-    expect(retry.status, retry.stderr).toBe(0);
+    if (outcome === "fail") {
+      const retry = runCli(["approve", LIVE], opts);
+      expect(retry.status, retry.stderr).toBe(0);
+    }
   });
 
   it.each([false, true])("revokes the canonical grant left by an interrupted approval (renamed: %s)", (rename) => {
@@ -463,10 +492,12 @@ describe("replacement policy lifecycle", () => {
   });
 
   it.each([
-    ["approve", "project", false], ["revoke", "project", false],
-    ["approve", "user", false], ["revoke", "user", false],
-    ["approve", "user", true], ["revoke", "user", true],
-  ] as const)("%s preserves %s policy owned by another approved entry (different Codex homes: %s)", (verb, scope, distinctHomes) => {
+    ["approve", "project", "same"], ["revoke", "project", "same"],
+    ["approve", "user", "same"], ["revoke", "user", "same"],
+    ["approve", "user", "different"], ["revoke", "user", "different"],
+    ["approve", "user", "symlink"], ["revoke", "user", "symlink"],
+    ["approve", "user", "hard link"], ["revoke", "user", "hard link"],
+  ] as const)("%s preserves %s policy owned by another approved entry (Codex locations: %s)", (verb, scope, locations) => {
     const proj = newProj();
     const home = newHome();
     const user = scope === "user";
@@ -479,8 +510,13 @@ describe("replacement policy lifecycle", () => {
     const regPath = join(root, user ? ".config/toolfab/registry.json" : ".claude/toolfab/registry.json");
     const rules = join(root, ".codex/rules", `toolfab-${scope}-${shared}.rules`);
     const firstCodexHome = join(home, "first-codex");
-    const originalRules = distinctHomes ? join(firstCodexHome, "rules", `toolfab-${scope}-${shared}.rules`) : rules;
+    const originalRules = locations === "same" ? rules : join(firstCodexHome, "rules", `toolfab-${scope}-${shared}.rules`);
     const settings = join(root, ".claude/settings.json");
+    if (locations === "symlink") {
+      const realHome = join(root, ".codex");
+      mkdirSync(realHome, { recursive: true });
+      symlinkSync(realHome, firstCodexHome, "dir");
+    }
 
     // Reserve B's distinct live path before changing B's registry name.
     for (const [name, prefix] of [[shared, "git status"], ["second-tool", "git log"]] as const) {
@@ -488,7 +524,7 @@ describe("replacement policy lifecycle", () => {
       expect(drafted.status, drafted.stderr).toBe(0);
     }
     const first = runCli(["approve", target(shared), ...flags],
-      distinctHomes ? { ...opts, env: { CODEX_HOME: firstCodexHome } } : opts);
+      locations === "same" ? opts : { ...opts, env: { CODEX_HOME: firstCodexHome } });
     expect(first.status, first.stderr).toBe(0);
     expect(readFileSync(originalRules, "utf8")).toContain('["git","status"]');
     if (verb === "approve") {
@@ -503,6 +539,10 @@ describe("replacement policy lifecycle", () => {
     expect(second.status, second.stderr).toBe(0);
     const secondRules = readFileSync(rules, "utf8");
     expect(secondRules).toContain('["git","log"]');
+    if (locations === "hard link") {
+      rmSync(originalRules);
+      linkSync(rules, originalRules);
+    }
     const sharedGrant = `Bash(toolfab run ${shared}:*)`;
     const sharedDenial = `Toolfab (${scope} tool ${shared}): Block shell commands whose leading argument words match "git log". Use toolfab run ${shared} instead.`;
     const before = readFileSync(settings, "utf8");
@@ -512,7 +552,7 @@ describe("replacement policy lifecycle", () => {
     const preview = runCli([verb, target(shared), ...flags, "--dry-run"], opts);
     expect(preview.status, preview.stderr).toBe(0);
     expect(preview.stdout).not.toContain(sharedGrant);
-    expect(preview.stdout).not.toContain(`Codex rules to remove: ${rules}`);
+    if (locations !== "different") expect(preview.stdout).not.toContain(`Codex rules to remove: ${originalRules}`);
     const result = runCli([verb, target(shared), ...flags], opts);
     expect(result.status, result.stderr).toBe(0);
     const revisionGrant = `Bash(toolfab run ${renamed}:*)`;
@@ -522,7 +562,11 @@ describe("replacement policy lifecycle", () => {
       autoMode: { soft_deny: verb === "approve" ? ["$defaults", sharedDenial, revisionDenial] : ["$defaults", sharedDenial] },
     });
     expect(readFileSync(rules, "utf8")).toBe(secondRules);
-    if (distinctHomes) expect(existsSync(originalRules)).toBe(false);
+    if (locations === "different") {
+      expect(existsSync(originalRules)).toBe(false);
+    } else {
+      expect(readFileSync(originalRules, "utf8")).toBe(secondRules);
+    }
     expect(JSON.parse(readFileSync(regPath, "utf8"))).toMatchObject({
       tools: [{ name: renamed, status: verb === "approve" ? "approved" : "retired" }, { name: shared, status: "approved" }],
     });

@@ -87,11 +87,13 @@ both lists and the staged script. `toolfab approve --dry-run` shows the
 prefixes to be installed.
 
 Approval derives the host policy from the pending list and publishes approval
-after the policy and execution grant are installed. If a first approval
+after the policy and execution grant are installed. It merges its changes into
+the Claude settings read immediately before the write. If a first approval
 returns an error before publication, it withdraws its Codex policy and removes
-the grant and soft denials it added from the current Claude settings. This
-preserves entries from any approval that completed in the meantime. The staged
-script stays ready for retry.
+the grant and soft denials it added from the current Claude settings. It
+removes a settings file it created if the file still contains only the
+initial policy. Entries from other approvals survive and the staged script
+stays ready for retry.
 Approval records the Codex rules location before attempting the native write.
 The registry's `codexRulesPath` is relative to the project for project
 tools and absolute for personal tools. A null value means approval writes no
@@ -99,7 +101,8 @@ Codex policy. Re-approval and revocation remove the earlier rules at the recorde
 location, including after a tool rename or a change to `CODEX_HOME`. Cleanup
 requires a recorded location. Missing policy files count as already removed.
 If another approved tool in the same scope uses the old name, it keeps its
-grant and soft denials and any Codex file it records at that location.
+grant and soft denials and any Codex file it records at that location. The
+two paths can refer to the same file through a symlink or hard link.
 Revocation also removes the tool's canonical execution grant if approval was
 interrupted before recording it.
 Other rules in the same settings or rules directory are preserved.

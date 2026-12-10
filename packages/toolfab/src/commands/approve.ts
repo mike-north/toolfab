@@ -19,6 +19,7 @@ import { _required } from '../lib/validation.js';
  * host policy additions before the approval is published.
  */
 import { chmodSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import {
   _atomicWrite,
   _chflagsAvailable,
@@ -36,7 +37,7 @@ import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
 import { _runRuleFor, _runRuleName, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _renderReplacementPolicy, _replacementRulesName, _replacementRulesPath, _replacementRulesRecord, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _renderReplacementPolicy, _replacementRulesName, _replacementRulesOwnedByPeer, _replacementRulesPath, _replacementRulesRecord, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -107,10 +108,25 @@ function writeCodexPolicy(path: string, content: string, rollback: HostPolicyRol
 }
 
 /** Withdraw the failed approval's additions from the current shared settings. */
-function undoClaudeAdditions(path: string, grant: string | null, softDenials: readonly string[]): void {
+function undoClaudeAdditions(
+  path: string,
+  grant: string | null,
+  softDenials: readonly string[],
+  createdSettings: Record<string, unknown> | null,
+): void {
   if (grant === null && softDenials.length === 0) return;
   const current = _readSettingsStrict(path);
   if (!current.ok) throw new Error(current.reason);
+  // Only remove a file created by this approval if it still contains
+  // exactly that initial policy, including the generated defaults.
+  if (createdSettings !== null && isDeepStrictEqual(current.value, createdSettings)) {
+    try {
+      unlinkSync(path);
+    } catch (error) {
+      if (!_isMissingPath(error)) throw error;
+    }
+    return;
+  }
   let settings = current.value;
   // A surviving approval can inherit the explicit Claude defaults. Only the
   // generated per-tool prose and the execution grant belong to this approval.
@@ -342,19 +358,48 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   // checks the recorded location because different Codex homes can coexist.
   const otherApproved = registry.tools.filter((tool, i) => i !== idx && tool?.status === "approved");
   const previousRulesName = previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath);
-  const previousCodexRulesShared = otherApproved.some((tool) =>
-    tool?.name === previousRulesName && tool.codexRulesPath === entry.codexRulesPath);
   const previousGrantName = _runRuleName(entry.permissionRule);
-  const previousGrantShared = previousGrantName === null
-    ? registry.tools.some((tool, i) => i !== idx && tool?.permissionRule === entry.permissionRule)
-    : otherApproved.some((tool) => tool?.name === previousGrantName);
-  const previousRule =
-    typeof entry.permissionRule === "string" &&
-    entry.permissionRule !== rule &&
-    !previousGrantShared
+  const settingsFile = scope.settingsFile;
+  const claudePolicy = scope.homeProject ? [] : policy.claude;
+
+  /** Current approvals own their grant and label even if a renamed entry still refers to them. */
+  function claudeCleanup(current: _Registry, toolIndex: number): { grant: string | null; names: string[] } {
+    const peerNames = new Set(current.tools
+      .filter((tool, i) => i !== toolIndex && tool?.status === "approved")
+      .map((tool) => tool?.name));
+    const previousGrantShared = previousGrantName === null
+      ? current.tools.some((tool, i) => i !== toolIndex && tool?.permissionRule === entry.permissionRule)
+      : peerNames.has(previousGrantName);
+    const grant = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !previousGrantShared
       ? entry.permissionRule
       : null;
-  const settingsFile = scope.settingsFile;
+    // A retry may have recorded the new Codex path before replacing the old
+    // Claude entries. The published grant still identifies the earlier label.
+    const names = [...new Set([previousRulesName, previousGrantName])]
+      .filter((name) => name !== null)
+      .filter((name) => name !== toolName && !peerNames.has(name));
+    return { grant, names };
+  }
+
+  /** Apply this promotion's own Claude labels to a supplied settings object. */
+  const applyClaudeSoftDenials = (settings: Record<string, unknown>, obsoleteNames: readonly string[]): Record<string, unknown> => {
+    for (const name of obsoleteNames) {
+      settings = _withReplacementSoftDenies(settings, scope.kind, name, []);
+    }
+    return _withReplacementSoftDenies(settings, scope.kind, toolName, claudePolicy);
+  };
+
+  /** Take a fresh registry view before a write so publishing this tool preserves other approvals. */
+  const readCurrentEntry = (): { registry: _Registry; index: number } => {
+    const current = _readRegistry(regPath);
+    if (!current) throw new Error(`could not read a valid registry at ${regPath}`);
+    const foundCurrent = _findToolEntry(current.tools, path);
+    if (foundCurrent.ambiguous) throw new Error(_ambiguousEntryMessage(path).trim());
+    if (foundCurrent.index === -1) throw new Error(`registry entry "${path}" disappeared`);
+    return { registry: current, index: foundCurrent.index };
+  };
+
+  const initialCleanup = claudeCleanup(registry, idx);
   // Tri-state for the preview: "yes"/"no" when settings.json is readable (or
   // absent), "unknown" when it exists but is malformed — the commit run will
   // refuse fail-closed on a malformed settings.json, so the preview must not
@@ -397,8 +442,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
               ? `Claude Code soft denials: ${settingsFile} (project settings are ignored in auto mode. The hook enforces these prefixes.)`
               : `Claude Code soft denials: ${settingsFile} (user settings for the native auto mode classifier. Soft denials can be overridden.)`,
         ] : []),
-        ...(previousRule !== null && allowList?.includes(previousRule)
-          ? [`Previous rule to remove: ${_metadataText(previousRule)}`]
+        ...(initialCleanup.grant !== null && allowList?.includes(initialCleanup.grant)
+          ? [`Previous rule to remove: ${_metadataText(initialCleanup.grant)}`]
           : []),
         `Already in settings.json: ${
           settingsMalformed
@@ -428,19 +473,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     process.stderr.write(`Error: ${settingsCheck.reason} Nothing written.\n`);
     return 1;
   }
-  let settingsBefore: Record<string, unknown>;
-  const claudePolicy = scope.homeProject ? [] : policy.claude;
   try {
-    // A retry may have recorded the new Codex path before replacing the old
-    // Claude entries. The published grant still identifies the earlier label.
-    const previousNames = new Set([previousRulesName, previousGrantName]);
-    settingsBefore = settingsCheck.value;
-    for (const name of previousNames) {
-      if (name !== null && name !== toolName && !otherApproved.some((tool) => tool?.name === name)) {
-        settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, name, []);
-      }
-    }
-    settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, toolName, claudePolicy);
+    applyClaudeSoftDenials(settingsCheck.value, initialCleanup.names);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
@@ -623,7 +657,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   // Withdraw a superseded rule before changing its recorded location. A
   // failed withdrawal retains the old location for retry or revocation.
   try {
-    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath && !previousCodexRulesShared) {
+    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath &&
+      !_replacementRulesOwnedByPeer(scope, previousCodexRulesPath, otherApproved)) {
       _writeReplacementRules(previousCodexRulesPath, "");
     }
   } catch (error) {
@@ -634,9 +669,10 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   // them succeed, retry or revoke can still withdraw the file from that
   // location. The current status and pin continue to govern invocation.
   if (entry.codexRulesPath !== codexRulesRecord) {
-    const pendingTools = registry.tools.slice();
-    pendingTools[idx] = { ...entry, codexRulesPath: codexRulesRecord };
-    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: pendingTools }));
+    const pending = readCurrentEntry();
+    const pendingTools = pending.registry.tools.slice();
+    pendingTools[pending.index] = { ...pendingTools[pending.index], codexRulesPath: codexRulesRecord };
+    _atomicWrite(regPath, _toJsonFile({ ...pending.registry, tools: pendingTools }));
   }
 
   const pinnedEntry: _ToolEntry = {
@@ -649,44 +685,48 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     interpreter: placedInterpreter,
     permissionRule: rule,
   };
-  const toolsWithPin = registry.tools.slice();
-  toolsWithPin[idx] = pinnedEntry;
-
   // Step 5: apply native policies before publishing the new approval.
   // Until publication, a new tool is still a draft. Roll back the host writes
   // on failure so they cannot direct callers to a tool that cannot run.
-  const permissionsBefore =
-    _isRecord(settingsBefore["permissions"])
-      ? settingsBefore["permissions"]
-      : {};
-  const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
-  const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
-  const addedGrant = allowKept.includes(rule) ? null : rule;
-  const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
   const rollback: HostPolicyRollback[] | undefined = entry.status === "approved" ? undefined : [];
   let action = "apply host policy";
+  let addedGrant: string | null;
+  let removedGrant: string | null;
+  let publishedRegistry: _Registry;
   try {
     if (codexRulesPath !== null) {
       writeCodexPolicy(codexRulesPath, policy.codex, rollback);
     }
-    _atomicWrite(
-      settingsFile,
-      _toJsonFile({
-        ...settingsBefore,
-        permissions: { ...permissionsBefore, allow: allowAfter },
-      }),
-    );
+    const current = readCurrentEntry();
+    const cleanup = claudeCleanup(current.registry, current.index);
+    // Codex installation can overlap another approval. Only the settings
+    // read at this write boundary may supply the permissions and labels.
+    const freshSettings = _readSettingsStrict(settingsFile);
+    if (!freshSettings.ok) throw new Error(freshSettings.reason);
+    const withSoftDenials = applyClaudeSoftDenials(freshSettings.value, cleanup.names);
+    const permissions = _isRecord(withSoftDenials["permissions"]) ? withSoftDenials["permissions"] : {};
+    const allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
+    removedGrant = cleanup.grant !== null && allowBefore.includes(cleanup.grant) ? cleanup.grant : null;
+    const allowKept = removedGrant === null ? allowBefore : allowBefore.filter((existing) => existing !== removedGrant);
+    addedGrant = allowKept.includes(rule) ? null : rule;
+    const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
+    const settingsAfter = { ...withSoftDenials, permissions: { ...permissions, allow: allowAfter } };
+    _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
     if (rollback) {
-      const autoMode = settingsCheck.value["autoMode"];
+      const autoMode = freshSettings.value["autoMode"];
       const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
       const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
       rollback.push({ path: settingsFile, undo() {
-        undoClaudeAdditions(settingsFile, addedGrant, addedSoftDenials);
+        undoClaudeAdditions(settingsFile, addedGrant, addedSoftDenials, freshSettings.exists ? null : settingsAfter);
       } });
     }
     killAfter("rule");
     action = "publish approval";
-    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
+    const publication = readCurrentEntry();
+    const toolsWithPin = publication.registry.tools.slice();
+    toolsWithPin[publication.index] = pinnedEntry;
+    publishedRegistry = { ...publication.registry, tools: toolsWithPin };
+    _atomicWrite(regPath, _toJsonFile(publishedRegistry));
   } catch (error) {
     process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
     if (rollback) restoreHostPolicy(rollback);
@@ -708,7 +748,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       `Warning: ${regPath} could not be re-read as a valid registry after the rule was granted ` +
       `(missing "tools" array — concurrent edit or corruption?); falling back to this promotion's ` +
       `in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
-    registryAfterRule = { ...registry, tools: toolsWithPin };
+    registryAfterRule = publishedRegistry;
   }
   const idxAfterRule = registryAfterRule.tools.findIndex((t) => t?.path === path);
   const finalTools = registryAfterRule.tools.slice();
@@ -733,10 +773,10 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       `Promoted ${staged.path} -> ${scope.displayPath(path, liveAbs)}`,
       `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
-      allowBefore.includes(rule)
+      addedGrant === null
         ? `Rule already present in ${settingsFile} (no-op).`
         : `Added rule to ${settingsFile} permissions.allow.`,
-      ...(previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : []),
+      ...(removedGrant === null ? [] : [`Removed the previous rule ${removedGrant}.`]),
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
       `Staging draft removed.`,
     ].join("\n") + "\n",

@@ -7,10 +7,10 @@ import { rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { _atomicWrite, _isMissingPath } from "./fsutil.js";
 import { _formatPathArgument } from "./invocation-path.js";
-import { _isPlainObject } from "./registry.js";
+import { _isPlainObject, type _ToolEntry } from "./registry.js";
 import type { _ReplacementPrefix } from "./replaces.js";
 import { _TOOL_NAME } from "./run-rule.js";
-import type { _Scope } from "./scope.js";
+import { _sameFile, type _Scope } from "./scope.js";
 
 /** Project paths travel with the registry across checkouts. */
 function projectRulesRecord(name: string): string {
@@ -58,6 +58,21 @@ export function _replacementRulesPath(scope: _Scope, recorded: unknown): string 
     }
   }
   throw new Error('"codexRulesPath" does not name a generated Codex rules file in this scope');
+}
+
+/** An approved peer owns an old-name rule only if its recorded destination reaches the same file. @internal */
+export function _replacementRulesOwnedByPeer(
+  scope: _Scope,
+  path: string | null,
+  approvedPeers: readonly (_ToolEntry | null)[],
+): boolean {
+  if (path === null) return false;
+  const issuedName = _replacementRulesName(scope.kind, path);
+  return approvedPeers.some((peer) => {
+    if (peer?.name !== issuedName) return false;
+    const peerPath = _replacementRulesPath(scope, peer.codexRulesPath);
+    return peerPath !== null && _sameFile(path, peerPath);
+  });
 }
 
 /** The tool name marks generated prose so it can be replaced independently. */

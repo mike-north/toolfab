@@ -518,6 +518,17 @@ Recover the name used in the Claude policy label when the Codex file was issued.
 </td></tr>
 <tr><td>
 
+[\_replacementRulesOwnedByPeer(scope, path, approvedPeers)](./toolfab._replacementrulesownedbypeer.md)
+
+
+</td><td>
+
+An approved peer owns an old-name rule only if its recorded destination reaches the same file.
+
+
+</td></tr>
+<tr><td>
+
 [\_replacementRulesPath(scope, recorded)](./toolfab._replacementrulespath.md)
 
 
@@ -710,7 +721,7 @@ Check live artifact pins and signal missing or drifted approved files with a fai
 
 </td><td>
 
-Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
+Detect state or policy files reached through the same path or a link. Canonical paths cover symlinks, while device and inode cover hard links. A lexical comparison also catches a shared location before the file exists.
 
 
 </td></tr>
@@ -1294,7 +1305,7 @@ Promotion must branch on admission success before consuming signed evidence.
 
 </td><td>
 
-Settings failures remain distinguishable from an empty settings object so mutations can fail closed.
+Preserve file presence separately from its contents so rollback can remove a new settings file.
 
 
 </td></tr>

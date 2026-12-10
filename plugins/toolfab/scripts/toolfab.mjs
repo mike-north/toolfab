@@ -17,6 +17,7 @@ function _errorMessage(value) {
 
 // src/commands/approve.ts
 import { chmodSync, existsSync as existsSync3, readFileSync as readFileSync5, statSync as statSync2, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 // src/lib/fsutil.ts
 import {
@@ -35,7 +36,7 @@ import { dirname, join as join2 } from "node:path";
 import { readFileSync } from "node:fs";
 
 // src/lib/scope.ts
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, resolve, win32 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
@@ -105,8 +106,12 @@ function _resolveHome() {
 }
 function _sameFile(a, b) {
   try {
-    const left = statSync(a);
-    const right = statSync(b);
+    if (realpathSync(a) === realpathSync(b)) return true;
+  } catch {
+  }
+  try {
+    const left = statSync(a, { bigint: true });
+    const right = statSync(b, { bigint: true });
     return left.dev === right.dev && left.ino === right.ino;
   } catch {
     return resolve(a) === resolve(b);
@@ -274,7 +279,7 @@ function _readSettingsStrict(path2) {
   try {
     raw = readFileSync2(path2, "utf8");
   } catch (err) {
-    if (_isMissingPath(err)) return { ok: true, value: {} };
+    if (_isMissingPath(err)) return { ok: true, value: {}, exists: false };
     return { ok: false, reason: `could not read ${path2}: ${_errorMessage(err)}` };
   }
   let parsed;
@@ -305,7 +310,7 @@ function _readSettingsStrict(path2) {
       reason: `${path2} has a "permissions.allow" field that is not a JSON array; refusing to overwrite it \u2014 fix the JSON and re-run.`
     };
   }
-  return { ok: true, value: parsed };
+  return { ok: true, value: parsed, exists: true };
 }
 var chflagsAvailableCache;
 function _chflagsAvailable() {
@@ -6999,6 +7004,15 @@ function _replacementRulesPath(scope, recorded) {
   }
   throw new Error('"codexRulesPath" does not name a generated Codex rules file in this scope');
 }
+function _replacementRulesOwnedByPeer(scope, path2, approvedPeers) {
+  if (path2 === null) return false;
+  const issuedName = _replacementRulesName(scope.kind, path2);
+  return approvedPeers.some((peer) => {
+    if (peer?.name !== issuedName) return false;
+    const peerPath = _replacementRulesPath(scope, peer.codexRulesPath);
+    return peerPath !== null && _sameFile(path2, peerPath);
+  });
+}
 function softDenyLabel(scope, name) {
   return `Toolfab (${scope} tool ${name}): `;
 }
@@ -7250,10 +7264,18 @@ function writeCodexPolicy(path2, content, rollback) {
     else _atomicWrite(path2, before);
   } });
 }
-function undoClaudeAdditions(path2, grant, softDenials) {
+function undoClaudeAdditions(path2, grant, softDenials, createdSettings) {
   if (grant === null && softDenials.length === 0) return;
   const current = _readSettingsStrict(path2);
   if (!current.ok) throw new Error(current.reason);
+  if (createdSettings !== null && isDeepStrictEqual(current.value, createdSettings)) {
+    try {
+      unlinkSync(path2);
+    } catch (error) {
+      if (!_isMissingPath(error)) throw error;
+    }
+    return;
+  }
   let settings = current.value;
   const additions = [
     { section: "permissions", key: "allow", values: grant === null ? [] : [grant] },
@@ -7443,11 +7465,31 @@ function _runApprove({ rawPath, commit, userScope }) {
   }
   const otherApproved = registry.tools.filter((tool, i) => i !== idx && tool?.status === "approved");
   const previousRulesName = previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath);
-  const previousCodexRulesShared = otherApproved.some((tool) => tool?.name === previousRulesName && tool.codexRulesPath === entry.codexRulesPath);
   const previousGrantName = _runRuleName(entry.permissionRule);
-  const previousGrantShared = previousGrantName === null ? registry.tools.some((tool, i) => i !== idx && tool?.permissionRule === entry.permissionRule) : otherApproved.some((tool) => tool?.name === previousGrantName);
-  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !previousGrantShared ? entry.permissionRule : null;
   const settingsFile = scope.settingsFile;
+  const claudePolicy = scope.homeProject ? [] : policy.claude;
+  function claudeCleanup(current, toolIndex) {
+    const peerNames = new Set(current.tools.filter((tool, i) => i !== toolIndex && tool?.status === "approved").map((tool) => tool?.name));
+    const previousGrantShared = previousGrantName === null ? current.tools.some((tool, i) => i !== toolIndex && tool?.permissionRule === entry.permissionRule) : peerNames.has(previousGrantName);
+    const grant = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !previousGrantShared ? entry.permissionRule : null;
+    const names = [.../* @__PURE__ */ new Set([previousRulesName, previousGrantName])].filter((name) => name !== null).filter((name) => name !== toolName && !peerNames.has(name));
+    return { grant, names };
+  }
+  const applyClaudeSoftDenials = (settings, obsoleteNames) => {
+    for (const name of obsoleteNames) {
+      settings = _withReplacementSoftDenies(settings, scope.kind, name, []);
+    }
+    return _withReplacementSoftDenies(settings, scope.kind, toolName, claudePolicy);
+  };
+  const readCurrentEntry = () => {
+    const current = _readRegistry(regPath);
+    if (!current) throw new Error(`could not read a valid registry at ${regPath}`);
+    const foundCurrent = _findToolEntry(current.tools, path2);
+    if (foundCurrent.ambiguous) throw new Error(_ambiguousEntryMessage(path2).trim());
+    if (foundCurrent.index === -1) throw new Error(`registry entry "${path2}" disappeared`);
+    return { registry: current, index: foundCurrent.index };
+  };
+  const initialCleanup = claudeCleanup(registry, idx);
   const settingsExists = existsSync3(settingsFile);
   const rawSettings = settingsExists ? readRegistrylike(settingsFile) : {};
   const existingSettings = _isRecord(rawSettings) ? rawSettings : null;
@@ -7472,7 +7514,7 @@ function _runApprove({ rawPath, commit, userScope }) {
           ...codexRulesPath && replacements.some(({ text }) => text.includes("*")) ? ["Codex native rules match literal asterisks. The hook enforces wildcard matching."] : [],
           scope.homeProject ? "Claude Code soft denials: skipped because the project root is the home directory. The hook enforces these prefixes." : scope.kind === "project" ? `Claude Code soft denials: ${settingsFile} (project settings are ignored in auto mode. The hook enforces these prefixes.)` : `Claude Code soft denials: ${settingsFile} (user settings for the native auto mode classifier. Soft denials can be overridden.)`
         ] : [],
-        ...previousRule !== null && allowList?.includes(previousRule) ? [`Previous rule to remove: ${_metadataText(previousRule)}`] : [],
+        ...initialCleanup.grant !== null && allowList?.includes(initialCleanup.grant) ? [`Previous rule to remove: ${_metadataText(initialCleanup.grant)}`] : [],
         `Already in settings.json: ${settingsMalformed ? "unknown (settings.json is not valid JSON \u2014 the commit run will refuse until it is fixed)" : alreadyGranted ? "yes" : "no"}`,
         ...lintNotes,
         "",
@@ -7491,17 +7533,8 @@ function _runApprove({ rawPath, commit, userScope }) {
 `);
     return 1;
   }
-  let settingsBefore;
-  const claudePolicy = scope.homeProject ? [] : policy.claude;
   try {
-    const previousNames = /* @__PURE__ */ new Set([previousRulesName, previousGrantName]);
-    settingsBefore = settingsCheck.value;
-    for (const name of previousNames) {
-      if (name !== null && name !== toolName && !otherApproved.some((tool) => tool?.name === name)) {
-        settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, name, []);
-      }
-    }
-    settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, toolName, claudePolicy);
+    applyClaudeSoftDenials(settingsCheck.value, initialCleanup.names);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.
 `);
@@ -7644,7 +7677,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     return 1;
   }
   try {
-    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath && !previousCodexRulesShared) {
+    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath && !_replacementRulesOwnedByPeer(scope, previousCodexRulesPath, otherApproved)) {
       _writeReplacementRules(previousCodexRulesPath, "");
     }
   } catch (error) {
@@ -7653,9 +7686,10 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     return 1;
   }
   if (entry.codexRulesPath !== codexRulesRecord) {
-    const pendingTools = registry.tools.slice();
-    pendingTools[idx] = { ...entry, codexRulesPath: codexRulesRecord };
-    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: pendingTools }));
+    const pending = readCurrentEntry();
+    const pendingTools = pending.registry.tools.slice();
+    pendingTools[pending.index] = { ...pendingTools[pending.index], codexRulesPath: codexRulesRecord };
+    _atomicWrite(regPath, _toJsonFile({ ...pending.registry, tools: pendingTools }));
   }
   const pinnedEntry = {
     ...entry,
@@ -7667,37 +7701,43 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     interpreter: placedInterpreter,
     permissionRule: rule
   };
-  const toolsWithPin = registry.tools.slice();
-  toolsWithPin[idx] = pinnedEntry;
-  const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
-  const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
-  const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
-  const addedGrant = allowKept.includes(rule) ? null : rule;
-  const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
   const rollback = entry.status === "approved" ? void 0 : [];
   let action = "apply host policy";
+  let addedGrant;
+  let removedGrant;
+  let publishedRegistry;
   try {
     if (codexRulesPath !== null) {
       writeCodexPolicy(codexRulesPath, policy.codex, rollback);
     }
-    _atomicWrite(
-      settingsFile,
-      _toJsonFile({
-        ...settingsBefore,
-        permissions: { ...permissionsBefore, allow: allowAfter }
-      })
-    );
+    const current = readCurrentEntry();
+    const cleanup = claudeCleanup(current.registry, current.index);
+    const freshSettings = _readSettingsStrict(settingsFile);
+    if (!freshSettings.ok) throw new Error(freshSettings.reason);
+    const withSoftDenials = applyClaudeSoftDenials(freshSettings.value, cleanup.names);
+    const permissions = _isRecord(withSoftDenials["permissions"]) ? withSoftDenials["permissions"] : {};
+    const allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
+    removedGrant = cleanup.grant !== null && allowBefore.includes(cleanup.grant) ? cleanup.grant : null;
+    const allowKept = removedGrant === null ? allowBefore : allowBefore.filter((existing) => existing !== removedGrant);
+    addedGrant = allowKept.includes(rule) ? null : rule;
+    const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
+    const settingsAfter = { ...withSoftDenials, permissions: { ...permissions, allow: allowAfter } };
+    _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
     if (rollback) {
-      const autoMode = settingsCheck.value["autoMode"];
+      const autoMode = freshSettings.value["autoMode"];
       const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
       const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
       rollback.push({ path: settingsFile, undo() {
-        undoClaudeAdditions(settingsFile, addedGrant, addedSoftDenials);
+        undoClaudeAdditions(settingsFile, addedGrant, addedSoftDenials, freshSettings.exists ? null : settingsAfter);
       } });
     }
     killAfter("rule");
     action = "publish approval";
-    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
+    const publication = readCurrentEntry();
+    const toolsWithPin = publication.registry.tools.slice();
+    toolsWithPin[publication.index] = pinnedEntry;
+    publishedRegistry = { ...publication.registry, tools: toolsWithPin };
+    _atomicWrite(regPath, _toJsonFile(publishedRegistry));
   } catch (error) {
     process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged; re-run approve.
 `);
@@ -7710,7 +7750,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   let staleRegistryNote = null;
   if (!registryAfterRule) {
     staleRegistryNote = `Warning: ${regPath} could not be re-read as a valid registry after the rule was granted (missing "tools" array \u2014 concurrent edit or corruption?); falling back to this promotion's in-memory state to clear "staged". Re-run approve if the registry looks wrong afterward.`;
-    registryAfterRule = { ...registry, tools: toolsWithPin };
+    registryAfterRule = publishedRegistry;
   }
   const idxAfterRule = registryAfterRule.tools.findIndex((t) => t?.path === path2);
   const finalTools = registryAfterRule.tools.slice();
@@ -7734,8 +7774,8 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       `Promoted ${staged.path} -> ${scope.displayPath(path2, liveAbs)}`,
       `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
-      allowBefore.includes(rule) ? `Rule already present in ${settingsFile} (no-op).` : `Added rule to ${settingsFile} permissions.allow.`,
-      ...previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : [],
+      addedGrant === null ? `Rule already present in ${settingsFile} (no-op).` : `Added rule to ${settingsFile} permissions.allow.`,
+      ...removedGrant === null ? [] : [`Removed the previous rule ${removedGrant}.`],
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
       `Staging draft removed.`
     ].join("\n") + "\n"
@@ -7983,15 +8023,16 @@ function _runRevoke({ rawPath, commit, userScope }) {
   const policyName = _TOOL_NAME.test(candidate) && !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
   const otherApproved = registry?.tools.filter((tool, index) => index !== idx && tool?.status === "approved") ?? [];
   let recordedCodexRulesPath;
+  let codexRulesPath;
   try {
     recordedCodexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
+    codexRulesPath = _replacementRulesOwnedByPeer(scope, recordedCodexRulesPath, otherApproved) ? null : recordedCodexRulesPath;
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.
 `);
     return 1;
   }
   const previousName = recordedCodexRulesPath && _replacementRulesName(scope.kind, recordedCodexRulesPath);
-  const codexRulesPath = otherApproved.some((tool) => tool?.name === previousName && tool.codexRulesPath === entry?.codexRulesPath) ? null : recordedCodexRulesPath;
   const presentCodexRulesPath = codexRulesPath !== null && existsSync5(codexRulesPath) ? codexRulesPath : null;
   const recordedGrantName = _runRuleName(recordedRule);
   const policyNames = new Set([policyName, previousName, recordedGrantName].filter((name) => name !== null).filter((name) => !otherApproved.some((tool) => tool?.name === name)));
@@ -8525,7 +8566,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync9, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync, writeFileSync as writeFileSync5 } from "node:fs";
+import { existsSync as existsSync9, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync2, writeFileSync as writeFileSync5 } from "node:fs";
 import { basename as basename3, dirname as dirname5, join as join6, relative } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
@@ -8650,9 +8691,9 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname5(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join6(realpathSync(dirname5(scope.stateDir)), basename3(scope.stateDir)) : join6(realpathSync(scope.root), relative(scope.root, scope.stateDir));
+    const expectedState = scope.kind === "user" ? join6(realpathSync2(dirname5(scope.stateDir)), basename3(scope.stateDir)) : join6(realpathSync2(scope.root), relative(scope.root, scope.stateDir));
     const expectedStaging = join6(expectedState, "staging");
-    if (realpathSync(dirname5(stagedAbs)) !== expectedStaging) {
+    if (realpathSync2(dirname5(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
         `Error: ${dirname5(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
 `

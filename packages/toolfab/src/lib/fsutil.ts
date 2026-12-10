@@ -58,9 +58,9 @@ export function _toJsonFile(obj: unknown): string {
   return JSON.stringify(obj, null, 2) + "\n";
 }
 
-/** Settings failures remain distinguishable from an empty settings object so mutations can fail closed. @internal */
+/** Preserve file presence separately from its contents so rollback can remove a new settings file. @internal */
 export type _SettingsRead =
-  | { ok: true; value: Record<string, unknown> }
+  | { ok: true; value: Record<string, unknown>; exists: boolean }
   | { ok: false; reason: string };
 
 /** A removed target and a missing directory along its path both leave nothing to withdraw. @internal */
@@ -82,7 +82,7 @@ export function _readSettingsStrict(path: string): _SettingsRead {
   try {
     raw = readFileSync(path, "utf8");
   } catch (err) {
-    if (_isMissingPath(err)) return { ok: true, value: {} };
+    if (_isMissingPath(err)) return { ok: true, value: {}, exists: false };
     return { ok: false, reason: `could not read ${path}: ${_errorMessage(err)}` };
   }
   let parsed: unknown;
@@ -116,7 +116,7 @@ export function _readSettingsStrict(path: string): _SettingsRead {
       reason: `${path} has a "permissions.allow" field that is not a JSON array; refusing to overwrite it — fix the JSON and re-run.`,
     };
   }
-  return { ok: true, value: parsed };
+  return { ok: true, value: parsed, exists: true };
 }
 
 // --- write-denial layer 1: mode + BSD immutable flag ------------------------

@@ -271,6 +271,9 @@ export interface _ReplacementPrefix {
 export function _replacementRulesName(scope: _Scope["kind"], path: string): string | null;
 
 // @internal
+export function _replacementRulesOwnedByPeer(scope: _Scope, path: string | null, approvedPeers: readonly (_ToolEntry | null)[]): boolean;
+
+// @internal
 export function _replacementRulesPath(scope: _Scope, recorded: unknown): string | null;
 
 // @internal
@@ -413,6 +416,7 @@ export function _settingsPathFor(root: string): string;
 export type _SettingsRead = {
     ok: true;
     value: Record<string, unknown>;
+    exists: boolean;
 } | {
     ok: false;
     reason: string;
