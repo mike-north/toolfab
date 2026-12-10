@@ -243,6 +243,13 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     );
     return 1;
   }
+  if (registry.tools.some((t, i) => i !== idx && t?.name === toolName)) {
+    process.stderr.write(
+      `Error: another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by ` +
+        `name, so each name must be unique. Rename one. Nothing written.\n`,
+    );
+    return 1;
+  }
   const rule = _runRuleFor(toolName);
   const settingsFile = scope.settingsFile;
   // Tri-state for the preview: "yes"/"no" when settings.json is readable (or
@@ -495,7 +502,17 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       ? settingsBefore["permissions"]
       : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
-  const allowAfter = allowBefore.includes(rule) ? allowBefore : [...allowBefore, rule];
+  // A revision approved under a new rule (an older approve's path rule, or
+  // a renamed tool) drops the rule this entry had before, unless another
+  // entry still records it, so a later revoke leaves nothing behind.
+  const previousRule =
+    typeof entry.permissionRule === "string" &&
+    entry.permissionRule !== rule &&
+    !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule)
+      ? entry.permissionRule
+      : null;
+  const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
+  const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
   _atomicWrite(
     settingsFile,
     _toJsonFile({
@@ -547,6 +564,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       allowBefore.includes(rule)
         ? `Rule already present in ${settingsFile} (no-op).`
         : `Added rule to ${settingsFile} permissions.allow.`,
+      ...(previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : []),
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
       `Staging draft removed.`,
     ].join("\n") + "\n",

@@ -860,6 +860,13 @@ function _runApprove({ rawPath, commit, userScope }) {
     );
     return 1;
   }
+  if (registry.tools.some((t, i) => i !== idx && t?.name === toolName)) {
+    process.stderr.write(
+      `Error: another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by name, so each name must be unique. Rename one. Nothing written.
+`
+    );
+    return 1;
+  }
   const rule = _runRuleFor(toolName);
   const settingsFile = scope.settingsFile;
   const settingsExists = existsSync4(settingsFile);
@@ -1048,7 +1055,9 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const settingsBefore = settingsCheck.value;
   const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
-  const allowAfter = allowBefore.includes(rule) ? allowBefore : [...allowBefore, rule];
+  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? entry.permissionRule : null;
+  const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
+  const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
   _atomicWrite(
     settingsFile,
     _toJsonFile({
@@ -1087,6 +1096,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
       allowBefore.includes(rule) ? `Rule already present in ${settingsFile} (no-op).` : `Added rule to ${settingsFile} permissions.allow.`,
+      ...previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : [],
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
       `Staging draft removed.`
     ].join("\n") + "\n"
@@ -2282,7 +2292,7 @@ function _runCheck(command) {
 }
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? `toolfab run ${tool.name}` : userToolsDir ? join7(userToolsDir, raw) : hookProjectDisplayPath(raw);
+  const shown = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) && tool.permissionRule === _runRuleFor(tool.name) && !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] ? `toolfab run ${tool.name}` : userToolsDir ? join7(userToolsDir, raw) : hookProjectDisplayPath(raw);
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
 }

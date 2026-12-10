@@ -130,7 +130,7 @@ it('redirect formatting retains inherited truthy and empty-string purpose/argume
     writeFileSync(state.registry, JSON.stringify({version: 1, tools: [{...state.entry, covers: ['^watched-command$'], purpose, args: ''}]}));
     const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab-check.mjs'), state, [], 'watched-command');
     expect(after).toEqual(denial('A purpose-built, pre-approved tool already covers this. Run ' +
-      `\`toolfab run protected\` (the approved \`protected\` tool) instead of a one-off command — ${description}. ` +
+      `\`${state.entry.path}\` (the approved \`protected\` tool) instead of a one-off command — ${description}. ` +
       'It exists precisely so this narrow operation is allowlisted while the broad command stays gated. ' +
       'If it genuinely does not fit, tell the user why and ask them to run the raw command.'));
   }

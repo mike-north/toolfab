@@ -106,9 +106,9 @@ read-only preview.
    ```
 
    (add `--user` for user scope) and report what was promoted, the pinned
-   hash, and the rule added. For a user-scope tool, remind the user it must
-   be invoked by its fully-expanded absolute path so the granted rule
-   matches. Remind the user that any future change to this tool must go back
+   hash, and the rule added. Remind the user the tool now runs as
+   `toolfab run <name> [args]`, on its own, which is what the granted rule
+   names. Remind the user that any future change to this tool must go back
    through staging — author the revision there and repeat this handshake; the
    live version never accepts a direct edit.
 

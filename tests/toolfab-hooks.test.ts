@@ -304,12 +304,13 @@ describe("PreToolUse: redirect", () => {
     expectDeny(pre("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
   });
 
-  it("project-tool redirect's runnable command is toolfab run <name>", () => {
-    // approve's allow rule names `<toolfab> run <name>`, so that is the
-    // command that runs without a prompt.
+  it("project-tool redirect's runnable command is the relative PATH form", () => {
+    // The runnable command in the redirect MUST be the tool's PATH (what the
+    // `Bash(<path>:*)` allowlist rule actually matches), not the bare name --
+    // otherwise following the message literally still trips a permission prompt.
     expectDeny(
       pre("gh api repos/o/r/pulls/1/comments"),
-      "Run `toolfab run gh-pr-reactions",
+      "Run `scripts/agent-tools/gh-pr-reactions",
     );
   });
 
@@ -569,8 +570,11 @@ describe("user scope: ~/.claude/toolfab", () => {
     expectDeny(pre("gh api repos/o/r/orgs"), "gh-user-tool");
   });
 
-  it("user-tool redirect's runnable command is toolfab run <name>", () => {
-    expectDeny(pre("gh api repos/o/r/orgs"), "Run `toolfab run gh-user-tool`");
+  // The runnable command in a USER-tool redirect MUST be the fully-expanded
+  // absolute path (what the `Bash(<ABS>:*)` allowlist rule matches) -- a bare
+  // name or a `~/`-relative form would miss the rule and still prompt.
+  it("user-tool redirect's runnable command is the fully-expanded ABSOLUTE path", () => {
+    expectDeny(pre("gh api repos/o/r/orgs"), `Run \`${UTOOL}`);
   });
 
   it("escape hatch disables the user-scope redirect too", () => {
@@ -610,10 +614,11 @@ describe("$HOME-rooted session (issue #36)", () => {
     expectAllow(preHomeroot(UTOOL));
   });
 
-  it("covered watched command is denied, naming toolfab run and the tool", () => {
+  it("covered watched command is denied, naming the ABSOLUTE tool path (not the bare relative path)", () => {
     const out = preHomeroot("gh api repos/o/r/orgs");
     expectDeny(out, "gh-user-tool");
-    expect(out).toContain("Run `toolfab run gh-user-tool`");
+    expect(out).toContain(`Run \`${UTOOL}`);
+    expect(out).not.toContain("Run `tools/gh-user-tool");
   });
 });
 
@@ -649,8 +654,8 @@ describe("project shadows a same-named user tool", () => {
     );
   });
 
-  it("project tool shadows same-named user tool for redirect (gives the project tool's purpose)", () => {
-    expectDeny(pre("gh api repos/o/r/orgs"), "Project tool shadowing a user tool of the same name");
+  it("project tool shadows same-named user tool for redirect (names project path)", () => {
+    expectDeny(pre("gh api repos/o/r/orgs"), "scripts/agent-tools/gh-user-tool");
   });
 
   // The user entry is a DRAFT (would deny "not yet approved" if it governed);
@@ -1479,5 +1484,31 @@ describe("toolfab run must run on its own, in the session's project", () => {
     'toolfab verify "${X}"',
   ])("lets %s through", (command) => {
     expectAllow(pre(command));
+  });
+});
+
+// --- tools approved with the `toolfab run <name>` rule ------------------------
+describe("a tool approved with the toolfab run rule", () => {
+  beforeEach(() => {
+    writeRegistry(SHA, "approved");
+    const file = join(PROJ, ".claude", "toolfab", "registry.json");
+    const registry = registryJson(readFileSync(file, "utf8"));
+    const tool = registry.tools[0] as Record<string, unknown>;
+    tool["permissionRule"] = `Bash(toolfab run ${TOOL_NAME}:*)`;
+    writeFileSync(file, JSON.stringify(registry));
+  });
+
+  it("is redirected to as toolfab run <name> in Claude Code", () => {
+    expectDeny(pre("gh api repos/o/r/pulls/1/comments"), `Run \`toolfab run ${TOOL_NAME} <pr-number>\``);
+  });
+
+  it("is still redirected to by path in Cursor, which has no session hook for toolfab run", () => {
+    expectDenyCursor(preCursor("gh api repos/o/r/pulls/1/comments"), "scripts/agent-tools/gh-pr-reactions");
+  });
+
+  it("is still redirected to by path on a host that gives no CLAUDE_PROJECT_DIR", () => {
+    const out = pre("gh api repos/o/r/pulls/1/comments", { projectDir: "" });
+    expectDeny(out, "scripts/agent-tools/gh-pr-reactions");
+    expect(out).not.toContain("toolfab run");
   });
 });

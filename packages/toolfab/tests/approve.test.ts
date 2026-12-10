@@ -868,3 +868,37 @@ describe("the granted rule runs the tool by name", () => {
     expect(existsSync(settingsPathOf(proj))).toBe(false);
   });
 });
+
+describe("approving under the run rule cleans up and keeps names unique", () => {
+  it("drops the path rule an earlier approve granted when a revision is approved", () => {
+    const proj = newProj();
+    writeStaged(proj, "mytool", DRAFT);
+    writeProjectRegistry(proj, [newDraftTool("mytool")]);
+    expect(runCli(["approve", "scripts/agent-tools/mytool"], { proj }).status).toBe(0);
+    // Pretend an older approve granted the path rule.
+    const regFile = regPathOf(proj);
+    const reg = readRegistryFile(regFile);
+    const tool = _required(reg.tools[0]);
+    tool["permissionRule"] = "Bash(scripts/agent-tools/mytool:*)";
+    writeFileSync(regFile, JSON.stringify(reg));
+    writeFileSync(settingsPathOf(proj), JSON.stringify({ permissions: { allow: ["Bash(ls:*)", "Bash(scripts/agent-tools/mytool:*)"] } }));
+    writeStaged(proj, "mytool", DRAFT.replace("echo hi", "echo hello"));
+    tool["staged"] = { path: ".claude/toolfab/staging/mytool", note: "rev", since: SINCE };
+    writeFileSync(regFile, JSON.stringify(reg));
+    const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
+    expect(out.status, out.stderr).toBe(0);
+    expect(out.stdout).toContain("Removed the previous rule Bash(scripts/agent-tools/mytool:*)");
+    const settings = settingsJson(readFileSync(settingsPathOf(proj), "utf8"));
+    expect(settings.permissions?.allow).toEqual(["Bash(ls:*)", RULE_MYTOOL]);
+  });
+
+  it("refuses a second entry with the same name in the same registry", () => {
+    const proj = newProj();
+    writeStaged(proj, "mytool", DRAFT);
+    writeProjectRegistry(proj, [newDraftTool("mytool"), { ...newDraftTool("other"), name: "mytool" }]);
+    const out = runCli(["approve", "scripts/agent-tools/mytool"], { proj });
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('also named "mytool"');
+    expect(existsSync(settingsPathOf(proj))).toBe(false);
+  });
+});

@@ -36,7 +36,7 @@ function readInventoryScope(root) {
     for (const value of data["tools"]) {
       if (value === null) continue;
       if (!isRecord(value) || typeof value["name"] !== "string" || typeof value["path"] !== "string" || typeof value["status"] !== "string") throw new Error("invalid entry");
-      entries.push({ name: value["name"], path: value["path"], status: value["status"], purpose: typeof value["purpose"] === "string" ? value["purpose"] : "", args: typeof value["args"] === "string" ? value["args"] : "" });
+      entries.push({ name: value["name"], path: value["path"], status: value["status"], purpose: typeof value["purpose"] === "string" ? value["purpose"] : "", args: typeof value["args"] === "string" ? value["args"] : "", permissionRule: typeof value["permissionRule"] === "string" ? value["permissionRule"] : "" });
     }
     return { entries, warning: false, path };
   } catch (error) {
@@ -64,7 +64,8 @@ function warningPath(path) {
   return chars.length <= 500 ? chars.join("") : `${chars.slice(0, 240).join("")}...${chars.slice(-257).join("")}`;
 }
 function invocation(entry, scope, home) {
-  const path = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name) ? `toolfab run ${entry.name}` : clean(scope === "user" ? resolve2(home, ".claude", "toolfab", entry.path) : entry.path, 500);
+  const byName = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"] && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name) && entry.permissionRule === `Bash(toolfab run ${entry.name}:*)`;
+  const path = byName ? `toolfab run ${entry.name}` : clean(scope === "user" ? resolve2(home, ".claude", "toolfab", entry.path) : entry.path, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
 }
