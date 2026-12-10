@@ -164,7 +164,7 @@ unknown
 
 </td><td>
 
-_(Optional)_ The exact execution grant. Null means a later approval took over the grant.
+_(Optional)_ The exact execution grant, or null when this entry owns no grant.
 
 
 </td></tr>

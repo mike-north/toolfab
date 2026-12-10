@@ -212,7 +212,7 @@ export function _pendingReplacementPolicy(scope: _Scope, tool: _ToolEntry): {
 };
 
 // @internal
-export function _projectRoot(cwd?: string): string;
+export function _projectRoot(): string;
 
 // @internal
 export function _readJsonOrNull(path: string): unknown;
@@ -252,9 +252,6 @@ export interface _Registry {
 
 // @internal
 export function _registryPathFor(root: string): string;
-
-// @internal
-export function _relinquishReplacedPolicy(scope: _Scope, peer: _ToolEntry, path: string | null, grant: string, label: string): _ToolEntry;
 
 // @internal
 export function _renderLintReport(result: _LintResult): string;

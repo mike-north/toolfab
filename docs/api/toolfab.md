@@ -375,12 +375,12 @@ Recover a staged approval's possible additions so revoke can withdraw an interru
 </td></tr>
 <tr><td>
 
-[\_projectRoot(cwd)](./toolfab._projectroot.md)
+[\_projectRoot()](./toolfab._projectroot.md)
 
 
 </td><td>
 
-Honor the host's project binding, or resolve project state within the nearest Git repository.
+Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
 
 
 </td></tr>
@@ -496,17 +496,6 @@ Project lifecycle metadata belongs under the renamed toolfab namespace only.
 </td></tr>
 <tr><td>
 
-[\_relinquishReplacedPolicy(scope, peer, path, grant, label)](./toolfab._relinquishreplacedpolicy.md)
-
-
-</td><td>
-
-Reissuing a host artifact moves its registry claim to the approval that installed it.
-
-
-</td></tr>
-<tr><td>
-
 [\_renderLintReport(result)](./toolfab._renderlintreport.md)
 
 
@@ -589,7 +578,7 @@ Approval records where its rule belongs. A project rooted at home uses the hook 
 
 </td><td>
 
-A fresh approval replaces the generated Claude entries issued under this label.
+The generated label identifies the name under which Claude policy was issued.
 
 
 </td></tr>

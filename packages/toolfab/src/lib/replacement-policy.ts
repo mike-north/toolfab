@@ -73,7 +73,7 @@ export function _replacementRulesOwnedByPeer(
   });
 }
 
-/** A fresh approval replaces the generated Claude entries issued under this label. @internal */
+/** The generated label identifies the name under which Claude policy was issued. @internal */
 export function _replacementSoftDenyLabel(scope: _Scope["kind"], name: string): string {
   return `Toolfab (${scope} tool ${name}): `;
 }
@@ -116,23 +116,6 @@ export function _pendingReplacementPolicy(scope: _Scope, tool: _ToolEntry): { na
   const prefixes = _readReplaces(staged.replaces ?? tool.replaces);
   const softDenies = !scope.homeProject && name !== null && prefixes !== null ? renderSoftDenies(scope.kind, name, prefixes, tool.args) : [];
   return { name, softDenies };
-}
-
-/** Reissuing a host artifact moves its registry claim to the approval that installed it. @internal */
-export function _relinquishReplacedPolicy(
-  scope: _Scope, peer: _ToolEntry, path: string | null, grant: string, label: string,
-): _ToolEntry {
-  const relinquishCodex = _replacementRulesOwnedByPeer(scope, path, [peer]);
-  const relinquishGrant = peer.permissionRule === grant;
-  const before = _recordedReplacementSoftDenies(scope, peer);
-  const kept = before.filter((denial) => !denial.startsWith(label));
-  if (!relinquishCodex && !relinquishGrant && kept.length === before.length) return peer;
-  return {
-    ...peer,
-    ...(relinquishCodex ? { codexRulesPath: null } : {}),
-    ...(relinquishGrant ? { permissionRule: null } : {}),
-    softDenyRules: kept,
-  };
 }
 
 /** Merge the classifier's prose rules while retaining existing choices and built-in defaults. @internal */

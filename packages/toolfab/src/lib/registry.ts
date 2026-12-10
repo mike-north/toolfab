@@ -34,7 +34,7 @@ export interface _ToolEntry {
   softDenyRules?: unknown;
   status?: unknown;
   approvedSha256?: unknown;
-  /** The exact execution grant. Null means a later approval took over the grant. */
+  /** The exact execution grant, or null when this entry owns no grant. */
   permissionRule?: unknown;
   /** The interpreter `toolfab run` hands the verified bytes to; approve pins it from the reviewed shebang. */
   interpreter?: unknown;

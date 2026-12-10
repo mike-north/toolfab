@@ -4,50 +4,13 @@
 
 ## \_projectRoot() function
 
-Honor the host's project binding, or resolve project state within the nearest Git repository.
+Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
 
 **Signature:**
 
 ```typescript
-export declare function _projectRoot(cwd?: string): string;
+export declare function _projectRoot(): string;
 ```
-
-## Parameters
-
-<table><thead><tr><th>
-
-Parameter
-
-
-</th><th>
-
-Type
-
-
-</th><th>
-
-Description
-
-
-</th></tr></thead>
-<tbody><tr><td>
-
-cwd
-
-
-</td><td>
-
-string
-
-
-</td><td>
-
-_(Optional)_
-
-
-</td></tr>
-</tbody></table>
-
 **Returns:**
 
 string

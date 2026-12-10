@@ -28,11 +28,10 @@
  * @see https://code.claude.com/docs/en/hooks.md
  */
 import { isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
-import type { Tool } from './input.ts';
+import type { HookInput, Tool } from './input.ts';
 import { isLegacyUserRegistryPath, isUserToolPath, legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
 import { _formatPathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { _matchReplacement, _readReplaces, _replacementArgv } from '../../../packages/toolfab/src/lib/replaces.ts';
-import { _projectRoot } from '../../../packages/toolfab/src/lib/scope.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -128,11 +127,11 @@ function main() {
     return;
   }
 
-  const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : undefined;
-  const root = _projectRoot(cwd);
+  const root = projectRoot(input);
+
   const home = resolveHome();
-  const invocationDir = cwd ?? root;
-  if (home && invokesLegacyUserTool(command, invocationDir, home)) {
+  const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : root;
+  if (home && invokesLegacyUserTool(command, cwd, home)) {
     deny('This legacy user tool path is unregistered. Re-draft and approve the tool with --user before running it.', isCursor);
     return;
   }
@@ -170,7 +169,7 @@ function main() {
   // project's favor (project precedence).
   const executables = commandSegments(command).map(firstExecutable);
   const invoked = tools.find((tool) =>
-    typeof tool.path === 'string' && executables.some((path) => path !== null && matchesTool(path, tool, invocationDir, home))
+    typeof tool.path === 'string' && executables.some((path) => path !== null && matchesTool(path, tool, cwd, home))
   );
   if (invoked) {
     // A run-rule approval delegates interpreter selection and pin checks to
@@ -213,12 +212,8 @@ function main() {
     if (!_matchReplacement(prefixes, invocations)) continue;
     // User tools can fall back to a known CLI name where the host provides it.
     // A covering approval still governs the raw command if its path is withheld.
+    const path = displayPath(tool);
     const userScope = tool._scope === 'user';
-    // The project-relative grant's spelling is runnable at the root. A
-    // session in a subdirectory needs a path rooted at the selected project.
-    const path = userScope || resolve(invocationDir) === resolve(root)
-      ? displayPath(tool)
-      : resolve(root, tool.path);
     const needsQuoting = _needsInvocationPathQuoting(path);
     const byName = hostUsesRunRule && (hasRunRule(tool) || (userScope && needsQuoting && validToolName(tool.name)));
     if (!byName && needsQuoting) {
@@ -580,6 +575,16 @@ function hashDenial(tool: ScopedTool) {
     );
   }
   return null;
+}
+
+/** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. */
+function projectRoot(input: HookInput) {
+  return (
+    process.env['CLAUDE_PROJECT_DIR'] ||
+    process.env['CURSOR_PROJECT_DIR'] ||
+    (typeof input.cwd === 'string' ? input.cwd : '') ||
+    process.cwd()
+  );
 }
 
 /** Missing or malformed optional hook data contributes no rules, preserving the inherited fail-open behavior. */

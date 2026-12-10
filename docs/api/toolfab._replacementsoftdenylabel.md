@@ -4,7 +4,7 @@
 
 ## \_replacementSoftDenyLabel() function
 
-A fresh approval replaces the generated Claude entries issued under this label.
+The generated label identifies the name under which Claude policy was issued.
 
 **Signature:**
 

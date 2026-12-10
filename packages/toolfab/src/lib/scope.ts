@@ -7,9 +7,9 @@
  * Project artifacts belong to a repository. User artifacts share one state
  * directory across host installations, while grants remain in host settings.
  */
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, posix, resolve, win32 } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 
 /** Conservative safe character set for a project-relative path. Anything
  * outside this set (whitespace, `(`, `)`, `:`, shell metacharacters, …) is
@@ -114,26 +114,9 @@ export function _normalizeStagedProjectPath(rawPath: unknown): string | null {
   return normalized;
 }
 
-/** Honor the host's project binding, or resolve project state within the nearest Git repository. @internal */
-export function _projectRoot(cwd = process.cwd()): string {
-  const named = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"];
-  if (named) return named;
-  const start = resolve(cwd);
-  let registryRoot: string | undefined;
-  for (let root = start; ; root = dirname(root)) {
-    // A registry found during the walk is eligible only once the walk
-    // establishes a repository boundary. Outside Git, the cwd owns its state.
-    if (registryRoot === undefined && existsSync(_registryPathFor(root))) registryRoot = root;
-    try {
-      const git = statSync(join(root, ".git"), { throwIfNoEntry: false });
-      // Linked worktrees and submodules have a gitfile instead of a directory.
-      if (git?.isFile() || git?.isDirectory()) return registryRoot ?? root;
-    } catch {
-      // Without a readable boundary, keep the caller's original scope.
-      return start;
-    }
-    if (dirname(root) === root) return start;
-  }
+/** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal*/
+export function _projectRoot(): string {
+  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
 }
 
 /**

@@ -37,7 +37,7 @@ import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
 import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readReplaces } from "../lib/replaces.js";
-import { _pendingReplacementPolicy, _recordedReplacementSoftDenies, _relinquishReplacedPolicy, _renderReplacementPolicy, _replacementRulesOwnedByPeer, _replacementRulesPath, _replacementRulesRecord, _replacementSoftDenyLabel, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
+import { _pendingReplacementPolicy, _recordedReplacementSoftDenies, _renderReplacementPolicy, _replacementRulesOwnedByPeer, _replacementRulesPath, _replacementRulesRecord, _replacementSoftDenyLabel, _withReplacementSoftDenies, _writeReplacementRules } from "../lib/replacement-policy.js";
 import {
   _ADMISSION_SUITE_NAME,
   _checkCleanTree,
@@ -326,13 +326,6 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     );
     return 1;
   }
-  if (registry.tools.some((t, i) => i !== idx && t?.name === toolName)) {
-    process.stderr.write(
-      `Error: another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by ` +
-        `name, so each name must be unique. Rename one. Nothing written.\n`,
-    );
-    return 1;
-  }
   const rule = _runRuleFor(toolName);
   const declaration = staged.replaces === undefined ? entry.replaces : staged.replaces;
   if (declaration === undefined && entry.status !== "approved") {
@@ -363,7 +356,36 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     ..._pendingReplacementPolicy(scope, entry).softDenies,
   ];
 
-  /** Withdraw exact old entries unless a peer owns them. Reissuing a label supersedes its prior entries. */
+  /** The requested name can issue host policy only after its prior owners release their recorded artifacts. */
+  const assertPolicyAvailable = (current: _Registry, toolIndex: number): void => {
+    for (const [index, peer] of current.tools.entries()) {
+      if (index === toolIndex || peer?.status !== "approved") continue;
+      const owned = [];
+      if (_replacementRulesOwnedByPeer(scope, codexRulesPath, [peer])) owned.push("Codex rules");
+      if (_recordedReplacementSoftDenies(scope, peer).some((denial) => denial.startsWith(claudeLabel))) {
+        owned.push("Claude Code soft denials");
+      }
+      if (peer.permissionRule === rule) owned.push("run grant");
+      if (owned.length === 0) continue;
+      const owner = _metadataText(peer.name ?? "(unnamed)");
+      const ownerPath = typeof peer.path === "string" ? ` (${_metadataText(peer.path)})` : "";
+      throw new Error(`approved tool "${owner}"${ownerPath} owns host policy for "${toolName}" ` +
+        `(${owned.join(", ")}). Reapprove or revoke it first`);
+    }
+    if (current.tools.some((tool, index) => index !== toolIndex && tool?.name === toolName)) {
+      throw new Error(`another entry in ${regPath} is also named "${toolName}". \`toolfab run\` finds a tool by name, ` +
+        "so each name must be unique. Rename one");
+    }
+  };
+
+  try {
+    assertPolicyAvailable(registry, idx);
+  } catch (error) {
+    process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
+    return 1;
+  }
+
+  /** Withdraw exact old entries unless a peer still owns them. */
   function claudeCleanup(current: _Registry, toolIndex: number): { grant: string | null; denials: Set<string> } {
     const peers = current.tools.filter((tool, i): tool is _ToolEntry => i !== toolIndex && tool?.status === "approved");
     const peerDenials = new Set(peers.flatMap((tool) => _recordedReplacementSoftDenies(scope, tool)));
@@ -372,9 +394,6 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       ? entry.permissionRule
       : null;
     const denials = new Set([...previousDenials.filter((denial) => !peerDenials.has(denial)), ...claudePolicy]);
-    for (const denial of peerDenials) {
-      if (denial.startsWith(claudeLabel)) denials.add(denial);
-    }
     return { grant, denials };
   }
 
@@ -385,6 +404,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     const foundCurrent = _findToolEntry(current.tools, path);
     if (foundCurrent.ambiguous) throw new Error(_ambiguousEntryMessage(path).trim());
     if (foundCurrent.index === -1) throw new Error(`registry entry "${path}" disappeared`);
+    assertPolicyAvailable(current, foundCurrent.index);
     return { registry: current, index: foundCurrent.index };
   };
 
@@ -685,6 +705,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   let publishedRegistry: _Registry;
   try {
     if (codexRulesPath !== null) {
+      readCurrentEntry();
       writeCodexPolicy(codexRulesPath, policy.codex, rollback);
     }
     const current = readCurrentEntry();
@@ -713,11 +734,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     killAfter("rule");
     action = "publish approval";
     const publication = readCurrentEntry();
-    const toolsWithPin = publication.registry.tools.map((tool, index) => {
-      if (index === publication.index) return pinnedEntry;
-      if (tool?.status !== "approved") return tool;
-      return _relinquishReplacedPolicy(scope, tool, codexRulesPath, rule, claudeLabel);
-    });
+    const toolsWithPin = publication.registry.tools.slice();
+    toolsWithPin[publication.index] = pinnedEntry;
     publishedRegistry = { ...publication.registry, tools: toolsWithPin };
     _atomicWrite(regPath, _toJsonFile(publishedRegistry));
   } catch (error) {

@@ -44,11 +44,6 @@ to [command-steering’s external rule registration](https://github.com/mike-nor
   prints `toolfab run <name>` in Claude Code where the run rule applies.
   Cursor and Codex get the tool's path. If the parser fails, the hook returns
   without a replacement decision.
-- Without a host-supplied project directory, the hook and CLI look for a
-  project registry from the working directory up to the nearest Git root,
-  including linked worktrees. If the repository has no registry, its root
-  is the project directory. Outside a Git repository, project state stays
-  in the working directory.
 - Codex gets one `prefix_rule` per declaration, with decision `forbidden`
   and a justification naming the tool and its invocation. Native rules
   support literal argv positions and finite lists of alternatives. Asterisks
@@ -67,6 +62,9 @@ to [command-steering’s external rule registration](https://github.com/mike-nor
 
 ## Limits
 
+- Without a host-supplied project directory, a session started in a project
+  subdirectory does not see the parent project's replacements. This is the
+  same lookup behavior as before `replaces`.
 - If a line fails to parse as Bash, the hook makes no replacement decision
   anywhere on that line. This includes Zsh-only glob qualifiers such as `*.ts(N)`.
 - The hook can match `xargs` itself. Checking the command it runs requires
@@ -107,8 +105,9 @@ renames and changes to `CODEX_HOME`. Missing policy files count as already
 removed. An approved peer keeps the artifacts it records, even if it has
 also been renamed. Codex ownership follows file identity, including through
 symlinks and hard links. Claude ownership follows the exact
-`permissionRule` and `softDenyRules` strings. A successful approval that
-reissues those artifacts transfers their claims to its own registry entry.
+`permissionRule` and `softDenyRules` strings. Approval refuses to reuse a
+name while another approved entry owns any of its native policy. Reapprove
+the owner under its new name or revoke it first.
 Revocation also removes the tool's canonical execution grant if approval was
 interrupted before recording it.
 Other rules in the same settings or rules directory are preserved.

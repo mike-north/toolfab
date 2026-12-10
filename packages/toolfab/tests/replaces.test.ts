@@ -56,7 +56,7 @@ function registry(proj: string, tools: readonly object[]): void {
 }
 
 describe("replacement prefixes", () => {
-  it("finds the project registry from a Codex session in a subdirectory", () => {
+  it("keeps project replacements scoped to the session directory without a host project binding", () => {
     const proj = newProj();
     const home = newHome();
     const cwd = join(proj, "packages/app");
@@ -64,40 +64,13 @@ describe("replacement prefixes", () => {
     mkdirSync(cwd, { recursive: true });
     registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: REPLACES }]);
 
+    expect(pre("codex", "gh pr view", proj, home)).toContain('"permissionDecision":"deny"');
     const hook = pre("codex", "gh pr view", proj, home, GATE, cwd);
-    expect(hook).toContain('"permissionDecision":"deny"');
-    expect(hook).toContain(`Run \`${join(proj, LIVE)}\``);
     const cli = runCli(["check", "gh pr view"], { cwd, home, env: { CLAUDE_PROJECT_DIR: undefined } });
     expect(cli.status, cli.stderr).toBe(0);
-    expect(cli.stdout).toContain("would redirect");
+    expect.soft(hook).toBe("");
+    expect.soft(cli.stdout).not.toContain("would redirect");
   });
-
-  it.each(["directory", "gitdir file", "absent"] as const)(
-    "keeps the hook and draft out of a home registry above a cwd with a %s repository marker",
-    (marker) => {
-      const home = newHome();
-      const repo = join(home, "independent");
-      const cwd = join(repo, "packages/app");
-      mkdirSync(cwd, { recursive: true });
-      mkdirSync(join(home, ".claude/toolfab"), { recursive: true });
-      if (marker === "directory") mkdirSync(join(repo, ".git"));
-      if (marker === "gitdir file") writeFileSync(join(repo, ".git"), "gitdir: ../worktrees/independent\n");
-      registry(home, [{ name: TOOL, path: LIVE, status: "approved", replaces: REPLACES }]);
-      const homeRegistry = join(home, ".claude/toolfab/registry.json");
-      const original = readFileSync(homeRegistry, "utf8");
-
-      const hook = pre("codex", "gh pr view", repo, home, GATE, cwd);
-      const drafted = runCli(["draft", "local-tool", "--replaces", "git status"], {
-        cwd, home, env: { CLAUDE_PROJECT_DIR: undefined, CURSOR_PROJECT_DIR: undefined },
-      });
-      const localRegistry = join(marker === "absent" ? cwd : repo, ".claude/toolfab/registry.json");
-      expect.soft(hook).toBe("");
-      expect(drafted.status, drafted.stderr).toBe(0);
-      expect.soft(existsSync(localRegistry)).toBe(true);
-      expect.soft(readFileSync(homeRegistry, "utf8")).toBe(original);
-      if (existsSync(localRegistry)) expect(readFileSync(localRegistry, "utf8")).toContain('"name": "local-tool"');
-    },
-  );
 
   it.each([
     ["gh pr view", true],
@@ -573,7 +546,6 @@ describe("replacement policy lifecycle", () => {
     const first = runCli(["approve", target(shared), ...flags],
       sameHome ? opts : { ...opts, env: { CODEX_HOME: firstCodexHome } });
     expect(first.status, first.stderr).toBe(0);
-    const firstApproval = _readRegistry(regPath)?.tools[0];
     expect(readFileSync(originalRules, "utf8")).toContain('["git","status"]');
     if (verb === "approve") {
       const revision = runCli(["draft", shared, ...flags, "--replaces", "git branch"], opts);
@@ -582,25 +554,28 @@ describe("replacement policy lifecycle", () => {
     const renamedRegistry = readFileSync(regPath, "utf8")
       .replace(`"name": "${shared}"`, `"name": "${renamed}"`)
       .replace('"name": "second-tool"', `"name": "${shared}"`);
+    // Earlier versions let B reuse A's issued policy. Build that historical
+    // state without asking the current CLI to take over A's artifacts.
     writeFileSync(regPath, renamedRegistry);
+    const renamedEntries = _readRegistry(regPath);
+    const firstApproval = renamedEntries?.tools[0];
+    const secondDraft = renamedEntries?.tools[1];
+    if (!renamedEntries || !firstApproval || !secondDraft) throw new Error("fixture lost its renamed entries");
+    writeFileSync(regPath, JSON.stringify({ ...renamedEntries, tools: [secondDraft] }));
+    rmSync(settings);
     const second = runCli(["approve", target("second-tool"), ...flags], opts);
     expect(second.status, second.stderr).toBe(0);
-    if (peerName !== shared) {
-      writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"name": "${shared}"`, `"name": "${peerName}"`));
-    }
-    if (locations === "legacy renamed peer") {
-      // Earlier releases left both entries pointing to the same artifacts.
-      const current = _readRegistry(regPath);
-      if (!current || !firstApproval) throw new Error("fixture lost its recorded approvals");
-      current.tools[0] = {
-        ...current.tools[0],
-        codexRulesPath: firstApproval.codexRulesPath,
-        permissionRule: firstApproval.permissionRule,
-        softDenyRules: undefined,
-      };
-      current.tools[1] = { ...current.tools[1], softDenyRules: undefined };
-      writeFileSync(regPath, JSON.stringify(current));
-    }
+    const current = _readRegistry(regPath);
+    const secondApproval = current?.tools[0];
+    if (!current || !secondApproval) throw new Error("fixture lost the second approval");
+    const legacy = locations === "legacy renamed peer";
+    writeFileSync(regPath, JSON.stringify({
+      ...current,
+      tools: [
+        { ...firstApproval, ...(legacy ? { softDenyRules: undefined } : {}) },
+        { ...secondApproval, name: peerName, ...(legacy ? { softDenyRules: undefined } : {}) },
+      ],
+    }));
     const secondRules = readFileSync(rules, "utf8");
     expect(secondRules).toContain('["git","log"]');
     if (locations === "hard link") {
@@ -636,7 +611,10 @@ describe("replacement policy lifecycle", () => {
     });
   });
 
-  it("lets the current owner withdraw its policy when a renamed entry still records the old artifacts", () => {
+  it.each([
+    ["all", "approve"], ["all", "revoke"], ["Codex rules", null],
+    ["Claude Code soft denials", null], ["run grant", null],
+  ] as const)("refuses a reused name when the renamed owner holds %s (release: %s)", (artifact, release) => {
     const proj = newProj();
     const home = newHome();
     const opts = { proj, home };
@@ -648,20 +626,40 @@ describe("replacement policy lifecycle", () => {
     expect(runCli(["draft", "shared-name", "--replaces", "git status"], opts).status).toBe(0);
     expect(runCli(["draft", "second-tool", "--replaces", "git log"], opts).status).toBe(0);
     expect(runCli(["approve", first], opts).status).toBe(0);
-    writeFileSync(regPath, readFileSync(regPath, "utf8")
-      .replace('"name": "shared-name"', '"name": "first-tool"')
-      .replace('"name": "second-tool"', '"name": "shared-name"'));
-    expect(runCli(["approve", second], opts).status).toBe(0);
-    expect(readFileSync(rules, "utf8")).toContain('["git","log"]');
-
-    const result = runCli(["revoke", second], opts);
-    expect(result.status, result.stderr).toBe(0);
-    expect(existsSync(rules)).toBe(false);
-    expect(JSON.parse(readFileSync(settings, "utf8"))).toMatchObject({
-      permissions: { allow: [] },
-      autoMode: { soft_deny: ["$defaults"] },
-    });
-    expect(existsSync(join(proj, first))).toBe(true);
+    if (release === "approve") expect(runCli(["draft", "shared-name"], opts).status).toBe(0);
+    const current = _readRegistry(regPath);
+    const owner = current?.tools[0];
+    const next = current?.tools[1];
+    if (!current || !owner || !next) throw new Error("fixture lost the approval or the draft");
+    writeFileSync(regPath, JSON.stringify({
+      ...current,
+      tools: [
+        {
+          ...owner, name: "first-tool",
+          ...(artifact === "all" || artifact === "Codex rules" ? {} : { codexRulesPath: null }),
+          ...(artifact === "all" || artifact === "Claude Code soft denials" ? {} : { softDenyRules: [] }),
+          ...(artifact === "all" || artifact === "run grant" ? {} : { permissionRule: null }),
+        },
+        { ...next, name: "shared-name" },
+      ],
+    }));
+    const untouched = [regPath, rules, settings].map((path) => readFileSync(path, "utf8"));
+    for (const flags of [["--dry-run"], []]) {
+      const refused = runCli(["approve", second, ...flags], opts);
+      expect(refused.status, refused.stdout).toBe(1);
+      expect(refused.stderr).toContain("first-tool");
+      expect(refused.stderr).toMatch(/reapprove or revoke/i);
+      if (artifact !== "all") expect(refused.stderr).toContain(artifact);
+      expect([regPath, rules, settings].map((path) => readFileSync(path, "utf8"))).toEqual(untouched);
+      expect(existsSync(join(proj, second))).toBe(false);
+    }
+    if (release) {
+      const released = runCli([release, first], opts);
+      expect(released.status, released.stderr).toBe(0);
+      const approved = runCli(["approve", second], opts);
+      expect(approved.status, approved.stderr).toBe(0);
+      expect(readFileSync(rules, "utf8")).toContain('["git","log"]');
+    }
   });
 
   it.each(["approve", "revoke"] as const)("can %s when a previously recorded rule path has disappeared", (verb) => {
