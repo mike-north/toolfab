@@ -15,8 +15,8 @@ import { _required } from '../lib/validation.js';
  * Fail-closed: any validation failure before the apply begins exits non-zero
  * and writes nothing; a failure mid-apply leaves live refused-closed (its pin
  * won't match) until a re-run, and the apply is idempotent so a re-run
- * converges rather than double-applying. A failed first approval restores host
- * policy writes made before the approval was published.
+ * converges rather than double-applying. A failed first approval withdraws its
+ * host policy additions before the approval is published.
  */
 import { chmodSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import {
@@ -79,39 +79,62 @@ function maybeCorruptRegistryForTest(regPath: string): void {
   }
 }
 
-/** An inverse for a completed native write. A null snapshot means approval created the file. */
-interface HostPolicySnapshot {
+/** An inverse for one completed native write before approval publication. */
+interface HostPolicyRollback {
   readonly path: string;
-  readonly before: Buffer | null;
+  readonly undo: () => void;
 }
 
-/** Retain the prior bytes for first approval until the registry publishes its pin. */
-function writeHostPolicy(path: string, content: string, rollback: HostPolicySnapshot[] | undefined): void {
-  let before: Buffer | null = null;
-  if (rollback) {
-    try {
-      before = readFileSync(path);
-    } catch (error) {
-      if (!_isMissingPath(error)) throw error;
+/** A missing dedicated rules file has no prior contents to restore. */
+function readRulesFile(path: string): Buffer | null {
+  try {
+    return readFileSync(path);
+  } catch (error) {
+    if (!_isMissingPath(error)) throw error;
+    return null;
+  }
+}
+
+/** Restore a dedicated Codex file only while it still holds this approval's policy. */
+function writeCodexPolicy(path: string, content: string, rollback: HostPolicyRollback[] | undefined): void {
+  const before = rollback ? readRulesFile(path) : null;
+  _writeReplacementRules(path, content);
+  rollback?.push({ path, undo: () => {
+    if (!readRulesFile(path)?.equals(Buffer.from(content))) return;
+    if (before === null) _writeReplacementRules(path, "");
+    else _atomicWrite(path, before);
+  } });
+}
+
+/** Withdraw the failed approval's additions from the current shared settings. */
+function undoClaudeAdditions(path: string, grant: string | null, softDenials: readonly string[]): void {
+  if (grant === null && softDenials.length === 0) return;
+  const current = _readSettingsStrict(path);
+  if (!current.ok) throw new Error(current.reason);
+  let settings = current.value;
+  // A surviving approval can inherit the explicit Claude defaults. Only the
+  // generated per-tool prose and the execution grant belong to this approval.
+  const additions = [
+    { section: "permissions", key: "allow", values: grant === null ? [] : [grant] },
+    { section: "autoMode", key: "soft_deny", values: softDenials },
+  ];
+  for (const { section, key, values } of additions) {
+    const fields = settings[section];
+    if (!_isRecord(fields) || !_isArray(fields[key]) || values.length === 0) continue;
+    const before = fields[key];
+    const after = before.filter((entry) => typeof entry !== "string" || !values.includes(entry));
+    if (before.length !== after.length) {
+      settings = { ...settings, [section]: { ...fields, [key]: after } };
     }
   }
-  _atomicWrite(path, content);
-  rollback?.push({ path, before });
+  if (settings !== current.value) _atomicWrite(path, _toJsonFile(settings));
 }
 
 /** Restore all completed writes independently so one unavailable host cannot strand the other. */
-function restoreHostPolicy(rollback: HostPolicySnapshot[]): void {
-  for (const { path, before } of rollback.reverse()) {
+function restoreHostPolicy(rollback: HostPolicyRollback[]): void {
+  for (const { path, undo } of rollback.reverse()) {
     try {
-      if (before === null) {
-        try {
-          unlinkSync(path);
-        } catch (error) {
-          if (!_isMissingPath(error)) throw error;
-        }
-      } else {
-        _atomicWrite(path, before);
-      }
+      undo();
     } catch (error) {
       process.stderr.write(`Error: could not restore host policy at ${path}: ${_errorMessage(error)}.\n`);
     }
@@ -315,6 +338,22 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
   }
+  // An approved name owns its Claude label and grant. Codex cleanup also
+  // checks the recorded location because different Codex homes can coexist.
+  const otherApproved = registry.tools.filter((tool, i) => i !== idx && tool?.status === "approved");
+  const previousRulesName = previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath);
+  const previousCodexRulesShared = otherApproved.some((tool) =>
+    tool?.name === previousRulesName && tool.codexRulesPath === entry.codexRulesPath);
+  const previousGrantName = _runRuleName(entry.permissionRule);
+  const previousGrantShared = previousGrantName === null
+    ? registry.tools.some((tool, i) => i !== idx && tool?.permissionRule === entry.permissionRule)
+    : otherApproved.some((tool) => tool?.name === previousGrantName);
+  const previousRule =
+    typeof entry.permissionRule === "string" &&
+    entry.permissionRule !== rule &&
+    !previousGrantShared
+      ? entry.permissionRule
+      : null;
   const settingsFile = scope.settingsFile;
   // Tri-state for the preview: "yes"/"no" when settings.json is readable (or
   // absent), "unknown" when it exists but is malformed — the commit run will
@@ -358,11 +397,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
               ? `Claude Code soft denials: ${settingsFile} (project settings are ignored in auto mode. The hook enforces these prefixes.)`
               : `Claude Code soft denials: ${settingsFile} (user settings for the native auto mode classifier. Soft denials can be overridden.)`,
         ] : []),
-        ...(typeof entry.permissionRule === "string" &&
-        entry.permissionRule !== rule &&
-        allowList?.includes(entry.permissionRule) &&
-        !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule)
-          ? [`Previous rule to remove: ${_metadataText(entry.permissionRule)}`]
+        ...(previousRule !== null && allowList?.includes(previousRule)
+          ? [`Previous rule to remove: ${_metadataText(previousRule)}`]
           : []),
         `Already in settings.json: ${
           settingsMalformed
@@ -393,20 +429,18 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   let settingsBefore: Record<string, unknown>;
+  const claudePolicy = scope.homeProject ? [] : policy.claude;
   try {
     // A retry may have recorded the new Codex path before replacing the old
     // Claude entries. The published grant still identifies the earlier label.
-    const previousNames = new Set([
-      previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath),
-      _runRuleName(entry.permissionRule),
-    ]);
+    const previousNames = new Set([previousRulesName, previousGrantName]);
     settingsBefore = settingsCheck.value;
     for (const name of previousNames) {
-      if (name !== null && name !== toolName) {
+      if (name !== null && name !== toolName && !otherApproved.some((tool) => tool?.name === name)) {
         settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, name, []);
       }
     }
-    settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, toolName, scope.homeProject ? [] : policy.claude);
+    settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, toolName, claudePolicy);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
@@ -589,7 +623,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   // Withdraw a superseded rule before changing its recorded location. A
   // failed withdrawal retains the old location for retry or revocation.
   try {
-    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath) {
+    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath && !previousCodexRulesShared) {
       _writeReplacementRules(previousCodexRulesPath, "");
     }
   } catch (error) {
@@ -626,31 +660,30 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       ? settingsBefore["permissions"]
       : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
-  // A revision approved under a new rule (an older approve's path rule, or
-  // a renamed tool) drops the rule this entry had before, unless another
-  // entry still records it, so a later revoke leaves nothing behind.
-  const previousRule =
-    typeof entry.permissionRule === "string" &&
-    entry.permissionRule !== rule &&
-    !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule)
-      ? entry.permissionRule
-      : null;
   const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
-  const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
-  const rollback: HostPolicySnapshot[] | undefined = entry.status === "approved" ? undefined : [];
+  const addedGrant = allowKept.includes(rule) ? null : rule;
+  const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
+  const rollback: HostPolicyRollback[] | undefined = entry.status === "approved" ? undefined : [];
   let action = "apply host policy";
   try {
     if (codexRulesPath !== null) {
-      writeHostPolicy(codexRulesPath, policy.codex, rollback);
+      writeCodexPolicy(codexRulesPath, policy.codex, rollback);
     }
-    writeHostPolicy(
+    _atomicWrite(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,
         permissions: { ...permissionsBefore, allow: allowAfter },
       }),
-      rollback,
     );
+    if (rollback) {
+      const autoMode = settingsCheck.value["autoMode"];
+      const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
+      const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
+      rollback.push({ path: settingsFile, undo() {
+        undoClaudeAdditions(settingsFile, addedGrant, addedSoftDenials);
+      } });
+    }
     killAfter("rule");
     action = "publish approval";
     _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));

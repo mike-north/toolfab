@@ -7233,30 +7233,47 @@ function maybeCorruptRegistryForTest(regPath) {
     writeFileSync3(regPath, "not valid json {{{ this simulates corruption", "utf8");
   }
 }
-function writeHostPolicy(path2, content, rollback) {
-  let before = null;
-  if (rollback) {
-    try {
-      before = readFileSync5(path2);
-    } catch (error) {
-      if (!_isMissingPath(error)) throw error;
+function readRulesFile(path2) {
+  try {
+    return readFileSync5(path2);
+  } catch (error) {
+    if (!_isMissingPath(error)) throw error;
+    return null;
+  }
+}
+function writeCodexPolicy(path2, content, rollback) {
+  const before = rollback ? readRulesFile(path2) : null;
+  _writeReplacementRules(path2, content);
+  rollback?.push({ path: path2, undo: () => {
+    if (!readRulesFile(path2)?.equals(Buffer.from(content))) return;
+    if (before === null) _writeReplacementRules(path2, "");
+    else _atomicWrite(path2, before);
+  } });
+}
+function undoClaudeAdditions(path2, grant, softDenials) {
+  if (grant === null && softDenials.length === 0) return;
+  const current = _readSettingsStrict(path2);
+  if (!current.ok) throw new Error(current.reason);
+  let settings = current.value;
+  const additions = [
+    { section: "permissions", key: "allow", values: grant === null ? [] : [grant] },
+    { section: "autoMode", key: "soft_deny", values: softDenials }
+  ];
+  for (const { section, key, values } of additions) {
+    const fields = settings[section];
+    if (!_isRecord(fields) || !_isArray(fields[key]) || values.length === 0) continue;
+    const before = fields[key];
+    const after2 = before.filter((entry) => typeof entry !== "string" || !values.includes(entry));
+    if (before.length !== after2.length) {
+      settings = { ...settings, [section]: { ...fields, [key]: after2 } };
     }
   }
-  _atomicWrite(path2, content);
-  rollback?.push({ path: path2, before });
+  if (settings !== current.value) _atomicWrite(path2, _toJsonFile(settings));
 }
 function restoreHostPolicy(rollback) {
-  for (const { path: path2, before } of rollback.reverse()) {
+  for (const { path: path2, undo } of rollback.reverse()) {
     try {
-      if (before === null) {
-        try {
-          unlinkSync(path2);
-        } catch (error) {
-          if (!_isMissingPath(error)) throw error;
-        }
-      } else {
-        _atomicWrite(path2, before);
-      }
+      undo();
     } catch (error) {
       process.stderr.write(`Error: could not restore host policy at ${path2}: ${_errorMessage(error)}.
 `);
@@ -7424,6 +7441,12 @@ function _runApprove({ rawPath, commit, userScope }) {
 `);
     return 1;
   }
+  const otherApproved = registry.tools.filter((tool, i) => i !== idx && tool?.status === "approved");
+  const previousRulesName = previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath);
+  const previousCodexRulesShared = otherApproved.some((tool) => tool?.name === previousRulesName && tool.codexRulesPath === entry.codexRulesPath);
+  const previousGrantName = _runRuleName(entry.permissionRule);
+  const previousGrantShared = previousGrantName === null ? registry.tools.some((tool, i) => i !== idx && tool?.permissionRule === entry.permissionRule) : otherApproved.some((tool) => tool?.name === previousGrantName);
+  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !previousGrantShared ? entry.permissionRule : null;
   const settingsFile = scope.settingsFile;
   const settingsExists = existsSync3(settingsFile);
   const rawSettings = settingsExists ? readRegistrylike(settingsFile) : {};
@@ -7449,7 +7472,7 @@ function _runApprove({ rawPath, commit, userScope }) {
           ...codexRulesPath && replacements.some(({ text }) => text.includes("*")) ? ["Codex native rules match literal asterisks. The hook enforces wildcard matching."] : [],
           scope.homeProject ? "Claude Code soft denials: skipped because the project root is the home directory. The hook enforces these prefixes." : scope.kind === "project" ? `Claude Code soft denials: ${settingsFile} (project settings are ignored in auto mode. The hook enforces these prefixes.)` : `Claude Code soft denials: ${settingsFile} (user settings for the native auto mode classifier. Soft denials can be overridden.)`
         ] : [],
-        ...typeof entry.permissionRule === "string" && entry.permissionRule !== rule && allowList?.includes(entry.permissionRule) && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? [`Previous rule to remove: ${_metadataText(entry.permissionRule)}`] : [],
+        ...previousRule !== null && allowList?.includes(previousRule) ? [`Previous rule to remove: ${_metadataText(previousRule)}`] : [],
         `Already in settings.json: ${settingsMalformed ? "unknown (settings.json is not valid JSON \u2014 the commit run will refuse until it is fixed)" : alreadyGranted ? "yes" : "no"}`,
         ...lintNotes,
         "",
@@ -7469,18 +7492,16 @@ function _runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   let settingsBefore;
+  const claudePolicy = scope.homeProject ? [] : policy.claude;
   try {
-    const previousNames = /* @__PURE__ */ new Set([
-      previousCodexRulesPath && _replacementRulesName(scope.kind, previousCodexRulesPath),
-      _runRuleName(entry.permissionRule)
-    ]);
+    const previousNames = /* @__PURE__ */ new Set([previousRulesName, previousGrantName]);
     settingsBefore = settingsCheck.value;
     for (const name of previousNames) {
-      if (name !== null && name !== toolName) {
+      if (name !== null && name !== toolName && !otherApproved.some((tool) => tool?.name === name)) {
         settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, name, []);
       }
     }
-    settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, toolName, scope.homeProject ? [] : policy.claude);
+    settingsBefore = _withReplacementSoftDenies(settingsBefore, scope.kind, toolName, claudePolicy);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.
 `);
@@ -7623,7 +7644,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     return 1;
   }
   try {
-    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath) {
+    if (previousCodexRulesPath !== null && previousCodexRulesPath !== codexRulesPath && !previousCodexRulesShared) {
       _writeReplacementRules(previousCodexRulesPath, "");
     }
   } catch (error) {
@@ -7650,23 +7671,30 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   toolsWithPin[idx] = pinnedEntry;
   const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
-  const previousRule = typeof entry.permissionRule === "string" && entry.permissionRule !== rule && !registry.tools.some((t, i) => i !== idx && t?.permissionRule === entry.permissionRule) ? entry.permissionRule : null;
   const allowKept = previousRule ? allowBefore.filter((r) => r !== previousRule) : allowBefore;
-  const allowAfter = allowKept.includes(rule) ? allowKept : [...allowKept, rule];
+  const addedGrant = allowKept.includes(rule) ? null : rule;
+  const allowAfter = addedGrant === null ? allowKept : [...allowKept, addedGrant];
   const rollback = entry.status === "approved" ? void 0 : [];
   let action = "apply host policy";
   try {
     if (codexRulesPath !== null) {
-      writeHostPolicy(codexRulesPath, policy.codex, rollback);
+      writeCodexPolicy(codexRulesPath, policy.codex, rollback);
     }
-    writeHostPolicy(
+    _atomicWrite(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,
         permissions: { ...permissionsBefore, allow: allowAfter }
-      }),
-      rollback
+      })
     );
+    if (rollback) {
+      const autoMode = settingsCheck.value["autoMode"];
+      const beforeSoftDenials = _isRecord(autoMode) && _isArray(autoMode["soft_deny"]) ? autoMode["soft_deny"] : [];
+      const addedSoftDenials = claudePolicy.filter((denial) => !beforeSoftDenials.includes(denial));
+      rollback.push({ path: settingsFile, undo() {
+        undoClaudeAdditions(settingsFile, addedGrant, addedSoftDenials);
+      } });
+    }
     killAfter("rule");
     action = "publish approval";
     _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
@@ -7953,20 +7981,24 @@ function _runRevoke({ rawPath, commit, userScope }) {
   const alreadyRetired = entry?.status === "retired";
   const candidate = typeof entry?.name === "string" ? entry.name : basename2(path2);
   const policyName = _TOOL_NAME.test(candidate) && !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
-  const rules = /* @__PURE__ */ new Set([recordedRule]);
-  if (entry && policyName) rules.add(_runRuleFor(policyName));
-  let codexRulesPath;
+  const otherApproved = registry?.tools.filter((tool, index) => index !== idx && tool?.status === "approved") ?? [];
+  let recordedCodexRulesPath;
   try {
-    codexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
+    recordedCodexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.
 `);
     return 1;
   }
+  const previousName = recordedCodexRulesPath && _replacementRulesName(scope.kind, recordedCodexRulesPath);
+  const codexRulesPath = otherApproved.some((tool) => tool?.name === previousName && tool.codexRulesPath === entry?.codexRulesPath) ? null : recordedCodexRulesPath;
   const presentCodexRulesPath = codexRulesPath !== null && existsSync5(codexRulesPath) ? codexRulesPath : null;
-  const previousName = codexRulesPath && _replacementRulesName(scope.kind, codexRulesPath);
-  if (previousName) rules.add(_runRuleFor(previousName));
-  const policyNames = new Set([policyName, previousName, _runRuleName(entry?.permissionRule)].filter((name) => name !== null));
+  const recordedGrantName = _runRuleName(recordedRule);
+  const policyNames = new Set([policyName, previousName, recordedGrantName].filter((name) => name !== null).filter((name) => !otherApproved.some((tool) => tool?.name === name)));
+  const rules = new Set(entry ? [...policyNames].map(_runRuleFor) : []);
+  if (recordedGrantName === null && !otherApproved.some((tool) => tool?.permissionRule === recordedRule)) {
+    rules.add(recordedRule);
+  }
   if (!commit) {
     const settingsPreview = _readSettingsStrict(settingsFile);
     let ruleGranted;

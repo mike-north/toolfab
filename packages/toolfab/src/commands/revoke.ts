@@ -133,21 +133,33 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   const candidate = typeof entry?.name === "string" ? entry.name : basename(path);
   const policyName = _TOOL_NAME.test(candidate) &&
     !registry?.tools.some((tool, index) => index !== idx && tool?.name === candidate) ? candidate : null;
-  // Approval can write the canonical grant before publishing permissionRule.
-  const rules = new Set([recordedRule]);
-  if (entry && policyName) rules.add(_runRuleFor(policyName));
-  let codexRulesPath: string | null;
+  const otherApproved = registry?.tools.filter((tool, index) => index !== idx && tool?.status === "approved") ?? [];
+  let recordedCodexRulesPath: string | null;
   try {
-    codexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
+    recordedCodexRulesPath = _replacementRulesPath(scope, entry?.codexRulesPath);
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
   }
+  // The issued filename retains the original name after a rename. An
+  // approved entry with that name and location owns the file.
+  const previousName = recordedCodexRulesPath && _replacementRulesName(scope.kind, recordedCodexRulesPath);
+  const codexRulesPath = otherApproved.some((tool) =>
+    tool?.name === previousName && tool.codexRulesPath === entry?.codexRulesPath)
+    ? null
+    : recordedCodexRulesPath;
   const presentCodexRulesPath = codexRulesPath !== null && existsSync(codexRulesPath) ? codexRulesPath : null;
-  // The issued filename retains the original soft-denial label after a rename.
-  const previousName = codexRulesPath && _replacementRulesName(scope.kind, codexRulesPath);
-  if (previousName) rules.add(_runRuleFor(previousName));
-  const policyNames = new Set([policyName, previousName, _runRuleName(entry?.permissionRule)].filter((name) => name !== null));
+  const recordedGrantName = _runRuleName(recordedRule);
+  const policyNames = new Set([policyName, previousName, recordedGrantName]
+    .filter((name) => name !== null)
+    .filter((name) => !otherApproved.some((tool) => tool?.name === name)));
+  // Approval can write the canonical grant before publishing permissionRule.
+  // Canonical grants follow the approved name. Legacy grants follow the
+  // exact recorded rule because they predate name-based invocation.
+  const rules = new Set(entry ? [...policyNames].map(_runRuleFor) : []);
+  if (recordedGrantName === null && !otherApproved.some((tool) => tool?.permissionRule === recordedRule)) {
+    rules.add(recordedRule);
+  }
 
   if (!commit) {
     // Preview only, but it must not overclaim what it can determine: a
