@@ -104,8 +104,11 @@ function main() {
   // `--project` could point it at another project's tools, so this steers an
   // agent to run it on its own. A pipe or redirect around it changes nothing
   // it reads. This is steering, not the boundary: a command the shell expands
-  // into `toolfab run` (brace expansion, `$IFS`, a variable, `eval "..."`,
-  // `bash -c '...'`) is not recognized here. The boundary is the host's
+  // into `toolfab run` (brace expansion, a glob, an unquoted `$(...)` verb,
+  // `$IFS`, a variable, `eval "..."`, `bash -c '...'`) is not recognized
+  // here. When the quoting can't be read (`${...}`, `$'...'`, a quoted
+  // `$(...)`), a toolfab word before an expansion is denied even if it is
+  // only an argument, as in `grep toolfab "${F}"`. The boundary is the host's
   // permission check, which asks the human unless every part of the command
   // matches an allow rule, and the rules toolfab grants name only
   // `<toolfab> run <name>` itself.
@@ -259,14 +262,17 @@ function shellWords(command: string): string | null {
   while (i < command.length) {
     const c = command[i] ?? '';
     if (c === '\\') {
-      out += command[i + 1] ?? '';
+      // A backslash-newline joins lines; an escaped separator is part of a
+      // word, so it must not start a command here.
+      const escaped = command[i + 1] ?? '';
+      out += escaped === '\n' ? ' ' : /[;&|()<>{}!`$]/.test(escaped) ? '_' : escaped;
       i += 2;
     } else if (c === "'" || c === '"') {
       let span = '';
       let j = i + 1;
       while (j < command.length && command[j] !== c) {
         if (c === '"' && command[j] === '\\') {
-          span += command[j + 1] ?? '';
+          span += command[j + 1] === '\n' ? '' : (command[j + 1] ?? '');
           j += 2;
         } else {
           span += command[j] ?? '';
@@ -288,116 +294,31 @@ function shellWords(command: string): string | null {
 }
 
 /**
- * Where a command can start: separators, groups, substitutions, negation.
- * A carriage return is an ordinary character to bash, so it is not one.
+ * A package manager's workspace or folder selector given the toolfab
+ * package, as the manager's first argument, where a command starts:
+ * `pnpm --filter toolfab run build` runs the package's script, never the
+ * CLI. Only real separators start a command here (shellWords turns an
+ * escaped one into `_`), each manager is named bare, and only selectors
+ * that take a value are listed (pnpm's `-w` takes none).
  */
-const COMMAND_BREAK = /([\n;&|()`{}!]|\$\()/;
-/**
- * The option (or, for yarn, subcommand) of each package manager whose value
- * names a workspace package or folder. It must be the manager's first
- * argument: another option before it could take it as its own value.
- */
-const SELECTORS: Record<string, ReadonlySet<string>> = {
-  pnpm: new Set(['--filter', '-F', '--dir', '-C']),
-  npm: new Set(['--prefix', '-w', '--workspace']),
-  yarn: new Set(['--cwd', 'workspace']),
-  bun: new Set(['--filter', '-F', '--cwd']),
-};
-/**
- * Programs that never run an argument as a command. With unreadable
- * quoting, a quoted or expanded word after a CLI word in their arguments
- * is not taken for a run (`grep -n toolfab "${F}"`).
- */
-const NEVER_RUNS_ARGS = new Set([
-  'cat', 'echo', 'printf', 'grep', 'head', 'tail', 'wc', 'ls', 'mkdir', 'touch', 'rm', 'cp', 'mv',
-]);
-const ASSIGNMENT = /^[A-Za-z_]\w*=/;
-const CLI_WORD = /^(?:.*\/)?toolfab(?:\.mjs)?$/;
-
-/** The basename of a word, for comparing against program names. */
-function programName(word: string) {
-  return word.slice(word.lastIndexOf('/') + 1);
-}
-
-/** A simple command's words and the break that follows it, if any. */
-interface SimpleCommand {
-  words: string[];
-  next: string;
-}
+const PACKAGE_SELECTOR =
+  /(^|[\n;&|(]|\$\()([ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace)|bun[ \t]+(?:--filter|-F|--cwd))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/g;
 
 /**
- * The words of each simple command, split at every place a command can
- * start, with the break after each. One pass over the text.
- */
-function simpleCommands(text: string): SimpleCommand[] {
-  const parts = text.split(COMMAND_BREAK);
-  const out: SimpleCommand[] = [];
-  for (let i = 0; i < parts.length; i += 2) {
-    out.push({ words: (parts[i] ?? '').split(/[ \t]+/).filter(Boolean), next: parts[i + 1] ?? '' });
-  }
-  return out;
-}
-
-/**
- * The index of the word that is the value of a package manager's workspace
- * or folder selector, or -1. The manager must be the command (after any
- * assignments), and the selector its first argument, so `pnpm --filter
- * toolfab run build` runs the toolfab package's script, never the CLI.
- */
-function selectorValueIndex(words: string[]) {
-  let i = 0;
-  while (ASSIGNMENT.test(words[i] ?? '')) i += 1;
-  const program = words[i] ?? '';
-  if (program.includes('=')) return -1;
-  return SELECTORS[programName(program)]?.has(words[i + 1] ?? '') ? i + 2 : -1;
-}
-
-/** True when a word with glob characters could expand to `run` (`r?n`, `ru*`). */
-function globMatchesRun(word: string) {
-  if (!/[?*[]/.test(word)) return false;
-  const source = word.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-  try {
-    return new RegExp(`^${source}$`).test('run');
-  } catch {
-    return true;
-  }
-}
-
-/** The first word after any assignments: the program a simple command runs. */
-function programOf(words: string[]) {
-  return programName(words.find((word) => !ASSIGNMENT.test(word)) ?? '');
-}
-
-/**
- * True when the command may run the toolfab CLI with its `run` verb. A
- * word naming the CLI counts wherever it sits, since a wrapper (`sudo -u
- * me`, `setsid`, `find -exec`) can run it from anywhere in the line, when
- * the next word is `run`, a glob, or a substitution or brace expansion
- * that may become `run`. Only the value of a package manager's selector is
- * excluded. When the quoting can't be read, quotes are dropped from each
- * word and a quoted or expanded next word also counts, so the caller fails
- * closed, unless the program never runs its arguments.
+ * True when the command runs the toolfab CLI with its `run` verb: the CLI
+ * name or a path to it, wherever a word starts, followed by `run`, so a
+ * wrapper (`sudo -u me`, `env -C /x`, `find -exec`) can't hide one. The
+ * one exception is a package manager's selector naming the toolfab
+ * package. When the quoting can't be read, a CLI name followed by a word
+ * that is `run`, quoted, or built by expansion counts, so the caller's
+ * checks fail closed rather than miss one.
  */
 function invokesToolfabRun(command: string) {
   const words = shellWords(command);
-  const raw = words === null;
-  for (const { words: spelled, next: following } of simpleCommands(words ?? command)) {
-    const simple = raw ? spelled.map((word) => word.replace(/["'\\]/g, '')) : spelled;
-    const selected = selectorValueIndex(simple);
-    const passive = NEVER_RUNS_ARGS.has(programOf(simple));
-    for (let at = 0; at < simple.length; at += 1) {
-      if (at === selected || !CLI_WORD.test(simple[at] ?? '')) continue;
-      if (at === simple.length - 1) {
-        // The verb is a substitution or brace expansion: `toolfab $(echo run)`.
-        if (following === '$(' || following === '`' || following === '{') return true;
-        continue;
-      }
-      const next = simple[at + 1] ?? '';
-      if (next === 'run' || globMatchesRun(next)) return true;
-      if (raw && (next.endsWith('run') || (!passive && /["'$\\]/.test(spelled[at + 1] ?? '')))) return true;
-    }
-  }
-  return false;
+  if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
+    words.replace(PACKAGE_SELECTOR, '$1$2_'),
+  );
 }
 
 /**

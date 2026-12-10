@@ -116,14 +116,15 @@ function shellWords(command) {
   while (i < command.length) {
     const c = command[i] ?? "";
     if (c === "\\") {
-      out += command[i + 1] ?? "";
+      const escaped = command[i + 1] ?? "";
+      out += escaped === "\n" ? " " : /[;&|()<>{}!`$]/.test(escaped) ? "_" : escaped;
       i += 2;
     } else if (c === "'" || c === '"') {
       let span = "";
       let j = i + 1;
       while (j < command.length && command[j] !== c) {
         if (c === '"' && command[j] === "\\") {
-          span += command[j + 1] ?? "";
+          span += command[j + 1] === "\n" ? "" : command[j + 1] ?? "";
           j += 2;
         } else {
           span += command[j] ?? "";
@@ -141,79 +142,13 @@ function shellWords(command) {
   }
   return out;
 }
-var COMMAND_BREAK = /([\n;&|()`{}!]|\$\()/;
-var SELECTORS = {
-  pnpm: /* @__PURE__ */ new Set(["--filter", "-F", "--dir", "-C"]),
-  npm: /* @__PURE__ */ new Set(["--prefix", "-w", "--workspace"]),
-  yarn: /* @__PURE__ */ new Set(["--cwd", "workspace"]),
-  bun: /* @__PURE__ */ new Set(["--filter", "-F", "--cwd"])
-};
-var NEVER_RUNS_ARGS = /* @__PURE__ */ new Set([
-  "cat",
-  "echo",
-  "printf",
-  "grep",
-  "head",
-  "tail",
-  "wc",
-  "ls",
-  "mkdir",
-  "touch",
-  "rm",
-  "cp",
-  "mv"
-]);
-var ASSIGNMENT = /^[A-Za-z_]\w*=/;
-var CLI_WORD = /^(?:.*\/)?toolfab(?:\.mjs)?$/;
-function programName(word) {
-  return word.slice(word.lastIndexOf("/") + 1);
-}
-function simpleCommands(text) {
-  const parts = text.split(COMMAND_BREAK);
-  const out = [];
-  for (let i = 0; i < parts.length; i += 2) {
-    out.push({ words: (parts[i] ?? "").split(/[ \t]+/).filter(Boolean), next: parts[i + 1] ?? "" });
-  }
-  return out;
-}
-function selectorValueIndex(words) {
-  let i = 0;
-  while (ASSIGNMENT.test(words[i] ?? "")) i += 1;
-  const program = words[i] ?? "";
-  if (program.includes("=")) return -1;
-  return SELECTORS[programName(program)]?.has(words[i + 1] ?? "") ? i + 2 : -1;
-}
-function globMatchesRun(word) {
-  if (!/[?*[]/.test(word)) return false;
-  const source = word.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
-  try {
-    return new RegExp(`^${source}$`).test("run");
-  } catch {
-    return true;
-  }
-}
-function programOf(words) {
-  return programName(words.find((word) => !ASSIGNMENT.test(word)) ?? "");
-}
+var PACKAGE_SELECTOR = /(^|[\n;&|(]|\$\()([ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace)|bun[ \t]+(?:--filter|-F|--cwd))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/g;
 function invokesToolfabRun(command) {
   const words = shellWords(command);
-  const raw = words === null;
-  for (const { words: spelled, next: following } of simpleCommands(words ?? command)) {
-    const simple = raw ? spelled.map((word) => word.replace(/["'\\]/g, "")) : spelled;
-    const selected = selectorValueIndex(simple);
-    const passive = NEVER_RUNS_ARGS.has(programOf(simple));
-    for (let at = 0; at < simple.length; at += 1) {
-      if (at === selected || !CLI_WORD.test(simple[at] ?? "")) continue;
-      if (at === simple.length - 1) {
-        if (following === "$(" || following === "`" || following === "{") return true;
-        continue;
-      }
-      const next = simple[at + 1] ?? "";
-      if (next === "run" || globMatchesRun(next)) return true;
-      if (raw && (next.endsWith("run") || !passive && /["'$\\]/.test(spelled[at + 1] ?? ""))) return true;
-    }
-  }
-  return false;
+  if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
+    words.replace(PACKAGE_SELECTOR, "$1$2_")
+  );
 }
 function runsToolfabRunAlone(command) {
   const words = shellWords(command);
