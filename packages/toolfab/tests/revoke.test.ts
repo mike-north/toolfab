@@ -512,6 +512,7 @@ describe("revoke removes a live file protected by a real promotion (mode 0555 + 
       name: "mytool",
       path: "scripts/agent-tools/mytool",
       status: "draft",
+      replaces: ["printf mytool"],
       staged: { path: ".claude/toolfab/staging/mytool", since: SINCE },
     },
   ]);

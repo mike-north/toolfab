@@ -6,7 +6,6 @@ import { _errorMessage } from './validation.js';
  * docs/toolfab/staged-live-split.md §Write denial).
  */
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -64,6 +63,11 @@ export type _SettingsRead =
   | { ok: true; value: Record<string, unknown> }
   | { ok: false; reason: string };
 
+/** A removed target and a missing directory along its path both leave nothing to withdraw. @internal */
+export function _isMissingPath(error: unknown): boolean {
+  return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
+}
+
 /**
  * Strictly resolve the settings.json object we're about to merge into, for
  * the write (non-dry-run) path only. Distinguishes "absent" (fine — start
@@ -74,11 +78,11 @@ export type _SettingsRead =
  * @internal
  */
 export function _readSettingsStrict(path: string): _SettingsRead {
-  if (!existsSync(path)) return { ok: true, value: {} };
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
   } catch (err) {
+    if (_isMissingPath(err)) return { ok: true, value: {} };
     return { ok: false, reason: `could not read ${path}: ${_errorMessage(err)}` };
   }
   let parsed: unknown;

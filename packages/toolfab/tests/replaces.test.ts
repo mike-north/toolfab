@@ -6,7 +6,7 @@
  * @see https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { _isPlainObject } from "../src/lib/registry.js";
@@ -195,6 +195,8 @@ describe("replacement matching limits", () => {
     ["a bash -c payload", "bash -c 'git status'"],
     ["an sh -c payload", "sh -c 'git status'"],
     ["a zsh -c payload", "zsh -c 'git status'"],
+    ["a sudo long option", "sudo --non-interactive git status"],
+    ["a Zsh noglob wrapper", "noglob git status"],
     ["any command in a line with Bash-incompatible syntax", "git status; print -l *.ts(N)"],
   ])("does not match %s", (_description, command) => {
     const proj = newProj();
@@ -227,7 +229,105 @@ describe("replacement matching limits", () => {
   });
 });
 
+describe("function call sites", () => {
+  it.each([
+    ["show_status() { git status; }; declare -f show_status", false],
+    ["show_status() { git status; }; display() { show_status; }; declare -f display", false],
+    ["show_status() { git status; }; command show_status", false],
+    ["show_status() { git status; }; show_status", true],
+    ["show_status() { git status; }; display() { show_status; }; display", true],
+  ])("checks only reachable function bodies in %s", (command, denied) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: ["git status"] }]);
+
+    const result = runCli(["check", command], { proj, home });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.includes("would redirect")).toBe(denied);
+    expect(pre("claude", command, proj, home).includes('"permissionDecision":"deny"')).toBe(denied);
+  });
+});
+
 describe("replacement policy lifecycle", () => {
+  it.each([false, true])("requires replaces on first approval of a registry draft (preview: %s)", (preview) => {
+    const proj = newProj();
+    const home = newHome();
+    const staged = `.claude/toolfab/staging/${TOOL}`;
+    registry(proj, [{ name: TOOL, path: LIVE, status: "draft", staged: { path: staged } }]);
+    writeFileSync(join(proj, staged), "#!/bin/bash\nprintf ok\\n\n");
+
+    const result = runCli(["approve", LIVE, ...(preview ? ["--dry-run"] : [])], { proj, home });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/requires.*replaces.*toolfab draft/i);
+    expect(existsSync(join(proj, LIVE))).toBe(false);
+    expect(existsSync(join(proj, ".claude/settings.json"))).toBe(false);
+    expect(existsSync(join(proj, staged))).toBe(true);
+  });
+
+  it("can approve a staged revision of a legacy approved tool with no replaces", () => {
+    const proj = newProj();
+    const home = newHome();
+    const path = `scripts/agent-tools/${TOOL}`;
+    const hash = writeLive(proj, TOOL, "#!/bin/bash\nprintf ok\\n\n");
+    registry(proj, [{ name: TOOL, path, status: "approved", approvedSha256: hash }]);
+    expect(runCli(["draft", TOOL], { proj, home }).status).toBe(0);
+    const approved = runCli(["approve", path], { proj, home });
+    expect(approved.status, approved.stderr).toBe(0);
+    expect(existsSync(join(proj, ".codex/rules"))).toBe(false);
+  });
+
+  it.each(["Codex", "Claude Code"] as const)("retries a draft after the %s native write fails", (host) => {
+    const proj = newProj();
+    const home = newHome();
+    const codexHome = join(home, "initial-codex");
+    const claudeDir = join(home, ".claude");
+    const blocked = host === "Codex" ? codexHome : claudeDir;
+    if (host === "Claude Code") rmSync(claudeDir, { recursive: true });
+    writeFileSync(blocked, "a file in place of a config directory\n");
+    const opts = { proj, home, env: { CODEX_HOME: codexHome } };
+    const state = join(home, ".config/toolfab");
+    expect(runCli(["draft", TOOL, "--user", "--replaces", "gh pr view"], opts).status).toBe(0);
+    const failed = runCli(["approve", TOOL, "--user"], opts);
+    expect(failed.status, failed.stdout).toBe(1);
+    expect(failed.stderr).toContain("could not apply host policy");
+    expect(JSON.parse(readFileSync(join(state, "registry.json"), "utf8"))).toMatchObject({
+      tools: [{ status: "draft", staged: { path: `staging/${TOOL}` } }],
+    });
+    expect(existsSync(join(state, "staging", TOOL))).toBe(true);
+    expect(existsSync(join(claudeDir, "settings.json"))).toBe(false);
+
+    if (host === "Claude Code") {
+      rmSync(blocked);
+      mkdirSync(claudeDir);
+    }
+    const after = { proj, home, env: { CODEX_HOME: undefined } };
+    const approved = runCli(["approve", TOOL, "--user"], after);
+    expect(approved.status, approved.stderr).toBe(0);
+    expect(existsSync(join(codexHome, "rules", `toolfab-user-${TOOL}.rules`))).toBe(false);
+    expect(existsSync(join(home, ".codex/rules", `toolfab-user-${TOOL}.rules`))).toBe(true);
+  });
+
+  it.each(["approve", "revoke"] as const)("can %s when a previously recorded rule path has disappeared", (verb) => {
+    const proj = newProj();
+    const home = newHome();
+    const codexHome = join(home, "previous-codex");
+    const opts = { proj, home, env: { CODEX_HOME: codexHome } };
+    expect(runCli(["draft", TOOL, "--user", "--replaces", "gh pr view"], opts).status).toBe(0);
+    expect(runCli(["approve", TOOL, "--user"], opts).status).toBe(0);
+    rmSync(codexHome, { recursive: true });
+    writeFileSync(codexHome, "the old rules directory is gone\n");
+    if (verb === "revoke") {
+      const claudeDir = join(home, ".claude");
+      renameSync(claudeDir, join(home, "previous-claude"));
+      writeFileSync(claudeDir, "the old settings directory is gone\n");
+    } else {
+      expect(runCli(["draft", TOOL, "--user", "--replaces", "gh pr checks"], opts).status).toBe(0);
+    }
+    const result = runCli([verb, TOOL, "--user"], { proj, home, env: { CODEX_HOME: undefined } });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(codexHome, "utf8")).toBe("the old rules directory is gone\n");
+  });
+
   it.each(["project", "user"] as const)("installs and removes only the tool's %s policy", (scope) => {
     const proj = newProj();
     const home = newHome();
@@ -345,6 +445,7 @@ describe("replacement policy lifecycle", () => {
         const preview = runCli(["approve", target, "--dry-run"], opts);
         expect(preview.status, preview.stderr).toBe(0);
         expect(preview.stdout).toMatch(/Codex.*skip.*home.*hook/i);
+        expect(preview.stdout).toMatch(/Claude Code.*soft denials.*skip.*home.*hook/i);
       }
       const approved = runCli(["approve", target, ...flags], opts);
       expect(approved.status, approved.stderr).toBe(0);
@@ -354,11 +455,11 @@ describe("replacement policy lifecycle", () => {
     const settings = join(home, ".claude/settings.json");
     const rulesDir = join(home, ".codex/rules");
     expect(readdirSync(rulesDir)).toEqual([`toolfab-user-${TOOL}.rules`]);
-    expect(readFileSync(settings, "utf8")).toContain("gh pr view");
+    expect(readFileSync(settings, "utf8")).not.toContain("gh pr view");
     expect(readFileSync(settings, "utf8")).toContain("gh pr checks");
     expect(runCli(["revoke", TOOL, "--user"], opts).status).toBe(0);
     expect(readdirSync(rulesDir)).toHaveLength(0);
-    expect(readFileSync(settings, "utf8")).toContain("gh pr view");
+    expect(readFileSync(settings, "utf8")).not.toContain("gh pr view");
     expect(readFileSync(settings, "utf8")).not.toContain("gh pr checks");
   });
 });

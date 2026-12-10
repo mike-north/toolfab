@@ -47,9 +47,9 @@ import { _required } from '../lib/validation.js';
  * invocations, and this command's help is written for that human. Agents
  * preview with --dry-run.
  */
-import { existsSync, unlinkSync } from "node:fs";
+import { existsSync, statSync, unlinkSync } from "node:fs";
 import { basename } from "node:path";
-import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
+import { _atomicWrite, _chflagsAvailable, _isMissingPath, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope } from "../lib/scope.js";
@@ -217,7 +217,13 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       const settingsAfter = ruleRemoved
         ? { ...replacementSettings, permissions: { ...permissionsBefore, allow: allowBefore.filter((r) => r !== rule) } }
         : replacementSettings;
-      _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
+      try {
+        statSync(settingsFile);
+        _atomicWrite(settingsFile, _toJsonFile(settingsAfter));
+      } catch (error) {
+        // A concurrent removal of the settings path has already withdrawn the grant.
+        if (!_isMissingPath(error)) throw error;
+      }
     }
     if (codexRulesPath) _writeReplacementRules(codexRulesPath, "");
   } catch (error) {

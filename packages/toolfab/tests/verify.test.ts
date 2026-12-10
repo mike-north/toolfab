@@ -61,6 +61,7 @@ function newUserDraftTool(name: string, note = "initial draft"): RegistryToolIni
     name,
     path: `use-only-toolfab-to-run/${name}`,
     status: "draft",
+    replaces: [`printf ${name}`],
     staged: { path: `staging/${name}`, sha256: "advisory-only-not-trusted", note, since: SINCE },
   };
 }

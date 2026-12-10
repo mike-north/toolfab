@@ -66,19 +66,19 @@ What to do:
 What the commit run does (deterministic, idempotent):
   - places the staged bytes at the live path (atomic write + rename)
   - sets the live file to mode 0555 (+ BSD immutable flag where available)
-  - recomputes sha256 from the placed bytes and pins it in the registry
+  - computes sha256 from the placed bytes
+  - writes applicable Codex rules and Claude Code soft denials from replaces
   - adds exactly one Bash(...) rule to the scope's settings.json allowlist
-  - writes Codex forbidden rules and Claude Code soft denials from replaces
+  - records the pin and marks the entry approved after installing host policy
   - clears the entry's "staged" field and removes the staging file
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
 
-Fail-closed: any validation failure before placement writes nothing. If
-interrupted mid-apply, live is refused-closed (its pin won't match) until you
-re-run; re-running converges. Every future edit to a promoted tool goes back
-through staging — live never accepts a direct edit.
+Validation failures before placement write nothing. A new tool remains a
+draft until approval is recorded. The staged draft stays available for retry
+if approval is interrupted. Future edits go through staging.
 
 toolfab revoke — retire a live tool (the symmetric inverse of approve)
 

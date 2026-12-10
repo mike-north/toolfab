@@ -26,6 +26,8 @@ The shell analyzer resolves quoting, escapes, and command positions in wrapper
 chains. A prefix can match any resolved position. If a required word cannot be
 statically resolved, that invocation cannot establish a match. List separate
 executable spellings explicitly when they represent the same operation.
+Function bodies contribute command sites when a statically named direct call
+on the line can reach them.
 
 The `replaces` matcher lives in the toolfab hook today and is expected to move
 to [command-steering’s external rule registration](https://github.com/mike-north/command-steering/issues/16).
@@ -54,7 +56,9 @@ to [command-steering’s external rule registration](https://github.com/mike-nor
 - Claude Code gets one `autoMode.soft_deny` prose entry per prefix in its
   grant file. Auto mode can override a soft denial, and its classifier
   ignores `autoMode` in project settings. Project-scoped replacement denials
-  are enforced by the hook. [Claude Code auto mode reference](https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules)
+  are enforced by the hook. For a project rooted at home, approval skips
+  soft denials because that settings file belongs to the user scope.
+  [Claude Code auto mode reference](https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules)
 
 ## Limits
 
@@ -64,25 +68,31 @@ to [command-steering’s external rule registration](https://github.com/mike-nor
   [sh-analysis to report the xargs command](https://github.com/mike-north/sh-analysis/issues/38).
 - The hook can match shell invocations such as `bash -c` and `sh -c`.
   Checking the script they run requires [sh-analysis to report the embedded program operand](https://github.com/mike-north/sh-analysis/issues/32).
+- The hook cannot resolve the target of `sudo --non-interactive` or Zsh's
+  `noglob`. [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
 - When a project tool shadows a personal tool of the same name, the hook uses
   the project tool. The personal tool's native Codex rule can still fire in
   that project.
 
 ## Approval and migration
 
-Use `toolfab draft <name> --replaces "<prefix>"` to declare a replacement.
+First approval requires at least one replacement prefix. Declare it with
+`toolfab draft <name> --replaces "<prefix>"`.
 For an approved tool, the new list is stored in `staged.replaces` until
 approval. The project admission seal fingerprints the registry including
 both lists and the staged script. `toolfab approve --dry-run` shows the
 prefixes to be installed.
 
-Approval promotes the pending list and derives the host policy. It records the
-Codex rules location in `codexRulesPath`, relative to the project for project
+Approval derives the host policy from the pending list and publishes approval
+after the policy and execution grant are installed. A first approval with a
+failed host write stays draft, with the staged script available for retry.
+Approval records the Codex rules location before attempting the native write.
+The registry's `codexRulesPath` is relative to the project for project
 tools and absolute for personal tools. A null value means approval writes no
 Codex policy. Revocation uses the recorded location even when `CODEX_HOME`
 has changed. Older approvals without a recorded destination use the legacy
-location lookup. Other rules in the same settings or rules directory are
-preserved.
+location lookup. Missing policy files count as already removed. Other rules
+in the same settings or rules directory are preserved.
 
 Approved entries without `replaces` remain runnable and contribute no
 replacement rules. `toolfab check` identifies those entries and reports any

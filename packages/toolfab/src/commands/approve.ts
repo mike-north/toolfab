@@ -5,7 +5,7 @@ import { _required } from '../lib/validation.js';
  * `toolfab approve` — the one trust boundary (docs/toolfab/cli-surface.md
  * §Verbs): promotes an agent-authored staging draft into the tool's live path
  * as a deterministic apply manifest (nouchg -> atomic place -> chmod 0555 +
- * uchg -> recompute+pin -> grant rule -> clear staged -> remove the staging
+ * uchg -> compute pin -> apply host policy -> publish approval -> remove the staging
  * file), per docs/toolfab/staged-live-split.md §Promotion.
  *
  * The commit run is a HUMAN act, run in the human's own terminal — the
@@ -255,6 +255,10 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   }
   const rule = _runRuleFor(toolName);
   const declaration = staged.replaces === undefined ? entry.replaces : staged.replaces;
+  if (declaration === undefined && entry.status !== "approved") {
+    process.stderr.write('Error: first approval requires a non-empty "replaces" list. Add a prefix with toolfab draft --replaces before approving. Nothing written.\n');
+    return 1;
+  }
   const replacements = _readReplaces(declaration);
   if (declaration !== undefined && replacements === null) {
     process.stderr.write('Error: "replaces" must be a non-empty list of one-line command prefixes. Nothing written.\n');
@@ -263,11 +267,12 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   const policy = _renderReplacementPolicy(scope.kind, toolName, replacements ?? [], scope.displayPath(path, liveAbs), entry.args);
   const codexRulesRecord = replacements ? _replacementRulesRecord(scope, toolName) : null;
   const codexRulesPath = _replacementRulesPath(scope, toolName, codexRulesRecord);
+  const previousRecord = entry.codexRulesPath !== undefined || entry.status === "approved"
+    ? entry.codexRulesPath
+    : null;
   let previousCodexRulesPath: string | null;
   try {
-    previousCodexRulesPath = _replacementRulesPath(
-      scope, toolName, entry.status === "approved" ? entry.codexRulesPath : null,
-    );
+    previousCodexRulesPath = _replacementRulesPath(scope, toolName, previousRecord);
   } catch (error) {
     process.stderr.write(`Error: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
@@ -309,9 +314,11 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
           ...(codexRulesPath && replacements.some(({ text }) => text.includes("*"))
             ? ["Codex native rules match literal asterisks. The hook enforces wildcard matching."]
             : []),
-          scope.kind === "project"
-            ? `Claude Code soft denials: ${settingsFile} (project settings are ignored in auto mode. The hook enforces these prefixes.)`
-            : `Claude Code soft denials: ${settingsFile} (user settings for the native auto mode classifier. Soft denials can be overridden.)`,
+          scope.homeProject
+            ? "Claude Code soft denials: skipped because the project root is the home directory. The hook enforces these prefixes."
+            : scope.kind === "project"
+              ? `Claude Code soft denials: ${settingsFile} (project settings are ignored in auto mode. The hook enforces these prefixes.)`
+              : `Claude Code soft denials: ${settingsFile} (user settings for the native auto mode classifier. Soft denials can be overridden.)`,
         ] : []),
         ...(typeof entry.permissionRule === "string" &&
         entry.permissionRule !== rule &&
@@ -349,7 +356,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   }
   let settingsBefore: Record<string, unknown>;
   try {
-    settingsBefore = _withReplacementSoftDenies(settingsCheck.value, scope.kind, toolName, policy.claude);
+    settingsBefore = _withReplacementSoftDenies(settingsCheck.value, scope.kind, toolName, scope.homeProject ? [] : policy.claude);
   } catch (error) {
     process.stderr.write(`Error: ${settingsFile}: ${_errorMessage(error)}. Nothing written.\n`);
     return 1;
@@ -539,6 +546,15 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     process.stderr.write(`Error: could not withdraw the previous Codex policy: ${_errorMessage(error)}. The draft is still staged; re-run approve.\n`);
     return 1;
   }
+  // Record the intended destination before native writes. If only some of
+  // them succeed, retry or revoke can still withdraw the file from that
+  // location. The current status and pin continue to govern invocation.
+  if (entry.codexRulesPath !== codexRulesRecord) {
+    const pendingTools = registry.tools.slice();
+    pendingTools[idx] = { ...entry, codexRulesPath: codexRulesRecord };
+    _atomicWrite(regPath, _toJsonFile({ ...registry, tools: pendingTools }));
+  }
+
   const pinnedEntry: _ToolEntry = {
     ...entry,
     ...(replacements ? { replaces: replacements.map(({ text }) => text) } : {}),
@@ -551,11 +567,10 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   };
   const toolsWithPin = registry.tools.slice();
   toolsWithPin[idx] = pinnedEntry;
-  _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
-  killAfter("pin");
 
-  // Step 5: apply the scope's native policies before clearing the pending
-  // draft. Any failed output leaves the draft available for a retry.
+  // Step 5: apply native policies before publishing the new approval.
+  // Until publication, the run command still requires the prior valid
+  // pin; a new tool remains a draft even if only the grant has been written.
   const permissionsBefore =
     _isRecord(settingsBefore["permissions"])
       ? settingsBefore["permissions"]
@@ -588,11 +603,13 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
   killAfter("rule");
+  _atomicWrite(regPath, _toJsonFile({ ...registry, tools: toolsWithPin }));
+  killAfter("pin");
 
   // Step 6: clear "staged" from the registry entry (a second registry write)
   // and remove the staging file. Re-read the registry from disk in case a
   // concurrent process touched other entries; if the re-read comes back
-  // corrupted, fall back to the in-memory state from step 4 rather than
+  // corrupted, fall back to the in-memory approved state rather than
   // throwing — the tool is already placed, pinned, and granted, so step 6
   // must degrade gracefully, not crash.
   maybeCorruptRegistryForTest(regPath);

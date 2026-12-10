@@ -119,12 +119,13 @@ export function writeUserRegistry(home: string, tools: RegistryToolInit[]): void
   writeFileSync(join(home, ".config", "toolfab", "registry.json"), registryJson(tools));
 }
 
-/** A brand-new project tool: draft status, only "staged" populated. */
+/** A new project tool with a replacement declaration and no live approval. */
 export function newDraftTool(name: string, note = "initial draft"): RegistryToolInit {
   return {
     name,
     path: `scripts/agent-tools/${name}`,
     status: "draft",
+    replaces: [`printf ${name}`],
     staged: { path: `.claude/toolfab/staging/${name}`, sha256: "advisory-only-not-trusted", note, since: SINCE },
   };
 }

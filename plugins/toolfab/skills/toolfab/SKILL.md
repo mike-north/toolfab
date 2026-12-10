@@ -275,13 +275,14 @@ for the full design, including the write-denial mechanism's honest limits.
 tool **promotes** the staged draft to live as an atomic apply manifest: place
 the bytes → set `0555` + the BSD immutable flag (`uchg`, where available) →
 recompute the sha256 from the bytes actually placed (never trusted from the
-staging draft) → pin it as `approvedSha256` → flip `status` to `approved` →
-grant exactly one `Bash(toolfab run <name>:*)` rule in `.claude/settings.json` → clear the
+staging draft) → install the host policy and the `Bash(toolfab run <name>:*)`
+grant → record `approvedSha256` and set `status` to `approved` → clear the
 entry's `staged` field → remove the staging file. For a user/global tool, the
 same command runs `toolfab approve --user`, reading/writing
 `<user-state-dir>/registry.json` and `~/.claude/settings.json` instead, and
 grants the same `Bash(toolfab run <name>:*)` rule there. Approval also emits Codex rules and
-Claude Code soft denials from the declared prefixes. From then on, in
+Claude Code soft denials from the declared prefixes. A project rooted at home
+uses the hook for replacements. From then on, in
 Claude Code, `toolfab run <name>` runs the tool without a prompt; elsewhere,
 use the command the redirect or session inventory prints.
 The agent never freehands the hash computation, the registry pin, or the

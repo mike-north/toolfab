@@ -6397,11 +6397,32 @@ function _readReplaces(value) {
   }
   return prefixes;
 }
+function bodyCanRun(site, called) {
+  return site.context.every(
+    (frame) => frame.kind !== "function" || frame.names.some((name) => typeof name === "string" && called.has(name))
+  );
+}
+function reachableSites(sites) {
+  if (!sites.some((site) => site.context.some((frame) => frame.kind === "function"))) {
+    return sites;
+  }
+  const called = /* @__PURE__ */ new Set();
+  let previousSize;
+  do {
+    previousSize = called.size;
+    for (const site of sites) {
+      if (site.argv0.static && bodyCanRun(site, called)) {
+        called.add(site.argv0.text);
+      }
+    }
+  } while (called.size !== previousSize);
+  return sites.filter((site) => bodyCanRun(site, called));
+}
 function _replacementArgv(command) {
   try {
     const dialect = "bash";
     const { commands } = enumerateCommands(parseSync(command), { dialect });
-    return commands.flatMap((site) => {
+    return reachableSites(commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
       const { chain, chainIndices } = resolveArgv0(site);
       return chainIndices.flatMap(

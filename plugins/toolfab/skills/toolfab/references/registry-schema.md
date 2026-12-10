@@ -39,8 +39,8 @@ promotion apply manifest, rollout):
 
 **An edit to a live tool never touches live.** The agent always authors into
 staging; `/toolfab:approve <path>` is the only path that moves bytes from
-staging to live (the promotion apply manifest: place → mode+flag → recompute
-+ pin the hash from the placed bytes → grant the rule → clear `staged` →
+staging to live (the promotion apply manifest: place → mode+flag → compute
+the hash from the placed bytes → install host policy and grant → publish approval → clear `staged` →
 remove the staging file). The last-approved live version keeps running the
 whole time a revision is pending, so there is no re-sign lockout.
 

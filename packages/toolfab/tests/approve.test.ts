@@ -92,12 +92,13 @@ const settingsPathOf = (proj: string): string => join(proj, ".claude", "settings
 const liveAbsOf = (proj: string, name: string): string => join(proj, "scripts", "agent-tools", name);
 const stagedAbsOf = (proj: string, name: string): string => join(proj, ".claude", "toolfab", "staging", name);
 
-/** A user-scope brand-new tool: draft status, only "staged" populated. */
+/** A new personal tool with a replacement declaration and no live approval. */
 function newUserDraftTool(name: string, note = "initial draft"): RegistryToolInit {
   return {
     name,
     path: `use-only-toolfab-to-run/${name}`,
     status: "draft",
+    replaces: [`printf ${name}`],
     staged: { path: `staging/${name}`, sha256: "advisory-only-not-trusted", note, since: SINCE },
   };
 }
@@ -869,7 +870,7 @@ describe("the granted rule runs the tool by name", () => {
     const home = newHome();
     writeUserStaged(home, "mytool", DRAFT);
     writeUserRegistry(home, [
-      { name: "mytool", path: "use-only-toolfab-to-run/mytool", status: "draft", staged: { path: "staging/mytool", note: "n", since: SINCE } },
+      { ...newUserDraftTool("mytool"), staged: { path: "staging/mytool", note: "n", since: SINCE } },
     ]);
     const out = runCli(["approve", "mytool", "--user"], { home, proj: newProj() });
     expect(out.status, out.stderr).toBe(0);

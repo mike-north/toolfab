@@ -166,6 +166,17 @@ The old user live namespace is ambiguous only in the home project registry.
 </td></tr>
 <tr><td>
 
+[\_isMissingPath(error)](./toolfab._ismissingpath.md)
+
+
+</td><td>
+
+A removed target and a missing directory along its path both leave nothing to withdraw.
+
+
+</td></tr>
+<tr><td>
+
 [\_isPlainObject(value)](./toolfab._isplainobject.md)
 
 

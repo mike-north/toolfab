@@ -125,6 +125,9 @@ export function _isInterpreter(value: unknown): value is _Interpreter;
 export function _isLegacyUserRegistryPath(path: unknown): boolean;
 
 // @internal
+export function _isMissingPath(error: unknown): boolean;
+
+// @internal
 export function _isPlainObject(value: unknown): value is Record<string, unknown>;
 
 // @internal

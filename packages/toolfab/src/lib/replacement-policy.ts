@@ -5,7 +5,7 @@
  */
 import { rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { _atomicWrite } from "./fsutil.js";
+import { _atomicWrite, _isMissingPath } from "./fsutil.js";
 import { _formatPathArgument } from "./invocation-path.js";
 import { _isPlainObject } from "./registry.js";
 import type { _ReplacementPrefix } from "./replaces.js";
@@ -105,7 +105,11 @@ export function _renderReplacementPolicy(
 export function _writeReplacementRules(path: string, content: string): void {
   if (content) {
     _atomicWrite(path, content);
-  } else {
+    return;
+  }
+  try {
     rmSync(path, { force: true });
+  } catch (error) {
+    if (!_isMissingPath(error)) throw error;
   }
 }
