@@ -57,7 +57,7 @@ import {
   _userStateDir,
 } from "../lib/scope.js";
 import { _errorMessage } from "../lib/validation.js";
-import { _TOOL_NAME as TOOL_NAME } from "../lib/run-rule.js";
+import { _registeredToolName, _TOOL_NAME as TOOL_NAME } from "../lib/run-rule.js";
 
 
 /** Exit status when run refuses to start a tool it found, as a shell does for a file it cannot execute. */
@@ -112,9 +112,9 @@ interface Selected {
 /** A selection is a tool to check, or a refusal to print. */
 type Selection = { ok: true; tool: Selected } | { ok: false; error: string; notFound: boolean };
 
-/** Entries with this name; more than one is a registry the human must fix, not a choice to guess. */
+/** Find entries by their effective registry name, keeping duplicates visible to the caller. */
 function named(tools: readonly (_ToolEntry | null)[], name: string): _ToolEntry[] {
-  return tools.filter((t): t is _ToolEntry => t !== null && t.name === name);
+  return tools.filter((t): t is _ToolEntry => t !== null && _registeredToolName(t) === name);
 }
 
 /** Pick the tool: a project entry of that name shadows any user entry, whatever its status. */

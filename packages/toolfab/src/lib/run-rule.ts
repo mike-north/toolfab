@@ -29,3 +29,8 @@ export function _approvedToolName(tool: { approvedName?: unknown; permissionRule
   }
   return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
 }
+
+/** An approved entry keeps the name of its approval until retirement. @internal */
+export function _registeredToolName(tool: { status?: unknown; approvedName?: unknown; permissionRule?: unknown; name?: unknown }): unknown {
+  return tool.status === "approved" ? (_approvedToolName(tool) ?? tool.name) : tool.name;
+}

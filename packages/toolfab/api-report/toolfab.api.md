@@ -252,6 +252,14 @@ export function _readStagedDraft(value: unknown): _StagedDraft | null;
 export function _redactSecrets(text: string): string;
 
 // @internal
+export function _registeredToolName(tool: {
+    status?: unknown;
+    approvedName?: unknown;
+    permissionRule?: unknown;
+    name?: unknown;
+}): unknown;
+
+// @internal
 export interface _Registry {
     // (undocumented)
     [key: string]: unknown;

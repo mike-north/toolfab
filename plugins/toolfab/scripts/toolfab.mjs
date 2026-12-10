@@ -435,6 +435,9 @@ function _approvedToolName(tool) {
   }
   return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
 }
+function _registeredToolName(tool) {
+  return tool.status === "approved" ? _approvedToolName(tool) ?? tool.name : tool.name;
+}
 
 // src/lib/name-reservation.ts
 function _nameReservationError(scope, registry, index, name) {
@@ -452,17 +455,16 @@ function _nameReservationError(scope, registry, index, name) {
     const normalize = kind === "user" ? _normalizeUserRegistryPath : _normalizePath;
     for (const [i, tool] of tools.entries()) {
       if (i === selectedIndex || tool === null || _isQuarantinedRegistryPath(tool.path, kind, homeProject)) continue;
-      const holdsApprovedName = tool.status === "approved" && _approvedToolName(tool) === name;
-      if (tool.name !== name && !holdsApprovedName) continue;
+      if (_registeredToolName(tool) !== name) continue;
       if (normalize(tool.path) === null) {
         return `Error: the ${kind} registry entry for "${name}" in ${path2} has an invalid path. Fix the registry first. Nothing written.
 `;
       }
-      if (holdsApprovedName) {
+      if (tool.status === "approved") {
         return `Error: approved ${kind} tool "${_metadataText(tool.name ?? "(unnamed)")}" in ${path2} holds the approved name "${name}". Revoke that entry by its recorded live path in its own scope before re-drafting. Nothing written.
 `;
       }
-      if (selectedIndex !== null || tool.status === "approved") {
+      if (selectedIndex !== null) {
         return `Error: another entry in ${path2} is also named "${name}". \`toolfab run\` finds a tool by name, so each name must be unique. Rename one. Nothing written.
 `;
       }
@@ -6964,6 +6966,10 @@ function resolveArgv0(site, options) {
 }
 
 // src/lib/replaces.ts
+var BASH_TRANSPARENT_WRAPPERS = [
+  ...DEFAULT_TRANSPARENT_WRAPPERS,
+  { names: ["builtin"], shellBuiltin: true }
+];
 function _readReplaces(value) {
   if (!Array.isArray(value) || value.length === 0) return null;
   const prefixes = [];
@@ -7097,7 +7103,7 @@ function _replacementArgv(command) {
     const { commands } = enumerateCommands(root, { dialect });
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices } = resolveArgv0(site);
+      const { chain, chainIndices } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
       return chainIndices.flatMap(
         (start, position2) => chain[position2]?.static ? [argv.slice(start)] : []
       );
@@ -8921,7 +8927,7 @@ function hostNamesProject() {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function named(tools, name) {
-  return tools.filter((t) => t !== null && t.name === name);
+  return tools.filter((t) => t !== null && _registeredToolName(t) === name);
 }
 function select(name, projectDir, home, userStateDir) {
   const userRegPath = join7(userStateDir, "registry.json");

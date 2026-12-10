@@ -31,6 +31,9 @@ export interface Tool {
   path: string;
   name?: unknown;
   status?: unknown;
+  /** The live name recorded at approval and its corresponding execution grant. */
+  approvedName?: unknown;
+  permissionRule?: unknown;
   /** Registry declarations are validated separately from the tool's path and pin. */
   replaces?: unknown;
   args?: unknown;

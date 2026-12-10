@@ -518,6 +518,17 @@ Redact obvious secret material before anything is emitted. Belt-and- suspenders 
 </td></tr>
 <tr><td>
 
+[\_registeredToolName(tool)](./toolfab._registeredtoolname.md)
+
+
+</td><td>
+
+An approved entry keeps the name of its approval until retirement.
+
+
+</td></tr>
+<tr><td>
+
 [\_registryPathFor(root)](./toolfab._registrypathfor.md)
 
 

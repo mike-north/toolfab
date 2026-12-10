@@ -138,7 +138,7 @@ Field reference:
 
 | Field | Meaning |
 |---|---|
-| `name` | Bare command name used by `toolfab run` and in hook messages. It can differ from the basename of the recorded live path after retirement and re-drafting. |
+| `name` | Proposed bare command name. It can differ from the basename of the recorded live path after retirement and re-drafting. |
 | `path` | Location of the **live** executable script, relative to the registry's own scope (see the shared-contract table below). Unchanged by promotion — the live location is fixed at registration time. |
 | `purpose` | One sentence: what the tool does. Shown to the agent in redirect messages. |
 | `args` | Human-readable argument summary (e.g. `<pr-number>`), shown in the suggested call. |
@@ -147,7 +147,7 @@ Field reference:
 | `status` | `draft` (registered, not yet approved), `approved`, or `retired` (revoked via `toolfab revoke <path>` — see "Revoke: demotion/retirement" above and the design doc's Rollout/Demotion notes). Only `approved` tools redirect; invoking a `draft`/`retired`/unapproved tool is denied. |
 | `approvedSha256` | sha256 of the **live** script's bytes, recomputed from the bytes actually placed at promotion time (never trusted from `staged.sha256`) and pinned by `/toolfab:approve`. The hook denies execution if the on-disk live file no longer matches. |
 | `interpreter` | `bash` or `node`: what `toolfab run` hands the verified bytes to. Pinned by approve from the reviewed shebang (a script without one is `bash`); `toolfab run` refuses an approved entry without it, or one whose shebang names a different interpreter. |
-| `approvedName` | The fixed name recorded at approval. Revoke and re-draft to change it. |
+| `approvedName` | The fixed name `toolfab run` and the hooks use while the approval is active. Revoke and re-draft to change it. |
 | `permissionRule` | The exact allowlist rule owned by the approval in the scope's `settings.json`. Null means the entry owns no grant. |
 | `staged` (optional) | Present iff a draft is pending promotion. `path` — the staging draft's location (see "Staging namespace" above). `sha256` — advisory only, shown by `/toolfab:list`. Promotion recomputes it from the placed bytes. `note` — one-line agent-authored summary of the change. `since` — ISO 8601 timestamp of the draft. `replaces` — proposed list, installed on promotion. |
 
@@ -281,7 +281,7 @@ agent's own tool, before ever reaching the filesystem).
 
 ## `toolfab run` and the session project
 
-`toolfab run <name> [args...]` runs an approved tool by its registry `name`.
+`toolfab run <name> [args...]` runs a tool by the name recorded at approval.
 It reads the file once and checks the sha256 of those bytes against
 `approvedSha256`. It then writes them, read-only, to a fresh private folder
 under `<user-state-dir>/run/` (whose empty `package.json` keeps Node from

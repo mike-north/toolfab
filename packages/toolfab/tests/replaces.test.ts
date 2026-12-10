@@ -183,6 +183,19 @@ describe("replacement prefixes", () => {
 });
 
 describe("replacement prefixes inside wrappers", () => {
+  it.each(["builtin printf report", "command builtin printf report", "builtin -- printf report"])(
+    "matches the command under %s on every host", (command) => {
+      const proj = newProj();
+      const home = newHome();
+      registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: ["printf report"] }]);
+
+      for (const host of ["claude", "cursor", "codex"] as const) {
+        const denial = host === "cursor" ? '"permission":"deny"' : '"permissionDecision":"deny"';
+        expect.soft(pre(host, command, proj, home)).toContain(denial);
+      }
+    },
+  );
+
   it.each([
     ["sudo env -i git status", "sudo env -i git status --short"],
     ["env -i git status", "sudo env -i git status --short"],
@@ -190,6 +203,7 @@ describe("replacement prefixes inside wrappers", () => {
     ["git status", "sudo env -i LABEL=ci git status"],
     ["env -i", 'sudo env -i LABEL="$VALUE" git status'],
     ["git status", "command -- git status"],
+    ["git status", "exec git status"],
     ["nohup git status", "nice -n 5 nohup git status"],
     ["git status", "time -p nice -n 5 nohup git status"],
     ["env -S", "sudo env -S 'git status'"],
@@ -206,6 +220,7 @@ describe("replacement prefixes inside wrappers", () => {
 
   it.each([
     ["git", "command -v git"],
+    ["printf report", "/tmp/builtin printf report"],
     ["-S", "sudo env -S 'git status'"],
     ["-c", "sudo bash -c 'git status'"],
   ])("does not treat %s as an invocation in %s", (prefix, command) => {
@@ -427,6 +442,49 @@ describe("replacement lifecycle", () => {
     expect(existsSync(join(proj, live))).toBe(false);
     expect(readFileSync(settings, "utf8")).not.toContain(original);
   });
+
+  it.each(["project", "user", "older grant"] as const)(
+    "keeps the approved invocation after the name field is edited (%s)", (scope) => {
+      const proj = newProj();
+      const home = newHome();
+      const opts = { proj, home };
+      const user = scope === "user";
+      const flags = user ? ["--user"] : [];
+      const state = user ? join(home, ".config", "toolfab") : join(proj, ".claude", "toolfab");
+      const regPath = join(state, "registry.json");
+      const live = user ? "use-only-toolfab-to-run/report" : "scripts/use-only-toolfab-to-run/report";
+      const direct = user ? join(state, live) : live;
+      const prefix = "printf report";
+      const drafted = runCli(["draft", "report", ...flags, "--replaces", prefix], opts);
+      expect(drafted.status, drafted.stderr).toBe(0);
+      writeFileSync(join(state, "staging", "report"), "#!/bin/bash\nprintf 'approved report\\n'\n");
+      const approved = runCli(["approve", live, ...flags], opts);
+      expect(approved.status, approved.stderr).toBe(0);
+      const edited = readFileSync(regPath, "utf8").replace('"name": "report"', '"name": "renamed"');
+      writeFileSync(regPath, scope === "older grant" ? edited.replace('      "approvedName": "report",\n', "") : edited);
+      if (scope === "older grant") expect(_readRegistry(regPath)?.tools[0]?.approvedName).toBeUndefined();
+
+      const refusal = runCli(["approve", live, ...flags], opts);
+      expect(refusal.status, refusal.stdout).toBe(1);
+      expect(refusal.stderr).toContain('"renamed" was approved as "report"');
+      const official = runCli(["run", "report"], opts);
+      expect.soft(official.status, official.stderr).toBe(0);
+      expect.soft(official.stdout).toBe("approved report\n");
+      const unapproved = runCli(["run", "renamed"], opts);
+      expect.soft(unapproved.status).not.toBe(0);
+      expect.soft(unapproved.stdout).toBe("");
+      expect.soft(pre("claude", prefix, proj, home)).toContain("Run `toolfab run report`");
+      expect.soft(pre("claude", direct, proj, home)).toContain("Run it as `toolfab run report`");
+
+      const inventory = spawnSync(process.execPath, [join(dirname(GATE), "toolfab-inventory.mjs")], {
+        input: '{"hook_event_name":"SessionStart"}',
+        env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: "", CLAUDE_TOOLFAB_HOOK: undefined },
+        encoding: "utf8",
+      });
+      expect(inventory.status, inventory.stderr).toBe(0);
+      expect.soft(inventory.stdout).toContain("run: toolfab run report");
+    },
+  );
 
   it("follows symlinked personal settings when approving and when running the printed rename revoke", () => {
     const proj = newProj();

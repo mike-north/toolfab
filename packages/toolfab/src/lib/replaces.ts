@@ -2,8 +2,14 @@
  * Registry replacement declarations are word prefixes. Shell interpretation is
  * delegated to sh-ast and sh-analysis; only the declaration has its own grammar.
  */
-import { enumerateCommands, resolveArgv0, type CommandSite } from "sh-analysis";
+import { DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, type CommandSite } from "sh-analysis";
 import { ParseError, Pipe, PipeAll, parseSync, walk, type Node } from "sh-ast";
+
+/** Bash's `builtin` takes the command directly and has no executable-path alias. */
+const BASH_TRANSPARENT_WRAPPERS = [
+  ...DEFAULT_TRANSPARENT_WRAPPERS,
+  { names: ["builtin"], shellBuiltin: true },
+] as const;
 
 /** A reviewed spelling and the argv positions it constrains. @internal */
 export interface _ReplacementPrefix {
@@ -190,7 +196,7 @@ export function _replacementArgv(command: string): readonly _ReplacementArgv[] {
     const { commands } = enumerateCommands(root, { dialect });
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices } = resolveArgv0(site);
+      const { chain, chainIndices } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
       // An index can also point to a flag or operand where resolution stopped.
       // Only a known command starts an invocation, even if a later link is unknown.
       return chainIndices.flatMap((start, position) =>

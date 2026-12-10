@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
+import { _runRuleFor, _TOOL_NAME } from '../../../packages/toolfab/src/lib/run-rule.ts';
 import { readInventoryScope } from './inherited-inventory.ts';
 import { parseInput } from './input.ts';
 import { isLegacyUserRegistryPath, resolveHome, sameFile, userStateDir } from './user-state-dir.ts';
@@ -23,11 +24,11 @@ function warningPath(path: string): string {
  */
 function invocation(entry: { name: string; path: string; args: string; permissionRule: string }, stateDir?: string): string | null {
   const directPath = stateDir ? join(stateDir, entry.path) : entry.path;
-  const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
+  const validName = _TOOL_NAME.test(entry.name);
   const hostUsesRunRule = !process.argv.includes('--cursor') && !!process.env['CLAUDE_PROJECT_DIR'];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
   const byName = hostUsesRunRule && validName && (
-    entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` ||
+    entry.permissionRule === _runRuleFor(entry.name) ||
     (stateDir !== undefined && needsQuoting)
   );
   if (!byName && needsQuoting) return null;

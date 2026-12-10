@@ -32,6 +32,7 @@ import type { HookInput, Tool } from './input.ts';
 import { legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
 import { _formatPathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { _matchReplacement, _readReplaces, _replacementArgv } from '../../../packages/toolfab/src/lib/replaces.ts';
+import { _registeredToolName, _runRuleFor, _TOOL_NAME } from '../../../packages/toolfab/src/lib/run-rule.ts';
 import { _hookRegistryPath } from '../../../packages/toolfab/src/lib/scope.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -149,18 +150,18 @@ function main() {
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
   const projectTools = (isArray(registry?.['tools']) ? registry['tools'] : [])
     .filter(isTool)
-    .filter((tool) => _hookRegistryPath(tool.path, 'project', homeProject) !== null);
+    .filter((tool) => _hookRegistryPath(tool.path, 'project', homeProject) !== null)
+    .map((tool) => ({ ...tool, name: _registeredToolName(tool) }));
   const projectNames = new Set(projectTools.map((t) => t.name));
 
   const userRegistry = userToolsDir ? readJson(userRegistryPath) : null;
   const rawUserTools = (isArray(userRegistry?.['tools']) ? userRegistry['tools'] : []).filter(isTool);
-  // Project shadows user on name collision: a user tool whose `name` matches
-  // a project tool is ignored entirely while the project defines it.
+  // Project entries shadow personal ones by the same name the CLI resolves.
   const userTools = rawUserTools
-    .filter((t) => !projectNames.has(t.name))
     .flatMap((t) => {
       const path = _hookRegistryPath(t.path, 'user');
-      return path === null ? [] : [{ ...t, path, _scope: 'user', _root: userToolsDir ?? root }];
+      const name = _registeredToolName(t);
+      return path === null || projectNames.has(name) ? [] : [{ ...t, path, name, _scope: 'user', _root: userToolsDir ?? root }];
     });
 
   const tools = [...projectTools.map((t) => ({ ...t, _scope: 'project', _root: root })), ...userTools];
@@ -243,12 +244,12 @@ function main() {
 
 /** A registry name can be printed as an argument to the CLI only in its supported syntax. */
 function validToolName(name: unknown): name is string {
-  return typeof name === 'string' && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name);
+  return typeof name === 'string' && _TOOL_NAME.test(name);
 }
 
 /** The run rule delegates interpreter selection and pin verification to the CLI. */
 function hasRunRule(tool: { name?: unknown; permissionRule?: unknown }) {
-  return validToolName(tool.name) && tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`;
+  return validToolName(tool.name) && tool.permissionRule === _runRuleFor(tool.name);
 }
 
 /** The toolfab CLI as an executable token: `toolfab`, a path ending in it, or its `.mjs` bundle. */

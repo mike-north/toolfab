@@ -1,6 +1,7 @@
 /** Read inherited registry status for discovery, without checking pins or granting permissions. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { _registeredToolName } from '../../../packages/toolfab/src/lib/run-rule.ts';
 import { isArray, isRecord, parseRecord } from './input.ts';
 import { isUserToolPath } from './user-state-dir.ts';
 
@@ -20,7 +21,20 @@ export function readInventoryScope(stateDir: string, userScope = false): Invento
       if (!isRecord(value) || typeof value['name'] !== 'string' || typeof value['path'] !== 'string' || typeof value['status'] !== 'string') throw new Error('invalid entry');
       const toolPath = value['path'];
       if (userScope && !isUserToolPath(toolPath)) continue;
-      entries.push({ name: value['name'], path: userScope ? toolPath.trim() : toolPath, status: value['status'], purpose: typeof value['purpose'] === 'string' ? value['purpose'] : '', args: typeof value['args'] === 'string' ? value['args'] : '', permissionRule: typeof value['permissionRule'] === 'string' ? value['permissionRule'] : '' });
+      const name = _registeredToolName({
+        name: value['name'],
+        status: value['status'],
+        approvedName: value['approvedName'],
+        permissionRule: value['permissionRule'],
+      });
+      entries.push({
+        name: typeof name === 'string' ? name : value['name'],
+        path: userScope ? toolPath.trim() : toolPath,
+        status: value['status'],
+        purpose: typeof value['purpose'] === 'string' ? value['purpose'] : '',
+        args: typeof value['args'] === 'string' ? value['args'] : '',
+        permissionRule: typeof value['permissionRule'] === 'string' ? value['permissionRule'] : '',
+      });
     }
     return { entries, warning: false, path };
   } catch (error: unknown) {

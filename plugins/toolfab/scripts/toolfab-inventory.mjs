@@ -13,6 +13,23 @@ function _unsupportedInvocationPathNote(userScope) {
   return `Toolfab can't check this location in a command yet. ${instruction}`;
 }
 
+// packages/toolfab/src/lib/run-rule.ts
+var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+function _runRuleFor(name) {
+  return `Bash(toolfab run ${name}:*)`;
+}
+function _approvedToolName(tool) {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  if (typeof tool.permissionRule === "string") {
+    const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+  }
+  return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+}
+function _registeredToolName(tool) {
+  return tool.status === "approved" ? _approvedToolName(tool) ?? tool.name : tool.name;
+}
+
 // plugins/toolfab/src/inherited-inventory.ts
 import { readFileSync } from "node:fs";
 import { join as join2 } from "node:path";
@@ -86,7 +103,20 @@ function readInventoryScope(stateDir, userScope = false) {
       if (!isRecord(value) || typeof value["name"] !== "string" || typeof value["path"] !== "string" || typeof value["status"] !== "string") throw new Error("invalid entry");
       const toolPath = value["path"];
       if (userScope && !isUserToolPath(toolPath)) continue;
-      entries.push({ name: value["name"], path: userScope ? toolPath.trim() : toolPath, status: value["status"], purpose: typeof value["purpose"] === "string" ? value["purpose"] : "", args: typeof value["args"] === "string" ? value["args"] : "", permissionRule: typeof value["permissionRule"] === "string" ? value["permissionRule"] : "" });
+      const name = _registeredToolName({
+        name: value["name"],
+        status: value["status"],
+        approvedName: value["approvedName"],
+        permissionRule: value["permissionRule"]
+      });
+      entries.push({
+        name: typeof name === "string" ? name : value["name"],
+        path: userScope ? toolPath.trim() : toolPath,
+        status: value["status"],
+        purpose: typeof value["purpose"] === "string" ? value["purpose"] : "",
+        args: typeof value["args"] === "string" ? value["args"] : "",
+        permissionRule: typeof value["permissionRule"] === "string" ? value["permissionRule"] : ""
+      });
     }
     return { entries, warning: false, path };
   } catch (error) {
@@ -106,10 +136,10 @@ function warningPath(path) {
 }
 function invocation(entry, stateDir) {
   const directPath = stateDir ? join3(stateDir, entry.path) : entry.path;
-  const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
+  const validName = _TOOL_NAME.test(entry.name);
   const hostUsesRunRule = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
-  const byName = hostUsesRunRule && validName && (entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` || stateDir !== void 0 && needsQuoting);
+  const byName = hostUsesRunRule && validName && (entry.permissionRule === _runRuleFor(entry.name) || stateDir !== void 0 && needsQuoting);
   if (!byName && needsQuoting) return null;
   const path = byName ? `toolfab run ${entry.name}` : clean(directPath, 500);
   const args = clean(entry.args, 160);

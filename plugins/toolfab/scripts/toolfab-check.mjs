@@ -6376,6 +6376,10 @@ function resolveArgv0(site, options) {
 }
 
 // packages/toolfab/src/lib/replaces.ts
+var BASH_TRANSPARENT_WRAPPERS = [
+  ...DEFAULT_TRANSPARENT_WRAPPERS,
+  { names: ["builtin"], shellBuiltin: true }
+];
 function _readReplaces(value) {
   if (!Array.isArray(value) || value.length === 0) return null;
   const prefixes = [];
@@ -6509,7 +6513,7 @@ function _replacementArgv(command) {
     const { commands } = enumerateCommands(root, { dialect });
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices } = resolveArgv0(site);
+      const { chain, chainIndices } = resolveArgv0(site, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
       return chainIndices.flatMap(
         (start, position2) => chain[position2]?.static ? [argv.slice(start)] : []
       );
@@ -6538,6 +6542,23 @@ function _matchReplacement(prefixes, invocations) {
   return prefixes?.find(
     ({ words }) => invocations.some((argv) => words.every((pattern, index) => matchesWord(pattern, argv[index])))
   );
+}
+
+// packages/toolfab/src/lib/run-rule.ts
+var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+function _runRuleFor(name) {
+  return `Bash(toolfab run ${name}:*)`;
+}
+function _approvedToolName(tool) {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  if (typeof tool.permissionRule === "string") {
+    const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+  }
+  return typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+}
+function _registeredToolName(tool) {
+  return tool.status === "approved" ? _approvedToolName(tool) ?? tool.name : tool.name;
 }
 
 // packages/toolfab/src/lib/scope.ts
@@ -6622,13 +6643,14 @@ function main() {
   const homeProject = home !== null && sameFile(root, home);
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
-  const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool).filter((tool) => _hookRegistryPath(tool.path, "project", homeProject) !== null);
+  const projectTools = (isArray(registry?.["tools"]) ? registry["tools"] : []).filter(isTool).filter((tool) => _hookRegistryPath(tool.path, "project", homeProject) !== null).map((tool) => ({ ...tool, name: _registeredToolName(tool) }));
   const projectNames = new Set(projectTools.map((t) => t.name));
   const userRegistry = userToolsDir ? readJson(userRegistryPath) : null;
   const rawUserTools = (isArray(userRegistry?.["tools"]) ? userRegistry["tools"] : []).filter(isTool);
-  const userTools = rawUserTools.filter((t) => !projectNames.has(t.name)).flatMap((t) => {
+  const userTools = rawUserTools.flatMap((t) => {
     const path2 = _hookRegistryPath(t.path, "user");
-    return path2 === null ? [] : [{ ...t, path: path2, _scope: "user", _root: userToolsDir ?? root }];
+    const name = _registeredToolName(t);
+    return path2 === null || projectNames.has(name) ? [] : [{ ...t, path: path2, name, _scope: "user", _root: userToolsDir ?? root }];
   });
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
   if (tools.length === 0) return;
@@ -6684,10 +6706,10 @@ function main() {
   }
 }
 function validToolName(name) {
-  return typeof name === "string" && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name);
+  return typeof name === "string" && _TOOL_NAME.test(name);
 }
 function hasRunRule(tool) {
-  return validToolName(tool.name) && tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`;
+  return validToolName(tool.name) && tool.permissionRule === _runRuleFor(tool.name);
 }
 var TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
 function shellWords(command) {

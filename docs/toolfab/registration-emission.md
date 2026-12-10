@@ -23,7 +23,7 @@ such as `repos/*/pulls/*/comments`. Other characters are literal.
 
 The hooks and `toolfab check` use the same argv facts from sh-ast and sh-analysis.
 The shell analyzer resolves quoting, escapes, and command positions in wrapper
-chains. A prefix can match any resolved position. If a required word cannot be
+chains, including the Bash `builtin` wrapper. A prefix can match any resolved position. If a required word cannot be
 statically resolved, that invocation cannot establish a match. List separate
 executable spellings explicitly when they represent the same operation.
 Function bodies contribute command sites when a statically named direct call
@@ -93,7 +93,8 @@ shows the prefixes ready for approval.
 Approval publishes the reviewed prefixes with the tool's pin and name after
 the script placement and grant write succeed.
 Revocation marks the entry retired so the hook stops using its prefixes.
-To change an approved name, revoke the tool by its recorded live path and
+The name recorded at approval controls what `toolfab run` accepts and what
+the hooks suggest until revocation. To change it, revoke the tool by its recorded live path and
 re-draft under the original or edited name. The draft keeps the recorded
 live path and prints the approval command for it. Draft and approval both
 check names against the project and personal registries, with quarantined
