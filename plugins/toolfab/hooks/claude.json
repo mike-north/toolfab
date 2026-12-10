@@ -41,6 +41,10 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/toolfab-inventory.mjs\""
+          },
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/toolfab-session.mjs\""
           }
         ]
       }

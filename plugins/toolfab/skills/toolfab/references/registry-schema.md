@@ -146,6 +146,7 @@ Field reference:
 | `covers` | Array of matcher-contract entries tested against the raw Bash command. Each entry is either an object `{pattern, matcherVersion}` (`pattern` a JavaScript RegExp string; `matcherVersion` syntactic semver) or, for back-compat, a bare RegExp string — read as `{pattern: <string>, matcherVersion: "1.0.0"}` (the extraction baseline). Only `.pattern` is tested against the command today; see [`registration-emission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/registration-emission.md) for the object shape and the bare-string migration rule. If a **watched** command matches any of an **approved** tool's `covers`, the hook denies it and points here. |
 | `status` | `draft` (registered, not yet approved), `approved`, or `retired` (revoked via `toolfab revoke <path>` — see "Revoke: demotion/retirement" above and the design doc's Rollout/Demotion notes). Only `approved` tools redirect; invoking a `draft`/`retired`/unapproved tool is denied. |
 | `approvedSha256` | sha256 of the **live** script's bytes, recomputed from the bytes actually placed at promotion time (never trusted from `staged.sha256`) and pinned by `/toolfab:approve`. The hook denies execution if the on-disk live file no longer matches. |
+| `interpreter` | `bash` or `node`: what `toolfab run` hands the verified bytes to. Pinned by approve from the reviewed shebang (a script without one is `bash`); `toolfab run` refuses an approved entry without it, or one whose shebang names a different interpreter. |
 | `permissionRule` | The exact allowlist rule added to the scope's `settings.json` at promotion — see the shared-contract table for the exact form per scope. |
 | `staged` (optional) | Present iff a draft is pending promotion. `path` — the staging draft's location (see "Staging namespace" above). `sha256` — advisory only, shown by `/toolfab:list`; promotion always recomputes from the placed bytes. `note` — one-line agent-authored summary of the change. `since` — ISO 8601 timestamp the draft was authored/updated. |
 
@@ -315,6 +316,44 @@ outside Write/Edit/NotebookEdit), layer 1 (mode + `uchg`) and layer 3 (the
 hook's integrity pin) still hold — this layer only makes the *common*
 accidental edit fail earlier and more politely (a clear denial from the
 agent's own tool, before ever reaching the filesystem).
+
+## `toolfab run` and the session project
+
+`toolfab run <name> [args...]` runs an approved tool by its registry `name`.
+It reads the file once and checks the sha256 of those bytes against
+`approvedSha256`. It then writes them, read-only, to a fresh private folder
+under `~/.claude/toolfab/run/` (whose empty `package.json` keeps Node from
+taking a module type from your home folder), checks the copy, runs the pinned
+`interpreter` on it, and removes it when the tool exits. Bash is the program
+the shebang names (`/bin/bash`, or `bash` on PATH for `#!/usr/bin/env
+bash`); node is the Node running toolfab. The tool file is never executed
+and needs no execute bit. A tool runs as its own main script, and a relative
+load relative to the tool, such as `require("./x")` or
+`source "$(dirname "$0")/x"`, finds nothing rather than code in the current folder: a tool is one reviewed file. This is
+not a sandbox; a process already running as the same user can still write
+to the copy. A project entry shadows a user entry of
+the same name, whatever its status. `toolfab run` exits with the tool's
+status, 126 when it refuses the tool, or 127 when no tool has the name.
+
+The project is the one the session started in, never the working directory:
+after `cd ../other-project`, `toolfab run` still uses this session's project
+and never runs the other project's tools. Claude Code gives hooks the project
+dir but not Bash commands, so the plugin's SessionStart hook exports
+`TOOLFAB_PROJECT_DIR` through `CLAUDE_ENV_FILE` into every Bash command of
+the session. The PreToolUse hook refuses a command that runs `toolfab run`
+anywhere but at the start of a pipeline segment (no `cd`, `;`, `&&`, `||`,
+`!`, assignment, `env` or `eval` before it), through `npx`, with quoting it
+cannot read, or with `--project`; `toolfab run`
+itself refuses `--project` when `TOOLFAB_PROJECT_DIR` is set. When you run a
+tool yourself outside an agent session, pass `--project <dir>` before the name.
+
+## `runs.jsonl` (generated, gitignored)
+
+One JSON object per `toolfab run`, kept next to the registry of the tool's
+scope: `{ "ts", "name", "scope", "sha256", "argc", "outcome", "exitCode",
+"durationMs" }`, where `outcome` is `ran` or `refused`. Arguments are not
+recorded, since they can carry secrets. Bounded to ~2000 lines; `toolfab run`
+adds `runs.jsonl` to the `.gitignore` next to it.
 
 ## `history.jsonl` (generated, gitignored)
 

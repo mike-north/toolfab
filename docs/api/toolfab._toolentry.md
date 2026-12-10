@@ -94,6 +94,25 @@ _(Optional)_ Preserve inherited records verbatim; mining consumes string covers 
 </td></tr>
 <tr><td>
 
+[interpreter?](./toolfab._toolentry.interpreter.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ The interpreter `toolfab run` hands the verified bytes to; approve pins it from the reviewed shebang.
+
+
+</td></tr>
+<tr><td>
+
 [name?](./toolfab._toolentry.name.md)
 
 

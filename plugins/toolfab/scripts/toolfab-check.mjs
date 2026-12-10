@@ -52,6 +52,13 @@ function main() {
   const isCursor = input.tool_name === "Shell";
   const command = input.tool_input?.["command"];
   if (typeof command !== "string" || !command.trim()) return;
+  if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
+    deny(
+      "Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` or subshell), and `--project` is not for agents. toolfab run always uses this session's project, whatever the current folder, so there is nothing to set up first. If this command only mentions toolfab in text, such as a multi-line commit message, write that text to a file and pass the file.",
+      isCursor
+    );
+    return;
+  }
   if (invokesCommittingPromotion(command)) {
     deny(
       "Promotion and retirement are human acts, run in the human's own terminal \u2014 never by an agent. Preview with `--dry-run`, then print the exact command and ask the user to run it themselves. See `/toolfab:approve`.",
@@ -100,6 +107,75 @@ function main() {
     );
     return;
   }
+}
+var TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
+function shellWords(command) {
+  if (/\$'|\$\{/.test(command)) return null;
+  let out = "";
+  let i = 0;
+  while (i < command.length) {
+    const c = command[i] ?? "";
+    if (c === "\\") {
+      const escaped = command[i + 1] ?? "";
+      out += /[;&|()<>{}!`$]/.test(escaped) ? "_" : escaped;
+      i += 2;
+    } else if (c === "'" || c === '"') {
+      let span = "";
+      let j = i + 1;
+      while (j < command.length && command[j] !== c) {
+        if (c === '"' && command[j] === "\\") {
+          span += command[j + 1] ?? "";
+          j += 2;
+        } else {
+          span += command[j] ?? "";
+          j += 1;
+        }
+      }
+      if (j >= command.length) return null;
+      if (span.includes("\n") || c === '"' && (span.includes("$(") || span.includes("`"))) return null;
+      out += /[\s;&|!`<>()]/.test(span) ? "_" : span;
+      i = j + 1;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+var SELECTOR_COMMAND = /^([ \t]*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/;
+function blankLeadingSelectors(words) {
+  if (/\(\s*\)|function|alias/.test(words)) return words;
+  const parts = words.split(/(\|\||&&|[\n;&|])/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const part = parts[i] ?? "";
+    if (!SELECTOR_COMMAND.test(part)) break;
+    parts[i] = part.replace(SELECTOR_COMMAND, "$1_");
+  }
+  return parts.join("");
+}
+function withoutRedirections(words) {
+  return words.replace(/<<+-?/g, " ").replace(/(?<![\d&])(?:\{[A-Za-z_]\w*\}|\d*|&)[<>]+[&|]?[ \t]*[^\s;&|()<>`$]*/g, " ");
+}
+function invokesToolfabRun(command) {
+  const words = shellWords(command);
+  if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
+    blankLeadingSelectors(withoutRedirections(words))
+  );
+}
+function runsToolfabRunAlone(command) {
+  const words = shellWords(command);
+  if (words === null || /[\n\r]/.test(words)) return false;
+  const text = words.replace(/(?<!\d)\d*>&\d+-?|>&\d+-?/g, " ").replace(/&>>?/g, ">");
+  if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
+  for (const segment of text.split("|")) {
+    if (!invokesToolfabRun(segment)) continue;
+    const tokens = withoutRedirections(segment).trim().split(/\s+/);
+    const at = /^(?:\S*\/)?node$/.test(tokens[0] ?? "") ? 1 : 0;
+    if (!TOOLFAB_TOKEN.test(tokens[at] ?? "") || tokens[at + 1] !== "run") return false;
+    if (tokens[at + 2] === "--project" || tokens[at + 2]?.startsWith("--project=")) return false;
+  }
+  return true;
 }
 function resolveHome() {
   try {

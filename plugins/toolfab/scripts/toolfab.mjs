@@ -344,6 +344,24 @@ function _unifiedLineDiff(oldText, newText) {
 // src/commands/lint.ts
 import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
 import { spawnSync as spawnSync2 } from "node:child_process";
+
+// src/lib/interpreter.ts
+function _readShebang(text) {
+  const firstLine = (text.split("\n", 1)[0] ?? "").replace(/\r$/, "");
+  if (firstLine.startsWith("\uFEFF")) return { interpreter: null, missingShebang: false, firstLine, program: null };
+  if (!firstLine.startsWith("#!")) return { interpreter: "bash", missingShebang: true, firstLine, program: "bash" };
+  const direct = /^#![ \t]*(\/(?:[^\s/]+\/)*(bash|node))[ \t]*$/.exec(firstLine);
+  const env = /^#![ \t]*\/usr\/bin\/env[ \t]+(bash|node)[ \t]*$/.exec(firstLine);
+  const name = direct?.[2] ?? env?.[1];
+  const interpreter = name === "bash" || name === "node" ? name : null;
+  const program = direct?.[1] ?? env?.[1] ?? null;
+  return { interpreter, missingShebang: false, firstLine, program: interpreter ? program : null };
+}
+function _isInterpreter(value) {
+  return value === "bash" || value === "node";
+}
+
+// src/commands/lint.ts
 var PENDING_FORGE_RULES = [
   "contract-header-present",
   "require-declares-usage",
@@ -395,23 +413,15 @@ function _lintGate(bytes, displayPath) {
     });
     return { errors, warnings, pending: [...PENDING_FORGE_RULES], skipped };
   }
-  const firstLine = (text.split("\n", 1)[0] ?? "").replace(/\r$/, "");
-  let interpreter = "unsupported";
-  if (!firstLine.startsWith("#!")) {
-    interpreter = "bash";
+  const shebang = _readShebang(text);
+  const interpreter = shebang.interpreter ?? "unsupported";
+  if (shebang.missingShebang) {
     warnings.push({
       rule: "shebang",
       message: `missing shebang \u2014 forged tools should declare their interpreter.`
     });
-  } else {
-    const direct = /^#![ \t]*\/(?:[^\s/]+\/)*(bash|node)[ \t]*$/.exec(firstLine);
-    const env = /^#![ \t]*\/usr\/bin\/env[ \t]+(bash|node)[ \t]*$/.exec(firstLine);
-    const name = direct?.[1] ?? env?.[1];
-    if (name === "bash" || name === "node") {
-      interpreter = name;
-    } else {
-      errors.push({ rule: "shebang", message: `unsupported interpreter shebang "${firstLine}".` });
-    }
+  } else if (!shebang.interpreter) {
+    errors.push({ rule: "shebang", message: `unsupported interpreter shebang "${shebang.firstLine}".` });
   }
   if (interpreter === "node") {
     const result = spawnSync2(process.execPath, ["--check", "--input-type=module"], {
@@ -820,6 +830,12 @@ function _runApprove({ rawPath, commit, userScope }) {
     return 1;
   }
   const lintNotes = lint.warnings.map((w) => `Lint warning: ${w.rule}: ${w.message}`);
+  const interpreter = _readShebang(stagedBytes.toString("utf8")).interpreter;
+  if (!interpreter) {
+    process.stderr.write(`Error: the staged draft does not name an interpreter toolfab can run. Nothing written.
+`);
+    return 1;
+  }
   const liveAbs = scope.scriptAbs(path);
   const isRevision = existsSync4(liveAbs);
   let liveTextBefore = "";
@@ -847,6 +863,7 @@ function _runApprove({ rawPath, commit, userScope }) {
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Staged draft: ${staged.path}${staged.note ? ` \u2014 ${_metadataText(staged.note)}` : ""}`,
         `Computed sha256 (staged): ${stagedSha}`,
+        `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
         `Already in settings.json: ${settingsMalformed ? "unknown (settings.json is not valid JSON \u2014 the commit run will refuse until it is fixed)" : alreadyGranted ? "yes" : "no"}`,
         ...lintNotes,
@@ -916,12 +933,12 @@ Error: admission sealing did not complete successfully. Nothing written.
       let found2 = false;
       let lastReason = "no seal check ran";
       for (let attempt = 0; attempt < pollAttempts; attempt++) {
-        const check = _verifyAdmissionSeal(scope.root, admission.pin);
-        if (check.ok) {
+        const check2 = _verifyAdmissionSeal(scope.root, admission.pin);
+        if (check2.ok) {
           found2 = true;
           break;
         }
-        lastReason = check.reason;
+        lastReason = check2.reason;
         if (attempt < pollAttempts - 1) {
           sleepSync(pollMs);
         }
@@ -994,11 +1011,20 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     return 1;
   }
   const placedSha = _sha256OfBytes(placedBytes);
+  const placedInterpreter = _readShebang(placedBytes.toString("utf8")).interpreter;
+  if (!placedInterpreter) {
+    process.stderr.write(
+      `Error: the bytes placed at ${liveAbs} do not name an interpreter toolfab can run, so they were not pinned. Live is refused closed until approve is re-run.
+`
+    );
+    return 1;
+  }
   const pinnedEntry = {
     ...entry,
     path,
     status: "approved",
     approvedSha256: placedSha,
+    interpreter: placedInterpreter,
     permissionRule: rule
   };
   const toolsWithPin = registry.tools.slice();
@@ -1044,7 +1070,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       ...staleRegistryNote ? [staleRegistryNote] : [],
       ...lintNotes,
       `Promoted ${staged.path} -> ${scope.displayPath(path, liveAbs)}`,
-      `Pinned: status=approved, approvedSha256=${placedSha}`,
+      `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
       allowBefore.includes(rule) ? `Rule already present in ${settingsFile} (no-op).` : `Added rule to ${settingsFile} permissions.allow.`,
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
@@ -2247,6 +2273,286 @@ function callFor(tool, userToolsDir) {
   return `${shown}${args}`;
 }
 
+// src/commands/run.ts
+import {
+  appendFileSync,
+  existsSync as existsSync12,
+  lstatSync as lstatSync2,
+  mkdirSync as mkdirSync5,
+  mkdtempSync as mkdtempSync2,
+  readdirSync,
+  readFileSync as readFileSync9,
+  renameSync as renameSync2,
+  rmSync as rmSync2,
+  statSync as statSync2,
+  writeFileSync as writeFileSync6
+} from "node:fs";
+import { spawn } from "node:child_process";
+import { isAbsolute, join as join8, resolve as resolve2 } from "node:path";
+import { constants } from "node:os";
+var TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+var EXIT_REFUSED = 126;
+var EXIT_NOT_FOUND = 127;
+var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
+function _sessionProjectDir() {
+  for (const key of PROJECT_VARIABLES) {
+    const dir = process.env[key];
+    if (dir && isAbsolute(dir)) return resolve2(dir);
+  }
+  return null;
+}
+function hostNamesProject() {
+  return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
+}
+function named(tools, name) {
+  return tools.filter((t) => t !== null && t.name === name);
+}
+function select(name, projectDir, home) {
+  const userRegPath = home ? _userRegistryPath(home) : null;
+  if (projectDir) {
+    const regPath = _registryPathFor(projectDir);
+    const stateDir = join8(projectDir, ".claude", "toolfab");
+    const isUserRegistry = userRegPath !== null && _sameFile(regPath, userRegPath);
+    if (!isUserRegistry && existsSync12(regPath)) {
+      const registry = _readRegistry(regPath);
+      if (!registry) {
+        return {
+          ok: false,
+          notFound: false,
+          error: `Error: the project registry ${regPath} is not valid JSON with a "tools" array, so no tool runs until it is fixed.
+`
+        };
+      }
+      const matches = named(registry.tools, name);
+      if (matches.length > 1) {
+        return { ok: false, notFound: false, error: `Error: more than one project registry entry is named "${name}". Edit ${regPath} so exactly one is.
+` };
+      }
+      const [entry] = matches;
+      if (entry) {
+        const path = _normalizePath(entry.path);
+        if (!path) return { ok: false, notFound: false, error: `Error: the project entry "${name}" has an invalid path, so it cannot run.
+` };
+        return { ok: true, tool: { entry, scope: "project", abs: join8(projectDir, path), stateDir } };
+      }
+    }
+  }
+  if (home && userRegPath && existsSync12(userRegPath)) {
+    const stateDir = join8(home, ".claude", "toolfab");
+    const registry = _readRegistry(userRegPath);
+    if (!registry) {
+      return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.
+` };
+    }
+    const matches = named(registry.tools, name);
+    if (matches.length > 1) {
+      return { ok: false, notFound: false, error: `Error: more than one user registry entry is named "${name}". Edit ${userRegPath} so exactly one is.
+` };
+    }
+    const [entry] = matches;
+    if (entry) {
+      const path = _normalizeUserPath(entry.path);
+      if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.
+` };
+      return { ok: true, tool: { entry, scope: "user", abs: resolve2(home, ".claude", "toolfab", path), stateDir } };
+    }
+  }
+  const where = projectDir ? `the project registry (${_registryPathFor(projectDir)}) or the user registry` : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. When you run a tool yourself in a terminal, pass --project <dir> before the name`;
+  return { ok: false, notFound: true, error: `Error: no tool named "${name}" in ${where}.
+` };
+}
+var LOG_MAX_LINES = 2e3;
+var LOG_KEEP_LINES = 1500;
+function logRun(stateDir, line) {
+  try {
+    mkdirSync5(stateDir, { recursive: true });
+    const gitignore = join8(stateDir, ".gitignore");
+    const log = join8(stateDir, "runs.jsonl");
+    if ([gitignore, log].some((path) => existsSync12(path) && lstatSync2(path).isSymbolicLink())) return;
+    const ignored = existsSync12(gitignore) ? readFileSync9(gitignore, "utf8") : "";
+    if (!ignored.split("\n").includes("runs.jsonl")) {
+      writeFileSync6(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
+`);
+    }
+    appendFileSync(log, `${JSON.stringify(line)}
+`);
+    const lines = readFileSync9(log, "utf8").split("\n").filter(Boolean);
+    if (lines.length > LOG_MAX_LINES) writeFileSync6(log, `${lines.slice(-LOG_KEEP_LINES).join("\n")}
+`);
+  } catch {
+  }
+}
+function check(tool, name) {
+  const { entry } = tool;
+  if (entry.status !== "approved") {
+    return { ok: false, sha256: null, error: `Error: "${name}" is ${_metadataText(entry.status ?? "unknown")}, not approved, so it cannot run.
+` };
+  }
+  let bytes;
+  try {
+    bytes = readFileSync9(tool.abs);
+  } catch (err) {
+    return { ok: false, sha256: null, error: `Error: could not read "${name}" at ${tool.abs}: ${_errorMessage(err)}.
+` };
+  }
+  const sha256 = _sha256OfBytes(bytes);
+  if (sha256 !== entry.approvedSha256) {
+    return {
+      ok: false,
+      sha256,
+      error: `Error: "${name}" (${tool.abs}) has changed since it was approved (sha256 mismatch), so it does not run. Re-review it and approve it again.
+`
+    };
+  }
+  if (!_isInterpreter(entry.interpreter)) {
+    return {
+      ok: false,
+      sha256,
+      error: `Error: "${name}" has no pinned interpreter in its registry entry. Approve it again so approve pins the interpreter from its shebang.
+`
+    };
+  }
+  const shebang = _readShebang(bytes.toString("utf8"));
+  if (shebang.interpreter !== entry.interpreter || !shebang.program) {
+    return {
+      ok: false,
+      sha256,
+      error: `Error: "${name}" names the interpreter "${entry.interpreter}" in the registry, but its reviewed first line says otherwise ("${shebang.firstLine}"). Approve it again.
+`
+    };
+  }
+  const program = entry.interpreter === "node" ? process.execPath : shebang.program;
+  return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
+}
+var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
+function privateCopy(bytes, name, home) {
+  let dir;
+  try {
+    const root = join8(home, ".claude", "toolfab", "run");
+    mkdirSync5(root, { recursive: true, mode: 448 });
+    const pkg = join8(root, "package.json");
+    if (!existsSync12(pkg) || lstatSync2(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
+      const tmp = mkdtempSync2(join8(root, "p-"));
+      writeFileSync6(join8(tmp, "package.json"), "{}\n");
+      renameSync2(join8(tmp, "package.json"), pkg);
+      rmSync2(tmp, { recursive: true, force: true });
+    }
+    sweepStaleCopies(root);
+    dir = mkdtempSync2(join8(root, "r-"));
+    const file = join8(dir, name.replace(/\..*$/, ""));
+    writeFileSync6(file, bytes, { mode: 256, flag: "wx" });
+    if (!readFileSync9(file).equals(bytes)) {
+      rmSync2(dir, { recursive: true, force: true });
+      return "the private copy of the tool did not match the verified bytes";
+    }
+    return { dir, file };
+  } catch (err) {
+    if (dir) rmSync2(dir, { recursive: true, force: true });
+    return _errorMessage(err);
+  }
+}
+function sweepStaleCopies(root) {
+  const now = Date.now();
+  for (const entry of readdirSync(root)) {
+    if (!entry.startsWith("r-")) continue;
+    const path = join8(root, entry);
+    try {
+      if (now - statSync2(path).mtimeMs > STALE_COPY_MS) rmSync2(path, { recursive: true, force: true });
+    } catch {
+    }
+  }
+}
+var FORWARDED = ["SIGTERM", "SIGHUP", "SIGQUIT"];
+function runInterpreter(program, file, args) {
+  return new Promise((done) => {
+    const child = spawn(program, [file, ...args], { stdio: "inherit" });
+    const ignoreInterrupt = () => void 0;
+    const forward = (signal) => {
+      child.kill(signal);
+    };
+    process.on("SIGINT", ignoreInterrupt);
+    for (const signal of FORWARDED) process.on(signal, forward);
+    const finish = (result) => {
+      process.off("SIGINT", ignoreInterrupt);
+      for (const signal of FORWARDED) process.off(signal, forward);
+      done(result);
+    };
+    child.once("error", finish);
+    child.once("close", (status, signal) => {
+      const signo = signal ? constants.signals[signal] : void 0;
+      finish(status ?? (signo !== void 0 ? 128 + signo : 1));
+    });
+  });
+}
+async function _runTool({ name, args, projectDir }) {
+  if (!TOOL_NAME.test(name)) {
+    process.stderr.write(`Error: "${name}" is not a tool name. Pass the name from the registry, not a path.
+`);
+    return EXIT_NOT_FOUND;
+  }
+  const sessionProject = _sessionProjectDir();
+  if (projectDir && hostNamesProject()) {
+    process.stderr.write(
+      `Error: this session's project is ${sessionProject ?? "named by the host"}, so --project is refused: an agent session runs only its own project's tools. --project is for running a tool yourself outside an agent session.
+`
+    );
+    return EXIT_REFUSED;
+  }
+  const home = _resolveHome();
+  if (!home) {
+    process.stderr.write(`Error: could not resolve the home directory, where toolfab keeps the private copy a tool runs from.
+`);
+    return EXIT_REFUSED;
+  }
+  const project = projectDir ? resolve2(projectDir) : sessionProject;
+  const selection = select(name, project, home);
+  const started = Date.now();
+  if (!selection.ok) {
+    process.stderr.write(selection.error);
+    return selection.notFound ? EXIT_NOT_FOUND : EXIT_REFUSED;
+  }
+  const { tool } = selection;
+  const record = (outcome, exitCode, sha256) => {
+    logRun(tool.stateDir, {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      name,
+      scope: tool.scope,
+      sha256,
+      argc: args.length,
+      outcome,
+      exitCode,
+      durationMs: Date.now() - started
+    });
+  };
+  const checked = check(tool, name);
+  if (!checked.ok) {
+    record("refused", null, checked.sha256);
+    process.stderr.write(checked.error);
+    return EXIT_REFUSED;
+  }
+  const copy = privateCopy(checked.bytes, name, home);
+  if (typeof copy === "string") {
+    record("refused", null, checked.sha256);
+    process.stderr.write(`Error: could not prepare "${name}" to run: ${copy}.
+`);
+    return EXIT_REFUSED;
+  }
+  let result;
+  try {
+    result = await runInterpreter(checked.program, copy.file, args);
+  } finally {
+    rmSync2(copy.dir, { recursive: true, force: true });
+  }
+  if (result instanceof Error) {
+    record("refused", null, checked.sha256);
+    process.stderr.write(`Error: could not start ${checked.program} for "${name}": ${result.message}.
+`);
+    return EXIT_REFUSED;
+  }
+  record("ran", result, checked.sha256);
+  return result;
+}
+
 // src/lib/node-version.ts
 var _MIN_NODE_VERSION = [22, 18];
 function _nodeVersionWarning(version) {
@@ -2265,6 +2571,7 @@ var VERSION = true ? "0.2.0" : "0.0.0";
 var HELP = `toolfab ${VERSION} \u2014 purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
+  toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool \u2014 the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
@@ -2277,9 +2584,9 @@ Usage:
 
 approve is the one trust boundary and its commit run is a HUMAN act: run it
 in your own terminal after reading the --dry-run review surface. revoke's
-commit run is the same human act, in reverse. Agents may run draft, check,
-lint, verify, list, analyze and the --dry-run forms; none of those grant
-anything.
+commit run is the same human act, in reverse. Agents may run run, draft,
+check, lint, verify, list, analyze and the --dry-run forms; none of those
+grant anything.
 
 Run \`toolfab <verb> --help\` for verb details.
 `;
@@ -2462,6 +2769,33 @@ The history log can contain inline secrets; every emitted example is
 normalized and secret-redacted, and the raw log should never leave the
 machine.
 `;
+var RUN_HELP = `toolfab run \u2014 run an approved tool by name
+
+Usage:
+  toolfab run [--project <dir>] <name> [args...]
+
+Everything after <name> goes to the tool unchanged, flags included.
+
+run finds <name> in the session's project registry, then in
+~/.claude/toolfab/registry.json; a project entry shadows a user entry of the
+same name. The project is the one the session started in (TOOLFAB_PROJECT_DIR,
+which the toolfab SessionStart hook exports, or the host's CLAUDE_PROJECT_DIR
+or CURSOR_PROJECT_DIR), never the
+current directory, so changing directory never selects another project's
+tools. When you run a tool yourself outside an agent session, pass
+--project <dir> before the name; inside a session it is refused.
+
+The tool must be approved. run reads its file once, checks the sha256 of
+those bytes against the pin, and runs the interpreter the registry names
+(bash as its shebang names it, or node) on a read-only private copy of the
+same bytes, removed when the tool exits. The file itself is never executed,
+and a relative load from the tool finds nothing rather than code in the
+current folder. Each run is recorded in runs.jsonl next to the registry,
+without its arguments.
+
+Exit status: the tool's own; 126 when run refuses the tool; 127 when there is
+no tool of that name.
+`;
 function parseDraftArgs(rest) {
   const valued = /* @__PURE__ */ new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
   const values = {};
@@ -2501,14 +2835,45 @@ function parseDraftArgs(rest) {
 function main() {
   const argv = process.argv.slice(2);
   const versionWarning = _nodeVersionWarning(process.versions.node);
-  if (versionWarning) process.stderr.write(versionWarning);
-  if (argv.includes("--version") || argv[0] === "version") {
+  if (versionWarning && argv[0] !== "run") process.stderr.write(versionWarning);
+  if (argv[0] !== "run" && (argv.includes("--version") || argv[0] === "version")) {
     process.stdout.write(`${VERSION}
 `);
     process.exit(0);
   }
   const verb = argv[0];
   const rest = argv.slice(1);
+  if (verb === "run") {
+    let projectDir;
+    let i = 0;
+    for (; i < rest.length; i++) {
+      const arg = rest[i] ?? "";
+      if (arg === "--help" || arg === "-h") {
+        process.stdout.write(RUN_HELP);
+        process.exit(0);
+      } else if (arg === "--project") {
+        projectDir = rest[i + 1];
+        if (projectDir === void 0) {
+          process.stderr.write("Error: --project needs a directory.\n\n" + RUN_HELP);
+          process.exit(126);
+        }
+        i++;
+      } else {
+        break;
+      }
+    }
+    const name = rest[i];
+    if (name === void 0) {
+      process.stderr.write("Error: expected a tool <name>.\n\n" + RUN_HELP);
+      process.exit(127);
+    }
+    _runTool({ name, args: rest.slice(i + 1), projectDir }).then((code) => process.exit(code)).catch((err) => {
+      process.stderr.write(`Error: ${_errorMessage(err)}
+`);
+      process.exit(126);
+    });
+    return;
+  }
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
   if (!verb || wantsHelp && !/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)) {
     process.stdout.write(HELP);

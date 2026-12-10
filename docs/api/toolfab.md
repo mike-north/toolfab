@@ -166,6 +166,17 @@ Array elements remain unknown until their consumer establishes their meaning.
 </td></tr>
 <tr><td>
 
+[\_isInterpreter(value)](./toolfab._isinterpreter.md)
+
+
+</td><td>
+
+Narrow an untrusted registry value to a supported interpreter name.
+
+
+</td></tr>
+<tr><td>
+
 [\_isPlainObject(value)](./toolfab._isplainobject.md)
 
 
@@ -353,6 +364,17 @@ Strictly resolve the settings.json object we're about to merge into, for the wri
 </td></tr>
 <tr><td>
 
+[\_readShebang(text)](./toolfab._readshebang.md)
+
+
+</td><td>
+
+Read the interpreter from a script's shebang. Only an unambiguous name without options is accepted (`#!/bin/bash`<!-- -->, `#!/usr/bin/env node`<!-- -->), so that what the reviewer sees in the first line is exactly how the bytes are run.
+
+
+</td></tr>
+<tr><td>
+
 [\_readSignerPin(root)](./toolfab._readsignerpin.md)
 
 
@@ -529,6 +551,17 @@ Preview or apply inherited retirement, removing the permission grant before the 
 </td></tr>
 <tr><td>
 
+[\_runTool({ name, args, projectDir }, input)](./toolfab._runtool.md)
+
+
+</td><td>
+
+Run an approved tool by name and resolve to its exit status.
+
+
+</td></tr>
+<tr><td>
+
 [\_runVerify({ rawPath, userScope }, input)](./toolfab._runverify.md)
 
 
@@ -557,6 +590,17 @@ A missing or unusable inherited matcher never produces a positive match.
 </td><td>
 
 True if two paths name the same file on disk. Used to detect the project-root-IS-home-directory conflation (issue \#36). Prefers realpath so a symlinked $HOME is still caught; if either path doesn't exist yet (realpath throws), falls back to a plain resolved-path string comparison.
+
+
+</td></tr>
+<tr><td>
+
+[\_sessionProjectDir()](./toolfab._sessionprojectdir.md)
+
+
+</td><td>
+
+The project of the host session this command runs in. Claude Code gives its hooks the project dir but not the Bash commands an agent runs, so the toolfab SessionStart hook exports TOOLFAB\_PROJECT\_DIR into every Bash command of the session (through CLAUDE\_ENV\_FILE). An export in one command does not reach the next, and setting the variable inside a command changes the command text, which then no longer matches the allow rule for this tool, so the human is asked. The working directory is never consulted: after `cd ../other-project` it points at another project's folder, and that project's tools must not run, just as its skills and rules do not load.
 
 
 </td></tr>
@@ -819,6 +863,17 @@ Retirement options distinguish a read-only preview and the user/project registry
 </td></tr>
 <tr><td>
 
+[\_RunOptions](./toolfab._runoptions.md)
+
+
+</td><td>
+
+Options for one run; `projectDir` is an explicit --project given before the name.
+
+
+</td></tr>
+<tr><td>
+
 [\_Scope](./toolfab._scope.md)
 
 
@@ -847,6 +902,17 @@ Admission refusal carries a concrete reason and never authorizes promotion.
 </td><td>
 
 A successful inherited admission check supplies the verified fingerprint and matching signer seal.
+
+
+</td></tr>
+<tr><td>
+
+[\_ShebangReading](./toolfab._shebangreading.md)
+
+
+</td><td>
+
+What a script's first line says about how it must be run.
 
 
 </td></tr>
@@ -998,6 +1064,17 @@ Admission loading distinguishes an unused gate, a usable configuration and a ref
 </td><td>
 
 Best-effort filesystem protection reports failure without claiming the platform applied immutable flags.
+
+
+</td></tr>
+<tr><td>
+
+[\_Interpreter](./toolfab._interpreter.md)
+
+
+</td><td>
+
+Interpreters `toolfab run` knows how to hand exact bytes to.
 
 
 </td></tr>

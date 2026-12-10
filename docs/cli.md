@@ -8,6 +8,7 @@ The extracted local promotion, hash pins, shell assessment stopgap and invocatio
 toolfab 0.2.0 — purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
+  toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool — the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
@@ -20,9 +21,9 @@ Usage:
 
 approve is the one trust boundary and its commit run is a HUMAN act: run it
 in your own terminal after reading the --dry-run review surface. revoke's
-commit run is the same human act, in reverse. Agents may run draft, check,
-lint, verify, list, analyze and the --dry-run forms; none of those grant
-anything.
+commit run is the same human act, in reverse. Agents may run run, draft,
+check, lint, verify, list, analyze and the --dry-run forms; none of those
+grant anything.
 
 Run `toolfab <verb> --help` for verb details.
 

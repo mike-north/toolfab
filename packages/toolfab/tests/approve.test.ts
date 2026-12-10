@@ -817,3 +817,22 @@ describe("hand-edited registry path: approve finds the entry by its normalized p
     expect(entry["status"]).toBe("approved");
   });
 });
+
+describe("approve pins the interpreter that toolfab run uses", () => {
+  it.each([
+    ["#!/bin/bash\necho hi\n", "bash"],
+    ["#!/usr/bin/env node\nconsole.log('hi');\n", "node"],
+  ])("pins the interpreter its shebang names (%#)", (content, interpreter) => {
+    const proj = newProj();
+    const home = newHome();
+    writeStaged(proj, "pinned", content);
+    writeProjectRegistry(proj, [newDraftTool("pinned")]);
+    const preview = runCli(["approve", "scripts/agent-tools/pinned", "--dry-run"], { proj, home });
+    expect(preview.stdout).toContain(`Interpreter: ${interpreter}`);
+    const r = runCli(["approve", "scripts/agent-tools/pinned"], { proj, home });
+    expect(r.status).toBe(0);
+    expect(_required(readRegistryFile(regPathOf(proj)).tools[0])["interpreter"]).toBe(interpreter);
+    const ran = runCli(["run", "pinned"], { proj, home });
+    expect(ran.stdout).toBe("hi\n");
+  });
+});

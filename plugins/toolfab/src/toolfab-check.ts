@@ -98,6 +98,32 @@ function main() {
   const command = input.tool_input?.['command'];
   if (typeof command !== 'string' || !command.trim()) return;
 
+  // Run guard: `toolfab run` takes its project from TOOLFAB_PROJECT_DIR,
+  // which the SessionStart hook exports. Anything in the same shell that runs
+  // before it (an assignment, `export`, a loop variable, `env`, `eval`) or
+  // `--project` could point it at another project's tools, so this steers an
+  // agent to run it on its own. A pipe or redirect around it changes nothing
+  // it reads. This is steering, not the boundary: a command the shell expands
+  // into `toolfab run` (brace expansion, a glob, an unquoted `$(...)` verb,
+  // `$IFS`, a variable, `eval "..."`, `bash -c '...'`) is not recognized
+  // here. When the quoting can't be read (`${...}`, `$'...'`, a quoted
+  // `$(...)`), a toolfab word before an expansion is denied even if it is
+  // only an argument, as in `grep toolfab "${F}"`. The boundary is the host's
+  // permission check, which asks the human unless every part of the command
+  // matches an allow rule, and the rules toolfab grants name only
+  // `<toolfab> run <name>` itself.
+  if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
+    deny(
+      'Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. ' +
+        'Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` ' +
+        'or subshell), and `--project` is not for agents. toolfab run always uses this session\'s project, ' +
+        'whatever the current folder, so there is nothing to set up first. If this command only mentions ' +
+        'toolfab in text, such as a multi-line commit message, write that text to a file and pass the file.',
+      isCursor,
+    );
+    return;
+  }
+
   // Promotion guard: agents never run a committing promotion or retirement —
   // there is no marker or escape. Two invocation shapes are guarded: the
   // `toolfab` CLI (`toolfab.mjs`/`toolfab`) running its `approve` or
@@ -213,6 +239,147 @@ function main() {
     return;
   }
   // Watched but uncovered → allow through to the normal permission flow.
+}
+
+/** The toolfab CLI as an executable token: `toolfab`, a path ending in it, or its `.mjs` bundle. */
+const TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
+
+/**
+ * The command as the shell would see its words, roughly: a quoted span that
+ * contains whitespace is data (a commit message, a PR body) and becomes the
+ * placeholder word `_`, while quotes and backslashes inside a word are
+ * removed, so `"toolfab" run` and `\toolfab run` read as `toolfab run`.
+ * Null when this reading cannot be trusted: quoting that does not close, a
+ * word built by expansion (`$'…'`, `${…}`), or a quoted span holding a
+ * newline (a `#` comment can hide its opening quote) or a command
+ * substitution (which runs before the command it sits in). Callers fail
+ * closed then.
+ */
+function shellWords(command: string): string | null {
+  if (/\$'|\$\{/.test(command)) return null;
+  let out = '';
+  let i = 0;
+  while (i < command.length) {
+    const c = command[i] ?? '';
+    if (c === '\\') {
+      // An escaped separator is part of a word, so it must not start a
+      // command here. A backslash-newline keeps its newline: joining lines
+      // would also join a `#` comment onto the next line, which bash does
+      // not, so a continued command fails the single-line check instead.
+      const escaped = command[i + 1] ?? '';
+      out += /[;&|()<>{}!`$]/.test(escaped) ? '_' : escaped;
+      i += 2;
+    } else if (c === "'" || c === '"') {
+      let span = '';
+      let j = i + 1;
+      while (j < command.length && command[j] !== c) {
+        if (c === '"' && command[j] === '\\') {
+          span += command[j + 1] ?? '';
+          j += 2;
+        } else {
+          span += command[j] ?? '';
+          j += 1;
+        }
+      }
+      if (j >= command.length) return null;
+      if (span.includes('\n') || (c === '"' && (span.includes('$(') || span.includes('`')))) return null;
+      // A span with whitespace or shell punctuation is one argument, never
+      // structure; only a plain word keeps its text, so `"toolfab"` still reads.
+      out += /[\s;&|!`<>()]/.test(span) ? '_' : span;
+      i = j + 1;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * A package manager's workspace or folder selector given the toolfab
+ * package as the manager's first argument: `pnpm --filter toolfab run
+ * build` runs the package's script, never the CLI. Each manager is named
+ * bare with nothing before it (an assignment could change PATH), and only
+ * selectors that take a value are listed (pnpm's `-w` takes none).
+ */
+const SELECTOR_COMMAND =
+  /^([ \t]*(?:pnpm[ \t]+(?:--filter|-F|--dir|-C)|npm[ \t]+(?:--prefix|-w|--workspace)|yarn[ \t]+(?:--cwd|workspace))[ \t]+)(?:[^\s;&|()`]*\/)?toolfab(?=[ \t]+run(?:\s|$))/;
+
+/**
+ * The words with the toolfab package name blanked in the selector commands
+ * that open the command. Only a leading run of such commands counts:
+ * anything earlier in the line (`hash -p`, a PATH change, a function or
+ * alias) could make the manager's name run something else, so a selector
+ * after it is read as a possible run. A command with `()`, `function` or
+ * `alias` anywhere gets no exception.
+ */
+function blankLeadingSelectors(words: string) {
+  if (/\(\s*\)|function|alias/.test(words)) return words;
+  const parts = words.split(/(\|\||&&|[\n;&|])/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const part = parts[i] ?? '';
+    if (!SELECTOR_COMMAND.test(part)) break;
+    parts[i] = part.replace(SELECTOR_COMMAND, '$1_');
+  }
+  return parts.join('');
+}
+
+/**
+ * The words with each redirection and its target removed, so one between
+ * or glued to the CLI and its verb (`toolfab 2>/dev/null run x`,
+ * `toolfab run</dev/null x`, `toolfab &>log run x`) can't hide a run. A
+ * target stops at a backtick or `$`, so a substitution in it is still read.
+ * A here-document or here-string keeps its word: that word is input a
+ * shell may run (`bash <<< toolfab\ run\ y`), not a file name.
+ */
+function withoutRedirections(words: string) {
+  return words
+    .replace(/<<+-?/g, ' ')
+    .replace(/(?<![\d&])(?:\{[A-Za-z_]\w*\}|\d*|&)[<>]+[&|]?[ \t]*[^\s;&|()<>`$]*/g, ' ');
+}
+
+/**
+ * True when the command runs the toolfab CLI with its `run` verb: the CLI
+ * name or a path to it, wherever a word starts, followed by `run`, so a
+ * wrapper (`sudo -u me`, `env -C /x`, `find -exec`) can't hide one. The
+ * one exception is a package manager's selector naming the toolfab
+ * package at the start of the command. When the quoting can't be read, a CLI name followed by a word
+ * that is `run`, quoted, or built by expansion counts, so the caller's
+ * checks fail closed rather than miss one.
+ */
+function invokesToolfabRun(command: string) {
+  const words = shellWords(command);
+  if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
+  return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
+    blankLeadingSelectors(withoutRedirections(words)),
+  );
+}
+
+/**
+ * True when every place the command runs `toolfab run` starts a pipeline
+ * segment of a single-line command with no sequencing (`;`, `&&`, `||`),
+ * negation, background job, command substitution or process substitution,
+ * names the CLI directly or by path (never through `npx`), and gives no
+ * `--project`. Each pipeline segment runs in its own process,
+ * so nothing earlier in a pipe can change the environment or folder
+ * `toolfab run` starts with. Textual, like the rest of this hook;
+ * command-steering owns real matching.
+ */
+function runsToolfabRunAlone(command: string) {
+  const words = shellWords(command);
+  if (words === null || /[\n\r]/.test(words)) return false;
+  const text = words.replace(/(?<!\d)\d*>&\d+-?|>&\d+-?/g, ' ').replace(/&>>?/g, '>');
+  if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
+  for (const segment of text.split('|')) {
+    if (!invokesToolfabRun(segment)) continue;
+    const tokens = withoutRedirections(segment).trim().split(/\s+/);
+    // `node <path>/toolfab.mjs` names the CLI by path; `npx toolfab` would
+    // look it up from the current folder's node_modules, so it is refused.
+    const at = /^(?:\S*\/)?node$/.test(tokens[0] ?? '') ? 1 : 0;
+    if (!TOOLFAB_TOKEN.test(tokens[at] ?? '') || tokens[at + 1] !== 'run') return false;
+    if (tokens[at + 2] === '--project' || tokens[at + 2]?.startsWith('--project=')) return false;
+  }
+  return true;
 }
 
 /** Resolve os.homedir() defensively: never let a homedir failure crash the fail-open hook. */

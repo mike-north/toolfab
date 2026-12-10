@@ -43,7 +43,7 @@ fi
 # false-negative would silently disable the guard, while a false-positive only
 # costs one node spawn on a rare command shape.
 case "$input" in
-  *toolfab-approve.mjs* | *toolfab.mjs* | *"toolfab approve"* | *"toolfab revoke"*) ;; # always hand to node, regardless of registry state
+  *toolfab-approve.mjs* | *toolfab.mjs* | *"toolfab approve"* | *"toolfab revoke"* | *toolfab*run*) ;; # always hand to node, regardless of registry state
   *)
     if [ ! -f "$root/.claude/toolfab/registry.json" ] && [ ! -f "$HOME/.claude/toolfab/registry.json" ]; then
       exit 0
