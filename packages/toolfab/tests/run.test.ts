@@ -204,16 +204,33 @@ describe("toolfab run", () => {
     expect(verified.stdout).toContain("MISSING");
   });
 
-  it("does not select a legacy registry as a project rooted at home", () => {
+  it("runs home project tools and ignores legacy-shaped registry entries", () => {
     const home = newHome();
     mkdirSync(join(home, ".claude", "toolfab"), { recursive: true });
     mkdirSync(join(home, "tools"));
+    mkdirSync(join(home, "scripts", "agent-tools"), { recursive: true });
     const bytes = "#!/bin/bash\necho retired\n";
     writeFileSync(join(home, "tools", "retired"), bytes);
-    writeProjectRegistry(home, [{ name: "retired", path: "tools/retired", status: "approved", approvedSha256: sha256Hex(bytes), interpreter: "bash" }]);
+    const tool = liveProjectTool(home, "local", "#!/bin/bash\necho local\n");
+    writeProjectRegistry(home, [
+      { name: "retired", path: "tools/retired", status: "approved", approvedSha256: sha256Hex(bytes), interpreter: "bash" },
+      tool,
+    ]);
     const result = runCli(["run", "retired"], { proj: home, home });
     expect(result.status).toBe(127);
     expect(result.stdout).toBe("");
+    const local = runCli(["run", "local"], { proj: home, home });
+    expect(local.status).toBe(0);
+    expect(local.stdout).toBe("local\n");
+  });
+
+  it("runs a project tool when XDG_CONFIG_HOME is the home's .claude directory", () => {
+    const home = newHome();
+    const proj = newProj();
+    writeProjectRegistry(proj, [liveProjectTool(proj, "local", "#!/bin/bash\necho local\n")]);
+    const result = runCli(["run", "local"], { proj, home, env: { XDG_CONFIG_HOME: join(home, ".claude") } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("local\n");
   });
 
   it("refuses everything when the project registry cannot be read", () => {

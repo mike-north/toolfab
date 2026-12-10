@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
+  _isLegacyUserRegistryPath,
   _projectRoot,
   _registryPathFor,
   _resolveHome,
@@ -52,14 +53,15 @@ function buildScopeReport(label: string, scope: _Scope): ScopeReport {
     return { label, regPath, parseError: true, absent: false, tools: [], drafts: [] };
   }
 
-  const tools = registry.tools
+  const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  const tools = entries
     .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
       const line = _verifyTool(entry, scope);
       return { entry, verify: line.status, verifiedPath: line.path };
     });
 
-  const draftEntries = registry.tools.flatMap((entry) => {
+  const draftEntries = entries.flatMap((entry) => {
     if (entry === null) return [];
     const staged = _readStagedDraft(entry.staged);
     return staged ? [{ entry, staged }] : [];

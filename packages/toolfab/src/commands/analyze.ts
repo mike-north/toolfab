@@ -21,7 +21,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { _readRegistry, _isPlainObject } from "../lib/registry.js";
-import { _activeUserStateDir, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath } from "../lib/scope.js";
+import { _isLegacyUserRegistryPath, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath, _userStateDir } from "../lib/scope.js";
 import { _effectiveWatchlistPatterns, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
@@ -123,8 +123,9 @@ function approvedTools(): { name: string; covers: RegExp[] }[] {
   const projectRegPath = _registryPathFor(root);
   const userRegPath = home ? _userRegistryPath(home) : null;
   const conflated = userRegPath !== null && _sameFile(projectRegPath, userRegPath);
+  const homeProject = home !== null && _sameFile(root, home);
   const registries = [
-    ...(conflated ? [] : [_readRegistry(projectRegPath)?.tools ?? []]),
+    ...(conflated ? [] : [_readRegistry(projectRegPath)?.tools.filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool?.path)) ?? []]),
     ...(userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _normalizeUserRegistryPath(tool?.path)) ?? []] : []),
   ];
   const tools: { name: string; covers: RegExp[] }[] = [];
@@ -148,10 +149,6 @@ export function _runAnalyze(): number {
   const root = _projectRoot();
   const home = _resolveHome();
   const projectStateDir = join(root, ".claude", "toolfab");
-  if (home && _sameFile(projectStateDir, _legacyUserStateDir(home))) {
-    process.stdout.write("# Toolfab usage analysis\n\nNo project history log for the home directory.\n");
-    return 0;
-  }
   const historyPath = join(projectStateDir, "history.jsonl");
 
   if (!existsSync(historyPath)) {
@@ -169,10 +166,12 @@ export function _runAnalyze(): number {
     return 0;
   }
 
-  const userStateDir = home ? _activeUserStateDir(home) : null;
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
+  const projectConfigPath = join(projectStateDir, "config.json");
+  const userConfigPath = userStateDir ? join(userStateDir, "config.json") : null;
   const watchlist = _effectiveWatchlistPatterns(
-    userStateDir ? join(userStateDir, "config.json") : null,
-    join(projectStateDir, "config.json"),
+    userConfigPath && !_sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null,
+    projectConfigPath,
   )
     .map((p) => _toRegExp(p, "m"))
     .filter((r): r is RegExp => r !== null);

@@ -137,10 +137,10 @@ function sessionCommand(host: string, plugin: string): string {
 
 describe('host installation paths', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-  it('advertises a quoted user path that the installed Cursor gate accepts and pins', () => {
+  it.each(['space config', 'config&more'])('advertises run by name for the user directory %s', (base) => {
     const { project, home } = fixture();
     const plugin = resolve('plugins/toolfab');
-    const xdg = join(home, 'space config');
+    const xdg = join(home, base);
     const state = join(xdg, 'toolfab');
     const tool = userEntry('personal');
     const live = join(state, tool.path);
@@ -148,27 +148,47 @@ describe('host installation paths', () => {
     mkdirSync(join(state, 'use-only-toolfab-to-run'), { recursive: true });
     writeFileSync(live, bytes);
     writeFileSync(join(state, 'registry.json'), JSON.stringify({ tools: [{
-      ...tool, covers: ['^gh api'], permissionRule: 'Bash(toolfab run personal:*)',
+      ...tool, covers: ['^gh api'], interpreter: 'bash', permissionRule: 'Bash(toolfab run personal:*)',
       approvedSha256: createHash('sha256').update(bytes).digest('hex'),
     }] }));
-    const env = { ...hostEnvironment('cursor', plugin, project, home), CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: project, XDG_CONFIG_HOME: xdg };
+    const env = { ...hostEnvironment('cursor', plugin, project, home), XDG_CONFIG_HOME: xdg };
     const context = spawnSync('/bin/sh', ['-c', sessionCommand('cursor', plugin)], { env, encoding: 'utf8', input: JSON.stringify({ cwd: project, hook_event_name: 'sessionStart' }) });
-    const invocation = "'" + live + "' --help";
-    const manifest = parseRecord(readFileSync(join(plugin, 'hooks/cursor.json'), 'utf8'));
-    const hooks = manifest['hooks'];
-    const pre = isRecord(hooks) ? hooks['preToolUse'] : undefined;
-    const handler = isArray(pre) ? pre.find((value) => isRecord(value) && value['matcher'] === 'Shell') : undefined;
-    if (!isRecord(handler) || typeof handler['command'] !== 'string') throw new Error('missing installed shell gate');
-    const gate = (command: string) => spawnSync('/bin/sh', ['-c', String(handler['command'])], {
-      env, encoding: 'utf8', input: JSON.stringify({ cwd: project, hook_event_name: 'preToolUse', tool_name: 'Shell', tool_input: { command } }),
-    });
-    expect(parseRecord(gate(invocation).stdout)['permission']).toBe('allow');
+    const invocation = 'toolfab run personal --help';
     expect(parseRecord(context.stdout)['additional_context']).toContain('run: ' + invocation);
     const check = spawnSync(process.execPath, [join(plugin, 'scripts/toolfab.mjs'), 'check', 'gh api'], { cwd: project, env, encoding: 'utf8' });
     expect(check.stdout).toContain(invocation);
-    expect(parseRecord(gate('gh api').stdout)['agent_message']).toContain(invocation);
+    expect(cursorPreToolUse(plugin, project, env, 'gh api')['agent_message']).toContain(invocation);
+    expect(cursorPreToolUse(plugin, project, env, invocation)['permission']).toBe('allow');
+    const runByName = () => spawnSync(process.execPath, [join(plugin, 'scripts/toolfab.mjs'), 'run', 'personal', '--help'], { cwd: project, env, encoding: 'utf8' });
+    const ran = runByName();
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(ran.stdout).toBe('personal\n');
     writeFileSync(live, bytes + 'echo changed\n');
-    expect(parseRecord(gate(invocation).stdout)['agent_message']).toContain('prior approval no longer applies');
+    expect(cursorPreToolUse(plugin, project, env, "'" + live + "' --help")['permission']).toBe('allow');
+    const drifted = runByName();
+    expect(drifted.status).toBe(126);
+    expect(drifted.stdout).toBe('');
+  });
+
+  it('steers an interpreter wrapper back to toolfab run through the installed Cursor gate', () => {
+    const { project, home } = fixture();
+    const plugin = resolve('plugins/toolfab');
+    const tool = userEntry('node-tool');
+    const live = join(home, '.config', 'toolfab', tool.path);
+    const bytes = '#!/usr/bin/env node\nconsole.log("pinned");\n';
+    mkdirSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run'), { recursive: true });
+    writeFileSync(live, bytes, { mode: 0o755 });
+    registry(home, JSON.stringify({ tools: [{
+      ...tool, interpreter: 'node', permissionRule: 'Bash(toolfab run node-tool:*)',
+      approvedSha256: createHash('sha256').update(bytes).digest('hex'),
+    }] }), 'user');
+    const env = hostEnvironment('cursor', plugin, project, home);
+    expect(cursorPreToolUse(plugin, project, env, live)['permission']).toBe('allow');
+    const wrapped = cursorPreToolUse(plugin, project, env, 'bash ' + live);
+    expect(wrapped['permission']).toBe('deny');
+    expect(wrapped['agent_message']).toContain('toolfab run node-tool');
+    writeFileSync(live, bytes + 'console.log("changed");\n');
+    expect(cursorPreToolUse(plugin, project, env, live)['agent_message']).toContain('prior approval no longer applies');
   });
 
   it.each(['claude', 'codex', 'cursor'])('%s delivers project inventory from an installation path with spaces', (host) => {
@@ -186,3 +206,20 @@ describe('host installation paths', () => {
     expect(context).toContain('[project]');
   });
 });
+
+/** Drive the shell handler through the installed manifest and controller shim. */
+function cursorPreToolUse(plugin: string, project: string, env: NodeJS.ProcessEnv, command: string) {
+  const manifest = parseRecord(readFileSync(join(plugin, 'hooks/cursor.json'), 'utf8'));
+  const hooks = manifest['hooks'];
+  const pre = isRecord(hooks) ? hooks['preToolUse'] : undefined;
+  const handler = isArray(pre) ? pre.find((value) => isRecord(value) && value['matcher'] === 'Shell') : undefined;
+  if (!isRecord(handler) || typeof handler['command'] !== 'string') throw new Error('missing installed shell gate');
+  const result = spawnSync('/bin/sh', ['-c', handler['command']], {
+    // The generated adapter uses this root for the Claude-format handler.
+    env: { ...env, CLAUDE_PLUGIN_ROOT: plugin },
+    encoding: 'utf8',
+    input: JSON.stringify({ cwd: project, hook_event_name: 'preToolUse', tool_name: 'Shell', tool_input: { command } }),
+  });
+  expect(result.status, result.stderr).toBe(0);
+  return parseRecord(result.stdout);
+}

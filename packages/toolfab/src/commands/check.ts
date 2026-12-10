@@ -12,7 +12,7 @@ import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _isPlainObject, _metadataText, _readJsonOrNull, type _ToolEntry } from "../lib/registry.js";
-import { _activeUserStateDir, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR } from "../lib/scope.js";
+import { _isLegacyUserRegistryPath, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR, _userStateDir } from "../lib/scope.js";
 import { _effectiveWatchlist, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
 /** A covers entry is a bare pattern string or a `{pattern}` record, as the hook reads it. */
@@ -60,29 +60,27 @@ interface CoverHit {
 export function _runCheck(command: string): number {
   const root = _projectRoot();
   const home = _resolveHome();
-  const userStateDir = home ? _activeUserStateDir(home) : null;
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const legacyStateDir = home ? _legacyUserStateDir(home) : null;
   if (legacyStateDir && userStateDir && existsSync(join(legacyStateDir, "registry.json"))) {
     process.stderr.write(`Toolfab now reads user state from ${userStateDir}. Re-draft and approve those tools with --user.\n`);
-  } else if (legacyStateDir && !userStateDir) {
-    process.stderr.write("Toolfab's configured user state points to legacy state. Choose a different directory, then re-draft and approve those tools with --user.\n");
   }
   const projectRegistryPath = _registryPathFor(root);
   const userRegistryPath = userStateDir ? join(userStateDir, "registry.json") : null;
   const projectStateDir = join(root, ".claude", "toolfab");
-  const projectIsLegacy = legacyStateDir !== null && _sameFile(projectStateDir, legacyStateDir);
-  const projectConfigPath = projectIsLegacy ? null : join(projectStateDir, "config.json");
+  const homeProject = home !== null && _sameFile(root, home);
+  const projectConfigPath = join(projectStateDir, "config.json");
   const userConfigPath = userStateDir ? join(userStateDir, "config.json") : null;
   // A configured or symlinked registry shared by both scopes uses user-relative paths.
   const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
   // The hook decides this for the config files on their own, so a project
   // that shares only its registry file with the user scope keeps its config.
-  const projectConfigIsUser = projectConfigPath !== null && userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
+  const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
   const watchlist = _effectiveWatchlist(projectConfigIsUser ? null : userConfigPath, projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
 
   const scopes: { label: "project" | "user"; regPath: string; userScope: boolean }[] = [];
-  if (!projectIsUser && !projectIsLegacy) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
+  if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
   if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
 
   const hits: CoverHit[] = [];
@@ -119,6 +117,7 @@ export function _runCheck(command: string): number {
         }
         if (projectNames.has(tool.name)) continue;
       } else {
+        if (homeProject && _isLegacyUserRegistryPath(tool.path)) continue;
         projectNames.add(tool.name);
       }
       const covers: unknown[] = Array.isArray(tool.covers) ? tool.covers : [];
@@ -131,11 +130,13 @@ export function _runCheck(command: string): number {
           continue;
         }
         if (!_safeTest(re, command)) continue;
+        const call = callFor(tool, s.userScope ? userStateDir : null);
+        if (!call) break;
         hits.push({
           name: _metadataText(tool.name),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
-          call: callFor(tool, s.userScope ? userStateDir : null),
+          call,
           pattern,
         });
         break;
@@ -189,30 +190,24 @@ export function _runCheck(command: string): number {
 }
 
 /**
- * The runnable form the hook prints, built the way the hook builds it:
- * `toolfab run <name>` in a Claude Code session for a tool approve granted
- * that rule, otherwise a
- * project tool's registry path or a personal tool's path joined onto
- * the user state directory, followed by its documented args when they are a
- * string (the hook prints no other args).
+ * Mirror the redirect's invocation: a run rule on hosts that set up the CLI,
+ * a direct path when the hook can recognize it, or a run by name when a user
+ * tool's path needs quoting.
  */
-function callFor(tool: _ToolEntry, userToolsDir: string | null): string {
+function callFor(tool: _ToolEntry, userToolsDir: string | null): string | null {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown =
-    typeof tool.name === "string" &&
-    _TOOL_NAME.test(tool.name) &&
-    tool.permissionRule === _runRuleFor(tool.name) &&
+  const path = userToolsDir ? join(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
+  // Match the hook's spelling contract: a user path requiring quoting has no direct invocation.
+  const requiresRun = userToolsDir !== null && !/^[-A-Za-z0-9_./:+]+$/.test(path);
+  const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+  if (requiresRun && !name) return null;
+  const hostUsesRunRule =
     !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) &&
-    !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"]
-      ? `toolfab run ${tool.name}`
-      : userToolsDir
-        ? quoteInvocationPath(join(userToolsDir, raw.trim()))
-        : hookProjectDisplayPath(raw);
+    !process.env["CURSOR_PROJECT_DIR"] &&
+    !process.env["CURSOR_PLUGIN_ROOT"];
+  const shown = name && (requiresRun || (hostUsesRunRule && tool.permissionRule === _runRuleFor(name)))
+      ? `toolfab run ${name}`
+      : path;
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
-}
-
-/** Render a personal path as one shell word, including when the configuration base contains spaces. */
-function quoteInvocationPath(path: string): string {
-  return /^[-A-Za-z0-9_./:+]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
 }

@@ -4,7 +4,7 @@
 
 ## \_legacyUserStateDir() function
 
-The retired directory is reserved so a home-rooted project cannot reinterpret its state.
+The historical user state path, also the project state path when working at home.
 
 **Signature:**
 

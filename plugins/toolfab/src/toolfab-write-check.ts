@@ -49,7 +49,7 @@
  */
 import { parseInput } from './input.ts';
 import type { HookInput } from './input.ts';
-import { activeUserStateDir, legacyUserStateDir, resolveHome, USER_LIVE_DIR, userStateSpellings } from './user-state-dir.ts';
+import { legacyUserStateDir, resolveHome, USER_LIVE_DIR, userStateDir, userStateSpellings } from './user-state-dir.ts';
 import { readFileSync, realpathSync, existsSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
@@ -79,7 +79,7 @@ function main() {
 
   const root = projectRoot(input);
   const home = resolveHome();
-  const userDir = home ? activeUserStateDir(home) : null;
+  const userDir = home ? userStateDir(home, process.env, process.platform) : null;
   const legacyDir = home ? legacyUserStateDir(home) : null;
 
   const target = resolvePath(rawPath, root, home);
@@ -87,10 +87,6 @@ function main() {
 
   // history.jsonl stores commands verbatim and can contain inline secrets;
   // Read (and any write tool) on it is redirected to the redacting reader.
-  if (legacyDir && samePath(target, resolveExistingOrLexical(join(legacyDir, 'history.jsonl')))) {
-    deny('The legacy user history is retired and can contain secrets. Leave it untouched.', isCursor);
-    return;
-  }
   const historyPaths = [join(root, '.claude', 'toolfab', 'history.jsonl')];
   for (const historyPath of historyPaths) {
     if (samePath(target, resolveExistingOrLexical(historyPath))) {
@@ -104,6 +100,12 @@ function main() {
       );
       return;
     }
+  }
+  // At home this is the project history handled above. Other sessions cannot
+  // read or edit that file through their own project history workflow.
+  if (legacyDir && samePath(target, resolveExistingOrLexical(join(legacyDir, 'history.jsonl')))) {
+    deny('The legacy user history is retired and can contain secrets. Leave it untouched.', isCursor);
+    return;
   }
 
   if (input.tool_name === 'Read') return; // Read is only guarded for history.jsonl

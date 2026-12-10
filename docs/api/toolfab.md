@@ -21,17 +21,6 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-[\_activeUserStateDir(home)](./toolfab._activeuserstatedir.md)
-
-
-</td><td>
-
-The configured directory can supply state only if it is separate from retired state.
-
-
-</td></tr>
-<tr><td>
-
 [\_ambiguousEntryMessage(path)](./toolfab._ambiguousentrymessage.md)
 
 
@@ -188,6 +177,17 @@ Narrow an untrusted registry value to a supported interpreter name.
 </td></tr>
 <tr><td>
 
+[\_isLegacyUserRegistryPath(path)](./toolfab._islegacyuserregistrypath.md)
+
+
+</td><td>
+
+The old user live namespace is ambiguous only in the home project registry.
+
+
+</td></tr>
+<tr><td>
+
 [\_isPlainObject(value)](./toolfab._isplainobject.md)
 
 
@@ -226,7 +226,7 @@ Narrow untrusted values at IO boundaries without assigning JSON an unchecked typ
 
 </td><td>
 
-The retired directory is reserved so a home-rooted project cannot reinterpret its state.
+The historical user state path, also the project state path when working at home.
 
 
 </td></tr>

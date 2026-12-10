@@ -15,7 +15,6 @@ function parseInput(text) {
 }
 
 // plugins/toolfab/src/user-state-dir.ts
-import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 var USER_LIVE_DIR = "use-only-toolfab-to-run";
@@ -35,21 +34,8 @@ function resolveHome() {
     return null;
   }
 }
-function sameFile(a, b) {
-  try {
-    const left = statSync(a);
-    const right = statSync(b);
-    return left.dev === right.dev && left.ino === right.ino;
-  } catch {
-    return resolve(a) === resolve(b);
-  }
-}
 function legacyUserStateDir(home) {
   return join(home, ".claude", "toolfab");
-}
-function activeUserStateDir(home) {
-  const stateDir = userStateDir(home, process.env, process.platform);
-  return sameFile(stateDir, legacyUserStateDir(home)) ? null : stateDir;
 }
 function userStateSpellings(stateDir, home, path) {
   const absolute = join(stateDir, path);
@@ -78,14 +64,10 @@ function main() {
   if (typeof rawPath !== "string" || !rawPath.trim()) return;
   const root = projectRoot(input);
   const home = resolveHome();
-  const userDir = home ? activeUserStateDir(home) : null;
+  const userDir = home ? userStateDir(home, process.env, process.platform) : null;
   const legacyDir = home ? legacyUserStateDir(home) : null;
   const target = resolvePath(rawPath, root, home);
   if (!target) return;
-  if (legacyDir && samePath(target, resolveExistingOrLexical(join2(legacyDir, "history.jsonl")))) {
-    deny("The legacy user history is retired and can contain secrets. Leave it untouched.", isCursor);
-    return;
-  }
   const historyPaths = [join2(root, ".claude", "toolfab", "history.jsonl")];
   for (const historyPath of historyPaths) {
     if (samePath(target, resolveExistingOrLexical(historyPath))) {
@@ -95,6 +77,10 @@ function main() {
       );
       return;
     }
+  }
+  if (legacyDir && samePath(target, resolveExistingOrLexical(join2(legacyDir, "history.jsonl")))) {
+    deny("The legacy user history is retired and can contain secrets. Leave it untouched.", isCursor);
+    return;
   }
   if (input.tool_name === "Read") return;
   if (legacyDir && isUnder(target, resolveExistingOrLexical(join2(legacyDir, "tools")))) {

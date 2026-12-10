@@ -25,7 +25,6 @@
  * @see ../skills/toolfab/references/registry-schema.md (history.jsonl schema)
  */
 import { parseRecord } from './input.ts';
-import { legacyUserStateDir, resolveHome, sameFile } from './user-state-dir.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -118,12 +117,7 @@ function main() {
     process.stderr.write('Error: toolfab logs project history only. Select the project with --project.\n');
     return 1;
   }
-  const home = resolveHome();
   const stateDir = join(projectRoot(flag('--project')), '.claude', 'toolfab');
-  if (home && sameFile(stateDir, legacyUserStateDir(home))) {
-    process.stderr.write('No project history for the home directory.\n');
-    return 1;
-  }
   const historyPath = join(stateDir, 'history.jsonl');
   let raw;
   try {

@@ -130,7 +130,8 @@ semantics**, it declares the existing ones part of the read contract:
   user entries relative to `<user-state-dir>/` with the `use-only-toolfab-to-run/` prefix rule).
 - A configured location can make both registry paths resolve to the same file. Read a
   shared registry once as user scope so its paths resolve from the user state directory.
-  In home-rooted sessions, the legacy user registry under `~/.claude/toolfab/` is retired.
+  A session rooted at home uses `~/.claude/toolfab/` for its project state, including
+  history. Old user registry entries there with the `tools/` prefix are ignored.
 - Malformed registry in either scope = absent **for that scope only**, fail-open (that scope's
   registrations simply don't exist; the other scope is unaffected). Note the asymmetry that makes
   this safe: a missing registration removes a *redirect* (a hint) and removes an *integrity pin* — and

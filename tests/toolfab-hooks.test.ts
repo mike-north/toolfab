@@ -606,7 +606,7 @@ describe("user scope: ~/.config/toolfab", () => {
 describe("user tool invocation paths", () => {
   it.each([false, true])("pins paths in the selected state directory (XDG override: %s)", (custom) => {
     const home = mkdtempSync(join(USERHOME, "invocation-"));
-    const configHome = join(home, custom ? "toolfab custom config" : ".config");
+    const configHome = join(home, custom ? "custom-config" : ".config");
     const state = join(configHome, "toolfab");
     const prefix = "use-only-toolfab-to-run";
     const name = "personal-path-test";
@@ -619,8 +619,8 @@ describe("user tool invocation paths", () => {
       writeFileSync(registry, JSON.stringify({ version: 1, tools: [
         { name, path: `${prefix}/${name}`, status: "approved", approvedSha256: "0".repeat(64) },
       ] }));
-      expectDeny(pre(`"${live}"`, opts), "prior approval no longer applies");
-      expectDenyCursor(pre(`"${live}"`, { ...opts, toolName: "Shell", hookEventName: "preToolUse" }), "prior approval no longer applies");
+      expectDeny(pre(live, opts), "prior approval no longer applies");
+      expectDenyCursor(pre(live, { ...opts, toolName: "Shell", hookEventName: "preToolUse" }), "prior approval no longer applies");
       for (const spelling of ["~", "$HOME"]) {
         const defaultPath = `${spelling}/.config/toolfab/${prefix}/${name}`;
         if (custom) expectAllow(pre(defaultPath, opts));
@@ -629,7 +629,7 @@ describe("user tool invocation paths", () => {
       }
       expectDeny(pre(join(home, ".claude", "toolfab", "tools", name), opts), "Re-draft");
       expectAllow(pre(join(configHome, "other", prefix, name), opts));
-      expectDeny(pre(`bash "${live}"`, opts), "prior approval no longer applies");
+      expectDeny(pre(`bash ${live}`, opts), "prior approval no longer applies");
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -824,7 +824,7 @@ describe("user-global watchlist layer (issue #68)", () => {
 // --- PostToolUse: logging + rotation ----------------------------------------
 
 describe.skipIf(!HAS_JQ)("PostToolUse: logging + rotation", () => {
-  it("does not append to retired history in a session rooted at home", () => {
+  it("writes and reads project history in a session rooted at home", () => {
     const home = mkdtempSync(join(USERHOME, "retired-history-"));
     const state = join(home, ".claude", "toolfab");
     mkdirSync(state, { recursive: true });
@@ -833,9 +833,11 @@ describe.skipIf(!HAS_JQ)("PostToolUse: logging + rotation", () => {
     writeFileSync(path, previous);
     const env = hookEnv(home, home);
     spawnSync("bash", [LOG], { env, encoding: "utf8", input: JSON.stringify({ cwd: home, tool_name: "Bash", tool_input: { command: "echo new" } }) });
-    expect(readFileSync(path, "utf8")).toBe(previous);
+    expect(readFileSync(path, "utf8")).toContain('"command":"echo new"');
     const read = spawnSync(process.execPath, [HISTORY_READER, "--project", home], { env, encoding: "utf8" });
-    expect(read.stdout).toBe("");
+    expect(read.status).toBe(0);
+    expect(read.stdout).toContain('"command":"echo new"');
+    expectDeny(preWrite("Read", { file_path: path }, { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: home }), "toolfab-history");
   });
 
   beforeAll(() => {

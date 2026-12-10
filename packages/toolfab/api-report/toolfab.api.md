@@ -5,9 +5,6 @@
 ```ts
 
 // @internal
-export function _activeUserStateDir(home: string): string | null;
-
-// @internal
 export const _ADMISSION_GATE_ID = "toolfab-admission";
 
 // @internal
@@ -131,6 +128,9 @@ export function _isArray(value: unknown): value is unknown[];
 
 // @internal
 export function _isInterpreter(value: unknown): value is _Interpreter;
+
+// @internal
+export function _isLegacyUserRegistryPath(path: unknown): boolean;
 
 // @internal
 export function _isPlainObject(value: unknown): value is Record<string, unknown>;
@@ -315,6 +315,7 @@ export function _sameFile(a: string, b: string): boolean;
 export interface _Scope {
     // (undocumented)
     displayPath: (path: string, scriptAbs: string) => string;
+    homeProject: boolean;
     // (undocumented)
     invalidPathMessage: (rawPath: string) => string;
     // (undocumented)
@@ -473,7 +474,7 @@ export function _unifiedLineDiff(oldText: string, newText: string): string;
 export const _USER_LIVE_DIR = "use-only-toolfab-to-run";
 
 // @internal
-export function _userRegistryPath(home: string): string | null;
+export function _userRegistryPath(home: string): string;
 
 // @internal
 export function _userSettingsPath(home: string): string;

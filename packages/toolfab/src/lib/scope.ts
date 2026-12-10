@@ -162,20 +162,18 @@ export function _settingsPathFor(root: string): string {
 }
 
 /** Resolve the user registry from the same state directory as its artifacts. @internal*/
-export function _userRegistryPath(home: string): string | null {
-  const dir = _activeUserStateDir(home);
-  return dir ? join(dir, "registry.json") : null;
+export function _userRegistryPath(home: string): string {
+  return join(_userStateDir(home, process.env, process.platform), "registry.json");
 }
 
-/** The retired directory is reserved so a home-rooted project cannot reinterpret its state. @internal */
+/** The historical user state path, also the project state path when working at home. @internal */
 export function _legacyUserStateDir(home: string): string {
   return join(home, ".claude", "toolfab");
 }
 
-/** The configured directory can supply state only if it is separate from retired state. @internal */
-export function _activeUserStateDir(home: string): string | null {
-  const stateDir = _userStateDir(home, process.env, process.platform);
-  return _sameFile(stateDir, _legacyUserStateDir(home)) ? null : stateDir;
+/** The old user live namespace is ambiguous only in the home project registry. @internal */
+export function _isLegacyUserRegistryPath(path: unknown): boolean {
+  return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
 }
 
 /** User grants share the host's home settings document rather than a separate toolfab permission store.
@@ -190,6 +188,8 @@ export function _userSettingsPath(home: string): string {
  * @internal*/
 export interface _Scope {
   kind: "project" | "user";
+  /** A project at home can share its registry's history with the retired user namespace. */
+  homeProject: boolean;
   /** Absolute root the scope resolves against — the project root for
    * "project" scope, the home directory for "user" scope. Used by the
    * attest-it admission gate (project scope only, D-018). */
@@ -228,9 +228,8 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
     const stateDir = join(root, ".claude", "toolfab");
     const regPath = _registryPathFor(root);
     const home = _resolveHome();
-    if (home && _sameFile(stateDir, _legacyUserStateDir(home))) {
-      return { ok: false, error: "Error: the project state directory is reserved for legacy user state. Re-draft and approve tools with --user.\n" };
-    }
+    const homeProject = home !== null && _sameFile(root, home);
+    const normalize = (path: unknown) => homeProject && _isLegacyUserRegistryPath(path) ? null : _normalizePath(path);
     const userRegistry = home ? _userRegistryPath(home) : null;
     if (userRegistry && _sameFile(regPath, userRegistry)) {
       return {
@@ -244,10 +243,11 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
       ok: true,
       scope: {
         kind: "project",
+        homeProject,
         root,
         stateDir,
-        normalize: _normalizePath,
-        normalizeRegistered: _normalizePath,
+        normalize,
+        normalizeRegistered: normalize,
         normalizeStaged: _normalizeStagedProjectPath,
         regPath,
         settingsFile: _settingsPathFor(root),
@@ -268,14 +268,12 @@ export function _resolveScope(userScope: boolean): _ScopeResolution {
   if (!home) {
     return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.\n` };
   }
-  const stateDir = _activeUserStateDir(home);
-  if (!stateDir) {
-    return { ok: false, error: "Error: the configured user state directory points to legacy state. Choose a different configuration directory.\n" };
-  }
+  const stateDir = _userStateDir(home, process.env, process.platform);
   return {
     ok: true,
     scope: {
       kind: "user",
+      homeProject: false,
       root: home,
       stateDir,
       normalize: _normalizeUserPath,

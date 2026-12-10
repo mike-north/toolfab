@@ -9,7 +9,7 @@
 import { existsSync } from "node:fs";
 import { _sha256OfFile } from "../lib/fsutil.js";
 import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
-import { _resolveScope, type _Scope } from "../lib/scope.js";
+import { _isLegacyUserRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
 export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
@@ -102,7 +102,7 @@ export function _runVerify({ rawPath, userScope }: _VerifyOptions): number {
     }
   }
 
-  let tools = registry.tools;
+  let tools = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   if (filterPath) {
     const found = _findToolEntry(registry.tools, filterPath);
     if (found.ambiguous) {

@@ -10,33 +10,9 @@ function parseRecord(text) {
   return value;
 }
 
-// plugins/toolfab/src/user-state-dir.ts
-import { statSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
-function resolveHome() {
-  try {
-    return homedir() || null;
-  } catch {
-    return null;
-  }
-}
-function sameFile(a, b) {
-  try {
-    const left = statSync(a);
-    const right = statSync(b);
-    return left.dev === right.dev && left.ino === right.ino;
-  } catch {
-    return resolve(a) === resolve(b);
-  }
-}
-function legacyUserStateDir(home) {
-  return join(home, ".claude", "toolfab");
-}
-
 // plugins/toolfab/src/toolfab-history.ts
 import { readFileSync } from "node:fs";
-import { join as join2 } from "node:path";
+import { join } from "node:path";
 var HELP = `toolfab-history \u2014 read history.jsonl with secret-like values redacted
 
 Usage:
@@ -114,13 +90,8 @@ function main() {
     process.stderr.write("Error: toolfab logs project history only. Select the project with --project.\n");
     return 1;
   }
-  const home = resolveHome();
-  const stateDir = join2(projectRoot(flag("--project")), ".claude", "toolfab");
-  if (home && sameFile(stateDir, legacyUserStateDir(home))) {
-    process.stderr.write("No project history for the home directory.\n");
-    return 1;
-  }
-  const historyPath = join2(stateDir, "history.jsonl");
+  const stateDir = join(projectRoot(flag("--project")), ".claude", "toolfab");
+  const historyPath = join(stateDir, "history.jsonl");
   let raw;
   try {
     raw = readFileSync(historyPath, "utf8");

@@ -48,6 +48,22 @@ function watchInProject(proj: string, patterns: string[]): void {
 }
 
 describe("toolfab check", () => {
+  it("prints one legacy notice and discovers valid home project entries only", () => {
+    const home = newHome();
+    watchInProject(home, [PR_LIST]);
+    writeProjectRegistry(home, [
+      { name: "old-user", path: "tools/old-user", status: "approved", covers: [PR_LIST] },
+      { name: "local", path: "scripts/agent-tools/local", status: "approved", covers: [PR_LIST] },
+    ]);
+    const out = runCli(["check", "gh pr list"], { proj: home, home });
+    expect(out.status).toBe(0);
+    expect(out.stderr.trim().split("\n")).toHaveLength(1);
+    expect(out.stderr).toMatch(/re-draft.*approv.*--user/i);
+    expect(out.stdout).not.toContain("old-user");
+    expect(out.stdout).toContain("local (project, approved)");
+    expect(hookRedirect("gh pr list", home, home)).toBe("scripts/agent-tools/local <foo>");
+  });
+
   it("reports the legacy registry once and continues using the configured user state", () => {
     const proj = newProj();
     const home = newHome();

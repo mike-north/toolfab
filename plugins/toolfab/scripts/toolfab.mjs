@@ -120,15 +120,13 @@ function _settingsPathFor(root) {
   return join(root, ".claude", "settings.json");
 }
 function _userRegistryPath(home) {
-  const dir = _activeUserStateDir(home);
-  return dir ? join(dir, "registry.json") : null;
+  return join(_userStateDir(home, process.env, process.platform), "registry.json");
 }
 function _legacyUserStateDir(home) {
   return join(home, ".claude", "toolfab");
 }
-function _activeUserStateDir(home) {
-  const stateDir = _userStateDir(home, process.env, process.platform);
-  return _sameFile(stateDir, _legacyUserStateDir(home)) ? null : stateDir;
+function _isLegacyUserRegistryPath(path) {
+  return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
 }
 function _userSettingsPath(home) {
   return join(home, ".claude", "settings.json");
@@ -139,9 +137,8 @@ function _resolveScope(userScope) {
     const stateDir2 = join(root, ".claude", "toolfab");
     const regPath = _registryPathFor(root);
     const home2 = _resolveHome();
-    if (home2 && _sameFile(stateDir2, _legacyUserStateDir(home2))) {
-      return { ok: false, error: "Error: the project state directory is reserved for legacy user state. Re-draft and approve tools with --user.\n" };
-    }
+    const homeProject = home2 !== null && _sameFile(root, home2);
+    const normalize = (path) => homeProject && _isLegacyUserRegistryPath(path) ? null : _normalizePath(path);
     const userRegistry = home2 ? _userRegistryPath(home2) : null;
     if (userRegistry && _sameFile(regPath, userRegistry)) {
       return {
@@ -154,10 +151,11 @@ function _resolveScope(userScope) {
       ok: true,
       scope: {
         kind: "project",
+        homeProject,
         root,
         stateDir: stateDir2,
-        normalize: _normalizePath,
-        normalizeRegistered: _normalizePath,
+        normalize,
+        normalizeRegistered: normalize,
         normalizeStaged: _normalizeStagedProjectPath,
         regPath,
         settingsFile: _settingsPathFor(root),
@@ -177,14 +175,12 @@ function _resolveScope(userScope) {
     return { ok: false, error: `Error: could not resolve the home directory for --user. Nothing written.
 ` };
   }
-  const stateDir = _activeUserStateDir(home);
-  if (!stateDir) {
-    return { ok: false, error: "Error: the configured user state directory points to legacy state. Choose a different configuration directory.\n" };
-  }
+  const stateDir = _userStateDir(home, process.env, process.platform);
   return {
     ok: true,
     scope: {
       kind: "user",
+      homeProject: false,
       root: home,
       stateDir,
       normalize: _normalizeUserPath,
@@ -1546,7 +1542,7 @@ function _runVerify({ rawPath, userScope }) {
       return 1;
     }
   }
-  let tools = registry.tools;
+  let tools = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   if (filterPath) {
     const found = _findToolEntry(registry.tools, filterPath);
     if (found.ambiguous) {
@@ -1581,11 +1577,12 @@ function buildScopeReport(label, scope) {
   if (!registry) {
     return { label, regPath, parseError: true, absent: false, tools: [], drafts: [] };
   }
-  const tools = registry.tools.filter((t) => Boolean(t)).map((entry) => {
+  const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = _verifyTool(entry, scope);
     return { entry, verify: line.status, verifiedPath: line.path };
   });
-  const draftEntries = registry.tools.flatMap((entry) => {
+  const draftEntries = entries.flatMap((entry) => {
     if (entry === null) return [];
     const staged = _readStagedDraft(entry.staged);
     return staged ? [{ entry, staged }] : [];
@@ -1882,8 +1879,9 @@ function approvedTools() {
   const projectRegPath = _registryPathFor(root);
   const userRegPath = home ? _userRegistryPath(home) : null;
   const conflated = userRegPath !== null && _sameFile(projectRegPath, userRegPath);
+  const homeProject = home !== null && _sameFile(root, home);
   const registries = [
-    ...conflated ? [] : [_readRegistry(projectRegPath)?.tools ?? []],
+    ...conflated ? [] : [_readRegistry(projectRegPath)?.tools.filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool?.path)) ?? []],
     ...userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _normalizeUserRegistryPath(tool?.path)) ?? []] : []
   ];
   const tools = [];
@@ -1901,10 +1899,6 @@ function _runAnalyze() {
   const root = _projectRoot();
   const home = _resolveHome();
   const projectStateDir = join5(root, ".claude", "toolfab");
-  if (home && _sameFile(projectStateDir, _legacyUserStateDir(home))) {
-    process.stdout.write("# Toolfab usage analysis\n\nNo project history log for the home directory.\n");
-    return 0;
-  }
   const historyPath = join5(projectStateDir, "history.jsonl");
   if (!existsSync9(historyPath)) {
     process.stdout.write(
@@ -1925,10 +1919,12 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
     );
     return 0;
   }
-  const userStateDir = home ? _activeUserStateDir(home) : null;
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
+  const projectConfigPath = join5(projectStateDir, "config.json");
+  const userConfigPath = userStateDir ? join5(userStateDir, "config.json") : null;
   const watchlist = _effectiveWatchlistPatterns(
-    userStateDir ? join5(userStateDir, "config.json") : null,
-    join5(projectStateDir, "config.json")
+    userConfigPath && !_sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null,
+    projectConfigPath
   ).map((p) => _toRegExp(p, "m")).filter((r) => r !== null);
   const tools = approvedTools();
   const clusters = /* @__PURE__ */ new Map();
@@ -2228,26 +2224,24 @@ function hookProjectDisplayPath(path) {
 function _runCheck(command) {
   const root = _projectRoot();
   const home = _resolveHome();
-  const userStateDir = home ? _activeUserStateDir(home) : null;
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const legacyStateDir = home ? _legacyUserStateDir(home) : null;
   if (legacyStateDir && userStateDir && existsSync11(join7(legacyStateDir, "registry.json"))) {
     process.stderr.write(`Toolfab now reads user state from ${userStateDir}. Re-draft and approve those tools with --user.
 `);
-  } else if (legacyStateDir && !userStateDir) {
-    process.stderr.write("Toolfab's configured user state points to legacy state. Choose a different directory, then re-draft and approve those tools with --user.\n");
   }
   const projectRegistryPath = _registryPathFor(root);
   const userRegistryPath = userStateDir ? join7(userStateDir, "registry.json") : null;
   const projectStateDir = join7(root, ".claude", "toolfab");
-  const projectIsLegacy = legacyStateDir !== null && _sameFile(projectStateDir, legacyStateDir);
-  const projectConfigPath = projectIsLegacy ? null : join7(projectStateDir, "config.json");
+  const homeProject = home !== null && _sameFile(root, home);
+  const projectConfigPath = join7(projectStateDir, "config.json");
   const userConfigPath = userStateDir ? join7(userStateDir, "config.json") : null;
   const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
-  const projectConfigIsUser = projectConfigPath !== null && userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
+  const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
   const watchlist = _effectiveWatchlist(projectConfigIsUser ? null : userConfigPath, projectConfigPath);
   const watchedBy = watchlist.find((p) => _safeTest(_toRegExp(p.pattern, "m"), command));
   const scopes = [];
-  if (!projectIsUser && !projectIsLegacy) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
+  if (!projectIsUser) scopes.push({ label: "project", regPath: projectRegistryPath, userScope: false });
   if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
   const hits = [];
   const invalid = [];
@@ -2278,6 +2272,7 @@ function _runCheck(command) {
         }
         if (projectNames.has(tool.name)) continue;
       } else {
+        if (homeProject && _isLegacyUserRegistryPath(tool.path)) continue;
         projectNames.add(tool.name);
       }
       const covers = Array.isArray(tool.covers) ? tool.covers : [];
@@ -2290,11 +2285,13 @@ function _runCheck(command) {
           continue;
         }
         if (!_safeTest(re, command)) continue;
+        const call = callFor(tool, s.userScope ? userStateDir : null);
+        if (!call) break;
         hits.push({
           name: _metadataText(tool.name),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
-          call: callFor(tool, s.userScope ? userStateDir : null),
+          call,
           pattern
         });
         break;
@@ -2342,12 +2339,14 @@ function _runCheck(command) {
 }
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const shown = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) && tool.permissionRule === _runRuleFor(tool.name) && !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"] ? `toolfab run ${tool.name}` : userToolsDir ? quoteInvocationPath(join7(userToolsDir, raw.trim())) : hookProjectDisplayPath(raw);
+  const path = userToolsDir ? join7(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
+  const requiresRun = userToolsDir !== null && !/^[-A-Za-z0-9_./:+]+$/.test(path);
+  const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+  if (requiresRun && !name) return null;
+  const hostUsesRunRule = !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"];
+  const shown = name && (requiresRun || hostUsesRunRule && tool.permissionRule === _runRuleFor(name)) ? `toolfab run ${name}` : path;
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
-}
-function quoteInvocationPath(path) {
-  return /^[-A-Za-z0-9_./:+]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
 }
 
 // src/commands/run.ts
@@ -2388,7 +2387,7 @@ function select(name, projectDir, home, userStateDir) {
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
     const stateDir = join8(projectDir, ".claude", "toolfab");
-    const isUserRegistry = _sameFile(regPath, userRegPath) || _sameFile(stateDir, _legacyUserStateDir(home));
+    const isUserRegistry = _sameFile(regPath, userRegPath);
     if (!isUserRegistry && existsSync12(regPath)) {
       const registry = _readRegistry(regPath);
       if (!registry) {
@@ -2399,7 +2398,8 @@ function select(name, projectDir, home, userStateDir) {
 `
         };
       }
-      const matches = named(registry.tools, name);
+      const homeProject = _sameFile(projectDir, home);
+      const matches = named(registry.tools, name).filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool.path));
       if (matches.length > 1) {
         return { ok: false, notFound: false, error: `Error: more than one project registry entry is named "${name}". Edit ${regPath} so exactly one is.
 ` };
@@ -2419,7 +2419,7 @@ function select(name, projectDir, home, userStateDir) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.
 ` };
     }
-    const matches = named(registry.tools, name);
+    const matches = named(registry.tools, name).filter((tool) => !_isLegacyUserRegistryPath(tool.path));
     if (matches.length > 1) {
       return { ok: false, notFound: false, error: `Error: more than one user registry entry is named "${name}". Edit ${userRegPath} so exactly one is.
 ` };
@@ -2579,11 +2579,7 @@ async function _runTool({ name, args, projectDir }) {
 `);
     return EXIT_REFUSED;
   }
-  const userStateDir = _activeUserStateDir(home);
-  if (!userStateDir) {
-    process.stderr.write("Error: the configured user state directory points to legacy state. Choose a different configuration directory.\n");
-    return EXIT_REFUSED;
-  }
+  const userStateDir = _userStateDir(home, process.env, process.platform);
   const project = projectDir ? resolve2(projectDir) : sessionProject;
   const selection = select(name, project, home, userStateDir);
   const started = Date.now();

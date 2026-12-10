@@ -39,20 +39,19 @@ export function sameFile(a: string, b: string): boolean {
   }
 }
 
-/** Retired state remains reserved, even when the home directory is also the project root. */
+/** Historical user location, also the project state location for sessions rooted at home. */
 export function legacyUserStateDir(home: string): string {
   return join(home, '.claude', 'toolfab');
 }
 
-/** A configured directory can supply state only if it is separate from retired state. */
-export function activeUserStateDir(home: string): string | null {
-  const stateDir = userStateDir(home, process.env, process.platform);
-  return sameFile(stateDir, legacyUserStateDir(home)) ? null : stateDir;
+/** These retired entries are relative to old user state, so they cannot name home project tools. */
+export function isLegacyUserRegistryPath(path: unknown): boolean {
+  return typeof path === 'string' && path.trim().replace(/^\.\//, '').startsWith('tools/');
 }
 
-/** Render a personal invocation as one shell word; safe paths retain their familiar spelling. */
-export function quoteInvocationPath(path: string): string {
-  return /^[-A-Za-z0-9_./:+]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
+/** A direct user invocation can be advertised only when its path needs no shell quoting. */
+export function isDirectInvocationPath(path: string): boolean {
+  return /^[-A-Za-z0-9_./:+]+$/.test(path);
 }
 
 /** Only a safe registry-relative path in the live namespace names a user tool. */

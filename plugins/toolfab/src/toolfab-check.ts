@@ -31,7 +31,7 @@
  */
 import { isRecord, isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, JsonRecord, Tool } from './input.ts';
-import { activeUserStateDir, isUserToolPath, legacyUserStateDir, quoteInvocationPath, resolveHome, sameFile, userStateSpellings } from './user-state-dir.ts';
+import { isDirectInvocationPath, isLegacyUserRegistryPath, isUserToolPath, legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -145,18 +145,20 @@ function main() {
     deny('This legacy user tool path is unregistered. Re-draft and approve the tool with --user before running it.', isCursor);
     return;
   }
-  const userToolsDir = home ? activeUserStateDir(home) : null;
+  const userToolsDir = home ? userStateDir(home, process.env, process.platform) : null;
   const userRegistryPath = userToolsDir ? join(userToolsDir, 'registry.json') : null;
   const projectStateDir = join(root, '.claude', 'toolfab');
   const projectRegistryPath = join(projectStateDir, 'registry.json');
-  const projectIsLegacy = home !== null && sameFile(projectStateDir, legacyUserStateDir(home));
+  const homeProject = home !== null && sameFile(root, home);
 
   // An override or symlink can make the scopes share a registry. Interpret it
   // once as user scope so its stored paths resolve against the state directory.
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
 
-  const registry = projectIsLegacy || projectIsUserRegistry ? null : readJson(projectRegistryPath);
-  const projectTools = (isArray(registry?.['tools']) ? registry['tools'] : []).filter(isTool);
+  const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
+  const projectTools = (isArray(registry?.['tools']) ? registry['tools'] : [])
+    .filter(isTool)
+    .filter((tool) => !homeProject || !isLegacyUserRegistryPath(tool.path));
   const projectNames = new Set(projectTools.filter((t) => typeof t.path === 'string').map((t) => t.name));
 
   const userRegistry = userToolsDir ? readJson(userRegistryPath) : null;
@@ -175,14 +177,14 @@ function main() {
   // governs the decision (allow or deny); never fall through to redirect.
   // Project tools are listed first, so a basename collision resolves in the
   // project's favor (project precedence).
-  const invoked = tools.find((t) => typeof t.path === 'string' && invokesTool(command, t, cwd, home));
-  if (invoked) {
-    // A tool approved with the `toolfab run <name>` rule runs only that way
-    // in Claude Code: its file sits in a use-only-toolfab-to-run folder and is not
-    // the command the rule allows. Running it by path, or through `bash`,
-    // `sh`, `source`, `.` or `node`, would skip that rule and the run-time
-    // hash check, so steer the agent back.
-    if (!cursorHost && runsByName(invoked)) {
+  const executables = commandSegments(command).flatMap((segment) => firstExecutable(segment) ?? []);
+  for (const invoked of tools) {
+    if (typeof invoked.path !== 'string') continue;
+    const matches = executables.filter(({ path }) => matchesTool(path, invoked, cwd, home));
+    if (matches.length === 0) continue;
+    // A wrapper can select the wrong interpreter on any host. Use the
+    // approved run rule even where a directly executable path is advertised.
+    if (hasRunRule(invoked) && ((!cursorHost && !!process.env['CLAUDE_PROJECT_DIR']) || matches.some(({ interpreted }) => interpreted))) {
       deny(
         `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}` +
           `${typeof invoked.args === 'string' && invoked.args ? ' ' + invoked.args : ''}\`, on its own, ` +
@@ -203,7 +205,7 @@ function main() {
   // config contributes a single watchlist layer.
   const projectIsUserConfig = userConfigPath !== null && sameFile(projectConfigPath, userConfigPath);
   const userConfig = !projectIsUserConfig && userConfigPath ? readJson(userConfigPath) : null;
-  const projectConfig = projectIsLegacy ? null : readJson(projectConfigPath);
+  const projectConfig = readJson(projectConfigPath);
   const watchlist = effectiveWatchlist(userConfig, projectConfig);
   if (!watchlist.some((re) => safeTest(re, command))) return;
 
@@ -222,9 +224,11 @@ function main() {
     // documentation the agent can type; any other JSON would print as
     // `[object Object]` or a comma-joined list.
     const path = displayPath(tool);
-    const runnable = !cursorHost && runsByName(tool)
+    const requiresRun = tool._scope === 'user' && !isDirectInvocationPath(path);
+    if (requiresRun && !validToolName(tool.name)) continue;
+    const runnable = requiresRun || (!cursorHost && process.env['CLAUDE_PROJECT_DIR'] && hasRunRule(tool))
       ? `toolfab run ${String(tool.name)}`
-      : tool._scope === 'user' ? quoteInvocationPath(path) : path;
+      : path;
     const call = `${runnable}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +
@@ -239,17 +243,14 @@ function main() {
   // Watched but uncovered → allow through to the normal permission flow.
 }
 
-/**
- * True when approve granted the tool `Bash(toolfab run <name>:*)` and the
- * host is Claude Code (its hooks get CLAUDE_PROJECT_DIR; Codex's don't).
- */
-function runsByName(tool: { name?: unknown; permissionRule?: unknown }) {
-  return (
-    !!process.env['CLAUDE_PROJECT_DIR'] &&
-    typeof tool.name === 'string' &&
-    /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(tool.name) &&
-    tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`
-  );
+/** A registry name can be printed as an argument to the CLI only in its supported syntax. */
+function validToolName(name: unknown): name is string {
+  return typeof name === 'string' && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name);
+}
+
+/** The run rule delegates interpreter selection and pin verification to the CLI. */
+function hasRunRule(tool: { name?: unknown; permissionRule?: unknown }) {
+  return validToolName(tool.name) && tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`;
 }
 
 /** The toolfab CLI as an executable token: `toolfab`, a path ending in it, or its `.mjs` bundle. */
@@ -419,48 +420,28 @@ function projectRulePath(path: string) {
 function invokesLegacyUserTool(command: string, cwd: string, home: string): boolean {
   const state = legacyUserStateDir(home);
   const directory = join(state, 'tools');
-  // Mask the literal directory spelling so spaces in the home path don't
-  // turn the directory into multiple words for the inherited matcher.
-  const marker = '\0legacy-tool-directory';
   const spellings = userStateSpellings(state, home, 'tools');
   return commandSegments(command).some((segment) => {
-    const masked = spellings.reduce((text, path) => text.replaceAll(path, marker), segment);
-    const word = firstExecutable(masked)?.replace(/^['"]|['"]$/g, '');
+    const word = firstExecutable(segment)?.path;
     if (!word) return false;
-    if (word.startsWith(marker + '/') || word.startsWith(marker + sep)) return true;
+    if (spellings.some((path) => word.startsWith(path + '/') || word.startsWith(path + sep))) return true;
     // A bare command uses PATH. The current directory only binds explicit paths.
     if (!word.includes('/') && !word.includes(sep)) return false;
     return resolve(cwd, word).startsWith(directory + sep);
   });
 }
 
-/** Check executable positions only; inspection and hashing of a live path must remain possible. */
-function invokesTool(command: string, tool: ScopedTool, cwd: string, home: string | null) {
+/** Compare executable positions supplied by the inherited matcher with the tool's scoped paths. */
+function matchesTool(exec: string, tool: ScopedTool, cwd: string, home: string | null) {
   const base = basename(tool.path);
-  const names = new Set([base]);
-  if (typeof tool.name === 'string') names.add(tool.name);
-  const userFile = tool._scope === 'user' ? join(tool._root, tool.path) : null;
-  const spellings = userFile && home
-    ? userStateSpellings(tool._root, home, tool.path)
-    : [];
-  const aliases = spellings.map((path) => ({ path, token: '\0' + encodeURIComponent(path) }));
-  if (!userFile) names.add(tool.path);
-  return commandSegments(command).some((seg) => {
-    // Supply exact literal path spellings to the inherited executable
-    // matcher. Quoting other shell words remains outside this check.
-    const segment = aliases.reduce((text, { path, token }) =>
-      text.replaceAll("'" + path.replaceAll("'", "'\\''") + "'", token).replaceAll('"' + path + '"', token), seg);
-    const word = firstExecutable(segment);
-    const exec = aliases.find(({ token }) => token === word)?.path ?? word;
-    if (!exec) return false;
-    if (!userFile) return names.has(exec) || names.has(exec.replace(/^\.\//, '')) || basename(exec) === base;
-    if (names.has(exec) || spellings.includes(exec)) return true;
-    if (!exec.includes('/') && !exec.includes(sep)) return false;
-    // Directory-qualified invocations must identify the managed file. A
-    // basename alone cannot distinguish an unrelated file with the same name.
-    const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
-    return sameFile(resolve(cwd, expanded), userFile);
-  });
+  if (exec === base || exec === tool.name) return true;
+  if (tool._scope === 'project') return tool.path === exec || tool.path === exec.replace(/^\.\//, '') || basename(exec) === base;
+  const userFile = join(tool._root, tool.path);
+  if (home && userStateSpellings(tool._root, home, tool.path).includes(exec)) return true;
+  if (!exec.includes('/') && !exec.includes(sep)) return false;
+  // A basename alone cannot distinguish an unrelated file with the same name.
+  const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
+  return sameFile(resolve(cwd, expanded), userFile);
 }
 
 // Split on shell command separators (pipe, &&, ||, ;, &, newline). Not a full
@@ -497,7 +478,7 @@ function invokesCommittingPromotion(command: string) {
   const isLegacyPath = (t: string) => /(^|\/)toolfab-approve\.mjs$/.test(unquote(t));
   const isCliPath = (t: string) => /(^|\/)toolfab(\.mjs)?$/.test(unquote(t));
   for (const segment of commandSegments(command)) {
-    const exe = firstExecutable(segment);
+    const exe = firstExecutable(segment)?.path;
     if (!exe) continue;
     const tokens = segment.trim().split(/\s+/).filter(Boolean).map(unquote);
     // Resolve the script token: the executable itself, or — when the
@@ -533,8 +514,10 @@ function invokesCommittingPromotion(command: string) {
   return false;
 }
 
+/** These inherited wrappers can select how to interpret the executable's bytes. */
+const INTERPRETERS = new Set(['bash', 'sh', 'source', '.', 'node']);
 /** Inherited wrapper recognition is preserved extraction debt; command-steering owns future invocation matching. */
-const WRAPPERS = new Set(['bash', 'sh', 'env', 'command', 'exec', 'sudo', 'nohup', 'time', 'source', '.', 'node']);
+const WRAPPERS = new Set([...INTERPRETERS, 'env', 'command', 'exec', 'sudo', 'nohup', 'time']);
 
 // The executable token of a simple command: skip leading VAR=val assignments,
 // then any wrapper words together with their option flags (and the operands of
@@ -543,8 +526,10 @@ function firstExecutable(segment: string) {
   const tokens = segment.trim().split(/\s+/).filter(Boolean);
   const isAssignment = (t: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
   let i = 0;
+  let interpreted = false;
   while (i < tokens.length && isAssignment(tokens[i] ?? '')) i++;
   while (i < tokens.length && WRAPPERS.has(tokens[i] ?? '')) {
+    interpreted ||= INTERPRETERS.has(tokens[i] ?? '');
     const argFlags = WRAPPER_ARG_FLAGS[tokens[i] ?? ''];
     i++;
     // Consume this wrapper's options / assignments before its target command.
@@ -563,7 +548,8 @@ function firstExecutable(segment: string) {
       }
     }
   }
-  return tokens[i] || null;
+  const path = tokens[i];
+  return path ? { path, interpreted } : null;
 }
 
 /** Returns a denial reason if the tool is unapproved or its hash drifted; else null. */

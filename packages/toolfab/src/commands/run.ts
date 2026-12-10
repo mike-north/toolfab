@@ -48,13 +48,13 @@ import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _isInterpreter, _readShebang, type _Interpreter } from "../lib/interpreter.js";
 import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
 import {
-  _activeUserStateDir,
-  _legacyUserStateDir,
+  _isLegacyUserRegistryPath,
   _normalizePath,
   _normalizeUserRegistryPath,
   _registryPathFor,
   _resolveHome,
   _sameFile,
+  _userStateDir,
 } from "../lib/scope.js";
 import { _errorMessage } from "../lib/validation.js";
 import { _TOOL_NAME as TOOL_NAME } from "../lib/run-rule.js";
@@ -123,7 +123,7 @@ function select(name: string, projectDir: string | null, home: string, userState
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
     const stateDir = join(projectDir, ".claude", "toolfab");
-    const isUserRegistry = _sameFile(regPath, userRegPath) || _sameFile(stateDir, _legacyUserStateDir(home));
+    const isUserRegistry = _sameFile(regPath, userRegPath);
     if (!isUserRegistry && existsSync(regPath)) {
       const registry = _readRegistry(regPath);
       if (!registry) {
@@ -133,7 +133,8 @@ function select(name: string, projectDir: string | null, home: string, userState
           error: `Error: the project registry ${regPath} is not valid JSON with a "tools" array, so no tool runs until it is fixed.\n`,
         };
       }
-      const matches = named(registry.tools, name);
+      const homeProject = _sameFile(projectDir, home);
+      const matches = named(registry.tools, name).filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool.path));
       if (matches.length > 1) {
         return { ok: false, notFound: false, error: `Error: more than one project registry entry is named "${name}". Edit ${regPath} so exactly one is.\n` };
       }
@@ -150,7 +151,7 @@ function select(name: string, projectDir: string | null, home: string, userState
     if (!registry) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.\n` };
     }
-    const matches = named(registry.tools, name);
+    const matches = named(registry.tools, name).filter((tool) => !_isLegacyUserRegistryPath(tool.path));
     if (matches.length > 1) {
       return { ok: false, notFound: false, error: `Error: more than one user registry entry is named "${name}". Edit ${userRegPath} so exactly one is.\n` };
     }
@@ -359,11 +360,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     process.stderr.write(`Error: could not resolve the home directory, where toolfab keeps the private copy a tool runs from.\n`);
     return EXIT_REFUSED;
   }
-  const userStateDir = _activeUserStateDir(home);
-  if (!userStateDir) {
-    process.stderr.write("Error: the configured user state directory points to legacy state. Choose a different configuration directory.\n");
-    return EXIT_REFUSED;
-  }
+  const userStateDir = _userStateDir(home, process.env, process.platform);
   const project = projectDir ? resolve(projectDir) : sessionProject;
   const selection = select(name, project, home, userStateDir);
   const started = Date.now();

@@ -54,6 +54,25 @@ Description
 </td></tr>
 <tr><td>
 
+[homeProject](./toolfab._scope.homeproject.md)
+
+
+</td><td>
+
+
+</td><td>
+
+boolean
+
+
+</td><td>
+
+A project at home can share its registry's history with the retired user namespace.
+
+
+</td></tr>
+<tr><td>
+
 [invalidPathMessage](./toolfab._scope.invalidpathmessage.md)
 
 
