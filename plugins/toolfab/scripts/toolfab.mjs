@@ -6902,9 +6902,10 @@ function _replacementArgv(command) {
     const { commands } = enumerateCommands(parseSync(command), { dialect });
     return commands.flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const resolved = resolveArgv0(site);
-      const start = resolved.chainIndices.at(-1);
-      return resolved.effective.static && start !== void 0 && start > 0 ? [argv, argv.slice(start)] : [argv];
+      const { chain, chainIndices } = resolveArgv0(site);
+      return chainIndices.flatMap(
+        (start, position2) => chain[position2]?.static ? [argv.slice(start)] : []
+      );
     });
   } catch (error) {
     if (error instanceof ParseError) return [];

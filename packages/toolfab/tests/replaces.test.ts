@@ -154,6 +154,79 @@ describe("replacement prefixes", () => {
   });
 });
 
+describe("replacement prefixes inside wrappers", () => {
+  it.each([
+    ["sudo env -i git status", "sudo env -i git status --short"],
+    ["env -i git status", "sudo env -i git status --short"],
+    ["git status", "sudo env -i git status --short"],
+    ["git status", "sudo env -i LABEL=ci git status"],
+    ["env -i", 'sudo env -i LABEL="$VALUE" git status'],
+    ["git status", "command -- git status"],
+    ["nohup git status", "nice -n 5 nohup git status"],
+    ["git status", "time -p nice -n 5 nohup git status"],
+    ["env -S", "sudo env -S 'git status'"],
+  ])("matches %s in %s", (prefix, command) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
+
+    const result = runCli(["check", command], { proj, home });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`would redirect this command to \`${LIVE}\``);
+    expect(pre("claude", command, proj, home)).toContain(`Run \`${LIVE}\``);
+  });
+
+  it.each([
+    ["git", "command -v git"],
+    ["-S", "sudo env -S 'git status'"],
+    ["-c", "sudo bash -c 'git status'"],
+  ])("does not treat %s as an invocation in %s", (prefix, command) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
+
+    expect(pre("claude", command, proj, home)).toBe("");
+  });
+});
+
+describe("replacement matching limits", () => {
+  it.each([
+    ["an xargs target", "printf '%s\\n' --short | xargs git status"],
+    ["a bash -c payload", "bash -c 'git status'"],
+    ["an sh -c payload", "sh -c 'git status'"],
+    ["a zsh -c payload", "zsh -c 'git status'"],
+    ["any command in a line with Bash-incompatible syntax", "git status; print -l *.ts(N)"],
+  ])("does not match %s", (_description, command) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: ["git status"] }]);
+
+    const result = runCli(["check", command], { proj, home });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("passes through to the normal permission flow");
+    expect(pre("claude", command, proj, home)).toBe("");
+  });
+
+  it("keeps a personal Codex rule active when the hook uses a same-named project tool", () => {
+    const proj = newProj();
+    const home = newHome();
+    for (const [flags, target, prefix] of [
+      [["--user"], TOOL, "git status"],
+      [[], LIVE, "git log"],
+    ] as const) {
+      const draft = runCli(["draft", TOOL, ...flags, "--replaces", prefix], { proj, home });
+      expect(draft.status, draft.stderr).toBe(0);
+      const approved = runCli(["approve", target, ...flags], { proj, home });
+      expect(approved.status, approved.stderr).toBe(0);
+    }
+
+    const personalRules = join(home, ".codex/rules", `toolfab-user-${TOOL}.rules`);
+    expect(readFileSync(personalRules, "utf8")).toContain('prefix_rule(pattern = ["git","status"], decision = "forbidden",');
+    expect(pre("codex", "git status", proj, home)).toBe("");
+    expect(pre("codex", "git log", proj, home)).toContain(`Run \`${LIVE}\``);
+  });
+});
+
 describe("replacement policy lifecycle", () => {
   it.each(["project", "user"] as const)("installs and removes only the tool's %s policy", (scope) => {
     const proj = newProj();

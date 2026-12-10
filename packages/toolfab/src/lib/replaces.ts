@@ -27,18 +27,19 @@ export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | n
 /** Unresolved words retain their position so a prefix cannot match across an expansion. @internal */
 export type _ReplacementArgv = readonly (string | null)[];
 
-/** Shell facts give the original command and, when known, its wrapper's target. @internal */
+/** Shell facts identify each statically known command position in a wrapper chain. @internal */
 export function _replacementArgv(command: string): readonly _ReplacementArgv[] {
   try {
     const dialect = "bash";
     const { commands } = enumerateCommands(parseSync(command), { dialect });
     return commands.flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const resolved = resolveArgv0(site);
-      const start = resolved.chainIndices.at(-1);
-      return resolved.effective.static && start !== undefined && start > 0
-        ? [argv, argv.slice(start)]
-        : [argv];
+      const { chain, chainIndices } = resolveArgv0(site);
+      // An index can also point to a flag or operand where resolution stopped.
+      // Only a known command starts an invocation, even if a later link is unknown.
+      return chainIndices.flatMap((start, position) =>
+        chain[position]?.static ? [argv.slice(start)] : [],
+      );
     });
   } catch (error) {
     // Invalid shell source supplies no invocation facts. Surface parser

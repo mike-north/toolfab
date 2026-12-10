@@ -22,10 +22,13 @@ argv word without whitespace. This also permits path-shaped argument words
 such as `repos/*/pulls/*/comments`. Other characters are literal.
 
 The hooks and `toolfab check` use the same argv facts from sh-ast and sh-analysis.
-Quoting and escapes are resolved by the shell analyzer. If a required word
-cannot be statically resolved, that invocation cannot establish a match.
-List separate executable spellings explicitly when they represent the same
-operation.
+The shell analyzer resolves quoting, escapes, and command positions in wrapper
+chains. A prefix can match any resolved position. If a required word cannot be
+statically resolved, that invocation cannot establish a match. List separate
+executable spellings explicitly when they represent the same operation.
+
+The `replaces` matcher lives in the toolfab hook today and is expected to move
+to [command-steering’s external rule registration](https://github.com/mike-north/command-steering/issues/16).
 
 ## Host policy
 
@@ -53,9 +56,17 @@ operation.
   ignores `autoMode` in project settings. Project-scoped replacement denials
   are enforced by the hook. [Claude Code auto mode reference](https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules)
 
-Native policy follows the host's scope rules. In particular, a global Codex
-forbidden rule can still apply in a project that shadows a user registry name.
-The project and user policy files are independently removable.
+## Limits
+
+- If a line fails to parse as Bash, the hook makes no replacement decision
+  anywhere on that line. This includes Zsh-only glob qualifiers such as `*.ts(N)`.
+- The hook can match `xargs` itself. Checking the command it runs requires
+  [sh-analysis to report the xargs command](https://github.com/mike-north/sh-analysis/issues/38).
+- The hook can match shell invocations such as `bash -c` and `sh -c`.
+  Checking the script they run requires [sh-analysis to report the embedded program operand](https://github.com/mike-north/sh-analysis/issues/32).
+- When a project tool shadows a personal tool of the same name, the hook uses
+  the project tool. The personal tool's native Codex rule can still fire in
+  that project.
 
 ## Approval and migration
 

@@ -490,7 +490,7 @@ Render the two native formats from the same prefixes and the appropriate host in
 
 </td><td>
 
-Shell facts give the original command and, when known, its wrapper's target.
+Shell facts identify each statically known command position in a wrapper chain.
 
 
 </td></tr>
