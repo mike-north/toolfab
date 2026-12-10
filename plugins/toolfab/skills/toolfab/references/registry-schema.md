@@ -107,7 +107,7 @@ with `staging` required as the first segment instead of `tools`.
   "tools": [
     {
       "name": "gh-pr-reactions",
-      "path": "scripts/agent-tools/gh-pr-reactions",
+      "path": "scripts/use-only-toolfab-to-run/gh-pr-reactions",
       "purpose": "Read emoji reactions on review comments for a PR in this repo",
       "args": "<pr-number>",
       "scope": "repo:mike-north/ai-plugins (read-only)",
@@ -202,7 +202,7 @@ Both the PreToolUse hook and the `toolfab` CLI agree on this table:
 | Concern | Project scope | User scope |
 |---|---|---|
 | Registry file | `<projectRoot>/.claude/toolfab/registry.json` | `<home>/.claude/toolfab/registry.json` |
-| Entry `path` field | project-relative, e.g. `scripts/agent-tools/gh-x` | home-subdir-relative, e.g. `tools/gh-x` (relative to `<home>/.claude/toolfab/`) |
+| Entry `path` field | project-relative, e.g. `scripts/use-only-toolfab-to-run/gh-x` | home-subdir-relative, e.g. `tools/gh-x` (relative to `<home>/.claude/toolfab/`) |
 | Script file resolves to | `<projectRoot>/<path>` | `<home>/.claude/toolfab/<path>` (i.e. `<home>/.claude/toolfab/tools/gh-x`) |
 | Settings file for the grant | `<projectRoot>/.claude/settings.json` | `<home>/.claude/settings.json` |
 | `permissionRule` | `Bash(toolfab run <name>:*)` | `Bash(toolfab run <name>:*)` |
@@ -271,7 +271,7 @@ hook** — `scripts/toolfab-write-check.mjs`, wired via
 mirrors). It denies any of those tools when the resolved target path falls
 under a scope's live tool directory:
 
-- project live dir: `<project>/scripts/agent-tools/`
+- project live dir: `<project>/scripts/use-only-toolfab-to-run/`
 - user live dir: `~/.claude/toolfab/tools/`
 
 For either scope's settings file (`<project>/.claude/settings.json`,
@@ -301,9 +301,9 @@ plugin does not enforce — that is host-config the plugin doesn't own. As
 {
   "permissions": {
     "deny": [
-      "Edit(scripts/agent-tools/**)",
-      "Write(scripts/agent-tools/**)",
-      "NotebookEdit(scripts/agent-tools/**)",
+      "Edit(scripts/use-only-toolfab-to-run/**)",
+      "Write(scripts/use-only-toolfab-to-run/**)",
+      "NotebookEdit(scripts/use-only-toolfab-to-run/**)",
       "Edit(~/.claude/toolfab/tools/**)",
       "Write(~/.claude/toolfab/tools/**)",
       "NotebookEdit(~/.claude/toolfab/tools/**)"
@@ -312,7 +312,7 @@ plugin does not enforce — that is host-config the plugin doesn't own. As
 }
 ```
 
-Adjust the project-scope glob to match wherever `scripts/agent-tools/` (or
+Adjust the project-scope glob to match wherever `scripts/use-only-toolfab-to-run/` (or
 this repo's chosen live directory) actually lives.
 
 **Honest limit:** the hook only runs where this plugin's hooks are wired for

@@ -81,6 +81,13 @@ function main() {
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
   const invoked = tools.find((t) => typeof t.path === "string" && invokesTool(command, t));
   if (invoked) {
+    if (!isCursor && runsByName(invoked)) {
+      deny(
+        `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}${typeof invoked.args === "string" && invoked.args ? " " + invoked.args : ""}\`, on its own, not by its file path or through bash, sh, source or node. toolfab run checks the file before running it.`,
+        isCursor
+      );
+      return;
+    }
     const denial = hashDenial(invoked);
     if (denial) deny(denial, isCursor);
     return;
@@ -239,7 +246,8 @@ function commandSegments(command) {
 var WRAPPER_ARG_FLAGS = {
   sudo: /* @__PURE__ */ new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "--user", "--group", "--host", "--prompt", "--chdir", "--role", "--type", "--other-user"]),
   env: /* @__PURE__ */ new Set(["-u", "-C", "-S", "--unset", "--chdir", "--split-string", "--block-signal", "--default-signal", "--ignore-signal"]),
-  time: /* @__PURE__ */ new Set(["-o", "-f", "--output", "--format"])
+  time: /* @__PURE__ */ new Set(["-o", "-f", "--output", "--format"]),
+  node: /* @__PURE__ */ new Set(["-r", "--require", "--import", "--loader", "-e", "--eval", "-p", "--print", "--env-file"])
 };
 function invokesCommittingPromotion(command) {
   const unquote = (t) => t.replace(/^['"]|['"]$/g, "");
@@ -278,7 +286,7 @@ function invokesCommittingPromotion(command) {
   }
   return false;
 }
-var WRAPPERS = /* @__PURE__ */ new Set(["bash", "sh", "env", "command", "exec", "sudo", "nohup", "time"]);
+var WRAPPERS = /* @__PURE__ */ new Set(["bash", "sh", "env", "command", "exec", "sudo", "nohup", "time", "source", ".", "node"]);
 function firstExecutable(segment) {
   const tokens = segment.trim().split(/\s+/).filter(Boolean);
   const isAssignment = (t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);

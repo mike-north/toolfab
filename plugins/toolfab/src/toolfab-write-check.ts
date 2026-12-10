@@ -8,7 +8,8 @@
  * Denies Write/Edit/NotebookEdit whose target path resolves under a scope's
  * LIVE tool directory:
  *
- *   - project live dir:  <project>/scripts/agent-tools/
+ *   - project live dirs: <project>/scripts/use-only-toolfab-to-run/ (and the older
+ *     <project>/scripts/agent-tools/)
  *   - user live dir:     ~/.claude/toolfab/tools/
  *
  * For either scope's settings.json (<project>/.claude/settings.json,
@@ -105,6 +106,7 @@ function main() {
   if (input.tool_name === 'Read') return; // Read is only guarded for history.jsonl
 
   const liveDirs = [
+    { dir: join(root, 'scripts', 'use-only-toolfab-to-run'), scope: 'project' },
     { dir: join(root, 'scripts', 'agent-tools'), scope: 'project' },
     ...(home ? [{ dir: join(home, '.claude', 'toolfab', 'tools'), scope: 'user' }] : []),
   ];

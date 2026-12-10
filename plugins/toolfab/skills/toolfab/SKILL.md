@@ -99,7 +99,7 @@ Two scopes coexist:
 
 | | Project scope | User/global scope |
 |---|---|---|
-| Script location | `<project>/scripts/agent-tools/<name>` | `~/.claude/toolfab/tools/<name>` |
+| Script location | `<project>/scripts/use-only-toolfab-to-run/<name>` | `~/.claude/toolfab/tools/<name>` |
 | Registry | `<project>/.claude/toolfab/registry.json` | `~/.claude/toolfab/registry.json` |
 | Settings grant | `<project>/.claude/settings.json` | `~/.claude/settings.json` |
 | Permission rule | `Bash(toolfab run <name>:*)` | `Bash(toolfab run <name>:*)` |
@@ -138,7 +138,7 @@ validate narrow arguments, stable bare name, `--help`, fail closed.
 the corresponding registry with a `staged` field pointing at it
 (`references/registry-schema.md`). Nothing in staging is executable or known
 to steering — iterate there freely. The tool's eventual live location
-(`scripts/agent-tools/<name>` / `~/.claude/toolfab/tools/<name>`) is where
+(`scripts/use-only-toolfab-to-run/<name>` / `~/.claude/toolfab/tools/<name>`) is where
 `/toolfab:approve` will place it; you never write there directly.
 
 Start the draft with the CLI (how to run `toolfab` is under "Handing a draft
@@ -169,7 +169,7 @@ The entry it writes looks like this; you can also add it by hand to the
 ```json
 {
   "name": "pr-comments",
-  "path": "scripts/agent-tools/pr-comments",
+  "path": "scripts/use-only-toolfab-to-run/pr-comments",
   "purpose": "Read the review comments on one pull request in acme/widgets",
   "args": "<pr-number>",
   "scope": "repo:acme/widgets (read-only)",
@@ -225,7 +225,7 @@ separately, so the two numbers differ; that is expected.
 
 1. `toolfab lint .claude/toolfab/staging/<name>`: must end with `PASS.` or
    `PASS (shellcheck not run).`
-2. `toolfab approve scripts/agent-tools/<name> --dry-run`: must report
+2. `toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run`: must report
    `DRY RUN — nothing written`, and shows exactly what will be installed. Its
    closing hint to re-run without `--dry-run` is for the operator, not you.
 3. `toolfab list`: the tool appears as a pending draft.
@@ -242,8 +242,8 @@ tool does and what it is limited to, the draft's path, and the exact commands
 to run in their own terminal from the project root:
 
 ```sh
-npx toolfab approve scripts/agent-tools/<name> --dry-run   # read it first
-npx toolfab approve scripts/agent-tools/<name>             # then approve
+npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # read it first
+npx toolfab approve scripts/use-only-toolfab-to-run/<name>             # then approve
 ```
 
 For a personal tool use `npx toolfab approve <name> --user` instead.
@@ -255,9 +255,9 @@ A message in this shape works:
 > replace `gh api repos/acme/widgets/pulls/<n>/comments`, so I won't need
 > broad `gh api` access. Draft: `.claude/toolfab/staging/pr-comments`.
 > `toolfab lint` passes. To review and approve it, run from the project root:
-> `npx toolfab approve scripts/agent-tools/pr-comments --dry-run`, then
-> `npx toolfab approve scripts/agent-tools/pr-comments`, and
-> `npx toolfab verify` to confirm, then commit `scripts/agent-tools/`,
+> `npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments --dry-run`, then
+> `npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments`, and
+> `npx toolfab verify` to confirm, then commit `scripts/use-only-toolfab-to-run/`,
 > `.claude/toolfab/registry.json` and `.claude/settings.json`. (The CLI needs
 > Node.js 22.18 or later.)
 

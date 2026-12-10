@@ -3,7 +3,7 @@ name: toolfab:approve
 description: Proofread-then-promote handshake that moves a purpose-built toolfab staging draft to live
 arguments:
   - name: path
-    description: "Project-relative path the tool will live at (e.g. scripts/agent-tools/gh-pr-reactions), or the name (or tools/<name> path) of a user-scope tool under ~/.claude/toolfab/tools/"
+    description: "Project-relative path the tool will live at (e.g. scripts/use-only-toolfab-to-run/gh-pr-reactions), or the name (or tools/<name> path) of a user-scope tool under ~/.claude/toolfab/tools/"
     required: true
 ---
 

@@ -193,6 +193,20 @@ function main() {
   // project's favor (project precedence).
   const invoked = tools.find((t) => typeof t.path === 'string' && invokesTool(command, t));
   if (invoked) {
+    // A tool approved with the `toolfab run <name>` rule runs only that way
+    // in Claude Code: its file sits in a use-only-toolfab-to-run folder and is not
+    // the command the rule allows. Running it by path, or through `bash`,
+    // `sh`, `source`, `.` or `node`, would skip that rule and the run-time
+    // hash check, so steer the agent back.
+    if (!isCursor && runsByName(invoked)) {
+      deny(
+        `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}` +
+          `${typeof invoked.args === 'string' && invoked.args ? ' ' + invoked.args : ''}\`, on its own, ` +
+          'not by its file path or through bash, sh, source or node. toolfab run checks the file before running it.',
+        isCursor,
+      );
+      return;
+    }
     const denial = hashDenial(invoked);
     if (denial) deny(denial, isCursor);
     return; // approved + matching hash → allow through untouched
@@ -509,6 +523,7 @@ const WRAPPER_ARG_FLAGS: Record<string, Set<string> | undefined> = {
   sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U', '--user', '--group', '--host', '--prompt', '--chdir', '--role', '--type', '--other-user']),
   env: new Set(['-u', '-C', '-S', '--unset', '--chdir', '--split-string', '--block-signal', '--default-signal', '--ignore-signal']),
   time: new Set(['-o', '-f', '--output', '--format']),
+  node: new Set(['-r', '--require', '--import', '--loader', '-e', '--eval', '-p', '--print', '--env-file']),
 };
 // True only when some segment of the command actually *executes* a committing
 // promotion or retirement — either directly (the script path in executable
@@ -564,7 +579,7 @@ function invokesCommittingPromotion(command: string) {
 }
 
 /** Inherited wrapper recognition is preserved extraction debt; command-steering owns future invocation matching. */
-const WRAPPERS = new Set(['bash', 'sh', 'env', 'command', 'exec', 'sudo', 'nohup', 'time']);
+const WRAPPERS = new Set(['bash', 'sh', 'env', 'command', 'exec', 'sudo', 'nohup', 'time', 'source', '.', 'node']);
 
 // The executable token of a simple command: skip leading VAR=val assignments,
 // then any wrapper words together with their option flags (and the operands of
