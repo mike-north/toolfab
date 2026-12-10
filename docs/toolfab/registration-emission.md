@@ -27,7 +27,7 @@ chains. A prefix can match any resolved position. If a required word cannot be
 statically resolved, that invocation cannot establish a match. List separate
 executable spellings explicitly when they represent the same operation.
 Function bodies contribute command sites when a statically named direct call
-on the line can reach them.
+can reach a definition already encountered in execution order.
 
 The `replaces` matcher lives in the toolfab hook today and is expected to move
 to [command-steering’s external rule registration](https://github.com/mike-north/command-steering/issues/16).
@@ -50,6 +50,12 @@ replacement decision.
   the hook can match a project replacement and suggest a project-relative
   executable path. That path is runnable from the project root. The former
   `covers` hook gave the same advice.
+- Cursor and Codex can give advice without a runnable path for a personal
+  tool when the toolfab state directory contains spaces. For example, this
+  can happen with `XDG_CONFIG_HOME` set to `$HOME/Configuration Files`.
+- For a tool stored at the project root, Cursor and Codex can suggest a
+  bare filename such as `branch-report`. From the project root, run it as
+  `./branch-report` to identify the project tool.
 - If a line fails to parse as Bash, the hook makes no replacement decision
   anywhere on that line. This includes Zsh-only glob qualifiers such as `*.ts(N)`.
 - The hook can match `xargs` itself. Checking the command it runs requires

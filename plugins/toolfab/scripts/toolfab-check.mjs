@@ -6387,32 +6387,89 @@ function _readReplaces(value) {
   }
   return prefixes;
 }
-function bodyCanRun(site, called) {
-  return site.context.every(
-    (frame) => frame.kind !== "function" || frame.names.some((name) => typeof name === "string" && called.has(name))
-  );
+function functionEvents(root, sites) {
+  const byNode = new Map(sites.map((site) => [site.node, site]));
+  const outer = [];
+  const enclosing = [];
+  const nodes = [];
+  let events = outer;
+  walk(root, (node) => {
+    if (node !== null) {
+      nodes.push(node);
+      if (node.Type === "FuncDecl") {
+        const name = node.Name?.Value;
+        const body = [];
+        events.push({ kind: "definition", name: typeof name === "string" ? name : null, body });
+        enclosing.push(events);
+        events = body;
+      }
+    } else {
+      const finished = nodes.pop();
+      if (finished?.Type === "FuncDecl") events = enclosing.pop() ?? outer;
+      else if (finished?.Type === "CallExpr") {
+        const site = byNode.get(finished);
+        if (site) events.push({ kind: "command", site });
+      }
+    }
+    return true;
+  });
+  return outer;
 }
-function reachableSites(sites) {
+function reachableSites(root, sites) {
   if (!sites.some((site) => site.context.some((frame) => frame.kind === "function"))) {
     return sites;
   }
-  const called = /* @__PURE__ */ new Set();
-  let previousSize;
-  do {
-    previousSize = called.size;
-    for (const site of sites) {
-      if (site.argv0.static && bodyCanRun(site, called)) {
-        called.add(site.argv0.text);
+  const pending = functionEvents(root, sites).reverse();
+  const reached = /* @__PURE__ */ new Set();
+  const definitions = /* @__PURE__ */ new Map();
+  const active = /* @__PURE__ */ new Set();
+  const visitedAt = /* @__PURE__ */ new Map();
+  let generation = 0;
+  for (let event = pending.pop(); event; event = pending.pop()) {
+    switch (event.kind) {
+      case "definition": {
+        if (event.name === null) break;
+        const candidates = definitions.get(event.name) ?? /* @__PURE__ */ new Set();
+        if (!candidates.has(event)) {
+          candidates.add(event);
+          definitions.set(event.name, candidates);
+          generation++;
+        }
+        break;
       }
+      case "command": {
+        const { site } = event;
+        reached.add(site);
+        if (!site.argv0.static) break;
+        for (const definition of definitions.get(site.argv0.text) ?? []) {
+          pending.push({ kind: "enter", definition });
+        }
+        break;
+      }
+      case "enter": {
+        const { definition } = event;
+        if (active.has(definition) || visitedAt.get(definition) === generation) break;
+        active.add(definition);
+        visitedAt.set(definition, generation);
+        pending.push({ kind: "leave", definition });
+        for (let index = definition.body.length - 1; index >= 0; index--) {
+          const child = definition.body[index];
+          if (child) pending.push(child);
+        }
+        break;
+      }
+      case "leave":
+        active.delete(event.definition);
     }
-  } while (called.size !== previousSize);
-  return sites.filter((site) => bodyCanRun(site, called));
+  }
+  return sites.filter((site) => reached.has(site));
 }
 function _replacementArgv(command) {
   try {
     const dialect = "bash";
-    const { commands } = enumerateCommands(parseSync(command), { dialect });
-    return reachableSites(commands).flatMap((site) => {
+    const root = parseSync(command);
+    const { commands } = enumerateCommands(root, { dialect });
+    return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
       const { chain, chainIndices } = resolveArgv0(site);
       return chainIndices.flatMap(

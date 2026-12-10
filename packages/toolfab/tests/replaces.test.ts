@@ -268,6 +268,9 @@ describe("function call sites", () => {
     ["show_status() { git status; }; command show_status", false],
     ["show_status() { git status; }; show_status", true],
     ["show_status() { git status; }; display() { show_status; }; display", true],
+    ["display() { show_status; }; display; show_status() { git status; }", false],
+    ["display() { show_status; }; show_status() { git status; }; display", true],
+    ["display() { show_status; }; display; show_status() { git status; }; display", true],
     ["f() { git status; }; f() { printf hi; }; f", true],
   ])("checks only reachable function bodies in %s", (command, denied) => {
     const proj = newProj();
@@ -278,6 +281,16 @@ describe("function call sites", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.includes("would redirect")).toBe(denied);
     expect(pre("claude", command, proj, home).includes('"permissionDecision":"deny"')).toBe(denied);
+  });
+
+  it.each(["claude", "cursor", "codex"] as const)("uses the function definition order in the %s hook", (host) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: ["git status"] }]);
+    const denial = host === "cursor" ? '"permission":"deny"' : '"permissionDecision":"deny"';
+
+    expect.soft(pre(host, "git --version; git() { command git status; }", proj, home)).not.toContain(denial);
+    expect(pre(host, "git() { command git status; }; git", proj, home)).toContain(denial);
   });
 });
 

@@ -3,7 +3,7 @@
  * delegated to sh-ast and sh-analysis; only the declaration has its own grammar.
  */
 import { enumerateCommands, resolveArgv0, type CommandSite } from "sh-analysis";
-import { ParseError, parseSync } from "sh-ast";
+import { ParseError, parseSync, walk, type Node } from "sh-ast";
 
 /** A reviewed spelling and the argv positions it constrains. @internal */
 export interface _ReplacementPrefix {
@@ -27,39 +27,112 @@ export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | n
 /** Unresolved words retain their position so a prefix cannot match across an expansion. @internal */
 export type _ReplacementArgv = readonly (string | null)[];
 
-/** A function body can run once the line contains a reachable call to its definition. */
-function bodyCanRun(site: CommandSite, called: ReadonlySet<string>): boolean {
-  return site.context.every((frame) =>
-    frame.kind !== "function" || frame.names.some((name) => typeof name === "string" && called.has(name)),
-  );
+/** A definition introduces its body to later calls. Its statements are deferred until a call. */
+interface FunctionDefinition {
+  kind: "definition";
+  name: string | null;
+  body: FunctionEvent[];
 }
 
-/** Discover direct calls from the outer line and then from the bodies those calls reach. */
-function reachableSites(sites: readonly CommandSite[]): readonly CommandSite[] {
+/** Only declaration order and represented simple commands affect function reachability here. */
+type FunctionEvent = FunctionDefinition | { kind: "command"; site: CommandSite };
+
+/** Use AST node identity to associate sh-analysis sites with their enclosing executable sequence. */
+function functionEvents(root: Node, sites: readonly CommandSite[]): FunctionEvent[] {
+  const byNode = new Map(sites.map((site) => [site.node, site]));
+  const outer: FunctionEvent[] = [];
+  const enclosing: FunctionEvent[][] = [];
+  const nodes: Node[] = [];
+  let events = outer;
+  walk(root, (node) => {
+    if (node !== null) {
+      nodes.push(node);
+      if (node.Type === "FuncDecl") {
+        const name = node.Name?.Value;
+        const body: FunctionEvent[] = [];
+        events.push({ kind: "definition", name: typeof name === "string" ? name : null, body });
+        enclosing.push(events);
+        events = body;
+      }
+    } else {
+      const finished = nodes.pop();
+      if (finished?.Type === "FuncDecl") events = enclosing.pop() ?? outer;
+      else if (finished?.Type === "CallExpr") {
+        // Commands needed for word expansion are visited before the call itself.
+        const site = byNode.get(finished);
+        if (site) events.push({ kind: "command", site });
+      }
+    }
+    return true;
+  });
+  return outer;
+}
+
+/** Explicit body frames keep long chains of function calls off the JavaScript call stack. */
+type PendingEvent = FunctionEvent | { kind: "enter" | "leave"; definition: FunctionDefinition };
+
+/** Follow direct calls using only definitions encountered so far in the represented order. */
+function reachableSites(root: Node, sites: readonly CommandSite[]): readonly CommandSite[] {
   if (!sites.some((site) => site.context.some((frame) => frame.kind === "function"))) {
     return sites;
   }
-  const called = new Set<string>();
-  let previousSize: number;
-  do {
-    previousSize = called.size;
-    for (const site of sites) {
-      // A wrapped name is not a shell function call. For example,
-      // `command name` deliberately skips a function named `name`.
-      if (site.argv0.static && bodyCanRun(site, called)) {
-        called.add(site.argv0.text);
+  const pending: PendingEvent[] = functionEvents(root, sites).reverse();
+  const reached = new Set<CommandSite>();
+  const definitions = new Map<string, Set<FunctionDefinition>>();
+  const active = new Set<FunctionDefinition>();
+  const visitedAt = new Map<FunctionDefinition, number>();
+  // New declarations can make a later invocation of an already visited
+  // body reach more sites. With the same declarations there is no new evidence.
+  let generation = 0;
+  for (let event = pending.pop(); event; event = pending.pop()) {
+    switch (event.kind) {
+      case "definition": {
+        if (event.name === null) break;
+        const candidates = definitions.get(event.name) ?? new Set<FunctionDefinition>();
+        if (!candidates.has(event)) {
+          candidates.add(event);
+          definitions.set(event.name, candidates);
+          generation++;
+        }
+        break;
       }
+      case "command": {
+        const { site } = event;
+        reached.add(site);
+        // A wrapped name is not a direct function call. In particular,
+        // `command name` deliberately skips a function named `name`.
+        if (!site.argv0.static) break;
+        for (const definition of definitions.get(site.argv0.text) ?? []) {
+          pending.push({ kind: "enter", definition });
+        }
+        break;
+      }
+      case "enter": {
+        const { definition } = event;
+        if (active.has(definition) || visitedAt.get(definition) === generation) break;
+        active.add(definition);
+        visitedAt.set(definition, generation);
+        pending.push({ kind: "leave", definition });
+        for (let index = definition.body.length - 1; index >= 0; index--) {
+          const child = definition.body[index];
+          if (child) pending.push(child);
+        }
+        break;
+      }
+      case "leave":
+        active.delete(event.definition);
     }
-  } while (called.size !== previousSize);
-  return sites.filter((site) => bodyCanRun(site, called));
+  }
+  return sites.filter((site) => reached.has(site));
 }
 
 /** Shell facts identify each statically known command position in a wrapper chain. @internal */
 export function _replacementArgv(command: string): readonly _ReplacementArgv[] {
   try {
     const dialect = "bash";
-    const { commands } = enumerateCommands(parseSync(command), { dialect });
-    return reachableSites(commands).flatMap((site) => {
+    const root = parseSync(command);
+    const { commands } = enumerateCommands(root, { dialect });
+    return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
       const { chain, chainIndices } = resolveArgv0(site);
       // An index can also point to a flag or operand where resolution stopped.
