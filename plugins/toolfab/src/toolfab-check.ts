@@ -287,16 +287,28 @@ function shellWords(command: string): string | null {
   return out;
 }
 
-/** Words that start a command's text: separators, groups, substitutions, negation. */
-const COMMAND_BREAK = /[\n\r;&|()`{}!]|\$\(/;
+/**
+ * Where a command can start: separators, groups, substitutions, negation.
+ * A carriage return is an ordinary character to bash, so it is not one.
+ */
+const COMMAND_BREAK = /[\n;&|()`{}!]|\$\(/;
 /** Keywords and wrappers that run the command after them on the same line. */
 const RUNS_NEXT = new Set([
   'if', 'then', 'do', 'else', 'elif', 'while', 'until', 'env', 'sudo', 'doas', 'nohup', 'time',
   'nice', 'timeout', 'xargs', 'command', 'exec', 'builtin', 'eval', 'stdbuf', 'npx', 'bunx', 'node',
+  'pnpm', 'npm', 'yarn', 'bun',
 ]);
-/** Package managers whose workspace or folder selector takes a package name or folder. */
-const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
-const SELECTORS = new Set(['--filter', '-F', '--dir', '-C', '--prefix', '--cwd', 'workspace', '-w', '--workspace']);
+/**
+ * Each package manager's own options (or, for yarn, subcommand) whose value
+ * names a workspace package or folder.
+ */
+const SELECTORS: Record<string, ReadonlySet<string>> = {
+  pnpm: new Set(['--filter', '-F', '--dir', '-C']),
+  npm: new Set(['--prefix', '-w', '--workspace']),
+  yarn: new Set(['--cwd', 'workspace']),
+  bun: new Set(['--filter', '-F', '--cwd']),
+};
+const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 
 /** The basename of a word, for comparing against program names. */
 function programName(word: string) {
@@ -312,35 +324,50 @@ function commandWords(text: string): string[][] {
 }
 
 /**
- * True when `words[at]` is the argument of a package manager's workspace or
- * folder selector, so `pnpm --filter toolfab run build` names the toolfab
- * package and runs its script, never the CLI.
+ * True when `words[at]` is the value of a package manager's own workspace
+ * or folder selector, so `pnpm --filter toolfab run build` names the
+ * toolfab package and runs its script, never the CLI. The package manager
+ * must be the command itself (after any assignments, named bare or by
+ * path), and the selector must sit among its leading options, before any
+ * subcommand: a selector-like flag of a command it runs (`pnpm exec
+ * unshare -C toolfab run x`) does not count.
  */
 function isSelectorArgument(words: string[], at: number) {
-  return at >= 2 && PACKAGE_MANAGERS.has(programName(words[0] ?? '')) && SELECTORS.has(words[at - 1] ?? '');
+  let i = 0;
+  while (i < at && ASSIGNMENT.test(words[i] ?? '')) i += 1;
+  const program = words[i] ?? '';
+  if (program.includes('=')) return false;
+  const selectors = SELECTORS[programName(program)];
+  if (!selectors) return false;
+  for (i += 1; i < at; ) {
+    const word = words[i] ?? '';
+    if (selectors.has(word)) {
+      if (i + 1 === at) return true;
+      i += 2;
+    } else if (word.startsWith('-')) {
+      i += 1;
+    } else {
+      return false;
+    }
+  }
+  return false;
 }
 
 /**
- * True when `words[at]` is where the command runs its program: after any
- * assignments, keywords, wrappers and a wrapper's flags, numbers or
- * variable names (`env -u NAME`), or a quoted span (`_`), which may name
- * any program.
+ * True when `words[at]` may be where the command runs its program: after
+ * any assignments, redirections and quoted spans (`_`, which may name any
+ * program), or anywhere after a keyword, wrapper or package manager, whose
+ * options can take any value (`env -C /x`, `sudo -u me`).
  */
 function inCommandPosition(words: string[], at: number) {
-  let wrapped = false;
   for (let i = 0; i < at; i += 1) {
     const word = words[i] ?? '';
-    if (/^[A-Za-z_]\w*=/.test(word) || word === '_') continue;
-    if (RUNS_NEXT.has(programName(word))) {
-      wrapped = true;
+    if (RUNS_NEXT.has(programName(word))) return true;
+    if (ASSIGNMENT.test(word) || word === '_' || /^\d*[<>]/.test(word)) {
+      // A bare operator (`> log`) takes the next word as its target.
+      if (/^\d*[<>]+[&|]?$/.test(word)) i += 1;
       continue;
     }
-    if (PACKAGE_MANAGERS.has(programName(word)) && (words[i + 1] === 'exec' || words[i + 1] === 'dlx')) {
-      wrapped = true;
-      i += 1;
-      continue;
-    }
-    if (wrapped && /^(?:-|\d|[A-Z][A-Z0-9_]*$)/.test(word)) continue;
     return false;
   }
   return true;
@@ -388,7 +415,7 @@ function invokesToolfabRun(command: string) {
 function runsToolfabRunAlone(command: string) {
   const words = shellWords(command);
   if (words === null || /[\n\r]/.test(words)) return false;
-  const text = words.replace(/\d*>&\d+-?/g, ' ').replace(/&>>?/g, '>');
+  const text = words.replace(/(?<!\d)\d*>&\d+-?/g, ' ').replace(/&>>?/g, '>');
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split('|')) {
     if (!invokesToolfabRun(segment)) continue;

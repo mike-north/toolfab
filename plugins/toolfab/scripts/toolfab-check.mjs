@@ -141,7 +141,7 @@ function shellWords(command) {
   }
   return out;
 }
-var COMMAND_BREAK = /[\n\r;&|()`{}!]|\$\(/;
+var COMMAND_BREAK = /[\n;&|()`{}!]|\$\(/;
 var RUNS_NEXT = /* @__PURE__ */ new Set([
   "if",
   "then",
@@ -165,10 +165,19 @@ var RUNS_NEXT = /* @__PURE__ */ new Set([
   "stdbuf",
   "npx",
   "bunx",
-  "node"
+  "node",
+  "pnpm",
+  "npm",
+  "yarn",
+  "bun"
 ]);
-var PACKAGE_MANAGERS = /* @__PURE__ */ new Set(["pnpm", "npm", "yarn", "bun"]);
-var SELECTORS = /* @__PURE__ */ new Set(["--filter", "-F", "--dir", "-C", "--prefix", "--cwd", "workspace", "-w", "--workspace"]);
+var SELECTORS = {
+  pnpm: /* @__PURE__ */ new Set(["--filter", "-F", "--dir", "-C"]),
+  npm: /* @__PURE__ */ new Set(["--prefix", "-w", "--workspace"]),
+  yarn: /* @__PURE__ */ new Set(["--cwd", "workspace"]),
+  bun: /* @__PURE__ */ new Set(["--filter", "-F", "--cwd"])
+};
+var ASSIGNMENT = /^[A-Za-z_]\w*=/;
 function programName(word) {
   return word.slice(word.lastIndexOf("/") + 1);
 }
@@ -176,23 +185,33 @@ function commandWords(text) {
   return text.split(COMMAND_BREAK).map((part) => part.split(/[ \t]+/).filter(Boolean));
 }
 function isSelectorArgument(words, at) {
-  return at >= 2 && PACKAGE_MANAGERS.has(programName(words[0] ?? "")) && SELECTORS.has(words[at - 1] ?? "");
+  let i = 0;
+  while (i < at && ASSIGNMENT.test(words[i] ?? "")) i += 1;
+  const program = words[i] ?? "";
+  if (program.includes("=")) return false;
+  const selectors = SELECTORS[programName(program)];
+  if (!selectors) return false;
+  for (i += 1; i < at; ) {
+    const word = words[i] ?? "";
+    if (selectors.has(word)) {
+      if (i + 1 === at) return true;
+      i += 2;
+    } else if (word.startsWith("-")) {
+      i += 1;
+    } else {
+      return false;
+    }
+  }
+  return false;
 }
 function inCommandPosition(words, at) {
-  let wrapped = false;
   for (let i = 0; i < at; i += 1) {
     const word = words[i] ?? "";
-    if (/^[A-Za-z_]\w*=/.test(word) || word === "_") continue;
-    if (RUNS_NEXT.has(programName(word))) {
-      wrapped = true;
+    if (RUNS_NEXT.has(programName(word))) return true;
+    if (ASSIGNMENT.test(word) || word === "_" || /^\d*[<>]/.test(word)) {
+      if (/^\d*[<>]+[&|]?$/.test(word)) i += 1;
       continue;
     }
-    if (PACKAGE_MANAGERS.has(programName(word)) && (words[i + 1] === "exec" || words[i + 1] === "dlx")) {
-      wrapped = true;
-      i += 1;
-      continue;
-    }
-    if (wrapped && /^(?:-|\d|[A-Z][A-Z0-9_]*$)/.test(word)) continue;
     return false;
   }
   return true;
@@ -217,7 +236,7 @@ function invokesToolfabRun(command) {
 function runsToolfabRunAlone(command) {
   const words = shellWords(command);
   if (words === null || /[\n\r]/.test(words)) return false;
-  const text = words.replace(/\d*>&\d+-?/g, " ").replace(/&>>?/g, ">");
+  const text = words.replace(/(?<!\d)\d*>&\d+-?/g, " ").replace(/&>>?/g, ">");
   if (/[;`&!]|\|\||\$\(|<\(|>\(/.test(text)) return false;
   for (const segment of text.split("|")) {
     if (!invokesToolfabRun(segment)) continue;
