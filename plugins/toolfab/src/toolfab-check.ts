@@ -327,10 +327,11 @@ function blankLeadingSelectors(words: string) {
 /**
  * The words with each redirection and its target removed, so one between
  * or glued to the CLI and its verb (`toolfab 2>/dev/null run x`,
- * `toolfab run</dev/null x`) can't hide a run.
+ * `toolfab run</dev/null x`, `toolfab &>log run x`) can't hide a run. A
+ * target stops at a backtick or `$`, so a substitution in it is still read.
  */
 function withoutRedirections(words: string) {
-  return words.replace(/(?<!\d)\d*[<>]+[&|]?[ \t]*[^\s;&|()<>]*/g, ' ');
+  return words.replace(/(?<![\d&])(?:\d*|&)[<>]+[&|]?[ \t]*[^\s;&|()<>`$]*/g, ' ');
 }
 
 /**
@@ -346,7 +347,7 @@ function invokesToolfabRun(command: string) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    withoutRedirections(blankLeadingSelectors(words)),
+    blankLeadingSelectors(withoutRedirections(words)),
   );
 }
 

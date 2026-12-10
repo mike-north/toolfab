@@ -154,13 +154,13 @@ function blankLeadingSelectors(words) {
   return parts.join("");
 }
 function withoutRedirections(words) {
-  return words.replace(/(?<!\d)\d*[<>]+[&|]?[ \t]*[^\s;&|()<>]*/g, " ");
+  return words.replace(/(?<![\d&])(?:\d*|&)[<>]+[&|]?[ \t]*[^\s;&|()<>`$]*/g, " ");
 }
 function invokesToolfabRun(command) {
   const words = shellWords(command);
   if (words === null) return /toolfab(?:\.mjs)?["']?\s+(?:["'$\\]|\S*run)/.test(command);
   return /(?:^|[\s;&|(`$!])(?:[^\s;&|()`$!]*\/)?toolfab(?:\.mjs)?\s+run(?=\s|$)/.test(
-    withoutRedirections(blankLeadingSelectors(words))
+    blankLeadingSelectors(withoutRedirections(words))
   );
 }
 function runsToolfabRunAlone(command) {
