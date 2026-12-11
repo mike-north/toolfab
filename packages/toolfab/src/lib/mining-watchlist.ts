@@ -3,13 +3,13 @@
  * tool authoring. It classifies log entries for the analyze report only.
  */
 import { _isPlainObject, _readJsonOrNull } from "./registry.js";
+import { _DOWNLOAD_WATCH_PATTERNS } from "./watch-defaults.js";
 
 /** Built-in signals for broad API and infrastructure commands. Config removes patterns by exact text. */
 const DEFAULT_PATTERNS = [
   String.raw`(^|[|&;( ])gh(_\w+)?\s+api\b`,
   String.raw`(^|[|&;( ])gh(_\w+)?\s+graphql\b`,
-  String.raw`(^|[|&;( ])curl\b(?!.*(localhost|127\.0\.0\.1))`,
-  String.raw`(^|[|&;( ])wget\b(?!.*(localhost|127\.0\.0\.1))`,
+  ..._DOWNLOAD_WATCH_PATTERNS,
   String.raw`(^|[|&;( ])aws\s+`,
   String.raw`(^|[|&;( ])gcloud\s+`,
   String.raw`(^|[|&;( ])kubectl\s+`,

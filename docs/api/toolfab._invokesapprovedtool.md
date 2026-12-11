@@ -4,16 +4,16 @@
 
 ## \_invokesApprovedTool() function
 
-Approved invocations are governed by the tool's pin and the host's normal permissions. Exempt the resolved CLI invocation or file itself, without exempting an unrelated script with the same basename.
+Approved invocations are governed by the tool's pin and the host's normal permissions. Exempt the resolved CLI invocation or file itself, without exempting an unrelated script with the same basename. Hooks can inspect the identified file before deciding how to handle its invocation.
 
 **Signature:**
 
 ```typescript
-export declare function _invokesApprovedTool(argv: _ReplacementArgv, tools: readonly {
+export declare function _invokesApprovedTool<Tool extends {
     path: string;
     root: string;
     identity: unknown;
-}[], cwd: string): boolean;
+}>(argv: _ReplacementArgv, tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
 ```
 
 ## Parameters
@@ -55,7 +55,7 @@ tools
 
 </td><td>
 
-readonly { path: string; root: string; identity: unknown; }\[\]
+readonly Tool\[\]
 
 
 </td><td>
@@ -73,6 +73,22 @@ string
 
 
 </td><td>
+
+
+</td></tr>
+<tr><td>
+
+inspectFile
+
+
+</td><td>
+
+(tool: Tool) =&gt; void
+
+
+</td><td>
+
+_(Optional)_
 
 
 </td></tr>

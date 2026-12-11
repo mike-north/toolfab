@@ -8,7 +8,8 @@ import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, en
 import { ParseError, Pipe, PipeAll, parseSync, walk, type Node } from "sh-ast";
 
 import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
-import { _sameFile } from "./scope.js";
+import { _hasInheritedDownloadExemption } from "./watch-defaults.js";
+import { _executableRealpath } from "./invocation-path.js";
 
 /** Augment sh-analysis's wrapper grammar with the inherited separate operands and BSD time's -l. */
 const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
@@ -28,8 +29,8 @@ const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
   { names: ["builtin"], shellBuiltin: true },
 ];
 
-/** The inherited executable projection treated these bare names as script entry points. */
-const SCRIPT_INTERPRETERS = new Set(["bash", "sh", "source", ".", "node"]);
+/** File-running external interpreters can appear on PATH or as explicit executable paths. */
+const SCRIPT_INTERPRETERS = new Set(["bash", "sh", "node"]);
 
 /** Node eval and print take code, so subsequent words are data instead of a script path. */
 const NODE_CODE_OPTION = /^(?:-[ep]|--(?:eval|print)(?:=|$))/;
@@ -62,22 +63,28 @@ export type _ReplacementArgv = readonly (string | null)[];
 /**
  * Approved invocations are governed by the tool's pin and the host's
  * normal permissions. Exempt the resolved CLI invocation or file itself,
- * without exempting an unrelated script with the same basename.
+ * without exempting an unrelated script with the same basename. Hooks can
+ * inspect the identified file before deciding how to handle its invocation.
  * @internal
  */
-export function _invokesApprovedTool(
+export function _invokesApprovedTool<Tool extends { path: string; root: string; identity: unknown }>(
   argv: _ReplacementArgv,
-  tools: readonly { path: string; root: string; identity: unknown }[],
+  tools: readonly Tool[],
   cwd: string,
+  inspectFile?: (tool: Tool) => void,
 ): boolean {
   const [executable, verb, name] = argv;
   if (!executable) return false;
   const leaf = basename(executable);
   if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" &&
     tools.some((tool) => tool.identity === name)) return true;
-  const absolute = resolve(cwd, executable);
-  return tools.some((tool) => (executable.includes("/") || executable === tool.path) &&
-    _sameFile(absolute, resolve(tool.root, tool.path)));
+  if (tools.length === 0) return false;
+  const absolute = _executableRealpath(executable, cwd);
+  if (absolute === null) return false;
+  const tool = tools.find((candidate) => absolute === _executableRealpath(resolve(candidate.root, candidate.path), cwd));
+  if (tool === undefined) return false;
+  inspectFile?.(tool);
+  return true;
 }
 
 /** A definition introduces its body to later calls. Its statements are deferred until a call. */
@@ -236,29 +243,72 @@ function reachableSites(root: Node, sites: readonly CommandSite[]): readonly Com
 }
 
 /**
+ * Record each Bash `time` spelling on the leading simple command it times.
+ * The AST distinguishes the keyword from the standalone utility and keeps
+ * later pipeline stages out of the keyword's argv prefix.
+ */
+function timingPrefixes(root: Node): ReadonlyMap<Node, readonly _ReplacementArgv[]> {
+  const prefixes = new Map<Node, _ReplacementArgv[]>();
+  walk(root, (node) => {
+    if (node?.Type !== "TimeClause") return true;
+    let timed = node;
+    const words: string[] = [];
+    for (;;) {
+      words.push("time");
+      if (timed.PosixFormat) words.push("-p");
+      if (timed.Stmt?.Negated) words.push("!");
+      let command = timed.Stmt?.Cmd;
+      while (command?.Type === "BinaryCmd" && (command.Op === Pipe || command.Op === PipeAll)) {
+        command = command.X?.Cmd;
+      }
+      if (command?.Type === "TimeClause") {
+        timed = command;
+        continue;
+      }
+      if (command?.Type === "CallExpr") {
+        const existing = prefixes.get(command) ?? [];
+        existing.push(words);
+        prefixes.set(command, existing);
+      }
+      return true;
+    }
+  });
+  return prefixes;
+}
+
+/**
  * Project a script invocation from the terminal interpreter's decoded words.
  * sh-analysis identifies outer wrappers and shell command-string mode. The
  * remaining legacy file forms start at the first operand after interpreter
  * options. Only that file's own argument tail participates in a replacement.
  */
 function scriptArgv(argv: _ReplacementArgv, start: number, interpreter: string): _ReplacementArgv | undefined {
-  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(interpreter));
+  const leaf = basename(interpreter);
+  if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return undefined;
+  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   for (let index = start + 1; index < argv.length; index++) {
     const word = argv[index];
     if (!word || word === "-") return undefined;
     if (word === "--") {
       return argv[index + 1] && argv[index + 1] !== "-" ? argv.slice(index + 1) : undefined;
     }
-    if (shell?.noOperandLongOptions?.includes(word)) continue;
-    // Stdin mode leaves the rest as data. Shell option operands were outside
-    // the inherited file forms, so never use such an operand as a filename.
-    if (shell && (shell.operandLongOptions?.includes(word) || /^-[^-]*[sOo]/.test(word) || word.startsWith("+"))) {
-      return undefined;
+    if (shell && (word.startsWith("-") || word.startsWith("+"))) {
+      const longOperand = shell.operandLongOptions?.includes(word);
+      if (shell.noOperandLongOptions?.includes(word) || (word.startsWith("--") && !longOperand)) continue;
+      // Bash and sh take a separate word for each -o/-O or +o/+O in a
+      // cluster. A long option can take a file that is not the script.
+      const letters = word.slice(1).split("");
+      const takesOperand = longOperand ? 1 : letters.filter((letter) => shell.operandOptions.includes(letter)).length;
+      if (!longOperand && word.startsWith("-") && letters.includes("s")) return undefined;
+      const operands = argv.slice(index + 1, index + 1 + takesOperand);
+      if (operands.length !== takesOperand || operands.includes(null)) return undefined;
+      index += takesOperand;
+      continue;
     }
     // sh-analysis reports shell -c; Node's eval and print are also non-file modes.
-    if (interpreter === "node" && NODE_CODE_OPTION.test(word)) return undefined;
+    if (leaf === "node" && NODE_CODE_OPTION.test(word)) return undefined;
     if (!word.startsWith("-")) return argv.slice(index);
-    if (interpreter === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+    if (leaf === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
       if (argv[index + 1] == null) return undefined;
       index++;
     }
@@ -308,22 +358,25 @@ export function _replacementArgv(command: string, exclude?: (terminal: _Replacem
     const dialect = "bash";
     const root = parseSync(command);
     const { commands } = enumerateCommands(root, { dialect });
+    const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
       const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
       const start = chainIndices.at(-1);
       const terminal = start !== undefined && effective.static ? argv.slice(start) : undefined;
-      const script = start !== undefined && effective.static && SCRIPT_INTERPRETERS.has(effective.text)
+      const script = start !== undefined && effective.static
         ? scriptArgv(argv, start, effective.text)
         : undefined;
       const execution = script ?? terminal;
-      if (execution && exclude?.(execution)) return [];
+      if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
       // An index can also point to a flag or operand where resolution stopped.
       // Only a known command starts an invocation, even if a later link is unknown.
-      const invocations = chainIndices.flatMap((start, position) =>
+      const invocations: _ReplacementArgv[] = chainIndices.flatMap((start, position) =>
         chain[position]?.static ? [argv.slice(start)] : [],
       );
-      return script ? [...invocations, script] : invocations;
+      if (script) invocations.push(script);
+      for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...argv]);
+      return invocations;
     });
   } catch (error) {
     // Invalid shell source supplies no invocation facts. Surface parser

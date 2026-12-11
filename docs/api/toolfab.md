@@ -89,6 +89,17 @@ Unknown thrown values remain printable without pretending every exception is an 
 </td></tr>
 <tr><td>
 
+[\_executableRealpath(executable, cwd)](./toolfab._executablerealpath.md)
+
+
+</td><td>
+
+Resolve a literal executable at the hook's working directory. For a bare name, use the first executable file on the host's PATH, following aliases to their real paths. Relative and empty PATH entries are relative to cwd.
+
+
+</td></tr>
+<tr><td>
+
 [\_extractTeamPublicKey(yamlText, slug)](./toolfab._extractteampublickey.md)
 
 
@@ -133,6 +144,17 @@ Format one path argument for a POSIX shell, preserving literal single quotes. Th
 </td></tr>
 <tr><td>
 
+[\_hasInheritedDownloadExemption(argv)](./toolfab._hasinheriteddownloadexemption.md)
+
+
+</td><td>
+
+Apply the local-download exception to one resolved invocation's arguments.
+
+
+</td></tr>
+<tr><td>
+
 [\_hasOtherGrantOwner(scope, path, rule)](./toolfab._hasothergrantowner.md)
 
 
@@ -155,12 +177,12 @@ Return the registry path used by the invocation hook, or null when the entry can
 </td></tr>
 <tr><td>
 
-[\_invokesApprovedTool(argv, tools, cwd)](./toolfab._invokesapprovedtool.md)
+[\_invokesApprovedTool(argv, tools, cwd, inspectFile)](./toolfab._invokesapprovedtool.md)
 
 
 </td><td>
 
-Approved invocations are governed by the tool's pin and the host's normal permissions. Exempt the resolved CLI invocation or file itself, without exempting an unrelated script with the same basename.
+Approved invocations are governed by the tool's pin and the host's normal permissions. Exempt the resolved CLI invocation or file itself, without exempting an unrelated script with the same basename. Hooks can inspect the identified file before deciding how to handle its invocation.
 
 
 </td></tr>
@@ -1214,6 +1236,17 @@ The inherited gate identity couples setup, verification and human-facing admissi
 </td><td>
 
 The inherited suite name selects the admission checks scaffolded for attest-it.
+
+
+</td></tr>
+<tr><td>
+
+[\_DOWNLOAD\_WATCH\_PATTERNS](./toolfab._download_watch_patterns.md)
+
+
+</td><td>
+
+Mining uses the same defaults and preserves their exact config keys.
 
 
 </td></tr>

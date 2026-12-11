@@ -78,6 +78,9 @@ export type _ChflagsResult = {
 };
 
 // @internal
+export const _DOWNLOAD_WATCH_PATTERNS: string[];
+
+// @internal
 export interface _DraftOptions {
     // (undocumented)
     args?: string | undefined;
@@ -98,6 +101,9 @@ export interface _DraftOptions {
 export function _errorMessage(value: unknown): string;
 
 // @internal
+export function _executableRealpath(executable: string, cwd: string): string | null;
+
+// @internal
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
 
 // @internal
@@ -113,6 +119,9 @@ export function _formatLifecyclePathArgument(path: string): string;
 export function _formatPathArgument(path: string): string;
 
 // @internal
+export function _hasInheritedDownloadExemption(argv: readonly (string | null)[]): boolean;
+
+// @internal
 export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean;
 
 // @internal
@@ -122,11 +131,11 @@ export function _hookRegistryPath(path: unknown, kind: "project" | "user", homeP
 export type _Interpreter = "bash" | "node";
 
 // @internal
-export function _invokesApprovedTool(argv: _ReplacementArgv, tools: readonly {
+export function _invokesApprovedTool<Tool extends {
     path: string;
     root: string;
     identity: unknown;
-}[], cwd: string): boolean;
+}>(argv: _ReplacementArgv, tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;

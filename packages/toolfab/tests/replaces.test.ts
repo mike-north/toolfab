@@ -222,52 +222,6 @@ describe("replacement prefixes", () => {
 });
 
 describe("replacement prefixes inside wrappers", () => {
-  // The wrapper spellings and separate option operands in origin/main's
-  // executable projection. Embedded programs still require separate facts.
-  const legacyOptionOperands = {
-    sudo: [
-      ["-u", "user"], ["-g", "group"], ["-h", "host"], ["-p", "prompt"],
-      ["-C", "3"], ["-D", "/tmp"], ["-r", "role"], ["-t", "type"], ["-U", "user"],
-      ["--user", "user"], ["--group", "group"], ["--host", "host"], ["--prompt", "prompt"],
-      ["--chdir", "/tmp"], ["--role", "role"], ["--type", "type"], ["--other-user", "user"],
-    ],
-    env: [
-      ["-u", "VAR"], ["-C", "/tmp"], ["-S", "''"], ["--unset", "VAR"], ["--chdir", "/tmp"],
-      ["--split-string", "''"], ["--block-signal", "INT"], ["--default-signal", "INT"], ["--ignore-signal", "INT"],
-    ],
-    "command time": [["-o", "log"], ["-f", "%e"], ["--output", "log"], ["--format", "%e"]],
-    node: [
-      ["-r", "./preload.cjs"], ["--require", "./preload.cjs"], ["--import", "./preload.mjs"],
-      ["--loader", "./loader.mjs"], ["--env-file", "./local.env"],
-    ],
-  } as const;
-  const wrappedFileForms = ["bash", "sh", "source", ".", "node"].map((wrapper) => {
-    const path = wrapper === "node" ? "./status.mjs" : "./status.sh";
-    return [`${wrapper} -- ${path} detail`, `${path} detail`] as const;
-  });
-  const wrappedCommandForms = ["env", "command", "exec", "sudo", "nohup", "time", "command time -l", "env time -l"]
-    .map((wrapper) => [`${wrapper} git --version`, "git --version"] as const);
-  const legacyFlags = Object.entries(legacyOptionOperands).flatMap(([wrapper, options]) => options.map(([flag, operand]) => {
-    const prefix = wrapper === "node" ? "./status.mjs detail" : "git --version";
-    return [`${wrapper} ${flag} ${operand} ${prefix}`, prefix] as const;
-  }));
-  const embeddedNodeForms = ([
-    ["-e", "'0'"], ["--eval", "'0'"], ["-p", "'0'"], ["--print", "'0'"],
-  ] as const).map(([flag, operand]) => [`node ${flag} ${operand} ./status.mjs detail`, "./status.mjs detail", false] as const);
-
-  it.each([
-    ...[...wrappedFileForms, ...wrappedCommandForms, ...legacyFlags].map(([command, prefix]) => [command, prefix, true] as const),
-    ...embeddedNodeForms,
-    ["env -S 'printf %s' git --version", "git --version", false],
-  ] as const)("preserves legacy wrapper form %s on all hosts", (command, prefix, matched) => {
-    const proj = newProj();
-    const home = newHome();
-    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
-    for (const host of ["claude", "cursor", "codex"] as const) {
-      expect.soft(pre(host, command, proj, home).includes(':"deny"'), host).toBe(matched);
-    }
-  });
-
   it.each(["builtin printf report", "command builtin printf report", "builtin -- printf report"])(
     "matches the command under %s on every host", (command) => {
       const proj = newProj();

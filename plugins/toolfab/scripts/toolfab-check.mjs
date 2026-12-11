@@ -64,6 +64,28 @@ function userStateSpellings(stateDir, home, path2) {
 }
 
 // packages/toolfab/src/lib/invocation-path.ts
+import { accessSync, constants, realpathSync, statSync as statSync2 } from "node:fs";
+import { delimiter, resolve as resolve2 } from "node:path";
+function _executableRealpath(executable, cwd) {
+  if (executable.includes("/")) {
+    try {
+      return realpathSync(resolve2(cwd, executable));
+    } catch {
+      return null;
+    }
+  }
+  const path2 = process.env["PATH"];
+  for (const directory of path2 === void 0 ? [] : path2.split(delimiter)) {
+    const candidate = resolve2(cwd, directory, executable);
+    try {
+      if (!statSync2(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+      return realpathSync(candidate);
+    } catch {
+    }
+  }
+  return null;
+}
 function _needsInvocationPathQuoting(path2) {
   return path2.length === 0 || /[^A-Za-z0-9._/+-]/.test(path2);
 }
@@ -119,8 +141,6 @@ var _LEGACY_WRAPPER_OPTIONS = {
 import { readFileSync } from "node:fs";
 
 // packages/toolfab/src/lib/scope.ts
-import { statSync as statSync2 } from "node:fs";
-import { join as join2, posix as posix2, resolve as resolve2, win32 as win322 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
 var _USER_LIVE_DIR = "use-only-toolfab-to-run";
 function _normalizePath(rawPath) {
@@ -140,15 +160,6 @@ function _normalizePath(rawPath) {
 function _normalizeUserRegistryPath(rawPath) {
   const path2 = _normalizePath(rawPath);
   return path2?.startsWith(_USER_LIVE_DIR + "/") ? path2 : null;
-}
-function _sameFile(a, b) {
-  try {
-    const left = statSync2(a);
-    const right = statSync2(b);
-    return left.dev === right.dev && left.ino === right.ino;
-  } catch {
-    return resolve2(a) === resolve2(b);
-  }
 }
 function _isLegacyUserRegistryPath(path2) {
   return typeof path2 === "string" && path2.trim().replace(/^\.\//, "").startsWith("tools/");
@@ -193,7 +204,7 @@ function _findToolEntry(tools, path2) {
 }
 
 // packages/toolfab/src/lib/replaces.ts
-import { basename, resolve as resolve3 } from "node:path";
+import { basename as basename2, resolve as resolve3 } from "node:path";
 
 // node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
 var SYNTAX_SCHEMA = {
@@ -4317,11 +4328,11 @@ function observeRegularBraceGroups(word) {
   let retainedGroup = false;
   let recognizedList = false;
   for (const part of word.Parts ?? []) {
-    const delimiter = retainedBrace(part);
-    if (delimiter === "{") {
+    const delimiter2 = retainedBrace(part);
+    if (delimiter2 === "{") {
       retainedDepth++;
       retainedGroup = true;
-    } else if (delimiter === "}") {
+    } else if (delimiter2 === "}") {
       if (retainedDepth === 0)
         return "unbounded";
       retainedDepth--;
@@ -4342,10 +4353,10 @@ function observeMkshBraceGroups(word) {
   let retainedList = false;
   let expands = false;
   for (const part of word.Parts ?? []) {
-    const delimiter = retainedBrace(part);
-    if (delimiter === "{")
+    const delimiter2 = retainedBrace(part);
+    if (delimiter2 === "{")
       retainedDepth++;
-    if (delimiter === "}" && retainedDepth > 0)
+    if (delimiter2 === "}" && retainedDepth > 0)
       retainedDepth--;
     if (part?.Type !== "BraceExp")
       continue;
@@ -5476,14 +5487,14 @@ function describeWord(word, options) {
   const knownSuffix = resolution.static ? resolution.text : edges && !observation.truncatesWord && !observation.zshParameter && !observation.mkshEquals ? fragment.suffix : "";
   const slash = knownSuffix.lastIndexOf("/");
   const component = resolution.static || slash !== -1 ? knownSuffix.slice(slash + 1) : "";
-  const basename3 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
+  const basename4 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => features.has(reason)),
     fields,
     knownPrefix,
     knownSuffix,
-    basename: basename3,
+    basename: basename4,
     quoted
   };
 }
@@ -5566,14 +5577,14 @@ function combineDeclarationFacts(ordinary, declaration) {
     max: ordinary.fields.max === null || declaration.fields.max === null ? null : Math.max(ordinary.fields.max, declaration.fields.max)
   };
   const atMostOne = fields.max !== null && fields.max <= 1;
-  const basename3 = ordinary.basename;
+  const basename4 = ordinary.basename;
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => reason === resolution.reason || ordinary.features.includes(reason) || declaration.features.includes(reason)),
     fields,
     knownPrefix: atMostOne ? sharedEdge(ordinary.knownPrefix, declaration.knownPrefix) : "",
     knownSuffix: atMostOne ? sharedEdge(ordinary.knownSuffix, declaration.knownSuffix, true) : "",
-    basename: atMostOne && fields.min === 1 && basename3.known && declaration.basename.known && basename3.text === declaration.basename.text ? basename3 : { known: false },
+    basename: atMostOne && fields.min === 1 && basename4.known && declaration.basename.known && basename4.text === declaration.basename.text ? basename4 : { known: false },
     quoted: ordinary.quoted || declaration.quoted
   };
 }
@@ -6495,6 +6506,16 @@ function resolveArgv0(site, options) {
   return { chain, chainIndices, effective, assignmentsSkipped };
 }
 
+// packages/toolfab/src/lib/watch-defaults.ts
+import { basename } from "node:path";
+var LOCAL_DESTINATION = /localhost|127\.0\.0\.1/;
+var DOWNLOAD_COMMANDS = ["curl", "wget"];
+var _DOWNLOAD_WATCH_PATTERNS = DOWNLOAD_COMMANDS.map((command) => String.raw`(^|[|&;( ])${command}\b(?!.*(${LOCAL_DESTINATION.source}))`);
+function _hasInheritedDownloadExemption(argv) {
+  const [executable, ...args] = argv;
+  return !!executable && DOWNLOAD_COMMANDS.includes(basename(executable)) && args.some((word) => word !== null && LOCAL_DESTINATION.test(word));
+}
+
 // packages/toolfab/src/lib/replaces.ts
 var BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
@@ -6512,7 +6533,7 @@ var BASH_TRANSPARENT_WRAPPERS = [
   // Bash's builtin invokes its operand directly and has no executable-path alias.
   { names: ["builtin"], shellBuiltin: true }
 ];
-var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "source", ".", "node"]);
+var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "node"]);
 var NODE_CODE_OPTION = /^(?:-[ep]|--(?:eval|print)(?:=|$))/;
 var NODE_SCRIPT_OPTION_OPERANDS = new Set(_LEGACY_WRAPPER_OPTIONS.node.filter((flag) => !NODE_CODE_OPTION.test(flag)));
 function _readReplaces(value) {
@@ -6526,13 +6547,18 @@ function _readReplaces(value) {
   }
   return prefixes;
 }
-function _invokesApprovedTool(argv, tools, cwd) {
+function _invokesApprovedTool(argv, tools, cwd, inspectFile) {
   const [executable, verb, name] = argv;
   if (!executable) return false;
-  const leaf = basename(executable);
-  if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && tools.some((tool) => tool.identity === name)) return true;
-  const absolute = resolve3(cwd, executable);
-  return tools.some((tool) => (executable.includes("/") || executable === tool.path) && _sameFile(absolute, resolve3(tool.root, tool.path)));
+  const leaf = basename2(executable);
+  if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && tools.some((tool2) => tool2.identity === name)) return true;
+  if (tools.length === 0) return false;
+  const absolute = _executableRealpath(executable, cwd);
+  if (absolute === null) return false;
+  const tool = tools.find((candidate) => absolute === _executableRealpath(resolve3(candidate.root, candidate.path), cwd));
+  if (tool === void 0) return false;
+  inspectFile?.(tool);
+  return true;
 }
 function startsSubshell(node, parent) {
   switch (node.Type) {
@@ -6649,21 +6675,58 @@ function reachableSites(root, sites) {
   }
   return sites.filter((site) => reached.has(site));
 }
+function timingPrefixes(root) {
+  const prefixes = /* @__PURE__ */ new Map();
+  walk(root, (node) => {
+    if (node?.Type !== "TimeClause") return true;
+    let timed = node;
+    const words = [];
+    for (; ; ) {
+      words.push("time");
+      if (timed.PosixFormat) words.push("-p");
+      if (timed.Stmt?.Negated) words.push("!");
+      let command = timed.Stmt?.Cmd;
+      while (command?.Type === "BinaryCmd" && (command.Op === Pipe || command.Op === PipeAll)) {
+        command = command.X?.Cmd;
+      }
+      if (command?.Type === "TimeClause") {
+        timed = command;
+        continue;
+      }
+      if (command?.Type === "CallExpr") {
+        const existing = prefixes.get(command) ?? [];
+        existing.push(words);
+        prefixes.set(command, existing);
+      }
+      return true;
+    }
+  });
+  return prefixes;
+}
 function scriptArgv(argv, start, interpreter) {
-  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(interpreter));
+  const leaf = basename2(interpreter);
+  if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return void 0;
+  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   for (let index = start + 1; index < argv.length; index++) {
     const word = argv[index];
     if (!word || word === "-") return void 0;
     if (word === "--") {
       return argv[index + 1] && argv[index + 1] !== "-" ? argv.slice(index + 1) : void 0;
     }
-    if (shell?.noOperandLongOptions?.includes(word)) continue;
-    if (shell && (shell.operandLongOptions?.includes(word) || /^-[^-]*[sOo]/.test(word) || word.startsWith("+"))) {
-      return void 0;
+    if (shell && (word.startsWith("-") || word.startsWith("+"))) {
+      const longOperand = shell.operandLongOptions?.includes(word);
+      if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--") && !longOperand) continue;
+      const letters = word.slice(1).split("");
+      const takesOperand = longOperand ? 1 : letters.filter((letter) => shell.operandOptions.includes(letter)).length;
+      if (!longOperand && word.startsWith("-") && letters.includes("s")) return void 0;
+      const operands = argv.slice(index + 1, index + 1 + takesOperand);
+      if (operands.length !== takesOperand || operands.includes(null)) return void 0;
+      index += takesOperand;
+      continue;
     }
-    if (interpreter === "node" && NODE_CODE_OPTION.test(word)) return void 0;
+    if (leaf === "node" && NODE_CODE_OPTION.test(word)) return void 0;
     if (!word.startsWith("-")) return argv.slice(index);
-    if (interpreter === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+    if (leaf === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
       if (argv[index + 1] == null) return void 0;
       index++;
     }
@@ -6704,18 +6767,21 @@ function _replacementArgv(command, exclude) {
     const dialect = "bash";
     const root = parseSync(command);
     const { commands } = enumerateCommands(root, { dialect });
+    const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
       const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
       const start = chainIndices.at(-1);
       const terminal = start !== void 0 && effective.static ? argv.slice(start) : void 0;
-      const script = start !== void 0 && effective.static && SCRIPT_INTERPRETERS.has(effective.text) ? scriptArgv(argv, start, effective.text) : void 0;
+      const script = start !== void 0 && effective.static ? scriptArgv(argv, start, effective.text) : void 0;
       const execution = script ?? terminal;
-      if (execution && exclude?.(execution)) return [];
+      if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
       const invocations = chainIndices.flatMap(
         (start2, position2) => chain[position2]?.static ? [argv.slice(start2)] : []
       );
-      return script ? [...invocations, script] : invocations;
+      if (script) invocations.push(script);
+      for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...argv]);
+      return invocations;
     });
   } catch (error) {
     if (error instanceof ParseError) return [];
@@ -6763,7 +6829,7 @@ function _registeredToolName(tool) {
 // plugins/toolfab/src/toolfab-check.ts
 import { readFileSync as readFileSync2 } from "node:fs";
 import { createHash } from "node:crypto";
-import { join as join3, isAbsolute as isAbsolute2, basename as basename2, resolve as resolve4, sep as sep2 } from "node:path";
+import { join as join2, isAbsolute as isAbsolute2, basename as basename3, resolve as resolve4, sep as sep2 } from "node:path";
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
   let input;
@@ -6803,9 +6869,9 @@ function main() {
     return;
   }
   const userToolsDir = home ? userStateDir(home, process.env, process.platform) : null;
-  const userRegistryPath = userToolsDir ? join3(userToolsDir, "registry.json") : null;
-  const projectStateDir = join3(root, ".claude", "toolfab");
-  const projectRegistryPath = join3(projectStateDir, "registry.json");
+  const userRegistryPath = userToolsDir ? join2(userToolsDir, "registry.json") : null;
+  const projectStateDir = join2(root, ".claude", "toolfab");
+  const projectRegistryPath = join2(projectStateDir, "registry.json");
   const homeProject = home !== null && sameFile(root, home);
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
@@ -6820,35 +6886,49 @@ function main() {
   });
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
   if (tools.length === 0) return;
-  const executables = commandSegments(command).map(firstExecutable);
+  const executables = commandSegments(command).flatMap((segment) => {
+    const spelling = firstExecutable(segment);
+    if (!spelling) return [];
+    const pathHit = spelling.includes("/") ? null : _executableRealpath(spelling, cwd);
+    return [{ spelling, pathHit }];
+  });
   const invoked = tools.find(
-    (tool) => typeof tool.path === "string" && executables.some((path2) => path2 !== null && matchesTool(path2, tool, cwd, home))
+    (tool) => typeof tool.path === "string" && executables.some(({ spelling, pathHit }) => matchesTool(spelling, tool, cwd, home, pathHit))
   );
-  if (invoked) {
-    if (hostUsesRunRule && hasRunRule(invoked)) {
-      deny(
-        `\`${metadataText(invoked.identity)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.identity)}${typeof invoked.args === "string" && invoked.args ? " " + invoked.args : ""}\`, on its own, not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.`,
-        isCursor
-      );
-      return;
+  const directDenial = (tool) => {
+    if (hostUsesRunRule && hasRunRule(tool)) {
+      return `\`${metadataText(tool.identity)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(tool.identity)}${typeof tool.args === "string" && tool.args ? " " + tool.args : ""}\`, on its own, not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.`;
     }
-    const denial = hashDenial(invoked, invoked._scope === "user" ? userRegistryPath : projectRegistryPath);
-    if (denial) {
-      deny(denial, isCursor);
-      return;
-    }
+    return hashDenial(tool, tool._scope === "user" ? userRegistryPath : projectRegistryPath);
+  };
+  const denial = invoked ? directDenial(invoked) : null;
+  if (denial) {
+    deny(denial, isCursor);
+    return;
   }
   const approved = tools.filter((tool) => tool.status === "approved");
-  const targets = approved.map(({ path: path2, _root, identity }) => ({ path: path2, root: _root, identity }));
+  const targets = approved.map((tool) => ({ path: tool.path, root: tool._root, identity: tool.identity, tool }));
+  const inspected = new Set(invoked ? [invoked] : []);
+  const integrityDenials = [];
   let invocations;
   for (const tool of approved) {
     const prefixes = _readReplaces(tool.replaces);
     if (prefixes === null) continue;
     try {
-      invocations ??= _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd));
+      invocations ??= _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool: direct }) => {
+        if (inspected.has(direct)) return;
+        inspected.add(direct);
+        const blocked2 = directDenial(direct);
+        if (blocked2) integrityDenials.push(blocked2);
+      }));
     } catch {
       process.once("unhandledRejection", () => {
       });
+      return;
+    }
+    const blocked = integrityDenials[0];
+    if (blocked) {
+      deny(blocked, isCursor);
       return;
     }
     if (!_matchReplacement(prefixes, invocations)) continue;
@@ -6948,7 +7028,7 @@ function runsToolfabRunAlone(command) {
   return true;
 }
 function displayPath(tool) {
-  if (tool._scope === "user" && tool._root) return join3(tool._root, tool.path);
+  if (tool._scope === "user" && tool._root) return join2(tool._root, tool.path);
   return projectRulePath(tool.path);
 }
 function projectRulePath(path2) {
@@ -6958,7 +7038,7 @@ function projectRulePath(path2) {
 }
 function invokesLegacyUserTool(command, cwd, home) {
   const state = legacyUserStateDir(home);
-  const directory = join3(state, "tools");
+  const directory = join2(state, "tools");
   const spellings = userStateSpellings(state, home, "tools");
   return commandSegments(command).some((segment) => {
     const word = firstExecutable(segment);
@@ -6968,11 +7048,12 @@ function invokesLegacyUserTool(command, cwd, home) {
     return resolve4(cwd, word).startsWith(directory + sep2);
   });
 }
-function matchesTool(exec, tool, cwd, home) {
-  const base = basename2(tool.path);
+function matchesTool(exec, tool, cwd, home, pathHit) {
+  if (pathHit !== null) return pathHit === _executableRealpath(resolve4(tool._root, tool.path), cwd);
+  const base = basename3(tool.path);
   if (exec === base || exec === tool.identity) return true;
-  if (tool._scope === "project") return tool.path === exec || tool.path === exec.replace(/^\.\//, "") || basename2(exec) === base;
-  const userFile = join3(tool._root, tool.path);
+  if (tool._scope === "project") return tool.path === exec || tool.path === exec.replace(/^\.\//, "") || basename3(exec) === base;
+  const userFile = join2(tool._root, tool.path);
   if (home && userStateSpellings(tool._root, home, tool.path).includes(exec)) return true;
   if (!exec.includes("/") && !exec.includes(sep2)) return false;
   const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
@@ -7062,7 +7143,7 @@ function hashDenial(tool, registryPath) {
   if (tool.status !== "approved") {
     return `\`${metadataText(tool.identity)}\` is registered but not yet approved. ` + review((approve) => `Have the user proofread it, then run \`${approve}\` before using it.`);
   }
-  const abs = isAbsolute2(tool.path) ? tool.path : join3(tool._root, tool.path);
+  const abs = isAbsolute2(tool.path) ? tool.path : join2(tool._root, tool.path);
   let contents;
   try {
     contents = readFileSync2(abs);

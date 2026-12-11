@@ -30,7 +30,7 @@
 import { isArray, isTool, metadataText, parseInput, parseRecord } from './input.ts';
 import type { HookInput, Tool } from './input.ts';
 import { legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
-import { _formatLifecyclePathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
+import { _executableRealpath, _formatLifecyclePathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { _LEGACY_WRAPPER_NAMES, _LEGACY_WRAPPER_OPTIONS } from '../../../packages/toolfab/src/lib/legacy-wrapper-options.ts';
 import { _findToolEntry, _readRegistry } from '../../../packages/toolfab/src/lib/registry.ts';
 import { _invokesApprovedTool, _matchReplacement, _readReplaces, _replacementArgv } from '../../../packages/toolfab/src/lib/replaces.ts';
@@ -173,39 +173,50 @@ function main() {
   // guard, even when it is part of a larger shell command.
   // Project tools are listed first, so a basename collision resolves in the
   // project's favor (project precedence).
-  const executables = commandSegments(command).map(firstExecutable);
+  const executables = commandSegments(command).flatMap((segment) => {
+    const spelling = firstExecutable(segment);
+    if (!spelling) return [];
+    const pathHit = spelling.includes('/') ? null : _executableRealpath(spelling, cwd);
+    return [{ spelling, pathHit }];
+  });
   const invoked = tools.find((tool) =>
-    typeof tool.path === 'string' && executables.some((path) => path !== null && matchesTool(path, tool, cwd, home))
+    typeof tool.path === 'string' && executables.some(({ spelling, pathHit }) => matchesTool(spelling, tool, cwd, home, pathHit))
   );
-  if (invoked) {
+  const directDenial = (tool: ScopedTool) => {
     // A run-rule approval delegates interpreter selection and pin checks to
     // the CLI where session setup provides it. Path-based hosts check the pin here.
-    if (hostUsesRunRule && hasRunRule(invoked)) {
-      deny(
-        `\`${metadataText(invoked.identity)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.identity)}` +
-          `${typeof invoked.args === 'string' && invoked.args ? ' ' + invoked.args : ''}\`, on its own, ` +
-          'not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.',
-        isCursor,
-      );
-      return;
+    if (hostUsesRunRule && hasRunRule(tool)) {
+      return `\`${metadataText(tool.identity)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(tool.identity)}` +
+        `${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}\`, on its own, ` +
+        'not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.';
     }
-    const denial = hashDenial(invoked, invoked._scope === 'user' ? userRegistryPath : projectRegistryPath);
-    if (denial) {
-      deny(denial, isCursor);
-      return;
-    }
+    return hashDenial(tool, tool._scope === 'user' ? userRegistryPath : projectRegistryPath);
+  };
+  const denial = invoked ? directDenial(invoked) : null;
+  if (denial) {
+    deny(denial, isCursor);
+    return;
   }
 
   // Parse once, and only when an approved entry declares a usable prefix.
   // Separate commands in a compound line still need their own redirect.
   const approved = tools.filter((tool) => tool.status === 'approved');
-  const targets = approved.map(({ path, _root, identity }) => ({ path, root: _root, identity }));
+  const targets = approved.map((tool) => ({ path: tool.path, root: tool._root, identity: tool.identity, tool }));
+  const inspected = new Set<ScopedTool>(invoked ? [invoked] : []);
+  const integrityDenials: string[] = [];
   let invocations: ReturnType<typeof _replacementArgv> | undefined;
   for (const tool of approved) {
     const prefixes = _readReplaces(tool.replaces);
     if (prefixes === null) continue;
     try {
-      invocations ??= _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd));
+      invocations ??= _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool: direct }) => {
+        // A resolved alias or quoted filename can identify the approved file
+        // even when the inherited pre-parser scan did not recognize it.
+        if (inspected.has(direct)) return;
+        inspected.add(direct);
+        const blocked = directDenial(direct);
+        if (blocked) integrityDenials.push(blocked);
+      }));
     } catch {
       // Without parser facts the hook has no redirect decision. A nonzero
       // exit would make Cursor's shim deny the call on the hook's behalf.
@@ -214,6 +225,11 @@ function main() {
       process.once('unhandledRejection', () => {
         // A failed parser startup has already ended this invocation check.
       });
+      return;
+    }
+    const blocked = integrityDenials[0];
+    if (blocked) {
+      deny(blocked, isCursor);
       return;
     }
     if (!_matchReplacement(prefixes, invocations)) continue;
@@ -434,7 +450,10 @@ function invokesLegacyUserTool(command: string, cwd: string, home: string): bool
 }
 
 /** Compare executable positions supplied by the inherited matcher with the tool's scoped paths. */
-function matchesTool(exec: string, tool: ScopedTool, cwd: string, home: string | null) {
+function matchesTool(exec: string, tool: ScopedTool, cwd: string, home: string | null, pathHit: string | null) {
+  // A verified PATH result takes precedence over the legacy name fallback.
+  // Aliases still have to pass the registered file's integrity decision.
+  if (pathHit !== null) return pathHit === _executableRealpath(resolve(tool._root, tool.path), cwd);
   const base = basename(tool.path);
   if (exec === base || exec === tool.identity) return true;
   if (tool._scope === 'project') return tool.path === exec || tool.path === exec.replace(/^\.\//, '') || basename(exec) === base;

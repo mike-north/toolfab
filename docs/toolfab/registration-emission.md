@@ -22,10 +22,11 @@ argv word without whitespace. This also permits path-shaped argument words
 such as `repos/*/pulls/*/comments`. Other characters are literal.
 
 The hooks and `toolfab check` use the same argv facts from sh-ast and sh-analysis.
-The shell analyzer resolves quoting, escapes, and command positions in wrapper
-chains, including the Bash `builtin` wrapper. A prefix can match any resolved position. If a required word cannot be
-statically resolved, that invocation cannot establish a match. List separate
-executable spellings explicitly when they represent the same operation.
+The shell analyzer resolves quoting, escapes, wrapper chains, and interpreter
+script operands. Prefixes can name Bash's `time` keyword as well as the
+standalone `time` utility. If a required word cannot be resolved statically,
+that invocation cannot establish a match. Curl and wget retain the shipped
+watchlist's local exceptions for arguments containing `localhost` or `127.0.0.1`.
 Function bodies contribute command sites when a statically named direct call
 can reach a definition already encountered by the matcher. Subshells
 inherit existing definitions and keep changes local to their own execution.
@@ -43,6 +44,10 @@ over personal entries of the same name. The hook prints
 `toolfab run <name>` in Claude Code where the run rule applies. Cursor and
 Codex get the tool's path. If the parser fails, the hook returns without a
 replacement decision.
+
+An approved script is excluded from replacement matching when the executable
+resolves to the approved file, including by bare name through the host's
+`PATH`. The normal pin and host permission checks still apply.
 
 ## Limits
 
@@ -80,6 +85,10 @@ replacement decision.
   requires executing the shell.
 - When a project tool shadows a personal tool of the same name, the hook uses
   the project tool's prefixes.
+- Projects can link their settings to the same central file. If that file
+  has no owning project, Toolfab cannot discover another project's link
+  from the current project. Approving or revoking in one project can remove
+  a grant the other still uses.
 
 ## Approval and migration
 

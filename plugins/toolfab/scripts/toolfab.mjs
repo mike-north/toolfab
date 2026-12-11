@@ -16,7 +16,7 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync as chmodSync2, existsSync as existsSync6, readFileSync as readFileSync5, statSync as statSync3, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync6, readFileSync as readFileSync5, statSync as statSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 // src/lib/fsutil.ts
@@ -411,6 +411,28 @@ function _unifiedLineDiff(oldText, newText) {
 }
 
 // src/lib/invocation-path.ts
+import { accessSync, constants, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
+import { delimiter, resolve as resolve2 } from "node:path";
+function _executableRealpath(executable, cwd) {
+  if (executable.includes("/")) {
+    try {
+      return realpathSync2(resolve2(cwd, executable));
+    } catch {
+      return null;
+    }
+  }
+  const path2 = process.env["PATH"];
+  for (const directory of path2 === void 0 ? [] : path2.split(delimiter)) {
+    const candidate = resolve2(cwd, directory, executable);
+    try {
+      if (!statSync3(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+      return realpathSync2(candidate);
+    } catch {
+    }
+  }
+  return null;
+}
 function _needsInvocationPathQuoting(path2) {
   return path2.length === 0 || /[^A-Za-z0-9._/+-]/.test(path2);
 }
@@ -426,11 +448,11 @@ function _unsupportedInvocationPathNote(userScope) {
 }
 
 // src/lib/grant-ownership.ts
-import { existsSync as existsSync2, realpathSync as realpathSync2 } from "node:fs";
-import { basename, dirname as dirname2, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync2, realpathSync as realpathSync3 } from "node:fs";
+import { basename, dirname as dirname2, resolve as resolve3 } from "node:path";
 function settingsProject(settings) {
   try {
-    const target = realpathSync2(settings);
+    const target = realpathSync3(settings);
     const directory = dirname2(target);
     return basename(target) === "settings.json" && basename(directory) === ".claude" ? dirname2(directory) : null;
   } catch {
@@ -458,7 +480,7 @@ function approvalGrant(tool, writer) {
     return path3 === null ? null : `Bash(${path3}:*)`;
   }
   const path2 = _normalizeUserRegistryPath(tool.path);
-  return path2 === null ? null : `Bash(${resolve2(dirname2(writer.registry), path2)}:*)`;
+  return path2 === null ? null : `Bash(${resolve3(dirname2(writer.registry), path2)}:*)`;
 }
 function _hasOtherGrantOwner(scope, path2, rule) {
   const seen = [];
@@ -936,7 +958,7 @@ Rule currently granted: ${granted}`;
 }
 
 // src/lib/replaces.ts
-import { basename as basename2, resolve as resolve3 } from "node:path";
+import { basename as basename3, resolve as resolve4 } from "node:path";
 
 // ../../node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
 var SYNTAX_SCHEMA = {
@@ -3253,8 +3275,8 @@ import { fileURLToPath } from "node:url";
           console.warn("exit code:", code);
         }
       };
-      this._exitPromise = new Promise((resolve5) => {
-        this._resolveExitPromise = resolve5;
+      this._exitPromise = new Promise((resolve6) => {
+        this._resolveExitPromise = resolve6;
       });
       this._pendingEvent = null;
       this._scheduledTimeouts = /* @__PURE__ */ new Map();
@@ -5060,11 +5082,11 @@ function observeRegularBraceGroups(word) {
   let retainedGroup = false;
   let recognizedList = false;
   for (const part of word.Parts ?? []) {
-    const delimiter = retainedBrace(part);
-    if (delimiter === "{") {
+    const delimiter2 = retainedBrace(part);
+    if (delimiter2 === "{") {
       retainedDepth++;
       retainedGroup = true;
-    } else if (delimiter === "}") {
+    } else if (delimiter2 === "}") {
       if (retainedDepth === 0)
         return "unbounded";
       retainedDepth--;
@@ -5085,10 +5107,10 @@ function observeMkshBraceGroups(word) {
   let retainedList = false;
   let expands = false;
   for (const part of word.Parts ?? []) {
-    const delimiter = retainedBrace(part);
-    if (delimiter === "{")
+    const delimiter2 = retainedBrace(part);
+    if (delimiter2 === "{")
       retainedDepth++;
-    if (delimiter === "}" && retainedDepth > 0)
+    if (delimiter2 === "}" && retainedDepth > 0)
       retainedDepth--;
     if (part?.Type !== "BraceExp")
       continue;
@@ -6219,14 +6241,14 @@ function describeWord(word, options) {
   const knownSuffix = resolution.static ? resolution.text : edges && !observation.truncatesWord && !observation.zshParameter && !observation.mkshEquals ? fragment.suffix : "";
   const slash = knownSuffix.lastIndexOf("/");
   const component = resolution.static || slash !== -1 ? knownSuffix.slice(slash + 1) : "";
-  const basename4 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
+  const basename5 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => features.has(reason)),
     fields,
     knownPrefix,
     knownSuffix,
-    basename: basename4,
+    basename: basename5,
     quoted
   };
 }
@@ -6309,14 +6331,14 @@ function combineDeclarationFacts(ordinary, declaration) {
     max: ordinary.fields.max === null || declaration.fields.max === null ? null : Math.max(ordinary.fields.max, declaration.fields.max)
   };
   const atMostOne = fields.max !== null && fields.max <= 1;
-  const basename4 = ordinary.basename;
+  const basename5 = ordinary.basename;
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => reason === resolution.reason || ordinary.features.includes(reason) || declaration.features.includes(reason)),
     fields,
     knownPrefix: atMostOne ? sharedEdge(ordinary.knownPrefix, declaration.knownPrefix) : "",
     knownSuffix: atMostOne ? sharedEdge(ordinary.knownSuffix, declaration.knownSuffix, true) : "",
-    basename: atMostOne && fields.min === 1 && basename4.known && declaration.basename.known && basename4.text === declaration.basename.text ? basename4 : { known: false },
+    basename: atMostOne && fields.min === 1 && basename5.known && declaration.basename.known && basename5.text === declaration.basename.text ? basename5 : { known: false },
     quoted: ordinary.quoted || declaration.quoted
   };
 }
@@ -7274,6 +7296,16 @@ var _LEGACY_WRAPPER_OPTIONS = {
   node: ["-r", "--require", "--import", "--loader", "-e", "--eval", "-p", "--print", "--env-file"]
 };
 
+// src/lib/watch-defaults.ts
+import { basename as basename2 } from "node:path";
+var LOCAL_DESTINATION = /localhost|127\.0\.0\.1/;
+var DOWNLOAD_COMMANDS = ["curl", "wget"];
+var _DOWNLOAD_WATCH_PATTERNS = DOWNLOAD_COMMANDS.map((command) => String.raw`(^|[|&;( ])${command}\b(?!.*(${LOCAL_DESTINATION.source}))`);
+function _hasInheritedDownloadExemption(argv) {
+  const [executable, ...args] = argv;
+  return !!executable && DOWNLOAD_COMMANDS.includes(basename2(executable)) && args.some((word) => word !== null && LOCAL_DESTINATION.test(word));
+}
+
 // src/lib/replaces.ts
 var BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
@@ -7291,7 +7323,7 @@ var BASH_TRANSPARENT_WRAPPERS = [
   // Bash's builtin invokes its operand directly and has no executable-path alias.
   { names: ["builtin"], shellBuiltin: true }
 ];
-var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "source", ".", "node"]);
+var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "node"]);
 var NODE_CODE_OPTION = /^(?:-[ep]|--(?:eval|print)(?:=|$))/;
 var NODE_SCRIPT_OPTION_OPERANDS = new Set(_LEGACY_WRAPPER_OPTIONS.node.filter((flag) => !NODE_CODE_OPTION.test(flag)));
 function _readReplaces(value) {
@@ -7305,13 +7337,18 @@ function _readReplaces(value) {
   }
   return prefixes;
 }
-function _invokesApprovedTool(argv, tools, cwd) {
+function _invokesApprovedTool(argv, tools, cwd, inspectFile) {
   const [executable, verb, name] = argv;
   if (!executable) return false;
-  const leaf = basename2(executable);
-  if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && tools.some((tool) => tool.identity === name)) return true;
-  const absolute = resolve3(cwd, executable);
-  return tools.some((tool) => (executable.includes("/") || executable === tool.path) && _sameFile(absolute, resolve3(tool.root, tool.path)));
+  const leaf = basename3(executable);
+  if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && tools.some((tool2) => tool2.identity === name)) return true;
+  if (tools.length === 0) return false;
+  const absolute = _executableRealpath(executable, cwd);
+  if (absolute === null) return false;
+  const tool = tools.find((candidate) => absolute === _executableRealpath(resolve4(candidate.root, candidate.path), cwd));
+  if (tool === void 0) return false;
+  inspectFile?.(tool);
+  return true;
 }
 function startsSubshell(node, parent) {
   switch (node.Type) {
@@ -7428,21 +7465,58 @@ function reachableSites(root, sites) {
   }
   return sites.filter((site) => reached.has(site));
 }
+function timingPrefixes(root) {
+  const prefixes = /* @__PURE__ */ new Map();
+  walk(root, (node) => {
+    if (node?.Type !== "TimeClause") return true;
+    let timed = node;
+    const words = [];
+    for (; ; ) {
+      words.push("time");
+      if (timed.PosixFormat) words.push("-p");
+      if (timed.Stmt?.Negated) words.push("!");
+      let command = timed.Stmt?.Cmd;
+      while (command?.Type === "BinaryCmd" && (command.Op === Pipe || command.Op === PipeAll)) {
+        command = command.X?.Cmd;
+      }
+      if (command?.Type === "TimeClause") {
+        timed = command;
+        continue;
+      }
+      if (command?.Type === "CallExpr") {
+        const existing = prefixes.get(command) ?? [];
+        existing.push(words);
+        prefixes.set(command, existing);
+      }
+      return true;
+    }
+  });
+  return prefixes;
+}
 function scriptArgv(argv, start, interpreter) {
-  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(interpreter));
+  const leaf = basename3(interpreter);
+  if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return void 0;
+  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   for (let index = start + 1; index < argv.length; index++) {
     const word = argv[index];
     if (!word || word === "-") return void 0;
     if (word === "--") {
       return argv[index + 1] && argv[index + 1] !== "-" ? argv.slice(index + 1) : void 0;
     }
-    if (shell?.noOperandLongOptions?.includes(word)) continue;
-    if (shell && (shell.operandLongOptions?.includes(word) || /^-[^-]*[sOo]/.test(word) || word.startsWith("+"))) {
-      return void 0;
+    if (shell && (word.startsWith("-") || word.startsWith("+"))) {
+      const longOperand = shell.operandLongOptions?.includes(word);
+      if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--") && !longOperand) continue;
+      const letters = word.slice(1).split("");
+      const takesOperand = longOperand ? 1 : letters.filter((letter) => shell.operandOptions.includes(letter)).length;
+      if (!longOperand && word.startsWith("-") && letters.includes("s")) return void 0;
+      const operands = argv.slice(index + 1, index + 1 + takesOperand);
+      if (operands.length !== takesOperand || operands.includes(null)) return void 0;
+      index += takesOperand;
+      continue;
     }
-    if (interpreter === "node" && NODE_CODE_OPTION.test(word)) return void 0;
+    if (leaf === "node" && NODE_CODE_OPTION.test(word)) return void 0;
     if (!word.startsWith("-")) return argv.slice(index);
-    if (interpreter === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+    if (leaf === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
       if (argv[index + 1] == null) return void 0;
       index++;
     }
@@ -7483,18 +7557,21 @@ function _replacementArgv(command, exclude) {
     const dialect = "bash";
     const root = parseSync(command);
     const { commands } = enumerateCommands(root, { dialect });
+    const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
       const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
       const start = chainIndices.at(-1);
       const terminal = start !== void 0 && effective.static ? argv.slice(start) : void 0;
-      const script = start !== void 0 && effective.static && SCRIPT_INTERPRETERS.has(effective.text) ? scriptArgv(argv, start, effective.text) : void 0;
+      const script = start !== void 0 && effective.static ? scriptArgv(argv, start, effective.text) : void 0;
       const execution = script ?? terminal;
-      if (execution && exclude?.(execution)) return [];
+      if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
       const invocations = chainIndices.flatMap(
         (start2, position2) => chain[position2]?.static ? [argv.slice(start2)] : []
       );
-      return script ? [...invocations, script] : invocations;
+      if (script) invocations.push(script);
+      for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...argv]);
+      return invocations;
     });
   } catch (error) {
     if (error instanceof ParseError) return [];
@@ -7763,7 +7840,7 @@ function migrateProtection(registry, scope) {
     if (!existsSync6(abs)) continue;
     let mode;
     try {
-      mode = statSync3(abs).mode & 511;
+      mode = statSync4(abs).mode & 511;
     } catch {
       continue;
     }
@@ -8036,7 +8113,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   let uchgResult;
   let staleRegistryNote = null;
   try {
-    const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync3(liveAbs).mode & 4095 } : null;
+    const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync4(liveAbs).mode & 4095 } : null;
     if (isRevision && _chflagsAvailable()) {
       const cleared = _tryChflags("nouchg", liveAbs);
       if (!cleared.ok) {
@@ -8590,8 +8667,7 @@ import { join as join4 } from "node:path";
 var DEFAULT_PATTERNS = [
   String.raw`(^|[|&;( ])gh(_\w+)?\s+api\b`,
   String.raw`(^|[|&;( ])gh(_\w+)?\s+graphql\b`,
-  String.raw`(^|[|&;( ])curl\b(?!.*(localhost|127\.0\.0\.1))`,
-  String.raw`(^|[|&;( ])wget\b(?!.*(localhost|127\.0\.0\.1))`,
+  ..._DOWNLOAD_WATCH_PATTERNS,
   String.raw`(^|[|&;( ])aws\s+`,
   String.raw`(^|[|&;( ])gcloud\s+`,
   String.raw`(^|[|&;( ])kubectl\s+`,
@@ -8802,8 +8878,8 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync11, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename3, dirname as dirname5, join as join5, relative } from "node:path";
+import { existsSync as existsSync11, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename as basename4, dirname as dirname5, join as join5, relative } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -8967,9 +9043,9 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname5(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join5(realpathSync3(dirname5(scope.stateDir)), basename3(scope.stateDir)) : join5(realpathSync3(scope.root), relative(scope.root, scope.stateDir));
+    const expectedState = scope.kind === "user" ? join5(realpathSync4(dirname5(scope.stateDir)), basename4(scope.stateDir)) : join5(realpathSync4(scope.root), relative(scope.root, scope.stateDir));
     const expectedStaging = join5(expectedState, "staging");
-    if (realpathSync3(dirname5(stagedAbs)) !== expectedStaging) {
+    if (realpathSync4(dirname5(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
         `Error: ${dirname5(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
 `
@@ -9158,19 +9234,19 @@ import {
   readFileSync as readFileSync9,
   renameSync as renameSync2,
   rmSync as rmSync2,
-  statSync as statSync4,
+  statSync as statSync5,
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute, join as join7, resolve as resolve4 } from "node:path";
-import { constants } from "node:os";
+import { isAbsolute, join as join7, resolve as resolve5 } from "node:path";
+import { constants as constants2 } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
 var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
 function _sessionProjectDir() {
   for (const key of PROJECT_VARIABLES) {
     const dir = process.env[key];
-    if (dir && isAbsolute(dir)) return resolve4(dir);
+    if (dir && isAbsolute(dir)) return resolve5(dir);
   }
   return null;
 }
@@ -9330,7 +9406,7 @@ function sweepStaleCopies(root) {
     if (!entry.startsWith("r-")) continue;
     const path2 = join7(root, entry);
     try {
-      if (now - statSync4(path2).mtimeMs > STALE_COPY_MS) rmSync2(path2, { recursive: true, force: true });
+      if (now - statSync5(path2).mtimeMs > STALE_COPY_MS) rmSync2(path2, { recursive: true, force: true });
     } catch {
     }
   }
@@ -9352,7 +9428,7 @@ function runInterpreter(program, file, args) {
     };
     child.once("error", finish);
     child.once("close", (status, signal) => {
-      const signo = signal ? constants.signals[signal] : void 0;
+      const signo = signal ? constants2.signals[signal] : void 0;
       finish(status ?? (signo !== void 0 ? 128 + signo : 1));
     });
   });
@@ -9378,7 +9454,7 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_REFUSED;
   }
   const userStateDir = _userStateDir(home, process.env, process.platform);
-  const project = projectDir ? resolve4(projectDir) : sessionProject;
+  const project = projectDir ? resolve5(projectDir) : sessionProject;
   const selection = select(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
