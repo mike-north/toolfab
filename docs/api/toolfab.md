@@ -622,7 +622,7 @@ Render a lint result as deterministic, relay-friendly text.
 
 </td><td>
 
-Project wrapper prefixes, omitting a whole site when its resolved invocation is excluded.
+Project wrapper prefixes and explicit interpreter operands while keeping approved invocations exempt.
 
 
 </td></tr>
@@ -1116,6 +1116,17 @@ Stopgap checks distinguish submission-blocking deterministic errors from advisor
 </td></tr>
 <tr><td>
 
+[\_PackageRunnerSpec](./toolfab._packagerunnerspec.md)
+
+
+</td><td>
+
+A wrapper-table entry has an argv projection when its grammar differs from a simple utility wrapper.
+
+
+</td></tr>
+<tr><td>
+
 [\_Registry](./toolfab._registry.md)
 
 
@@ -1144,6 +1155,17 @@ A reviewed spelling and the argv positions it constrains.
 </td><td>
 
 Retirement options distinguish a read-only preview and the user/project registry being retired.
+
+
+</td></tr>
+<tr><td>
+
+[\_RunnerArgv](./toolfab._runnerargv.md)
+
+
+</td><td>
+
+A runner replaces its own words with the original positions it passes to the selected executable.
 
 
 </td></tr>
@@ -1368,6 +1390,17 @@ These modes take code, a package command, or other input in place of a script en
 </td><td>
 
 Required separate operands from the documented Node.js CLI and its aliases. Options with optional attached values, such as --inspect and --config-file, do not consume the following word. V8's documented numeric flags are included where they support a separate value.
+
+
+</td></tr>
+<tr><td>
+
+[\_PACKAGE\_RUNNERS](./toolfab._package_runners.md)
+
+
+</td><td>
+
+Package launchers share the wrapper table but supply their own downstream argv rules.
 
 
 </td></tr>

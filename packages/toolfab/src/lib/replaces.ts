@@ -11,6 +11,7 @@ import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
 import { _NODE_NON_SCRIPT_MODE, _NODE_SCRIPT_OPTION_OPERANDS } from "./node-script-options.js";
 import { _hasInheritedDownloadExemption } from "./download-exemption.js";
 import { _executableRealpath, _scriptRealpath } from "./invocation-path.js";
+import { _PACKAGE_RUNNERS } from "./package-runners.js";
 import { _optionSpelling, _projectRuntimeWord, type _RuntimeWord } from "./runtime-word.js";
 
 /** Homebrew ships these modeled utilities under a GNU `g`-prefixed name. */
@@ -19,46 +20,8 @@ const HOMEBREW_GNU_WRAPPERS = new Set(["env", "nice", "nohup", "time", "timeout"
 /** macOS time(1) documents -o with a file operand and these four operand-free flags. */
 const BSD_TIME_FLAGS = { values: ["-o"], withoutValues: ["-a", "-h", "-l", "-p"] } as const;
 
-/** A wrapper can select its operand grammar with a literal subcommand. */
-interface ReplacementWrapperSpec extends WrapperSpec {
-  readonly subcommands?: Readonly<Record<string, Omit<WrapperSpec, "names">>>;
-}
-
-/** Help and version flags end package-runner dispatch before a command is selected. */
-const RUNNER_INFO_FLAGS = ["-h", "--help", "-v", "-V", "--version"];
-
-/** pnpm recognizes project options on either side of the subcommand. */
-const PNPM_RUNNER_OPTIONS = {
-  argFlags: ["-C", "--dir", "--store-dir", "--state-dir", "--env-file", "--npmrc-auth-file", "--userconfig",
-    "--workspace-packages", "--registry", "--http-proxy", "--https-proxy", "--no-proxy", "--reporter", "--loglevel",
-    "-F", "--filter", "--filter-prod", "--workspace-concurrency", "--test-pattern", "--changed-files-ignore-pattern"],
-  noArgFlags: ["-r", "--recursive", "-w", "--workspace-root", "-c", "--shell-mode", "-y", "--yes", "--color",
-    "--no-color", "--ignore-workspace", "--no-progress", "--stream", "--aggregate-output", "--use-stderr",
-    "--fail-if-no-match", "--no-fail-if-no-match", "--include-workspace-root", "--no-include-workspace-root",
-    "--sort", "--no-sort", "--reverse", "--parallel"],
-  noArgFlagPattern: /^--(?:color|config\.[^=]+)=/,
-  stopsChainFlags: RUNNER_INFO_FLAGS,
-};
-
-/** npm and npx accept config options and can select opaque shell text with --call. */
-const NPM_RUNNER_OPTIONS = {
-  argFlags: ["--package", "-w", "--workspace", "--allow-scripts", "--cache", "--registry", "--prefix",
-    "--script-shell", "--loglevel", "--userconfig", "--globalconfig", "--location"],
-  noArgFlags: ["-y", "--yes", "--no", "--offline", "--prefer-offline", "--prefer-online", "-s", "--silent",
-    "--workspaces", "--no-workspaces", "--include-workspace-root", "--ignore-scripts", "--strict-allow-scripts",
-    "--dangerously-allow-all-scripts"],
-  noArgFlagPattern: /^--(?:yes|offline|workspaces|include-workspace-root|ignore-scripts|strict-allow-scripts)=(?:true|false)$/,
-  stopsChainFlags: RUNNER_INFO_FLAGS,
-  unresolvableFlags: ["-c", "--call"],
-};
-
-/** bunx and bun x share the package and runtime selection options. */
-const BUN_X_OPTIONS = {
-  argFlags: ["-p", "--package", "--cwd", "--env-file", "--minimum-release-age"],
-  noArgFlags: ["--bun", "--no-install", "--use-system-ca", "--use-openssl-ca", "--use-bundled-ca",
-    "--trust", "--verbose", "--silent"],
-  stopsChainFlags: RUNNER_INFO_FLAGS,
-};
+/** Selective runners reshape argv, while transparent wrappers use the shared resolver's operand rules. */
+type ReplacementWrapperSpec = WrapperSpec & { readonly project?: (typeof _PACKAGE_RUNNERS)[number]["project"] };
 
 /** Add the inherited wrapper grammar, including standalone time's BSD and GNU forms. */
 const BASH_TRANSPARENT_WRAPPERS: readonly ReplacementWrapperSpec[] = [
@@ -83,27 +46,11 @@ const BASH_TRANSPARENT_WRAPPERS: readonly ReplacementWrapperSpec[] = [
   }),
   // Bash's builtin invokes its operand directly and has no executable-path alias.
   { names: ["builtin"], shellBuiltin: true },
-  // https://pnpm.io/cli/exec and https://pnpm.io/cli/dlx
-  { names: ["pnpm"], ...PNPM_RUNNER_OPTIONS, subcommands: {
-    exec: PNPM_RUNNER_OPTIONS,
-    dlx: { ...PNPM_RUNNER_OPTIONS, argFlags: [...PNPM_RUNNER_OPTIONS.argFlags, "--package", "--allow-build", "--cpu", "--os", "--libc"] },
-  } },
-  // https://docs.npmjs.com/cli/v11/commands/npm-exec/
-  { names: ["npm"], ...NPM_RUNNER_OPTIONS, subcommands: { exec: NPM_RUNNER_OPTIONS, x: NPM_RUNNER_OPTIONS } },
-  { names: ["npx"], ...NPM_RUNNER_OPTIONS, argFlags: [...NPM_RUNNER_OPTIONS.argFlags, "-p", "--shell"],
-    noArgFlags: [...NPM_RUNNER_OPTIONS.noArgFlags, "--no-install"] },
-  // https://yarnpkg.com/cli/exec and https://yarnpkg.com/cli/dlx
-  { names: ["yarn"], argFlags: ["--cwd"], stopsChainFlags: RUNNER_INFO_FLAGS, subcommands: {
-    exec: { stopsChainFlags: RUNNER_INFO_FLAGS },
-    dlx: { argFlags: ["-p", "--package"], noArgFlags: ["-q", "--quiet"], stopsChainFlags: RUNNER_INFO_FLAGS },
-  } },
-  // https://bun.com/docs/pm/bunx
-  { names: ["bun"], argFlags: ["--cwd", "--env-file"], stopsChainFlags: RUNNER_INFO_FLAGS, subcommands: { x: BUN_X_OPTIONS } },
-  { names: ["bunx"], ...BUN_X_OPTIONS },
+  ..._PACKAGE_RUNNERS,
 ];
 
-/** The base resolver can consume these rows without first selecting a subcommand. */
-const DIRECT_WRAPPERS = BASH_TRANSPARENT_WRAPPERS.filter(({ subcommands }) => subcommands === undefined);
+/** The sh-analysis table accepts only wrappers that forward a contiguous tail. */
+const DIRECT_WRAPPERS = BASH_TRANSPARENT_WRAPPERS.filter(({ project }) => project === undefined);
 
 /** File-running external interpreters can appear on PATH or as explicit executable paths. */
 const SCRIPT_INTERPRETERS = new Set(["bash", "sh", "zsh", "ksh", "ksh93", "dash", "node"]);
@@ -351,53 +298,59 @@ function timingPrefixes(root: Node): ReadonlyMap<Node, readonly _ReplacementArgv
   return prefixes;
 }
 
+/** File operands either introduce one script's arguments or name independent test files. */
+interface FileOperands {
+  readonly first: number;
+  readonly independent: boolean;
+}
+
 /**
- * Project a script invocation from the terminal interpreter's decoded words.
+ * Project file operands from the terminal interpreter's decoded words.
  * sh-analysis identifies outer wrappers and shell command-string mode. The
  * remaining legacy file forms start at the first operand after interpreter
  * options. Only that file's own argument tail participates in a replacement.
  */
-function scriptArgvStart(
-  words: _ReplacementArgv,
-  start: number,
-  interpreter: string,
-): number | undefined {
+function scriptOperands(words: _ReplacementArgv, interpreter: string): FileOperands | undefined {
   const leaf = basename(interpreter);
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return undefined;
   const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   let scanningShellOptions = true;
   let debugging = false;
+  let testRunner = false;
   // Syntax-only mode can be enabled and disabled by successive shell options.
   let noexec = false;
   // Once the option grammar assigns a word to an operand, its value does
   // not determine where scanning resumes. Keep one position per word.
-  for (let index = start + 1; index < words.length; index++) {
+  const operand = (first: number): FileOperands | undefined =>
+    !noexec && words[first] != null && words[first] !== "-" ? { first, independent: testRunner } : undefined;
+  for (let index = 1; index < words.length; index++) {
     const argument = words[index];
-    if (!scanningShellOptions) return !noexec && argument != null && argument !== "-" ? index : undefined;
-    // A fixed leading path character establishes the operand's position even
-    // when matching must still account for runtime text in its name.
+    if (!scanningShellOptions) return operand(index);
+    // A runtime word can occupy the first file slot even when the path starts
+    // with an expansion. An anchored option prefix belongs to the option scan.
     if (argument && typeof argument !== "string") {
-      const first = argument.fragments[0]?.[0];
-      if (first && first !== "-" && (!shell || first !== "+")) return noexec ? undefined : index;
+      const prefix = argument.fragments[0] ?? "";
+      if (!prefix.startsWith("-") && (!shell || !prefix.startsWith("+"))) return operand(index);
     }
     const word = _optionSpelling(argument);
     if (!word || word === "-") return undefined;
     if (leaf === "node") {
-      if (word === "inspect" && !debugging) {
+      if (word === "inspect" && !debugging && !testRunner) {
         debugging = true;
         continue;
       }
       // Interactive inspector attach targets do not name a script to run.
       if (debugging && (word === "-p" || /^[^:]+:\d+$/.test(word) || /^--probe(?:=|$)/.test(word))) return undefined;
+      if (!debugging && (word === "--test" || word === "--no-test")) testRunner = word === "--test";
     }
     if (word === "--") {
       // Node still dispatches its literal inspect subcommand after the CLI separator.
-      if (leaf === "node" && !debugging && words[index + 1] === "inspect") {
+      if (leaf === "node" && !debugging && !testRunner && words[index + 1] === "inspect") {
         debugging = true;
         index++;
         continue;
       }
-      return !noexec && words[index + 1] != null && words[index + 1] !== "-" ? index + 1 : undefined;
+      return operand(index + 1);
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
       if (word === "--help" || word === "--version") return undefined;
@@ -438,7 +391,7 @@ function scriptArgvStart(
     }
     // sh-analysis reports shell -c; Node's eval and print are also non-file modes.
     if (leaf === "node" && _NODE_NON_SCRIPT_MODE.test(word)) return undefined;
-    if (!word.startsWith("-")) return noexec ? undefined : index;
+    if (!word.startsWith("-")) return operand(index);
     if (leaf === "node" && _NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
       if (words[++index] == null) return undefined;
     }
@@ -533,50 +486,77 @@ function isCommandWord(word: ReturnType<typeof resolveArgv0>["effective"] | unde
   return word.static || (word.reason !== "embedded-command" && word.reason !== "unknown-flag" && word.reason !== "ambiguous-assignment");
 }
 
-/**
- * Locate a literal subcommand using the outer option grammar, then let its
- * own wrapper spec locate the command. Neither selector nor options are
- * included in the resulting command chain.
- */
-function subcommandTarget(site: CommandSite, words: _ReplacementArgv, start: number, launcher: string): number | undefined {
-  const name = launcher.startsWith("/") ? basename(launcher) : launcher;
-  const outer = BASH_TRANSPARENT_WRAPPERS.find(({ names, subcommands }) => subcommands && names.includes(name));
-  if (!outer?.subcommands) return undefined;
-  const fromLauncher = (_word: unknown, index: number) => index >= start;
-  const launcherSite = selectArgv(site, fromLauncher);
-  const launcherWords = words.slice(start);
-  const selection = resolveWrapperChain(launcherSite, launcherWords, [outer]);
-  const selectorIndex = selection.chainIndices[1];
-  const selector = selection.chain[1];
-  if (selectorIndex === undefined || !selector?.static || !Object.hasOwn(outer.subcommands, selector.text)) return undefined;
-  const options = outer.subcommands[selector.text];
-  if (!options) return undefined;
-  const afterSelector = (_word: unknown, index: number) => index === 0 || index > selectorIndex;
-  const trail = resolveWrapperChain(selectArgv(launcherSite, afterSelector), launcherWords.filter(afterSelector), [{ names: outer.names, ...options }]);
-  const target = trail.chainIndices[1];
-  return target !== undefined && isCommandWord(trail.chain[1]) ? start + selectorIndex + target : undefined;
+/** A chain retains wrapper prefixes and the terminal argv used for interpreter or exemption rules. */
+interface InvocationChain {
+  readonly invocations: _ReplacementArgv[];
+  readonly terminal?: _ReplacementArgv;
 }
 
-/** Resolve nested wrappers while keeping every command index in the original argv. */
-function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): ReturnType<typeof resolveArgv0> {
-  const chain: ReturnType<typeof resolveArgv0>["chain"][number][] = [];
-  const chainIndices: number[] = [];
-  let offset = 0;
+/** Retain parser facts when a launcher replaces a registry package spec with its binary name. */
+function runnerSite(site: CommandSite, keep: (_word: unknown, index: number) => boolean, packageBin: string | undefined): CommandSite {
+  const selected = selectArgv(site, keep);
+  if (packageBin === undefined) return selected;
+  const argv0 = { static: true, text: packageBin } as const;
+  return {
+    ...selected,
+    argv0,
+    argv: selected.argv.map((word, index) => index === 0 ? argv0 : word),
+    ...(selected.argvFacts ? {
+      argvFacts: selected.argvFacts.map((facts, index) => index === 0 ? { ...facts, resolution: argv0 } : facts),
+    } : {}),
+  };
+}
+
+/** Feed each runner's remaining argv into the same wrapper and interpreter matching path. */
+function resolveInvocationChain(site: CommandSite, words: _ReplacementArgv): InvocationChain {
+  const invocations: _ReplacementArgv[] = [];
   for (;;) {
-    const remaining = offset === 0 ? site : selectArgv(site, (_word, index) => index >= offset);
-    const resolution = resolveWrapperChain(remaining, words.slice(offset), DIRECT_WRAPPERS);
-    for (const word of resolution.chain) chain.push(word);
-    for (const index of resolution.chainIndices) chainIndices.push(offset + index);
+    const { chain, chainIndices, effective } = resolveWrapperChain(site, words, DIRECT_WRAPPERS);
+    for (const [position, start] of chainIndices.entries()) {
+      if (isCommandWord(chain[position])) invocations.push(words.slice(start));
+    }
     const start = chainIndices.at(-1);
-    const target = start !== undefined && resolution.effective.static
-      ? subcommandTarget(site, words, start, resolution.effective.text)
-      : undefined;
-    if (target === undefined) return { ...resolution, chain, chainIndices };
-    offset = target;
+    if (start === undefined || !effective.static) return { invocations };
+    const terminal = words.slice(start);
+    const name = effective.text.startsWith("/") ? basename(effective.text) : effective.text;
+    const wrapper = BASH_TRANSPARENT_WRAPPERS.find(({ names, project }) => project && names.includes(name));
+    const projected = wrapper?.project?.(terminal);
+    if (!projected) return { invocations, terminal };
+    const retained = new Set(projected.indices.map((index) => start + index));
+    const keep = (_word: unknown, index: number) => retained.has(index);
+    site = runnerSite(site, keep, projected.packageBin);
+    const forwarded = words.filter(keep);
+    if (projected.packageBin !== undefined) forwarded[0] = projected.packageBin;
+    words = forwarded;
   }
 }
 
-/** Project wrapper prefixes, omitting a whole site when its resolved invocation is excluded. @internal */
+/** Only literal words can identify a pinned executable for an exemption. */
+function literalArgv(words: _ReplacementArgv): readonly (string | null)[] {
+  return words.map((word) => typeof word === "string" ? word : null);
+}
+
+/** Both ordinary files and Node test operands use the same matching, canonical paths and exemptions. */
+function fileInvocations(
+  argv: _ReplacementArgv,
+  interpreter: string,
+  cwd: string,
+  exclude?: (terminal: readonly (string | null)[]) => boolean,
+): readonly _ReplacementArgv[] {
+  const [operand, ...tail] = argv;
+  if (operand == null) return [];
+  const scriptPath = typeof operand === "string" ? _scriptRealpath(operand, cwd, interpreter) : null;
+  const execution = [scriptPath, ...tail];
+  if (exclude?.(literalArgv(execution)) || _hasInheritedDownloadExemption(execution)) return [];
+  if (!scriptPath) return [argv];
+  const local = relative(_executableRealpath(resolve(cwd), cwd) ?? cwd, scriptPath);
+  const spellings = new Set([scriptPath, local]);
+  if (!local.startsWith("../")) spellings.add(`./${local}`);
+  if (typeof operand === "string") spellings.delete(operand);
+  return [argv, ...[...spellings].map((word) => [word, ...tail])];
+}
+
+/** Project wrapper prefixes and explicit interpreter operands while keeping approved invocations exempt. @internal */
 export function _replacementArgv(command: string, cwd: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[] {
   try {
     const dialect = "bash";
@@ -584,39 +564,21 @@ export function _replacementArgv(command: string, cwd: string, exclude?: (termin
     const { commands } = enumerateCommands(root, { dialect });
     const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
-      const argv = site.argv.map((word) => word.static ? word.text : null);
-      const words = argv.map((word, index) => word ?? _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
-      const { chain, chainIndices, effective } = resolveReplacementArgv0(site, words);
-      const start = chainIndices.at(-1);
-      const terminal = start !== undefined && effective.static ? argv.slice(start) : undefined;
-      const script = start !== undefined && effective.static
-        ? scriptArgvStart(words, start, effective.text)
-        : undefined;
-      const scriptOperand = script === undefined ? null : argv[script];
-      const scriptPath = scriptOperand && effective.static ? _scriptRealpath(scriptOperand, cwd, effective.text) : null;
-      const execution = script === undefined ? terminal : [scriptPath, ...argv.slice(script + 1)];
-      if (execution && exclude?.(execution)) return [];
-      const download = script === undefined ? (terminal && words.slice(start)) : [scriptPath, ...words.slice(script + 1)];
-      if (download && _hasInheritedDownloadExemption(download)) return [];
-      // Both a command and an interpreter's file operand start an invocation
-      // with the same projected word, even when its spelling is decided at runtime.
-      const invocationStarts = chainIndices.filter((_index, position) => isCommandWord(chain[position]));
-      if (script !== undefined) invocationStarts.push(script);
-      const invocations = invocationStarts.map((index) => words.slice(index));
-      if (script !== undefined) {
-        if (scriptPath) {
-          // The operand and the resolved file can have different spellings.
-          // Match declarations against both using the same file chosen for
-          // the approved-script exemption.
-          const local = relative(_executableRealpath(resolve(cwd), cwd) ?? cwd, scriptPath);
-          const spellings = new Set([scriptPath, local]);
-          if (!local.startsWith("../")) {
-            spellings.add(`./${local}`);
-          }
-          spellings.delete(scriptOperand ?? "");
-          for (const spelling of spellings) {
-            invocations.push([spelling, ...words.slice(script + 1)]);
-          }
+      const words = site.argv.map((word, index) => word.static
+        ? word.text
+        : _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
+      const { invocations, terminal } = resolveInvocationChain(site, words);
+      const executable = terminal?.[0];
+      if (terminal && typeof executable === "string") {
+        const operands = scriptOperands(terminal, executable);
+        if (operands) {
+          const files = terminal.slice(operands.first);
+          const requests = operands.independent ? files.map((file) => [file]) : [files];
+          const scripts = requests.flatMap((argv) => fileInvocations(argv, executable, cwd, exclude));
+          if (scripts.length === 0) return [];
+          for (const script of scripts) invocations.push(script);
+        } else if (exclude?.(literalArgv(terminal)) || _hasInheritedDownloadExemption(terminal)) {
+          return [];
         }
       }
       for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...words]);

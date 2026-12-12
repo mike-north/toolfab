@@ -52,6 +52,121 @@ function registry(proj: string, tools: readonly object[]): void {
   writeFileSync(join(proj, ".claude/toolfab/registry.json"), JSON.stringify({ version: 1, tools }));
 }
 
+/** The packaged hooks and the CLI explanation must agree on the same declared prefix. */
+function expectReplacement(prefix: string, command: string, redirect: boolean): void {
+  const proj = newProj();
+  const home = newHome();
+  registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
+  for (const host of ["claude", "cursor", "codex"] as const) {
+    expect.soft(pre(host, command, proj, home).includes(':"deny"'), host).toBe(redirect);
+  }
+  expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
+}
+
+/** Each runner owns the placement of its option boundary and the meaning of its command operand. */
+const launcherCases = {
+  "pnpm exec": [
+    ["pnpm -s --dir project exec -- eslint .", "eslint .", true],
+    ["pnpm exec --silent --filter-prod=web eslint .", "eslint .", true],
+    ["pnpm --filter web exec --reporter append-only eslint --help", "eslint --help", true],
+    ["pnpm exec eslint -- --help", "eslint -- --help", true],
+    ["pnpm --help exec eslint .", "eslint .", false],
+    ["pnpm exec --help eslint .", "eslint .", false],
+    ["pnpm exec eslint@3.5.3 .", "eslint .", false],
+  ],
+  "pnpm dlx": [
+    ["pnpm -s --reporter=silent dlx --os darwin --cpu=arm64 eslint@3.5.3 .", "eslint .", true],
+    ["pnpm dlx --allow-build=tool -- @scope/eslint@next .", "eslint .", true],
+    ['pnpm dlx @scope/eslint@"$VERSION" .', "eslint .", true],
+    ["pnpm dlx --package=tool -- eslint --help", "eslint --help", true],
+    ["pnpm dlx --package tool -- eslint@3.5.3 .", "eslint .", false],
+    ["pnpm dlx --version eslint .", "eslint .", false],
+  ],
+  npx: [
+    ["npx --quiet --yes prettier@3.5.3 --write x", "prettier --write", true],
+    ["npx -q -y -- @scope/eslint@3.5.3 .", "eslint .", true],
+    ['npx prettier@"$VERSION" --write x', "prettier --write", true],
+    ["npx --shell bash --package=x eslint --help", "eslint --help", true],
+    ["npx -p x -- eslint --package=argument", "eslint --package=argument", true],
+    ["npx eslint -- --help", "eslint -- --help", true],
+    ["npx --help eslint .", "eslint .", false],
+    ["npx -c 'echo value' eslint .", "eslint .", false],
+  ],
+  "npm exec": [
+    ["npm -q exec --yes -- prettier@3.5.3 --write x", "prettier --write", true],
+    ["npm exec --offline -- @scope/prettier@next --write x", "prettier --write", true],
+    ["npm exec prettier -- --write x", "prettier --write", true],
+    ["npm exec prettier -- -- --write x", "prettier -- --write", true],
+    ["npm exec prettier --loglevel=silent --package prettier -- --write x", "prettier --write", true],
+    ["npm exec prettier --write x", "prettier --write", false],
+    ["npm --fetch-retries 1 exec eslint --color=false -- .", "eslint .", true],
+    ["npm exec --workspace web --package=x -- eslint --help", "eslint --help", true],
+    ["npm exec eslint --help", "eslint --help", false],
+    ["npm exec eslint --version", "eslint --version", false],
+    ["npm exec -c 'echo value' eslint .", "eslint .", false],
+    ["npm exec -p eslint -- eslint .", "eslint .", false],
+    ["npm exec -p -- eslint .", "eslint .", true],
+  ],
+  "yarn exec": [
+    ["yarn --cwd project exec -- eslint --help", "eslint --help", true],
+    ["yarn --cwd=project exec eslint -- --help", "eslint -- --help", true],
+    ["yarn exec eslint --help", "eslint --help", true],
+    ["yarn exec --help eslint .", "eslint .", false],
+    ["yarn exec eslint@3.5.3 .", "eslint .", false],
+  ],
+  "yarn dlx": [
+    ["yarn --cwd project dlx -q -- eslint@3.5.3 .", "eslint .", true],
+    ['yarn --cwd="$WORKSPACE" dlx eslint@3.5.3 .', "eslint .", true],
+    ["yarn dlx --quiet @scope/eslint@3.5.3 --help", "eslint --help", true],
+    ["yarn dlx -p tool --package=other eslint --help", "eslint --help", true],
+    ["yarn dlx --help eslint .", "eslint .", false],
+  ],
+  bunx: [
+    ["bunx --no-install --silent --min-release-age=3600 eslint@3.5.3 .", "eslint .", true],
+    ["bunx --no-install --silent --minimum-release-age=3600 eslint@3.5.3 .", "eslint .", true],
+    ["bunx -- @scope/eslint@3.5.3 --help", "eslint --help", true],
+    ["bunx --cwd project -p tool -- eslint --help", "eslint --help", true],
+    ["bunx -- --registry https://registry.npmjs.org --cafile cert.pem --ignore-scripts eslint@next .", "eslint .", true],
+    ["bunx --version eslint .", "eslint .", true],
+    ["bunx --help eslint .", "eslint .", false],
+  ],
+  "bun x": [
+    ["bun x --cwd project --bun -- eslint@3.5.3 .", "eslint .", true],
+    ["bun -- x --no-install eslint .", "eslint .", true],
+    ["bun --cwd project x eslint .", "eslint .", false],
+    ["bun x --env-file=custom.env --package=tool -- eslint --help", "eslint --help", true],
+    ["bun x --silent @scope/eslint@3.5.3 .", "eslint .", true],
+    ["bun x --help eslint .", "eslint .", false],
+  ],
+} as const;
+
+for (const [launcher, cases] of Object.entries(launcherCases)) {
+  describe(`launcher grammar for ${launcher}`, () => {
+    for (const [command, prefix, redirect] of cases) {
+      it(command, () => { expectReplacement(prefix, command, redirect); });
+    }
+  });
+}
+
+describe("Node file operands", () => {
+  it.each([
+    ['node "$ROOT/scripts/status.js" --json', "*/scripts/status.js --json", true],
+    ['node "$ROOT/scripts/status.js" --json', "*/scripts/other.js --json", false],
+    ['node --require "$PRELOAD" "$ROOT/scripts/status.js" --json', "*/scripts/status.js --json", true],
+    ['node inspect "$ROOT/scripts/status.js" --json', "*/scripts/status.js --json", true],
+    ['node --test scripts/a.test.mjs scripts/b.test.mjs', "scripts/b.test.mjs", true],
+    ['node --test scripts/a.test.mjs scripts/b.test.mjs', "scripts/a.test.mjs *", false],
+    ['node --test --no-test scripts/a.test.mjs scripts/b.test.mjs', "scripts/a.test.mjs *", true],
+    ['node --test --no-test --test scripts/a.test.mjs scripts/b.test.mjs', "scripts/b.test.mjs", true],
+    ['node --test --test-reporter dot -- scripts/a.test.mjs "$ROOT/scripts/b.test.mjs"', "*/scripts/b.test.mjs", true],
+    ['node --test --test-name-pattern demo scripts/a.test.mjs scripts/b.test.mjs', "demo", false],
+    ['node scripts/a.test.mjs --test scripts/b.test.mjs', "scripts/b.test.mjs", false],
+    ['node --test --help scripts/b.test.mjs', "scripts/b.test.mjs", false],
+  ] as const)("projects %s", (command, prefix, redirect) => {
+    expectReplacement(prefix, command, redirect);
+  });
+});
+
 describe("replacement prefixes", () => {
   it("keeps project replacements scoped to the session directory without a host project binding", () => {
     const proj = newProj();

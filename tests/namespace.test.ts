@@ -174,6 +174,11 @@ describe("plugin documentation", () => {
     expect(readme).toMatch(/attest-it admission seal/i);
     expect(readme).not.toMatch(/extraction debt/i);
   });
+  it("describes the grant installed by the approval walkthrough", () => {
+    const readme = readFileSync(join(plugin, "README.md"), "utf8");
+    const walkthrough = readme.split("4. **The user reviews the draft.**")[1]?.split("5. **")[0] ?? "";
+    expect(walkthrough).toContain("`Bash(toolfab run <name>:*)`");
+  });
   it.each(["skills/toolfab/SKILL.md", "docs/architecture.md", "commands/approve.md"])(
     "documents that %s installs the grant before publishing approval",
     (document) => {

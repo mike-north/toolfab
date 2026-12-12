@@ -76,8 +76,9 @@ your agent host installed the plugin into). Either works.
    The committing invocation rereads the staged draft: an earlier preview
    does not bind later changes. After reviewing the current draft and grant,
    the human can run the committing command in their own terminal. It places
-   the bytes, hashes the placed file, updates the registry, and grants the
-   path. Mode `0555` and the BSD immutable flag where available add protection.
+   the bytes, hashes the placed file, installs the `Bash(toolfab run <name>:*)`
+   grant in Claude Code settings, and updates the registry. Mode `0555` and
+   the BSD immutable flag where available add protection.
 
 5. **The grant can allow subsequent invocations without a prompt.** And the raw command is now
    *covered*: the PreToolUse hook denies it and redirects to the tool instead:

@@ -28,8 +28,10 @@ sh-ast and sh-analysis.
 The shell analyzer resolves quoting, escapes, wrapper chains, and interpreter
 script operands, including scripts run by `node inspect`. It follows the
 command selected by `pnpm exec`, `pnpm dlx`, `npx`, `npm exec`, `yarn exec`,
-`yarn dlx`, `bunx`, and `bun x`. Prefixes can name Bash's `time` keyword as
-well as the standalone `time` utility. Each expansion or unquoted glob operator can
+`yarn dlx`, `bunx`, and `bun x`. Where the runner accepts a registry package
+spec, the matcher uses its unscoped name. Each explicit `node --test` file
+operand gets its own invocation. Prefixes can name Bash's `time` keyword or
+the standalone `time` utility. Each expansion or unquoted glob operator can
 supply any text. A runtime word matches when it and the declared word
 allow a common nonempty, whitespace-free value. For example, the
 `repos/*/pulls/*/comments` pattern matches
@@ -94,6 +96,9 @@ path. The same resolved file participates in replacement matching.
   [sh-analysis to report the xargs command](https://github.com/mike-north/sh-analysis/issues/38).
 - The hook can match shell invocations such as `bash -c` and `sh -c`.
   Checking the script they run requires [sh-analysis to report the embedded program operand](https://github.com/mike-north/sh-analysis/issues/32).
+- The runner matcher uses explicit command names and registry package specs.
+  It does not read installed package metadata to find a differently named
+  binary or interpret shell text passed to `npm exec --call` or `npx -c`.
 - A direct declaration builtin such as `export -p` can be absent from the
   command facts. The matcher can see the wrapped form `command export -p`.
 - The interpreter matcher can treat a script operand after Zsh's
@@ -140,6 +145,9 @@ path. The same resolved file participates in replacement matching.
 - Grant ownership assumes all hosts sharing a `HOME` use the same
   `XDG_CONFIG_HOME`. Different values can make a personal grant owner
   invisible to a host updating the shared settings file.
+- Approval writes through a settings symlink only when its target exists.
+  The preview does not check the target, so a dangling link can pass
+  `approve --dry-run` and fail when approval applies the settings change.
 - `toolfab analyze` counts commands with the same normalized signature in
   one cluster. A replacement for any invocation marks the cluster covered,
   even if another invocation in that cluster has no replacement.

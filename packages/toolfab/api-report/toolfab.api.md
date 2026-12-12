@@ -275,6 +275,15 @@ export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 export function _optionSpelling(word: string | _RuntimeWord | null | undefined): string | null;
 
 // @internal
+export const _PACKAGE_RUNNERS: readonly _PackageRunnerSpec[];
+
+// @internal
+export interface _PackageRunnerSpec {
+    readonly names: readonly string[];
+    readonly project: (words: readonly (string | _RuntimeWord | null)[]) => _RunnerArgv | null;
+}
+
+// @internal
 export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;
 
 // @internal
@@ -394,6 +403,12 @@ export function _runLint(input: _LintOptions): number;
 
 // @internal
 export function _runList(): number;
+
+// @internal
+export interface _RunnerArgv {
+    readonly indices: readonly number[];
+    readonly packageBin?: string;
+}
 
 // @internal
 export interface _RunOptions {
