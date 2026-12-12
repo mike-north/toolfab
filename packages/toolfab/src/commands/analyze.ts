@@ -156,7 +156,7 @@ function approvedTools(root: string, home: string | null): ApprovedTool[] {
   return tools;
 }
 
-/** Limit the supplementary cluster table independently of the list of forge candidates. */
+/** Cap each ranked list independently so watched candidates survive a table full of other clusters. */
 const TOP_CLUSTERS = 20;
 
 /** Render recurrence, approved replacements and watchlist candidates as facts for authoring review. @internal */
@@ -230,7 +230,7 @@ export function _runAnalyze(): number {
   // Deterministic order: count desc, then signature asc.
   const ranked = [...clusters.values()]
     .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0));
-  const candidates = ranked.filter((c) => c.watched && c.replacedBy.length === 0);
+  const candidates = ranked.filter((c) => c.watched && c.replacedBy.length === 0).slice(0, TOP_CLUSTERS);
   const interesting = ranked.filter((c) => c.count >= 3 || c.watched || c.replacedBy.length > 0 || c.stages >= 3)
     .slice(0, TOP_CLUSTERS);
   const lines: string[] = [

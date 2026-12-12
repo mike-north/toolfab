@@ -1,15 +1,13 @@
 /**
- * `toolfab verify` — read-only integrity check of LIVE pins (contract §2's
- * producer side): one line per registry tool, prefixed OK / DRIFTED / MISSING
- * / draft / retired. Exit 0 when everything checks out, 1 when anything
- * drifted or is missing. Ported from `toolfab-approve.mjs --verify`,
- * byte-compatible output so callers (and the /toolfab:list wrapper) keep
- * working.
+ * `toolfab verify` checks live pins and identifies legacy approvals with
+ * missing replacements. It reports one line per registry tool and fails
+ * when a live file is missing, drifted, or still needs migration.
  */
 import { existsSync } from "node:fs";
 import { _sha256OfFile } from "../lib/fsutil.js";
 import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
 import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _replacementMigrationProblem } from "../lib/replacement-migration.js";
 import { _registeredToolName } from "../lib/run-rule.js";
 import { _isLegacyUserRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
 
@@ -76,7 +74,7 @@ export interface _VerifyOptions {
   userScope: boolean;
 }
 
-/** Check live artifact pins and signal missing or drifted approved files with a failing exit status. @internal */
+/** Check live pins and legacy replacement declarations in the selected registry. @internal */
 export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): number {
   const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
@@ -118,8 +116,10 @@ export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): nu
   let anyBad = false;
   for (const tool of tools) {
     const line = _verifyTool(tool, scope);
-    if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
-    process.stdout.write(`${STATUS_PAD[line.status]}${line.name}\t${line.path}\n`);
+    const migration = _replacementMigrationProblem(tool, userScope);
+    if (migration || line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
+    const status = migration && line.status === "OK" ? "MIGRATE  " : STATUS_PAD[line.status];
+    process.stdout.write(`${status}${line.name}\t${line.path}${migration ? ` — ${migration}` : ""}\n`);
   }
 
   return anyBad ? 1 : 0;

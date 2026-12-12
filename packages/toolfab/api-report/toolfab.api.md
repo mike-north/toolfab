@@ -337,6 +337,9 @@ export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
 export function _replacementArgv(command: string, cwd: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
 
 // @internal
+export function _replacementMigrationProblem(tool: _ToolEntry | null, userScope: boolean): string | null;
+
+// @internal
 export interface _ReplacementPrefix {
     // (undocumented)
     readonly text: string;

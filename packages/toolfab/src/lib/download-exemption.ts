@@ -6,13 +6,63 @@ import { _optionSpelling, type _RuntimeWord } from "./runtime-word.js";
 /** Only options with known arity can establish that the remaining operands are URLs. */
 const DOWNLOAD_OPTIONS = {
   curl: {
-    values: new Set(["--cookie", "--cookie-jar", "--data", "--data-ascii", "--data-binary", "--data-raw", "--data-urlencode",
-      "--dump-header", "--form", "--form-string", "--header", "--max-time", "--output", "--output-dir", "--referer",
-      "--request", "--retry", "--upload-file", "--user", "--user-agent", "--write-out", "--connect-timeout",
-      "-A", "-b", "-c", "-d", "-D", "-e", "-F", "-H", "-m", "-o", "-T", "-u", "-w", "-X"]),
-    flags: new Set(["--compressed", "--disable", "--fail", "--fail-with-body", "--globoff", "--head", "--include",
-      "--insecure", "--location", "--next", "--no-progress-meter", "--remote-name", "--show-error", "--silent", "--verbose",
-      "-:", "-f", "-g", "-G", "-I", "-i", "-k", "-L", "-N", "-O", "-q", "-S", "-s", "-v", "-4", "-6"]),
+    // curl 8.14.1 `--help all` supplies the long names and their short aliases.
+    // --url introduces a URL operand. --config and --metalink can introduce
+    // transfers outside the explicit URL list, and --help ends transfer parsing.
+    values: new Set([
+      "--abstract-unix-socket", "--alt-svc", "--aws-sigv4", "--cacert", "--capath", "--cert", "--cert-type",
+      "--ciphers", "--connect-timeout", "--connect-to", "--continue-at", "--cookie", "--cookie-jar",
+      "--create-file-mode", "--crlfile", "--curves", "--data", "--data-ascii", "--data-binary", "--data-raw",
+      "--data-urlencode", "--delegation", "--dns-interface", "--dns-ipv4-addr", "--dns-ipv6-addr",
+      "--dns-servers", "--doh-url", "--dump-header", "--ech", "--egd-file", "--engine", "--etag-compare",
+      "--etag-save", "--expect100-timeout", "--form", "--form-string", "--ftp-account",
+      "--ftp-alternative-to-user", "--ftp-method", "--ftp-port", "--ftp-ssl-ccc-mode",
+      "--happy-eyeballs-timeout-ms", "--haproxy-clientip", "--header", "--hostpubmd5", "--hostpubsha256",
+      "--hsts", "--interface", "--ip-tos", "--ipfs-gateway", "--json", "--keepalive-cnt", "--keepalive-time",
+      "--key", "--key-type", "--krb", "--libcurl", "--limit-rate", "--local-port", "--login-options",
+      "--mail-auth", "--mail-from", "--mail-rcpt", "--max-filesize", "--max-redirs", "--max-time",
+      "--netrc-file", "--noproxy", "--oauth2-bearer", "--output", "--output-dir", "--parallel-max", "--pass",
+      "--pinnedpubkey", "--preproxy", "--proto", "--proto-default", "--proto-redir", "--proxy",
+      "--proxy-cacert", "--proxy-capath", "--proxy-cert", "--proxy-cert-type", "--proxy-ciphers",
+      "--proxy-crlfile", "--proxy-header", "--proxy-key", "--proxy-key-type", "--proxy-pass",
+      "--proxy-pinnedpubkey", "--proxy-service-name", "--proxy-tls13-ciphers", "--proxy-tlsauthtype",
+      "--proxy-tlspassword", "--proxy-tlsuser", "--proxy-user", "--proxy1.0", "--pubkey", "--quote",
+      "--random-file", "--range", "--rate", "--referer", "--request", "--request-target", "--resolve",
+      "--retry", "--retry-delay", "--retry-max-time", "--sasl-authzid", "--service-name", "--sigalgs",
+      "--socks4", "--socks4a", "--socks5", "--socks5-gssapi-service", "--socks5-hostname", "--speed-limit",
+      "--speed-time", "--ssl-sessions", "--stderr", "--telnet-option", "--tftp-blksize", "--time-cond",
+      "--tls-max", "--tls13-ciphers", "--tlsauthtype", "--tlspassword", "--tlsuser", "--trace",
+      "--trace-ascii", "--trace-config", "--unix-socket", "--upload-file", "--upload-flags", "--url-query",
+      "--user", "--user-agent", "--variable", "--vlan-priority", "--write-out", "-E", "-C", "-b", "-c", "-d",
+      "-D", "-F", "-P", "-H", "-m", "-o", "-x", "-U", "-Q", "-r", "-e", "-X", "-Y", "-y", "-t", "-z", "-T",
+      "-u", "-A", "-w",
+    ]),
+    flags: new Set([
+      "--anyauth", "--append", "--basic", "--ca-native", "--cert-status", "--compressed", "--compressed-ssh",
+      "--create-dirs", "--crlf", "--digest", "--disable", "--disable-eprt", "--disable-epsv",
+      "--disallow-username-in-url", "--doh-cert-status", "--doh-insecure", "--dump-ca-embed", "--fail",
+      "--fail-early", "--fail-with-body", "--false-start", "--form-escape", "--ftp-create-dirs", "--ftp-pasv",
+      "--ftp-pret", "--ftp-skip-pasv-ip", "--ftp-ssl-ccc", "--ftp-ssl-control", "--get", "--globoff",
+      "--haproxy-protocol", "--head", "--http0.9", "--http1.0", "--http1.1", "--http2",
+      "--http2-prior-knowledge", "--http3", "--http3-only", "--ignore-content-length", "--include",
+      "--insecure", "--ipv4", "--ipv6", "--junk-session-cookies", "--list-only", "--location",
+      "--location-trusted", "--mail-rcpt-allowfails", "--manual", "--mptcp", "--negotiate",
+      "--netrc", "--netrc-optional", "--next", "--no-alpn", "--no-buffer", "--no-clobber", "--no-keepalive",
+      "--no-npn", "--no-progress-meter", "--no-sessionid", "--ntlm", "--ntlm-wb", "--parallel",
+      "--parallel-immediate", "--path-as-is", "--post301", "--post302", "--post303", "--progress-bar",
+      "--proxy-anyauth", "--proxy-basic", "--proxy-ca-native", "--proxy-digest", "--proxy-http2",
+      "--proxy-insecure", "--proxy-negotiate", "--proxy-ntlm", "--proxy-ssl-allow-beast",
+      "--proxy-ssl-auto-client-cert", "--proxy-tlsv1", "--proxytunnel", "--raw", "--remote-header-name",
+      "--remote-name", "--remote-name-all", "--remote-time", "--remove-on-error", "--retry-all-errors",
+      "--retry-connrefused", "--sasl-ir", "--show-error", "--show-headers", "--silent", "--skip-existing",
+      "--socks5-basic", "--socks5-gssapi", "--socks5-gssapi-nec", "--ssl", "--ssl-allow-beast",
+      "--ssl-auto-client-cert", "--ssl-no-revoke", "--ssl-reqd", "--ssl-revoke-best-effort", "--sslv2",
+      "--sslv3", "--styled-output", "--suppress-connect-headers", "--tcp-fastopen", "--tcp-nodelay",
+      "--tftp-no-options", "--tls-earlydata", "--tlsv1", "--tlsv1.0", "--tlsv1.1", "--tlsv1.2", "--tlsv1.3",
+      "--tr-encoding", "--trace-ids", "--trace-time", "--use-ascii", "--verbose", "--version", "--xattr", "-a",
+      "-q", "-f", "-G", "-g", "-I", "-0", "-k", "-4", "-6", "-j", "-l", "-L", "-M", "-n", "-:", "-N", "-Z",
+      "-#", "-p", "-J", "-O", "-R", "-S", "-i", "-s", "-2", "-3", "-1", "-B", "-v", "-V",
+    ]),
   },
   wget: {
     values: new Set(["--append-output", "--directory-prefix", "--header", "--output-document", "--output-file", "--post-data",
@@ -25,18 +75,24 @@ const DOWNLOAD_OPTIONS = {
 /** A runtime hole can fill the port or resource, after a literal loopback hostname. */
 const LOOPBACK_URL_PREFIX = /^(?:[a-z][\da-z+.-]*:\/\/)?(?:localhost|127\.0\.0\.1)[:/?#]/i;
 
+/** The scheme, when written, is outside the authority curl uses to name the host. */
+const URL_SCHEME = /^[a-z][\da-z+.-]*:\/\//i;
+
 /**
- * Validate the written URL, including the usual schemeless local spelling.
- * A sample value checks the URL template's fixed syntax. The hook has no
- * runtime expansion values, so this is a syntactic exemption.
+ * Check the URL authority, including the usual schemeless local spelling.
+ * Curl glob syntax in the path or query leaves the authority unchanged.
+ * A sample value lets a runtime port participate in the same authority check.
  */
 function isLoopbackUrl(word: string | _RuntimeWord | null | undefined): boolean {
   if (!word) return false;
   if (typeof word !== "string" && !LOOPBACK_URL_PREFIX.test(word.fragments[0] ?? "")) return false;
   const text = typeof word === "string" ? word : word.fragments.join("1");
-  if (/[\s{}]/.test(text)) return false;
+  const scheme = URL_SCHEME.exec(text)?.[0] ?? "";
   const schemeless = /^(?:localhost|127\.0\.0\.1)(?:[:/?#]|$)/i.test(text);
-  const url = URL.parse(schemeless ? `http://${text}` : text);
+  if (!scheme && !schemeless) return false;
+  const authority = text.slice(scheme.length).split(/[/?#]/, 1)[0];
+  if (!authority || /[\s{}\\]/.test(authority)) return false;
+  const url = URL.parse(`${scheme || "http://"}${authority}`);
   return url?.hostname === "localhost" || url?.hostname === "127.0.0.1";
 }
 

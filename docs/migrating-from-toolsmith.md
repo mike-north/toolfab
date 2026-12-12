@@ -61,20 +61,35 @@ git mv .claude/toolsmith/registry.json .claude/toolfab/registry.json
   the existing draft. Preview with `toolfab approve <live-path> --dry-run`
   and apply with `toolfab approve <live-path>`. Use the live path printed by
   `draft` for both commands.
-- Live tools under `scripts/agent-tools/` and their project grants do not change.
+- Approved tools under `scripts/agent-tools/` can keep their live paths. Follow the
+  replacement migration below to restore any redirects registered with `covers`.
 - Leave `.claude/toolsmith/history.jsonl` out of version control, and delete it when no longer
   needed. While Toolsmith is still installed, its logger can recreate it.
 - Until a repository's registry moves, toolfab does not pin or redirect its tools, and Toolsmith
   ignores `.claude/toolfab/`.
 
-- **Check:** `toolfab verify` in the repository reports every approved tool `OK`, and `toolfab list`
-  shows them.
 - **Way back:** `git mv` the files back.
+
+## Migrate approved `covers` entries
+
+Use this step for migrated registries and for existing toolfab registries
+that still contain `covers`. Run `toolfab verify` in each affected project
+and `toolfab verify --user` for personal tools. Verification exits 1 and
+names any approved tool that still needs `replaces`. The tool can run
+while you update it, but its old `covers` rules do not redirect commands.
+
+For each named tool, use `toolfab draft <name> --replaces '<prefix>'` to
+stage the leading argv words of a command it replaces. Repeat `--replaces`
+as needed. Add `--user` for a personal tool. The draft copies the current
+live script into staging if there is no pending script. Review it with the
+approval preview printed by `draft`, then run that approval without
+`--dry-run` to publish the prefixes.
 
 ## Verify the result
 
-```sh
-toolfab verify --user                      # every approved tool OK, exit 0
-toolfab list                               # user and project tools are listed
-toolfab approve <draft> --user --dry-run   # pending drafts preview cleanly; nothing is written
-```
+Run the same verification command for each migrated registry and confirm
+it exits 0. `toolfab list` shows the project and personal tools. For each
+prefix, run `toolfab check '<command the tool replaces>'` and confirm it
+reports a redirect to the intended approved tool. Quote the raw command
+as one argument. The check exits 1 if an approved `covers` entry in either
+registry still needs a published `replaces` declaration.

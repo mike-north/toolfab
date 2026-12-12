@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { cleanupTmpDirs, newHome, newProj, REPO_ROOT, runCli, writeUserStaged } from "./helpers.js";
+import { cleanupTmpDirs, newHome, newProj, REPO_ROOT, runCli, sha256Hex, writeUserStaged } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -77,6 +77,57 @@ it("declares a prefix before drafting and approving a personal tool", () => {
   expect(verified.status, verified.stderr).toBe(0);
   expect(verified.stdout).toContain(`OK       ${name}\tuse-only-toolfab-to-run/${name}`);
   expect(runCli(["run", name], opts).stdout).toBe("migrated\n");
+});
+
+it.each(["project", "personal"] as const)("keeps a legacy %s approval runnable and fails migration checks until re-approved", (scope) => {
+  const opts = { proj: newProj(), home: newHome() };
+  const name = "legacy-report";
+  const prefix = "git branch";
+  const isUser = scope === "personal";
+  const path = isUser ? `use-only-toolfab-to-run/${name}` : `scripts/agent-tools/${name}`;
+  const state = isUser ? join(opts.home, ".config/toolfab") : join(opts.proj, ".claude/toolfab");
+  const scriptRoot = isUser ? state : opts.proj;
+  const target = isUser ? name : path;
+  const flags = isUser ? ["--user"] : [];
+  writeFileSync(join(scriptRoot, path), SCRIPT, { mode: 0o755 });
+  writeFileSync(join(state, "registry.json"), JSON.stringify({ version: 1, tools: [
+    { name, path, status: "approved", approvedSha256: sha256Hex(SCRIPT), interpreter: "bash", covers: [prefix] },
+  ] }));
+
+  const checks = [["verify", ...flags], ["verify", target, ...flags], ["check", prefix]];
+  const assertNeedsMigration = (): void => {
+    for (const args of checks) {
+      const r = runCli(args, opts);
+      expect.soft(r.status, args.join(" ")).toBe(1);
+      expect.soft(r.stdout + r.stderr).toMatch(/legacy-report.*covers.*ignored.*draft.*--replaces.*approve/i);
+      if (args[0] === "verify") expect.soft(r.stdout).toContain(`MIGRATE  ${name}\t${path}`);
+    }
+  };
+  const ran = runCli(["run", name], opts);
+  expect(ran.status, ran.stderr).toBe(0);
+  expect(ran.stdout).toBe("migrated\n");
+  assertNeedsMigration();
+  const draft = runCli(["draft", name, ...flags, "--replaces", prefix], opts);
+  expect(draft.status, draft.stderr).toBe(0);
+  assertNeedsMigration();
+  const approval = runCli(["approve", target, ...flags], opts);
+  expect(approval.status, approval.stderr).toBe(0);
+  for (const args of checks) {
+    const r = runCli(args, opts);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+  }
+  expect(runCli(["check", prefix], opts).stdout).toContain("would redirect");
+});
+
+it("documents how to find legacy redirects and verify a specific replacement", () => {
+  const changeset = readFileSync(join(REPO_ROOT, ".changeset/registry-command-replacements.md"), "utf8");
+  for (const text of [GUIDE, changeset]) {
+    expect.soft(text).toMatch(/`toolfab verify`/);
+    expect.soft(text).toMatch(/`toolfab verify --user`/);
+    expect.soft(text).toMatch(/`toolfab check [^`]+`/);
+    expect.soft(text).not.toContain("`toolfab check`");
+    expect.soft(text).toMatch(/exits? (?:with (?:status )?)?1/i);
+  }
 });
 
 it("describes shared-grant retention in revoke help and the command references", () => {

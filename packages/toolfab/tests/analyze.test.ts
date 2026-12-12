@@ -137,6 +137,21 @@ describe("toolfab analyze", () => {
     expect(candidates ?? "").toContain("`gh api rate_limit`");
   });
 
+  it("reports at most 20 uncovered candidates in frequency and signature order", () => {
+    const proj = newProj();
+    const commands = Array.from({ length: 26 }, (_, index) => `kubectl get pods --namespace service-${String.fromCharCode(97 + index)}`);
+    const frequent = "kubectl get pods --namespace service-z";
+    const reverseOrder = [...commands].reverse();
+    writeHistory(proj, [...reverseOrder, frequent].map((command) => historyLine(command)));
+
+    const r = runCli(["analyze"], { proj, home: newHome() });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("27 watched invocation(s)");
+    const candidates = r.stdout.split("## Watched but uncovered")[1] ?? "";
+    const items = candidates.split("\n").filter((line) => line.startsWith("- "));
+    expect(items).toEqual([`- 2× \`${frequent}\``, ...commands.slice(0, 19).map((command) => `- 1× \`${command}\``)]);
+  });
+
   it("honors user and project watchlist layers for mining", () => {
     const proj = newProj();
     const home = newHome();

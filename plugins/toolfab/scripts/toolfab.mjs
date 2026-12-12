@@ -9313,76 +9313,335 @@ function _projectRuntimeWord(word, facts) {
 // src/lib/download-exemption.ts
 var DOWNLOAD_OPTIONS = {
   curl: {
+    // curl 8.14.1 `--help all` supplies the long names and their short aliases.
+    // --url introduces a URL operand. --config and --metalink can introduce
+    // transfers outside the explicit URL list, and --help ends transfer parsing.
     values: /* @__PURE__ */ new Set([
+      "--abstract-unix-socket",
+      "--alt-svc",
+      "--aws-sigv4",
+      "--cacert",
+      "--capath",
+      "--cert",
+      "--cert-type",
+      "--ciphers",
+      "--connect-timeout",
+      "--connect-to",
+      "--continue-at",
       "--cookie",
       "--cookie-jar",
+      "--create-file-mode",
+      "--crlfile",
+      "--curves",
       "--data",
       "--data-ascii",
       "--data-binary",
       "--data-raw",
       "--data-urlencode",
+      "--delegation",
+      "--dns-interface",
+      "--dns-ipv4-addr",
+      "--dns-ipv6-addr",
+      "--dns-servers",
+      "--doh-url",
       "--dump-header",
+      "--ech",
+      "--egd-file",
+      "--engine",
+      "--etag-compare",
+      "--etag-save",
+      "--expect100-timeout",
       "--form",
       "--form-string",
+      "--ftp-account",
+      "--ftp-alternative-to-user",
+      "--ftp-method",
+      "--ftp-port",
+      "--ftp-ssl-ccc-mode",
+      "--happy-eyeballs-timeout-ms",
+      "--haproxy-clientip",
       "--header",
+      "--hostpubmd5",
+      "--hostpubsha256",
+      "--hsts",
+      "--interface",
+      "--ip-tos",
+      "--ipfs-gateway",
+      "--json",
+      "--keepalive-cnt",
+      "--keepalive-time",
+      "--key",
+      "--key-type",
+      "--krb",
+      "--libcurl",
+      "--limit-rate",
+      "--local-port",
+      "--login-options",
+      "--mail-auth",
+      "--mail-from",
+      "--mail-rcpt",
+      "--max-filesize",
+      "--max-redirs",
       "--max-time",
+      "--netrc-file",
+      "--noproxy",
+      "--oauth2-bearer",
       "--output",
       "--output-dir",
+      "--parallel-max",
+      "--pass",
+      "--pinnedpubkey",
+      "--preproxy",
+      "--proto",
+      "--proto-default",
+      "--proto-redir",
+      "--proxy",
+      "--proxy-cacert",
+      "--proxy-capath",
+      "--proxy-cert",
+      "--proxy-cert-type",
+      "--proxy-ciphers",
+      "--proxy-crlfile",
+      "--proxy-header",
+      "--proxy-key",
+      "--proxy-key-type",
+      "--proxy-pass",
+      "--proxy-pinnedpubkey",
+      "--proxy-service-name",
+      "--proxy-tls13-ciphers",
+      "--proxy-tlsauthtype",
+      "--proxy-tlspassword",
+      "--proxy-tlsuser",
+      "--proxy-user",
+      "--proxy1.0",
+      "--pubkey",
+      "--quote",
+      "--random-file",
+      "--range",
+      "--rate",
       "--referer",
       "--request",
+      "--request-target",
+      "--resolve",
       "--retry",
+      "--retry-delay",
+      "--retry-max-time",
+      "--sasl-authzid",
+      "--service-name",
+      "--sigalgs",
+      "--socks4",
+      "--socks4a",
+      "--socks5",
+      "--socks5-gssapi-service",
+      "--socks5-hostname",
+      "--speed-limit",
+      "--speed-time",
+      "--ssl-sessions",
+      "--stderr",
+      "--telnet-option",
+      "--tftp-blksize",
+      "--time-cond",
+      "--tls-max",
+      "--tls13-ciphers",
+      "--tlsauthtype",
+      "--tlspassword",
+      "--tlsuser",
+      "--trace",
+      "--trace-ascii",
+      "--trace-config",
+      "--unix-socket",
       "--upload-file",
+      "--upload-flags",
+      "--url-query",
       "--user",
       "--user-agent",
+      "--variable",
+      "--vlan-priority",
       "--write-out",
-      "--connect-timeout",
-      "-A",
+      "-E",
+      "-C",
       "-b",
       "-c",
       "-d",
       "-D",
-      "-e",
       "-F",
+      "-P",
       "-H",
       "-m",
       "-o",
+      "-x",
+      "-U",
+      "-Q",
+      "-r",
+      "-e",
+      "-X",
+      "-Y",
+      "-y",
+      "-t",
+      "-z",
       "-T",
       "-u",
-      "-w",
-      "-X"
+      "-A",
+      "-w"
     ]),
     flags: /* @__PURE__ */ new Set([
+      "--anyauth",
+      "--append",
+      "--basic",
+      "--ca-native",
+      "--cert-status",
       "--compressed",
+      "--compressed-ssh",
+      "--create-dirs",
+      "--crlf",
+      "--digest",
       "--disable",
+      "--disable-eprt",
+      "--disable-epsv",
+      "--disallow-username-in-url",
+      "--doh-cert-status",
+      "--doh-insecure",
+      "--dump-ca-embed",
       "--fail",
+      "--fail-early",
       "--fail-with-body",
+      "--false-start",
+      "--form-escape",
+      "--ftp-create-dirs",
+      "--ftp-pasv",
+      "--ftp-pret",
+      "--ftp-skip-pasv-ip",
+      "--ftp-ssl-ccc",
+      "--ftp-ssl-control",
+      "--get",
       "--globoff",
+      "--haproxy-protocol",
       "--head",
+      "--http0.9",
+      "--http1.0",
+      "--http1.1",
+      "--http2",
+      "--http2-prior-knowledge",
+      "--http3",
+      "--http3-only",
+      "--ignore-content-length",
       "--include",
       "--insecure",
+      "--ipv4",
+      "--ipv6",
+      "--junk-session-cookies",
+      "--list-only",
       "--location",
+      "--location-trusted",
+      "--mail-rcpt-allowfails",
+      "--manual",
+      "--mptcp",
+      "--negotiate",
+      "--netrc",
+      "--netrc-optional",
       "--next",
+      "--no-alpn",
+      "--no-buffer",
+      "--no-clobber",
+      "--no-keepalive",
+      "--no-npn",
       "--no-progress-meter",
+      "--no-sessionid",
+      "--ntlm",
+      "--ntlm-wb",
+      "--parallel",
+      "--parallel-immediate",
+      "--path-as-is",
+      "--post301",
+      "--post302",
+      "--post303",
+      "--progress-bar",
+      "--proxy-anyauth",
+      "--proxy-basic",
+      "--proxy-ca-native",
+      "--proxy-digest",
+      "--proxy-http2",
+      "--proxy-insecure",
+      "--proxy-negotiate",
+      "--proxy-ntlm",
+      "--proxy-ssl-allow-beast",
+      "--proxy-ssl-auto-client-cert",
+      "--proxy-tlsv1",
+      "--proxytunnel",
+      "--raw",
+      "--remote-header-name",
       "--remote-name",
+      "--remote-name-all",
+      "--remote-time",
+      "--remove-on-error",
+      "--retry-all-errors",
+      "--retry-connrefused",
+      "--sasl-ir",
       "--show-error",
+      "--show-headers",
       "--silent",
+      "--skip-existing",
+      "--socks5-basic",
+      "--socks5-gssapi",
+      "--socks5-gssapi-nec",
+      "--ssl",
+      "--ssl-allow-beast",
+      "--ssl-auto-client-cert",
+      "--ssl-no-revoke",
+      "--ssl-reqd",
+      "--ssl-revoke-best-effort",
+      "--sslv2",
+      "--sslv3",
+      "--styled-output",
+      "--suppress-connect-headers",
+      "--tcp-fastopen",
+      "--tcp-nodelay",
+      "--tftp-no-options",
+      "--tls-earlydata",
+      "--tlsv1",
+      "--tlsv1.0",
+      "--tlsv1.1",
+      "--tlsv1.2",
+      "--tlsv1.3",
+      "--tr-encoding",
+      "--trace-ids",
+      "--trace-time",
+      "--use-ascii",
       "--verbose",
-      "-:",
-      "-f",
-      "-g",
-      "-G",
-      "-I",
-      "-i",
-      "-k",
-      "-L",
-      "-N",
-      "-O",
+      "--version",
+      "--xattr",
+      "-a",
       "-q",
-      "-S",
-      "-s",
-      "-v",
+      "-f",
+      "-G",
+      "-g",
+      "-I",
+      "-0",
+      "-k",
       "-4",
-      "-6"
+      "-6",
+      "-j",
+      "-l",
+      "-L",
+      "-M",
+      "-n",
+      "-:",
+      "-N",
+      "-Z",
+      "-#",
+      "-p",
+      "-J",
+      "-O",
+      "-R",
+      "-S",
+      "-i",
+      "-s",
+      "-2",
+      "-3",
+      "-1",
+      "-B",
+      "-v",
+      "-V"
     ])
   },
   wget: {
@@ -9425,13 +9684,17 @@ var DOWNLOAD_OPTIONS = {
   }
 };
 var LOOPBACK_URL_PREFIX = /^(?:[a-z][\da-z+.-]*:\/\/)?(?:localhost|127\.0\.0\.1)[:/?#]/i;
+var URL_SCHEME = /^[a-z][\da-z+.-]*:\/\//i;
 function isLoopbackUrl(word) {
   if (!word) return false;
   if (typeof word !== "string" && !LOOPBACK_URL_PREFIX.test(word.fragments[0] ?? "")) return false;
   const text = typeof word === "string" ? word : word.fragments.join("1");
-  if (/[\s{}]/.test(text)) return false;
+  const scheme = URL_SCHEME.exec(text)?.[0] ?? "";
   const schemeless = /^(?:localhost|127\.0\.0\.1)(?:[:/?#]|$)/i.test(text);
-  const url = URL.parse(schemeless ? `http://${text}` : text);
+  if (!scheme && !schemeless) return false;
+  const authority = text.slice(scheme.length).split(/[/?#]/, 1)[0];
+  if (!authority || /[\s{}\\]/.test(authority)) return false;
+  const url = URL.parse(`${scheme || "http://"}${authority}`);
   return url?.hostname === "localhost" || url?.hostname === "127.0.0.1";
 }
 function attachedUrl(word) {
@@ -9486,6 +9749,7 @@ function _hasInheritedDownloadExemption(argv) {
 
 // src/lib/replaces.ts
 var HOMEBREW_GNU_WRAPPERS = /* @__PURE__ */ new Set(["env", "nice", "nohup", "time", "timeout"]);
+var BSD_TIME_FLAGS = { values: ["-o"], withoutValues: ["-a", "-h", "-l", "-p"] };
 var BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
     const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
@@ -9499,8 +9763,8 @@ var BASH_TRANSPARENT_WRAPPERS = [
     if (names.includes("time")) {
       return {
         ...withAliases,
-        argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])],
-        noArgFlags: [.../* @__PURE__ */ new Set([...noArgFlags, "-l", "-v", "-a", "--append", "-q", "--quiet"])],
+        argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time, ...BSD_TIME_FLAGS.values])],
+        noArgFlags: [.../* @__PURE__ */ new Set([...noArgFlags, ...BSD_TIME_FLAGS.withoutValues, "-v", "--append", "-q", "--quiet"])],
         stopsChainFlags: ["--help", "-V", "--version"]
       };
     }
@@ -10698,6 +10962,17 @@ async function _runApproveSetup({ root }) {
 
 // src/commands/verify.ts
 import { existsSync as existsSync9 } from "node:fs";
+
+// src/lib/replacement-migration.ts
+function _replacementMigrationProblem(tool, userScope) {
+  if (tool?.status !== "approved" || tool.replaces !== void 0 || !("covers" in tool)) {
+    return null;
+  }
+  const scope = userScope ? " --user" : "";
+  return `Legacy covers is ignored. Declare replaces with \`toolfab draft <name>${scope} --replaces '<prefix>'\`, then preview and approve the staged revision.`;
+}
+
+// src/commands/verify.ts
 function _verifyTool(tool, scope) {
   const name = _metadataText((tool ? _registeredToolName(tool) : null) ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
@@ -10772,8 +11047,10 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
   let anyBad = false;
   for (const tool of tools) {
     const line = _verifyTool(tool, scope);
-    if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
-    process.stdout.write(`${STATUS_PAD[line.status]}${line.name}	${line.path}
+    const migration = _replacementMigrationProblem(tool, userScope);
+    if (migration || line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
+    const status = migration && line.status === "OK" ? "MIGRATE  " : STATUS_PAD[line.status];
+    process.stdout.write(`${status}${line.name}	${line.path}${migration ? ` \u2014 ${migration}` : ""}
 `);
   }
   return anyBad ? 1 : 0;
@@ -11112,7 +11389,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
     }
   }
   const ranked = [...clusters.values()].sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0));
-  const candidates = ranked.filter((c) => c.watched && c.replacedBy.length === 0);
+  const candidates = ranked.filter((c) => c.watched && c.replacedBy.length === 0).slice(0, TOP_CLUSTERS);
   const interesting = ranked.filter((c) => c.count >= 3 || c.watched || c.replacedBy.length > 0 || c.stages >= 3).slice(0, TOP_CLUSTERS);
   const lines = [
     `# Toolfab usage analysis`,
@@ -11395,6 +11672,7 @@ function _runCheck(command) {
   if (userRegistryPath) scopes.push({ label: "user", regPath: userRegistryPath, userScope: true });
   const registrations = [];
   const invalid = [];
+  let needsMigration = false;
   const projectNames = /* @__PURE__ */ new Set();
   for (const s of scopes) {
     if (!existsSync13(s.regPath)) continue;
@@ -11432,10 +11710,12 @@ function _runCheck(command) {
       const awaitingApproval = status !== "approved" && staged !== null;
       const declaration = awaitingApproval ? _pendingReplaces(tool, staged) : tool.replaces;
       const replacements = _readReplaces(declaration);
-      if (tool.status === "approved" && tool.replaces === void 0) {
-        invalid.push(
-          `${name} (${s.label}): no replaces declaration. Add replaces by re-drafting and approving this tool.` + ("covers" in tool ? " Leftover covers data is ignored." : "")
-        );
+      const migration = _replacementMigrationProblem(tool, s.userScope);
+      if (migration) {
+        needsMigration = true;
+        invalid.push(`${name} (${s.label}): ${migration}`);
+      } else if (tool.status === "approved" && tool.replaces === void 0) {
+        invalid.push(`${name} (${s.label}): no replaces declaration. Add replaces by re-drafting and approving this tool.`);
       } else if (declaration !== void 0 && replacements === null) {
         invalid.push(`${name}: replaces must be a non-empty list of one-line prefixes.`);
       }
@@ -11497,7 +11777,7 @@ function _runCheck(command) {
     lines.push("Result: passes through to the normal permission flow.");
   }
   process.stdout.write(lines.join("\n") + "\n");
-  return 0;
+  return needsMigration ? 1 : 0;
 }
 function callFor(tool, identity, userToolsDir, pendingApproval) {
   const raw = typeof tool.path === "string" ? tool.path : "";
@@ -11813,7 +12093,7 @@ Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <name-or-path> [--user] [--dry-run]  Retire a live tool \u2014 the symmetric inverse of approve
-  toolfab verify [<path>] [--user]              Read-only integrity check of live pins
+  toolfab verify [<path>] [--user]              Check live pins and legacy replacements
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
@@ -11922,7 +12202,7 @@ Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
 re-running converges.
 `;
-var VERIFY_HELP = `toolfab verify \u2014 read-only integrity check of LIVE pins
+var VERIFY_HELP = `toolfab verify \u2014 check live pins and legacy replacements
 
 Usage:
   toolfab verify [--user] [<path>]
@@ -11935,10 +12215,12 @@ Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
+  MIGRATE  pin matches, but a legacy covers entry needs a replaces declaration
   draft    not yet approved
   retired  entry revoked via \`toolfab revoke\`
 
-Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
+Exit 0 when everything is OK/draft/retired. Exit 1 if anything drifted,
+is missing, or needs migration.
 `;
 var LINT_HELP = `toolfab lint \u2014 the proposal gate for staged drafts
 
@@ -12000,6 +12282,7 @@ Usage:
 Reports the matching replaces prefixes in both scopes and the resulting
 redirect or normal permission flow. Shows which draft prefixes would match
 after approval, and flags approved entries that need a replaces declaration.
+Exits 1 if an approved legacy covers entry still needs a replaces declaration.
 Read-only. Quote the command so your shell passes it as one
 argument.
 `;

@@ -40,7 +40,7 @@ Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <name-or-path> [--user] [--dry-run]  Retire a live tool — the symmetric inverse of approve
-  toolfab verify [<path>] [--user]              Read-only integrity check of live pins
+  toolfab verify [<path>] [--user]              Check live pins and legacy replacements
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
@@ -154,8 +154,8 @@ clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
 re-running converges.
 `;
 
-/** Integrity help exposes the read-only live-pin check and its failure exit status. */
-const VERIFY_HELP = `toolfab verify — read-only integrity check of LIVE pins
+/** Verification help distinguishes file integrity from replacement migration. */
+const VERIFY_HELP = `toolfab verify — check live pins and legacy replacements
 
 Usage:
   toolfab verify [--user] [<path>]
@@ -168,10 +168,12 @@ Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
+  MIGRATE  pin matches, but a legacy covers entry needs a replaces declaration
   draft    not yet approved
   retired  entry revoked via \`toolfab revoke\`
 
-Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
+Exit 0 when everything is OK/draft/retired. Exit 1 if anything drifted,
+is missing, or needs migration.
 `;
 
 /** Proposal help explains the bounded syntax stopgap and its assessment boundary. */
@@ -239,6 +241,7 @@ Usage:
 Reports the matching replaces prefixes in both scopes and the resulting
 redirect or normal permission flow. Shows which draft prefixes would match
 after approval, and flags approved entries that need a replaces declaration.
+Exits 1 if an approved legacy covers entry still needs a replaces declaration.
 Read-only. Quote the command so your shell passes it as one
 argument.
 `;

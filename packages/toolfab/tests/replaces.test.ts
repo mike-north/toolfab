@@ -194,11 +194,11 @@ describe("replacement prefixes", () => {
       { name: "other-tool", path: "scripts/agent-tools/other-tool", status: "approved" },
     ]);
     const result = runCli(["check", "gh pr view"], { proj, home });
-    expect(result.status).toBe(0);
+    expect(result.status).toBe(1);
     expect(result.stdout).toContain("normal permission flow");
-    const notices = (result.stdout + result.stderr).split("\n").filter((line) => line.includes("re-draft"));
+    const notices = (result.stdout + result.stderr).split("\n").filter((line) => /re-draft|--replaces/.test(line));
     expect(notices).toHaveLength(2);
-    expect(notices.find((line) => line.includes(TOOL))).toMatch(/replaces.*re-draft.*covers.*ignored/i);
+    expect(notices.find((line) => line.includes(TOOL))).toMatch(/covers.*ignored.*draft.*--replaces/i);
     expect(notices.find((line) => line.includes("other-tool"))).toMatch(/replaces.*re-draft/i);
     expect(pre("claude", "gh pr view", proj, home)).toBe("");
     expect(pre("claude", `scripts/agent-tools/${TOOL}`, proj, home)).toBe("");
@@ -230,6 +230,13 @@ describe("replacement prefixes inside wrappers", () => {
     ["printf report", 'genv --split-string= gnice -n"$LEVEL" printf report', true],
     ["printf report", "gnohup printf report", true],
     ["printf report", 'gtime -o "$LOG" printf report', true],
+    ["git status", "/usr/bin/time -h git status", true],
+    ["git status", "/usr/bin/time -l git status", true],
+    ["git status", "/usr/bin/time -p git status", true],
+    ["git status", "/usr/bin/time -alhp git status", true],
+    ["git status", '/usr/bin/time -alho "$LOG" git status', true],
+    ["git status", "/usr/bin/time -Z git status", false],
+    ["git status", "gtime --help git status", false],
     ["printf report", "gcommand printf report", false],
     ["printf report", 'SECONDS_LIMIT=5; timeout "$SECONDS_LIMIT" printf report', true],
     ["printf report", "timeout -- $SECONDS_LIMIT printf report", true],
@@ -276,6 +283,19 @@ describe("replacement prefixes inside wrappers", () => {
     ["curl", 'curl -fsS "http://localhost:$USER@example.com/health"', true],
     ["curl", 'curl -fsS "http://localhost$SUFFIX/health"', true],
     ["curl", 'curl -fsS "http://localhost:$PORT/health" "http://$HOST/status"', true],
+    ["curl", "curl --noproxy '*' http://localhost:3000/health", false],
+    ["curl", 'curl --noproxy="$NO_PROXY" --retry-delay 1 --max-redirs 2 http://localhost:3000/health', false],
+    ["curl", 'curl -fsS -r0-7 --etag-save "$TMPDIR/etag" --url-query "name=value" http://127.0.0.1:3000/health', false],
+    ["curl", "curl -4I --http2 --no-buffer http://localhost:3000/health", false],
+    ["curl", "curl 'http://localhost:3000/{health,ready}'", false],
+    ["curl", "curl 'http://127.0.0.1:3000/probe[1-3]?type={a,b}'", false],
+    ["curl", "curl 'localhost:3000?route={health,ready}'", false],
+    ["curl", "curl 'http://{localhost,example.test}:3000/health'", true],
+    ["curl", "curl 'http://localhost[1-3]/health'", true],
+    ["curl", "curl 'http://localhost:3000@example.test/{health,ready}'", true],
+    ["curl", "curl 'http://example.test/{localhost,ready}'", true],
+    ["curl", "curl --not-a-curl-option http://localhost:3000/health", true],
+    ["curl", "curl --config transfer.conf http://localhost:3000/health", true],
   ] as const)("limits the download exemption to loopback URL operands in %s", (prefix, command, redirect) => {
     const proj = newProj();
     const home = newHome();

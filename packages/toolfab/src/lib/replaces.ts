@@ -16,7 +16,10 @@ import { _optionSpelling, _projectRuntimeWord, type _RuntimeWord } from "./runti
 /** Homebrew ships these modeled utilities under a GNU `g`-prefixed name. */
 const HOMEBREW_GNU_WRAPPERS = new Set(["env", "nice", "nohup", "time", "timeout"]);
 
-/** Augment sh-analysis's wrapper grammar with the inherited separate operands and BSD time's -l. */
+/** macOS time(1) documents -o with a file operand and these four operand-free flags. */
+const BSD_TIME_FLAGS = { values: ["-o"], withoutValues: ["-a", "-h", "-l", "-p"] } as const;
+
+/** Add the inherited wrapper grammar, including standalone time's BSD and GNU forms. */
 const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
     const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
@@ -30,8 +33,8 @@ const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
     if (names.includes("time")) {
       return {
         ...withAliases,
-        argFlags: [...new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])],
-        noArgFlags: [...new Set([...noArgFlags, "-l", "-v", "-a", "--append", "-q", "--quiet"])],
+        argFlags: [...new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time, ...BSD_TIME_FLAGS.values])],
+        noArgFlags: [...new Set([...noArgFlags, ...BSD_TIME_FLAGS.withoutValues, "-v", "--append", "-q", "--quiet"])],
         stopsChainFlags: ["--help", "-V", "--version"],
       };
     }

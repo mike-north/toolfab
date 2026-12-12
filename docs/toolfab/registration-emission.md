@@ -106,6 +106,11 @@ path. The same resolved file participates in replacement matching.
   variable assignments or enumerate pathname matches.
 - A `cd` inside a command can change which approved script a relative
   path names. The exemption checks the host's initial working directory.
+- `env -C dir` changes the directory from which the interpreter resolves a
+  script. The matcher resolves the script from the hook's working directory.
+- A direct invocation can redirect to the same tool when the exemption
+  cannot recognize its path, such as a Node entry point invoked without
+  its extension. `toolfab run <name>` is the supported invocation.
 - The approved-file check looks up bare executable names on the host's
   `PATH`. An invocation such as `env PATH=./approved-bin report` can
   resolve to a different file at runtime.
@@ -130,6 +135,12 @@ path. The same resolved file participates in replacement matching.
   has no owning project, Toolfab cannot discover another project's link
   from the current project. Approving or revoking in one project can remove
   a grant the other still uses.
+- Grant ownership assumes all hosts sharing a `HOME` use the same
+  `XDG_CONFIG_HOME`. Different values can make a personal grant owner
+  invisible to a host updating the shared settings file.
+- `toolfab analyze` counts commands with the same normalized signature in
+  one cluster. A replacement for any invocation marks the cluster covered,
+  even if another invocation in that cluster has no replacement.
 
 ## Approval and migration
 
@@ -155,6 +166,6 @@ legacy entries. Project and personal tools can share a name and migrate
 independently. Use `--user` for the personal draft, approval, or revocation.
 
 Approved entries without `replaces` remain runnable and contribute no
-replacement rules. `toolfab check` identifies those entries and reports any
-leftover `covers` data as ignored. Re-draft and approve each tool to add
-replacement prefixes.
+replacement rules. `toolfab verify` and `toolfab check '<command>'` exit 1
+when they find an approved legacy `covers` entry with no published
+`replaces`. Re-draft and approve each named tool to add replacement prefixes.

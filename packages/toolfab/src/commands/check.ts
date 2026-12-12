@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
 import { _isPlainObject, _metadataText, _pendingReplaces, _readJsonOrNull, _readStagedDraft, type _ToolEntry } from "../lib/registry.js";
+import { _replacementMigrationProblem } from "../lib/replacement-migration.js";
 import { _isLegacyUserRegistryPath, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR, _userStateDir } from "../lib/scope.js";
 import { _invokesApprovedTool, _matchReplacement, _readReplaces, _replacementArgv, type _ReplacementPrefix } from "../lib/replaces.js";
 
@@ -82,6 +83,7 @@ export function _runCheck(command: string): number {
 
   const registrations: ReplacementRegistration[] = [];
   const invalid: string[] = [];
+  let needsMigration = false;
   const projectNames = new Set<unknown>();
   for (const s of scopes) {
     if (!existsSync(s.regPath)) continue;
@@ -124,11 +126,12 @@ export function _runCheck(command: string): number {
       const awaitingApproval = status !== "approved" && staged !== null;
       const declaration = awaitingApproval ? _pendingReplaces(tool, staged) : tool.replaces;
       const replacements = _readReplaces(declaration);
-      if (tool.status === "approved" && tool.replaces === undefined) {
-        invalid.push(
-          `${name} (${s.label}): no replaces declaration. Add replaces by re-drafting and approving this tool.` +
-          ("covers" in tool ? " Leftover covers data is ignored." : ""),
-        );
+      const migration = _replacementMigrationProblem(tool, s.userScope);
+      if (migration) {
+        needsMigration = true;
+        invalid.push(`${name} (${s.label}): ${migration}`);
+      } else if (tool.status === "approved" && tool.replaces === undefined) {
+        invalid.push(`${name} (${s.label}): no replaces declaration. Add replaces by re-drafting and approving this tool.`);
       } else if (declaration !== undefined && replacements === null) {
         invalid.push(`${name}: replaces must be a non-empty list of one-line prefixes.`);
       }
@@ -197,7 +200,7 @@ export function _runCheck(command: string): number {
     lines.push("Result: passes through to the normal permission flow.");
   }
   process.stdout.write(lines.join("\n") + "\n");
-  return 0;
+  return needsMigration ? 1 : 0;
 }
 
 /**

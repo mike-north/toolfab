@@ -4,7 +4,7 @@
 
 ## \_runVerify() function
 
-Check live artifact pins and signal missing or drifted approved files with a failing exit status.
+Check live pins and legacy replacement declarations in the selected registry.
 
 **Signature:**
 

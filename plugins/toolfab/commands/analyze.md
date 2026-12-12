@@ -17,7 +17,7 @@ counts, and identifies commands with approved replacements.
    "${CLAUDE_PLUGIN_ROOT}/scripts/toolfab.mjs" analyze
    ```
 
-   **Relay its markdown verbatim** — cluster tables, approved replacements, and counts. Do not read `history.jsonl` directly or re-derive
+   **Relay its markdown verbatim** — cluster tables, approved replacements, and counts. The report shows up to 20 command clusters and up to 20 uncovered candidates. Do not read `history.jsonl` directly or re-derive
    frequencies in prose: the log stores commands verbatim and can contain
    inline secrets, so the hook denies raw reads; the CLI's output is already
    normalized and secret-redacted. (If you need to inspect individual raw

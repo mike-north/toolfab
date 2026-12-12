@@ -628,6 +628,17 @@ Project wrapper prefixes, omitting a whole site when its resolved invocation is 
 </td></tr>
 <tr><td>
 
+[\_replacementMigrationProblem(tool, userScope)](./toolfab._replacementmigrationproblem.md)
+
+
+</td><td>
+
+Legacy covers never produces a redirect. Check the published declaration so a pending revision cannot make a migration appear complete.
+
+
+</td></tr>
+<tr><td>
+
 [\_required(value)](./toolfab._required.md)
 
 
@@ -798,7 +809,7 @@ Run an approved tool by name and resolve to its exit status.
 
 </td><td>
 
-Check live artifact pins and signal missing or drifted approved files with a failing exit status.
+Check live pins and legacy replacement declarations in the selected registry.
 
 
 </td></tr>
