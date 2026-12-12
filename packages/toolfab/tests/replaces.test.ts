@@ -63,6 +63,72 @@ function expectReplacement(prefix: string, command: string, redirect: boolean): 
   expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
 }
 
+describe("documented sudo invocations", () => {
+  it.each([
+    ["sudo -iu postgres psql --list", true],
+    ["sudo -Eu postgres psql --list", true],
+    ["sudo -upostgres psql --list", true],
+    ["sudo -nT20 psql --list", true],
+    ["sudo --close-from=4 --command-timeout 20 --user postgres psql --list", true],
+    ["sudo --preserve-env=TERM --non-interactive --user=postgres -- psql --list", true],
+    ["sudo --preserve-env psql --list", true],
+    ["sudo -k psql --list", true],
+    ["sudo -v psql --list", false],
+    ["sudo -l", false],
+    ["sudo -nll psql --list", false],
+    ["sudo --list psql --list", false],
+    ["sudo -ne psql --list", false],
+    ["sudo --edit -- psql --list", false],
+    ["sudoedit -- psql --list", false],
+  ] as const)("recognizes the command operand in %s", (command, redirect) => {
+    expectReplacement("psql --list", command, redirect);
+  });
+});
+
+it("uses the scoped executable identity before giving approved-file advice", () => {
+  const proj = newProj();
+  const home = newHome();
+  const file = join(proj, LIVE);
+  const content = "#!/bin/bash\nprintf approved\\n\n";
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, content, { mode: 0o755 });
+  registry(proj, [{ name: TOOL, path: LIVE, status: "approved", approvedSha256: sha256Hex(content),
+    permissionRule: `Bash(toolfab run ${TOOL}:*)`, replaces: ["git status"] }]);
+  const otherCwd = join(proj, "nested");
+  const other = join(otherCwd, LIVE);
+  mkdirSync(dirname(other), { recursive: true });
+  writeFileSync(other, "#!/bin/bash\nprintf unrelated\\n\n", { mode: 0o755 });
+  const alias = join(otherCwd, "alias");
+  symlinkSync(file, alias);
+  mkdirSync(join(otherCwd, "work"));
+  symlinkSync(join(otherCwd, "work"), join(proj, "alias-dir"));
+
+  for (const host of ["claude", "cursor", "codex"] as const) {
+    expect.soft(pre(host, `./${LIVE} --version`, proj, home, GATE, otherCwd), host).not.toContain(':"deny"');
+    expect.soft(pre(host, `"${other}" --version`, proj, home), host).not.toContain(':"deny"');
+    expect.soft(pre(host, `./alias-dir/../${LIVE} --version`, proj, home), host).not.toContain(':"deny"');
+    expect.soft(pre(host, `sudo -ne ./${LIVE}`, proj, home), host).not.toContain(':"deny"');
+    expect.soft(pre(host, `sudo --list ./${LIVE}`, proj, home), host).not.toContain(':"deny"');
+  }
+  expect(pre("claude", `./${LIVE} --version`, proj, home)).toContain(`toolfab run ${TOOL}`);
+  expect(pre("claude", `"${alias}" --version`, proj, home)).toContain(`toolfab run ${TOOL}`);
+  expect(pre("claude", `sudo -iu postgres ./${LIVE} --version`, proj, home)).toContain(`toolfab run ${TOOL}`);
+});
+
+it("keeps the documented comments registration specific to comment reads", () => {
+  const proj = newProj();
+  const home = newHome();
+  const reference = readFileSync(join(REPO_ROOT, "docs/toolfab/registration-emission.md"), "utf8");
+  const example = /^```json\n([\s\S]*?)^```/m.exec(reference)?.[1] ?? "";
+  writeFileSync(join(proj, ".claude/toolfab/registry.json"), `{"version":1,"tools":[${example}]}`);
+
+  for (const host of ["claude", "cursor", "codex"] as const) {
+    expect.soft(pre(host, "gh pr view 42 --json title", proj, home), host).not.toContain(':"deny"');
+    expect.soft(pre(host, "gh pr view 42 --comments", proj, home)).toContain("pr-comments");
+    expect.soft(pre(host, "gh api repos/acme/widgets/pulls/42/comments", proj, home)).toContain("pr-comments");
+  }
+});
+
 /** Each runner owns the placement of its option boundary and the meaning of its command operand. */
 const launcherCases = {
   "pnpm exec": [
@@ -442,6 +508,13 @@ describe("replacement prefixes inside wrappers", () => {
     ["curl", 'curl --noproxy="$NO_PROXY" --retry-delay 1 --max-redirs 2 http://localhost:3000/health', false],
     ["curl", 'curl -fsS -r0-7 --etag-save "$TMPDIR/etag" --url-query "name=value" http://127.0.0.1:3000/health', false],
     ["curl", "curl -4I --http2 --no-buffer http://localhost:3000/health", false],
+    ["curl", "curl -fsS --no-location http://localhost:3000/health", false],
+    ["curl", "curl --no-progress-meter --no-compressed --no-proxy-insecure http://127.0.0.1/health", false],
+    ["curl", "curl --buffer --keepalive --progress-meter http://localhost:3000/health", false],
+    ["curl", "curl --no-location http://example.test/health", true],
+    ["curl", "curl --no-location http://localhost/health --next http://example.test/health", true],
+    ["curl", "curl --no-next http://localhost/health", true],
+    ["curl", "curl --no-output http://localhost/health", true],
     ["curl", "curl 'http://localhost:3000/{health,ready}'", false],
     ["curl", "curl 'http://127.0.0.1:3000/probe[1-3]?type={a,b}'", false],
     ["curl", "curl 'localhost:3000?route={health,ready}'", false],
@@ -625,7 +698,6 @@ describe("replacement matching limits", () => {
     ["a bash -c payload", "bash -c 'git status'"],
     ["an sh -c payload", "sh -c 'git status'"],
     ["a zsh -c payload", "zsh -c 'git status'"],
-    ["a sudo long option", "sudo --non-interactive git status"],
     ["a Zsh noglob wrapper", "noglob git status"],
     ["a stdbuf target", "stdbuf -oL git status"],
     ["an env -S payload", "env -S 'git status'"],

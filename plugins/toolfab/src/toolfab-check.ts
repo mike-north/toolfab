@@ -171,16 +171,25 @@ function main() {
 
   // Step 1 — hash-pin. A registered invocation must pass the integrity
   // guard, even when it is part of a larger shell command.
-  // Project tools are listed first, so a basename collision resolves in the
-  // project's favor (project precedence).
-  const executables = commandSegments(command).flatMap((segment) => {
-    const spelling = firstExecutable(segment);
+  // Resolve paths from the shell's working directory before matching them
+  // to registry entries. Only an unresolved bare name uses the legacy fallback.
+  const spellings = commandSegments(command).flatMap((segment) => {
+    const spelling = firstExecutable(segment, true);
     if (!spelling) return [];
-    const pathHit = spelling.includes('/') ? null : _executableRealpath(spelling, cwd);
-    return [{ spelling, pathHit }];
+    return [home ? spelling.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : spelling];
   });
+  // A sudo operand can be a file to edit or a command to list. Use the
+  // same parsed terminal argv as replacement matching for these invocations.
+  const executableNames = new Set(spellings);
+  if (executableNames.delete('sudo')) {
+    _replacementArgv(command, cwd, ([file]) => {
+      if (file) executableNames.add(file);
+      return true;
+    });
+  }
+  const executables = [...executableNames].map((exec) => ({ exec, pathHit: _executableRealpath(exec, cwd) }));
   const invoked = tools.find((tool) =>
-    typeof tool.path === 'string' && executables.some(({ spelling, pathHit }) => matchesTool(spelling, tool, cwd, home, pathHit))
+    executables.some(({ exec, pathHit }) => matchesTool(exec, tool, cwd, pathHit))
   );
   const directDenial = (tool: ScopedTool) => {
     // A run-rule approval delegates interpreter selection and pin checks to
@@ -449,20 +458,12 @@ function invokesLegacyUserTool(command: string, cwd: string, home: string): bool
   });
 }
 
-/** Compare executable positions supplied by the inherited matcher with the tool's scoped paths. */
-function matchesTool(exec: string, tool: ScopedTool, cwd: string, home: string | null, pathHit: string | null) {
-  // A verified PATH result takes precedence over the legacy name fallback.
-  // Aliases still have to pass the registered file's integrity decision.
-  if (pathHit !== null) return pathHit === _executableRealpath(resolve(tool._root, tool.path), cwd);
-  const base = basename(tool.path);
-  if (exec === base || exec === tool.identity) return true;
-  if (tool._scope === 'project') return tool.path === exec || tool.path === exec.replace(/^\.\//, '') || basename(exec) === base;
-  const userFile = join(tool._root, tool.path);
-  if (home && userStateSpellings(tool._root, home, tool.path).includes(exec)) return true;
-  if (!exec.includes('/') && !exec.includes(sep)) return false;
-  // A basename alone cannot distinguish an unrelated file with the same name.
-  const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
-  return sameFile(resolve(cwd, expanded), userFile);
+/** An explicit invocation identifies the scoped file, including its expected path when missing. */
+function matchesTool(exec: string, tool: ScopedTool, cwd: string, pathHit: string | null) {
+  const file = resolve(tool._root, tool.path);
+  if (pathHit !== null) return pathHit === _executableRealpath(file, cwd);
+  if (exec.includes('/') || exec.includes(sep)) return resolve(cwd, exec) === file;
+  return exec === basename(tool.path) || exec === tool.identity;
 }
 
 // Split on shell command separators (pipe, &&, ||, ;, &, newline). Not a full
@@ -536,12 +537,14 @@ const WRAPPERS = new Set<string>(_LEGACY_WRAPPER_NAMES);
 // The executable token of a simple command: skip leading VAR=val assignments,
 // then any wrapper words together with their option flags (and the operands of
 // arg-taking flags) and env assignments, until the first real command token.
-function firstExecutable(segment: string) {
+// Callers that use parsed sudo operands stop at that wrapper.
+function firstExecutable(segment: string, stopAtSudo = false) {
   const tokens = segment.trim().split(/\s+/).filter(Boolean);
   const isAssignment = (t: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
   let i = 0;
   while (i < tokens.length && isAssignment(tokens[i] ?? '')) i++;
   while (i < tokens.length && WRAPPERS.has(tokens[i] ?? '')) {
+    if (stopAtSudo && tokens[i] === 'sudo') return 'sudo';
     const argFlags = WRAPPER_ARG_FLAGS[tokens[i] ?? ''];
     i++;
     // Consume this wrapper's options / assignments before its target command.

@@ -1,11 +1,16 @@
 /** The CLI and installed hooks share path guidance for commands shown to the user. */
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { basename, delimiter, resolve } from "node:path";
+import { basename, delimiter, isAbsolute, resolve, sep } from "node:path";
+
+/** The filesystem resolves `..` after following preceding symlinks in a path. */
+function pathFrom(cwd: string, path: string): string {
+  return isAbsolute(path) ? path : `${cwd}${sep}${path}`;
+}
 
 /** Relative entries in PATH use the same starting directory as the invocation. */
 function pathCandidates(name: string, cwd: string): string[] {
   const path = process.env["PATH"];
-  return path === undefined ? [] : path.split(delimiter).map((directory) => resolve(cwd, directory, name));
+  return path === undefined ? [] : path.split(delimiter).map((directory) => pathFrom(cwd, directory ? `${directory}${sep}${name}` : name));
 }
 
 /**
@@ -16,13 +21,13 @@ function pathCandidates(name: string, cwd: string): string[] {
  */
 export function _executableRealpath(executable: string, cwd: string): string | null {
   if (executable.includes("/")) {
-    try { return realpathSync(resolve(cwd, executable)); } catch { return null; }
+    try { return realpathSync.native(pathFrom(cwd, executable)); } catch { return null; }
   }
   for (const candidate of pathCandidates(executable, cwd)) {
     try {
       if (!statSync(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
-      return realpathSync(candidate);
+      return realpathSync.native(candidate);
     } catch {
       // Missing and non-executable entries do not stop shell PATH search.
     }

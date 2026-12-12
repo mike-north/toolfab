@@ -20,6 +20,25 @@ const HOMEBREW_GNU_WRAPPERS = new Set(["env", "nice", "nohup", "time", "timeout"
 /** macOS time(1) documents -o with a file operand and these four operand-free flags. */
 const BSD_TIME_FLAGS = { values: ["-o"], withoutValues: ["-a", "-h", "-l", "-p"] } as const;
 
+/**
+ * Sudo's execution modes accept a command after these options. Listing can
+ * inspect a named command and editing takes paths, so neither forwards argv.
+ * The optional preserve-env list attaches with `=` and consumes no next word.
+ * @see https://github.com/sudo-project/sudo/blob/v1.9.17p2/src/parse_args.c
+ */
+const SUDO_WRAPPER: WrapperSpec = {
+  names: ["sudo"],
+  assignmentOperands: "sudo",
+  argFlags: ["-a", "-C", "-c", "-D", "-g", "-h", "-p", "-R", "-r", "-T", "-t", "-U", "-u",
+    "--auth-type", "--close-from", "--login-class", "--chdir", "--group", "--host", "--prompt", "--chroot",
+    "--role", "--command-timeout", "--type", "--other-user", "--user"],
+  noArgFlags: ["-A", "-B", "-b", "-E", "-H", "-i", "-k", "-N", "-n", "-P", "-S", "-s",
+    "--askpass", "--bell", "--background", "--preserve-env", "--set-home", "--login", "--reset-timestamp",
+    "--no-update", "--non-interactive", "--preserve-groups", "--stdin", "--shell"],
+  noArgFlagPattern: /^--preserve-env=/,
+  stopsChainFlags: ["-e", "-K", "-l", "-V", "-v", "--edit", "--help", "--remove-timestamp", "--list", "--version", "--validate"],
+};
+
 /** Selective runners reshape argv, while transparent wrappers use the shared resolver's operand rules. */
 type ReplacementWrapperSpec = WrapperSpec & { readonly project?: (typeof _PACKAGE_RUNNERS)[number]["project"] };
 
@@ -29,7 +48,7 @@ const BASH_TRANSPARENT_WRAPPERS: readonly ReplacementWrapperSpec[] = [
     const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
     const aliases = names.filter((name) => HOMEBREW_GNU_WRAPPERS.has(name)).map((name) => `g${name}`);
     const withAliases = aliases.length ? { ...wrapper, names: [...names, ...aliases] } : wrapper;
-    if (names.includes("sudo")) return { ...wrapper, argFlags: [...new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.sudo])] };
+    if (names.includes("sudo")) return SUDO_WRAPPER;
     if (names.includes("env")) {
       const inherited = _LEGACY_WRAPPER_OPTIONS.env.filter((flag) => !unresolvableFlags.includes(flag));
       return { ...withAliases, argFlags: [...new Set([...argFlags, ...inherited, "-P"])] };

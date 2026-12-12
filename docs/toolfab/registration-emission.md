@@ -11,7 +11,7 @@ invocation details, the script's integrity pin and the `replaces` prefixes:
   "args": "<pr-number>",
   "status": "approved",
   "permissionRule": "Bash(toolfab run pr-comments:*)",
-  "replaces": ["gh api repos/acme/widgets/pulls/*/comments", "gh pr view"]
+  "replaces": ["gh api repos/acme/widgets/pulls/*/comments", "gh pr view * --comments"]
 }
 ```
 
@@ -21,7 +21,8 @@ Extra arguments are permitted. `*` matches within a single nonempty
 argv word without whitespace. This also permits path-shaped argument words
 such as `repos/*/pulls/*/comments`. A quoted filename like
 `"meeting notes.txt"` contains whitespace and does not fill `*`.
-Other characters are literal.
+Other characters are literal. Choose prefixes no broader than the tool's
+behavior, including arguments like `--comments` that identify the operation.
 
 The hooks, `toolfab check` and `toolfab analyze` use the same argv facts from
 sh-ast and sh-analysis.
@@ -103,8 +104,8 @@ path. The same resolved file participates in replacement matching.
   command facts. The matcher can see the wrapped form `command export -p`.
 - The interpreter matcher can treat a script operand after Zsh's
   `-o no_exec` as an invocation even though Zsh only checks its syntax.
-- The hook cannot resolve the target of `sudo --non-interactive`, Zsh's
-  `noglob`, `stdbuf` (including Homebrew's `gstdbuf`), or a command string passed to `env -S`.
+- The hook cannot resolve the target of Zsh's `noglob`, `stdbuf`
+  (including Homebrew's `gstdbuf`), or a command string passed to `env -S`.
   [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
 - The matcher uses one position per parsed runtime word. The shell can
   drop an empty unquoted variable, as in `PR=; gh pr view $PR`, or split
@@ -113,8 +114,9 @@ path. The same resolved file participates in replacement matching.
   variable assignments or enumerate pathname matches.
 - A `cd` inside a command can change which approved script a relative
   path names. The exemption checks the host's initial working directory.
-- `env -C dir` changes the directory from which the interpreter resolves a
-  script. The matcher resolves the script from the hook's working directory.
+- Launchers that change the working directory, including `env -C`, `pnpm -C`
+  and `pnpm --dir`, `npm --prefix`, and `yarn --cwd`, resolve relative scripts
+  from that directory. The matcher resolves them from the hook's working directory.
 - A direct invocation can redirect to the same tool when the exemption
   cannot recognize its path, such as a Node entry point invoked without
   its extension. `toolfab run <name>` is the supported invocation.
@@ -142,6 +144,11 @@ path. The same resolved file participates in replacement matching.
   has no owning project, Toolfab cannot discover another project's link
   from the current project. Approving or revoking in one project can remove
   a grant the other still uses.
+- Concurrent revokes of two approvals that share a grant can both retire
+  their entries and leave the grant in place. After both commands finish,
+  rerun `toolfab revoke --name <approved-name>` for the project entry from
+  its project root, or `toolfab revoke --name <approved-name> --user` for
+  the personal entry. Either command can remove the leftover grant.
 - Grant ownership assumes all hosts sharing a `HOME` use the same
   `XDG_CONFIG_HOME`. Different values can make a personal grant owner
   invisible to a host updating the shared settings file.

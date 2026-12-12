@@ -11,6 +11,32 @@ interface DownloadOptions {
 }
 
 /**
+ * curl 8.14.1 uses its Boolean option table to recognize `--no-<name>`.
+ * Keep the canonical long names here so both spellings agree on arity.
+ * Build-only test options are outside the public CLI grammar.
+ * @see https://github.com/curl/curl/blob/curl-8_14_1/src/tool_getparam.c
+ */
+const CURL_BOOLEAN_OPTIONS = [
+  "--alpn", "--append", "--basic", "--buffer", "--ca-native", "--cert-status", "--clobber", "--compressed",
+  "--compressed-ssh", "--create-dirs", "--crlf", "--digest", "--disable", "--disable-eprt", "--disable-epsv",
+  "--disallow-username-in-url", "--doh-cert-status", "--doh-insecure", "--eprt", "--epsv", "--fail", "--fail-early",
+  "--fail-with-body", "--false-start", "--form-escape", "--ftp-create-dirs", "--ftp-pasv", "--ftp-pret", "--ftp-skip-pasv-ip",
+  "--ftp-ssl", "--ftp-ssl-ccc", "--ftp-ssl-control", "--ftp-ssl-reqd", "--get", "--globoff", "--haproxy-protocol", "--head",
+  "--http0.9", "--ignore-content-length", "--include", "--insecure", "--junk-session-cookies", "--keepalive", "--list-only",
+  "--location", "--location-trusted", "--mail-rcpt-allowfails", "--manual", "--metalink", "--mptcp", "--negotiate",
+  "--netrc", "--netrc-optional", "--npn", "--ntlm", "--ntlm-wb", "--parallel", "--parallel-immediate", "--path-as-is",
+  "--post301", "--post302", "--post303", "--progress-bar", "--progress-meter", "--proxy-anyauth", "--proxy-basic",
+  "--proxy-ca-native", "--proxy-digest", "--proxy-http2", "--proxy-insecure", "--proxy-negotiate", "--proxy-ntlm",
+  "--proxy-ssl-allow-beast", "--proxy-ssl-auto-client-cert", "--proxytunnel", "--raw", "--remote-header-name",
+  "--remote-name", "--remote-name-all", "--remote-time", "--remove-on-error", "--retry-all-errors", "--retry-connrefused",
+  "--sasl-ir", "--sessionid", "--show-error", "--show-headers", "--silent", "--skip-existing", "--socks5-basic",
+  "--socks5-gssapi", "--socks5-gssapi-nec", "--ssl", "--ssl-allow-beast", "--ssl-auto-client-cert", "--ssl-no-revoke",
+  "--ssl-reqd", "--ssl-revoke-best-effort", "--styled-output", "--suppress-connect-headers", "--tcp-fastopen", "--tcp-nodelay",
+  "--tftp-no-options", "--tls-earlydata", "--tr-encoding", "--trace-ids", "--trace-time", "--use-ascii", "--verbose",
+  "--version", "--wdebug", "--xattr",
+];
+
+/**
  * GNU Wget long options with no separate value. The regular Boolean forms
  * also accept an attached value and have a generated `--no-` spelling.
  * @see https://www.gnu.org/software/wget/manual/html_node/Invoking.html
@@ -67,29 +93,12 @@ const DOWNLOAD_OPTIONS = {
       "-u", "-A", "-w",
     ]),
     flags: new Set([
-      "--anyauth", "--append", "--basic", "--ca-native", "--cert-status", "--compressed", "--compressed-ssh",
-      "--create-dirs", "--crlf", "--digest", "--disable", "--disable-eprt", "--disable-epsv",
-      "--disallow-username-in-url", "--doh-cert-status", "--doh-insecure", "--dump-ca-embed", "--fail",
-      "--fail-early", "--fail-with-body", "--false-start", "--form-escape", "--ftp-create-dirs", "--ftp-pasv",
-      "--ftp-pret", "--ftp-skip-pasv-ip", "--ftp-ssl-ccc", "--ftp-ssl-control", "--get", "--globoff",
-      "--haproxy-protocol", "--head", "--http0.9", "--http1.0", "--http1.1", "--http2",
-      "--http2-prior-knowledge", "--http3", "--http3-only", "--ignore-content-length", "--include",
-      "--insecure", "--ipv4", "--ipv6", "--junk-session-cookies", "--list-only", "--location",
-      "--location-trusted", "--mail-rcpt-allowfails", "--manual", "--mptcp", "--negotiate",
-      "--netrc", "--netrc-optional", "--next", "--no-alpn", "--no-buffer", "--no-clobber", "--no-keepalive",
-      "--no-npn", "--no-progress-meter", "--no-sessionid", "--ntlm", "--ntlm-wb", "--parallel",
-      "--parallel-immediate", "--path-as-is", "--post301", "--post302", "--post303", "--progress-bar",
-      "--proxy-anyauth", "--proxy-basic", "--proxy-ca-native", "--proxy-digest", "--proxy-http2",
-      "--proxy-insecure", "--proxy-negotiate", "--proxy-ntlm", "--proxy-ssl-allow-beast",
-      "--proxy-ssl-auto-client-cert", "--proxy-tlsv1", "--proxytunnel", "--raw", "--remote-header-name",
-      "--remote-name", "--remote-name-all", "--remote-time", "--remove-on-error", "--retry-all-errors",
-      "--retry-connrefused", "--sasl-ir", "--show-error", "--show-headers", "--silent", "--skip-existing",
-      "--socks5-basic", "--socks5-gssapi", "--socks5-gssapi-nec", "--ssl", "--ssl-allow-beast",
-      "--ssl-auto-client-cert", "--ssl-no-revoke", "--ssl-reqd", "--ssl-revoke-best-effort", "--sslv2",
-      "--sslv3", "--styled-output", "--suppress-connect-headers", "--tcp-fastopen", "--tcp-nodelay",
-      "--tftp-no-options", "--tls-earlydata", "--tlsv1", "--tlsv1.0", "--tlsv1.1", "--tlsv1.2", "--tlsv1.3",
-      "--tr-encoding", "--trace-ids", "--trace-time", "--use-ascii", "--verbose", "--version", "--xattr", "-a",
-      "-q", "-f", "-G", "-g", "-I", "-0", "-k", "-4", "-6", "-j", "-l", "-L", "-M", "-n", "-:", "-N", "-Z",
+      ...CURL_BOOLEAN_OPTIONS.filter((flag) => flag !== "--metalink"),
+      ...CURL_BOOLEAN_OPTIONS.map((flag) => `--no-${flag.slice(2)}`),
+      "--anyauth", "--dump-ca-embed", "--http1.0", "--http1.1", "--http2", "--http2-prior-knowledge", "--http3",
+      "--http3-only", "--ipv4", "--ipv6", "--next", "--proxy-tlsv1", "--sslv2", "--sslv3", "--tlsv1",
+      "--tlsv1.0", "--tlsv1.1", "--tlsv1.2", "--tlsv1.3",
+      "-a", "-q", "-f", "-G", "-g", "-I", "-0", "-k", "-4", "-6", "-j", "-l", "-L", "-M", "-n", "-:", "-N", "-Z",
       "-#", "-p", "-J", "-O", "-R", "-S", "-i", "-s", "-2", "-3", "-1", "-B", "-v", "-V",
     ]),
   },

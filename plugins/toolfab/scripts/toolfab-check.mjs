@@ -1866,15 +1866,18 @@ function userStateSpellings(stateDir, home, path2) {
 
 // packages/toolfab/src/lib/invocation-path.ts
 import { accessSync, constants, realpathSync, statSync as statSync2 } from "node:fs";
-import { basename, delimiter, resolve as resolve2 } from "node:path";
+import { basename, delimiter, isAbsolute as isAbsolute2, resolve as resolve2, sep as sep2 } from "node:path";
+function pathFrom(cwd, path2) {
+  return isAbsolute2(path2) ? path2 : `${cwd}${sep2}${path2}`;
+}
 function pathCandidates(name, cwd) {
   const path2 = process.env["PATH"];
-  return path2 === void 0 ? [] : path2.split(delimiter).map((directory) => resolve2(cwd, directory, name));
+  return path2 === void 0 ? [] : path2.split(delimiter).map((directory) => pathFrom(cwd, directory ? `${directory}${sep2}${name}` : name));
 }
 function _executableRealpath(executable, cwd) {
   if (executable.includes("/")) {
     try {
-      return realpathSync(resolve2(cwd, executable));
+      return realpathSync.native(pathFrom(cwd, executable));
     } catch {
       return null;
     }
@@ -1883,7 +1886,7 @@ function _executableRealpath(executable, cwd) {
     try {
       if (!statSync2(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
-      return realpathSync(candidate);
+      return realpathSync.native(candidate);
     } catch {
     }
   }
@@ -8500,6 +8503,120 @@ function _projectRuntimeWord(word, facts) {
 }
 
 // packages/toolfab/src/lib/download-exemption.ts
+var CURL_BOOLEAN_OPTIONS = [
+  "--alpn",
+  "--append",
+  "--basic",
+  "--buffer",
+  "--ca-native",
+  "--cert-status",
+  "--clobber",
+  "--compressed",
+  "--compressed-ssh",
+  "--create-dirs",
+  "--crlf",
+  "--digest",
+  "--disable",
+  "--disable-eprt",
+  "--disable-epsv",
+  "--disallow-username-in-url",
+  "--doh-cert-status",
+  "--doh-insecure",
+  "--eprt",
+  "--epsv",
+  "--fail",
+  "--fail-early",
+  "--fail-with-body",
+  "--false-start",
+  "--form-escape",
+  "--ftp-create-dirs",
+  "--ftp-pasv",
+  "--ftp-pret",
+  "--ftp-skip-pasv-ip",
+  "--ftp-ssl",
+  "--ftp-ssl-ccc",
+  "--ftp-ssl-control",
+  "--ftp-ssl-reqd",
+  "--get",
+  "--globoff",
+  "--haproxy-protocol",
+  "--head",
+  "--http0.9",
+  "--ignore-content-length",
+  "--include",
+  "--insecure",
+  "--junk-session-cookies",
+  "--keepalive",
+  "--list-only",
+  "--location",
+  "--location-trusted",
+  "--mail-rcpt-allowfails",
+  "--manual",
+  "--metalink",
+  "--mptcp",
+  "--negotiate",
+  "--netrc",
+  "--netrc-optional",
+  "--npn",
+  "--ntlm",
+  "--ntlm-wb",
+  "--parallel",
+  "--parallel-immediate",
+  "--path-as-is",
+  "--post301",
+  "--post302",
+  "--post303",
+  "--progress-bar",
+  "--progress-meter",
+  "--proxy-anyauth",
+  "--proxy-basic",
+  "--proxy-ca-native",
+  "--proxy-digest",
+  "--proxy-http2",
+  "--proxy-insecure",
+  "--proxy-negotiate",
+  "--proxy-ntlm",
+  "--proxy-ssl-allow-beast",
+  "--proxy-ssl-auto-client-cert",
+  "--proxytunnel",
+  "--raw",
+  "--remote-header-name",
+  "--remote-name",
+  "--remote-name-all",
+  "--remote-time",
+  "--remove-on-error",
+  "--retry-all-errors",
+  "--retry-connrefused",
+  "--sasl-ir",
+  "--sessionid",
+  "--show-error",
+  "--show-headers",
+  "--silent",
+  "--skip-existing",
+  "--socks5-basic",
+  "--socks5-gssapi",
+  "--socks5-gssapi-nec",
+  "--ssl",
+  "--ssl-allow-beast",
+  "--ssl-auto-client-cert",
+  "--ssl-no-revoke",
+  "--ssl-reqd",
+  "--ssl-revoke-best-effort",
+  "--styled-output",
+  "--suppress-connect-headers",
+  "--tcp-fastopen",
+  "--tcp-nodelay",
+  "--tftp-no-options",
+  "--tls-earlydata",
+  "--tr-encoding",
+  "--trace-ids",
+  "--trace-time",
+  "--use-ascii",
+  "--verbose",
+  "--version",
+  "--wdebug",
+  "--xattr"
+];
 var WGET_BOOLEAN_OPTIONS = [
   "--adjust-extension",
   "--ask-password",
@@ -8751,131 +8868,27 @@ var DOWNLOAD_OPTIONS = {
       "-w"
     ]),
     flags: /* @__PURE__ */ new Set([
+      ...CURL_BOOLEAN_OPTIONS.filter((flag) => flag !== "--metalink"),
+      ...CURL_BOOLEAN_OPTIONS.map((flag) => `--no-${flag.slice(2)}`),
       "--anyauth",
-      "--append",
-      "--basic",
-      "--ca-native",
-      "--cert-status",
-      "--compressed",
-      "--compressed-ssh",
-      "--create-dirs",
-      "--crlf",
-      "--digest",
-      "--disable",
-      "--disable-eprt",
-      "--disable-epsv",
-      "--disallow-username-in-url",
-      "--doh-cert-status",
-      "--doh-insecure",
       "--dump-ca-embed",
-      "--fail",
-      "--fail-early",
-      "--fail-with-body",
-      "--false-start",
-      "--form-escape",
-      "--ftp-create-dirs",
-      "--ftp-pasv",
-      "--ftp-pret",
-      "--ftp-skip-pasv-ip",
-      "--ftp-ssl-ccc",
-      "--ftp-ssl-control",
-      "--get",
-      "--globoff",
-      "--haproxy-protocol",
-      "--head",
-      "--http0.9",
       "--http1.0",
       "--http1.1",
       "--http2",
       "--http2-prior-knowledge",
       "--http3",
       "--http3-only",
-      "--ignore-content-length",
-      "--include",
-      "--insecure",
       "--ipv4",
       "--ipv6",
-      "--junk-session-cookies",
-      "--list-only",
-      "--location",
-      "--location-trusted",
-      "--mail-rcpt-allowfails",
-      "--manual",
-      "--mptcp",
-      "--negotiate",
-      "--netrc",
-      "--netrc-optional",
       "--next",
-      "--no-alpn",
-      "--no-buffer",
-      "--no-clobber",
-      "--no-keepalive",
-      "--no-npn",
-      "--no-progress-meter",
-      "--no-sessionid",
-      "--ntlm",
-      "--ntlm-wb",
-      "--parallel",
-      "--parallel-immediate",
-      "--path-as-is",
-      "--post301",
-      "--post302",
-      "--post303",
-      "--progress-bar",
-      "--proxy-anyauth",
-      "--proxy-basic",
-      "--proxy-ca-native",
-      "--proxy-digest",
-      "--proxy-http2",
-      "--proxy-insecure",
-      "--proxy-negotiate",
-      "--proxy-ntlm",
-      "--proxy-ssl-allow-beast",
-      "--proxy-ssl-auto-client-cert",
       "--proxy-tlsv1",
-      "--proxytunnel",
-      "--raw",
-      "--remote-header-name",
-      "--remote-name",
-      "--remote-name-all",
-      "--remote-time",
-      "--remove-on-error",
-      "--retry-all-errors",
-      "--retry-connrefused",
-      "--sasl-ir",
-      "--show-error",
-      "--show-headers",
-      "--silent",
-      "--skip-existing",
-      "--socks5-basic",
-      "--socks5-gssapi",
-      "--socks5-gssapi-nec",
-      "--ssl",
-      "--ssl-allow-beast",
-      "--ssl-auto-client-cert",
-      "--ssl-no-revoke",
-      "--ssl-reqd",
-      "--ssl-revoke-best-effort",
       "--sslv2",
       "--sslv3",
-      "--styled-output",
-      "--suppress-connect-headers",
-      "--tcp-fastopen",
-      "--tcp-nodelay",
-      "--tftp-no-options",
-      "--tls-earlydata",
       "--tlsv1",
       "--tlsv1.0",
       "--tlsv1.1",
       "--tlsv1.2",
       "--tlsv1.3",
-      "--tr-encoding",
-      "--trace-ids",
-      "--trace-time",
-      "--use-ascii",
-      "--verbose",
-      "--version",
-      "--xattr",
       "-a",
       "-q",
       "-f",
@@ -9621,12 +9634,72 @@ var _PACKAGE_RUNNERS = [
 // packages/toolfab/src/lib/replaces.ts
 var HOMEBREW_GNU_WRAPPERS = /* @__PURE__ */ new Set(["env", "nice", "nohup", "time", "timeout"]);
 var BSD_TIME_FLAGS = { values: ["-o"], withoutValues: ["-a", "-h", "-l", "-p"] };
+var SUDO_WRAPPER = {
+  names: ["sudo"],
+  assignmentOperands: "sudo",
+  argFlags: [
+    "-a",
+    "-C",
+    "-c",
+    "-D",
+    "-g",
+    "-h",
+    "-p",
+    "-R",
+    "-r",
+    "-T",
+    "-t",
+    "-U",
+    "-u",
+    "--auth-type",
+    "--close-from",
+    "--login-class",
+    "--chdir",
+    "--group",
+    "--host",
+    "--prompt",
+    "--chroot",
+    "--role",
+    "--command-timeout",
+    "--type",
+    "--other-user",
+    "--user"
+  ],
+  noArgFlags: [
+    "-A",
+    "-B",
+    "-b",
+    "-E",
+    "-H",
+    "-i",
+    "-k",
+    "-N",
+    "-n",
+    "-P",
+    "-S",
+    "-s",
+    "--askpass",
+    "--bell",
+    "--background",
+    "--preserve-env",
+    "--set-home",
+    "--login",
+    "--reset-timestamp",
+    "--no-update",
+    "--non-interactive",
+    "--preserve-groups",
+    "--stdin",
+    "--shell"
+  ],
+  noArgFlagPattern: /^--preserve-env=/,
+  stopsChainFlags: ["-e", "-K", "-l", "-V", "-v", "--edit", "--help", "--remove-timestamp", "--list", "--version", "--validate"]
+};
 var BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
     const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
     const aliases = names.filter((name) => HOMEBREW_GNU_WRAPPERS.has(name)).map((name) => `g${name}`);
     const withAliases = aliases.length ? { ...wrapper, names: [...names, ...aliases] } : wrapper;
-    if (names.includes("sudo")) return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.sudo])] };
+    if (names.includes("sudo")) return SUDO_WRAPPER;
     if (names.includes("env")) {
       const inherited = _LEGACY_WRAPPER_OPTIONS.env.filter((flag) => !unresolvableFlags.includes(flag));
       return { ...withAliases, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ...inherited, "-P"])] };
@@ -10090,7 +10163,7 @@ function _registeredToolName(tool) {
 // plugins/toolfab/src/toolfab-check.ts
 import { readFileSync as readFileSync2 } from "node:fs";
 import { createHash } from "node:crypto";
-import { join as join2, isAbsolute as isAbsolute2, basename as basename4, resolve as resolve4, sep as sep2 } from "node:path";
+import { join as join2, isAbsolute as isAbsolute3, basename as basename4, resolve as resolve4, sep as sep3 } from "node:path";
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
   let input;
@@ -10147,14 +10220,21 @@ function main() {
   });
   const tools = [...projectTools.map((t) => ({ ...t, _scope: "project", _root: root })), ...userTools];
   if (tools.length === 0) return;
-  const executables = commandSegments(command).flatMap((segment) => {
-    const spelling = firstExecutable(segment);
+  const spellings = commandSegments(command).flatMap((segment) => {
+    const spelling = firstExecutable(segment, true);
     if (!spelling) return [];
-    const pathHit = spelling.includes("/") ? null : _executableRealpath(spelling, cwd);
-    return [{ spelling, pathHit }];
+    return [home ? spelling.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : spelling];
   });
+  const executableNames = new Set(spellings);
+  if (executableNames.delete("sudo")) {
+    _replacementArgv(command, cwd, ([file]) => {
+      if (file) executableNames.add(file);
+      return true;
+    });
+  }
+  const executables = [...executableNames].map((exec) => ({ exec, pathHit: _executableRealpath(exec, cwd) }));
   const invoked = tools.find(
-    (tool) => typeof tool.path === "string" && executables.some(({ spelling, pathHit }) => matchesTool(spelling, tool, cwd, home, pathHit))
+    (tool) => executables.some(({ exec, pathHit }) => matchesTool(exec, tool, cwd, pathHit))
   );
   const directDenial = (tool) => {
     if (hostUsesRunRule && hasRunRule(tool)) {
@@ -10304,21 +10384,16 @@ function invokesLegacyUserTool(command, cwd, home) {
   return commandSegments(command).some((segment) => {
     const word = firstExecutable(segment);
     if (!word) return false;
-    if (spellings.some((path2) => word.startsWith(path2 + "/") || word.startsWith(path2 + sep2))) return true;
-    if (!word.includes("/") && !word.includes(sep2)) return false;
-    return resolve4(cwd, word).startsWith(directory + sep2);
+    if (spellings.some((path2) => word.startsWith(path2 + "/") || word.startsWith(path2 + sep3))) return true;
+    if (!word.includes("/") && !word.includes(sep3)) return false;
+    return resolve4(cwd, word).startsWith(directory + sep3);
   });
 }
-function matchesTool(exec, tool, cwd, home, pathHit) {
-  if (pathHit !== null) return pathHit === _executableRealpath(resolve4(tool._root, tool.path), cwd);
-  const base = basename4(tool.path);
-  if (exec === base || exec === tool.identity) return true;
-  if (tool._scope === "project") return tool.path === exec || tool.path === exec.replace(/^\.\//, "") || basename4(exec) === base;
-  const userFile = join2(tool._root, tool.path);
-  if (home && userStateSpellings(tool._root, home, tool.path).includes(exec)) return true;
-  if (!exec.includes("/") && !exec.includes(sep2)) return false;
-  const expanded = home ? exec.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : exec;
-  return sameFile(resolve4(cwd, expanded), userFile);
+function matchesTool(exec, tool, cwd, pathHit) {
+  const file = resolve4(tool._root, tool.path);
+  if (pathHit !== null) return pathHit === _executableRealpath(file, cwd);
+  if (exec.includes("/") || exec.includes(sep3)) return resolve4(cwd, exec) === file;
+  return exec === basename4(tool.path) || exec === tool.identity;
 }
 function commandSegments(command) {
   return command.split(/\|\||&&|[|;&\n]/);
@@ -10362,12 +10437,13 @@ function invokesCommittingPromotion(command) {
   return false;
 }
 var WRAPPERS = new Set(_LEGACY_WRAPPER_NAMES);
-function firstExecutable(segment) {
+function firstExecutable(segment, stopAtSudo = false) {
   const tokens = segment.trim().split(/\s+/).filter(Boolean);
   const isAssignment = (t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
   let i = 0;
   while (i < tokens.length && isAssignment(tokens[i] ?? "")) i++;
   while (i < tokens.length && WRAPPERS.has(tokens[i] ?? "")) {
+    if (stopAtSudo && tokens[i] === "sudo") return "sudo";
     const argFlags = WRAPPER_ARG_FLAGS[tokens[i] ?? ""];
     i++;
     while (i < tokens.length) {
@@ -10404,7 +10480,7 @@ function hashDenial(tool, registryPath) {
   if (tool.status !== "approved") {
     return `\`${metadataText(tool.identity)}\` is registered but not yet approved. ` + review((approve) => `Have the user proofread it, then run \`${approve}\` before using it.`);
   }
-  const abs = isAbsolute2(tool.path) ? tool.path : join2(tool._root, tool.path);
+  const abs = isAbsolute3(tool.path) ? tool.path : join2(tool._root, tool.path);
   let contents;
   try {
     contents = readFileSync2(abs);
