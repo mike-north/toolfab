@@ -227,7 +227,8 @@ for each argument order you want to redirect.
 | Approve with | `npx toolfab approve scripts/use-only-toolfab-to-run/<name>` | `npx toolfab approve <name> --user` |
 
 Use a project tool when it is specific to the repository. Use a personal tool for a helper you
-want in every project.
+want in every project. Names are unique within each registry. If both have the
+same name, the project entry takes precedence in that project.
 
 The CLI and plugin hooks share one user state directory (`<user-state-dir>`). If
 `XDG_CONFIG_HOME` is an absolute path, toolfab uses its `toolfab` subdirectory.

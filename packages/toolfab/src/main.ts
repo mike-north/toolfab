@@ -193,6 +193,8 @@ Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
 use-only-toolfab-to-run/<name> are under the user state directory.
+Names are unique within the selected registry. A project entry shadows a
+personal entry of the same name in that project.
 If no staged script exists it writes a
 skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.

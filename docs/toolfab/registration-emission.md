@@ -24,12 +24,17 @@ such as `repos/*/pulls/*/comments`. Other characters are literal.
 The hooks and `toolfab check` use the same argv facts from sh-ast and sh-analysis.
 The shell analyzer resolves quoting, escapes, wrapper chains, and interpreter
 script operands. Prefixes can name Bash's `time` keyword as well as the
-standalone `time` utility. In wildcard words, a scalar parameter expansion
-can stand for text within one word when the known text fits the pattern.
+standalone `time` utility. An expansion that supplies one field can stand
+for text in a wildcard word when the known text fits the pattern.
 For example, `repos/*/pulls/*/comments` matches
-`repos/acme/widgets/pulls/$PR/comments`. Fully literal prefix words still
-require a known exact value. Curl and wget retain the shipped watchlist's
-local exceptions for arguments containing `localhost` or `127.0.0.1`.
+`repos/acme/widgets/pulls/$PR/comments`, and `gh pr view * --comments`
+matches `gh pr view "$(printf %s 42)" --comments`. Fully literal prefix
+words require a known exact value. The matcher skips environment assignments
+before looking for the wrapped command and handles interpreter modes such as
+`bash -n` without treating the file operand as an invocation.
+Curl and wget keep the loopback exception when every explicit URL operand
+has hostname `localhost` or `127.0.0.1`. Option operands such as filenames
+and header values do not count as URLs.
 Function bodies contribute command sites when a statically named direct call
 can reach a definition already encountered by the matcher. Subshells
 inherit existing definitions and keep changes local to their own execution.
@@ -78,6 +83,16 @@ resolves to the approved file, including by bare name through the host's
 - The hook cannot resolve the target of `sudo --non-interactive`, Zsh's
   `noglob`, `stdbuf`, or a command string passed to `env -S`.
   [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
+- The matcher does not evaluate variable values. An unquoted scalar parameter
+  can fill a wildcard even if the shell drops the word, as in
+  `PR=; gh pr view $PR`. A literal prefix such as `git status` requires
+  a known value in each position, so it misses `ACTION=status; git "$ACTION"`.
+- The approved-file check looks up bare executable names on the host's
+  `PATH`. An invocation such as `env PATH=./approved-bin report` can
+  resolve to a different file at runtime.
+- The download exception uses explicit URL operands and recognized option
+  forms. A command with an unknown option or a destination read from
+  an input file stays eligible for a replacement.
 - If a shell function is redefined before it is called, the hook can deny the
   call based on a replacement prefix in an earlier definition.
 - Function matching follows the parsed command structure. It reads
@@ -110,9 +125,10 @@ Revocation marks the entry retired so the hook stops using its prefixes.
 The name recorded at approval controls what `toolfab run` accepts and what
 the hooks suggest until revocation. To change it, revoke the tool by its recorded live path and
 re-draft under the original or edited name. The draft keeps the recorded
-live path and prints the approval command for it. Draft and approval both
-check names against the project and personal registries, with quarantined
-legacy entries excluded.
+live path and prints the approval command for it. Draft and approval
+require unique names within the selected registry, excluding quarantined
+legacy entries. Project and personal tools can share a name and migrate
+independently. Use `--user` for the personal draft, approval, or revocation.
 
 Approved entries without `replaces` remain runnable and contribute no
 replacement rules. `toolfab check` identifies those entries and reports any

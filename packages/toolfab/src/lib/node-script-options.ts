@@ -6,7 +6,7 @@ import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
  * script entrypoint. Informational and syntax-check modes do not run the file.
  * @internal
  */
-export const _NODE_NON_SCRIPT_MODE = /^(?:-[ep]|-[chv]$|--(?:eval|print|run|check|help|version|v8-options|completion-bash|build-sea|experimental-sea-config)(?:=|$))/;
+export const _NODE_NON_SCRIPT_MODE = /^(?:-[ep]|-[chv]$|--(?:eval|print|run|check|help|version|v8-options|completion-bash|prof-process|build-sea|experimental-sea-config)(?:=|$))/;
 
 /**
  * Required separate operands from the documented Node.js CLI and its aliases.

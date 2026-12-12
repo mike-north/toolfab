@@ -488,7 +488,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
 
   const rollback: ApprovalRollback[] = [];
   let action = "preserve the current live script";
-  let allowBefore: readonly unknown[];
+  let grantNotes: string[];
   let placedSha: string;
   let placedInterpreter: ReturnType<typeof _readShebang>["interpreter"];
   let uchgResult: ReturnType<typeof _tryChflags>;
@@ -547,15 +547,22 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     const { value: settingsBefore } = freshSettings;
     const settingsBeforeBytes = existsSync(settingsFile) ? readFileSync(settingsFile) : null;
     const permissions = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
-    allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
-    const removed = previousRule !== null && allowBefore.includes(previousRule) && !_hasOtherGrantOwner(scope, path, previousRule)
-      ? previousRule
-      : null;
+    const allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
+    const previousGrant = previousRule !== null && allowBefore.includes(previousRule) ? previousRule : null;
+    const removed = previousGrant !== null && !_hasOtherGrantOwner(scope, path, previousGrant) ? previousGrant : null;
     const allowKept = removed === null ? allowBefore : allowBefore.filter((grant) => grant !== removed);
     const added = allowKept.includes(rule) ? null : rule;
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
     _writeSettings(settingsFile, settingsWritten);
+    grantNotes = [added === null
+      ? `Rule already present in ${settingsFile} (no-op).`
+      : `Added rule to ${settingsFile} permissions.allow.`];
+    if (removed !== null) {
+      grantNotes.push(`Removed the previous rule ${removed}.`);
+    } else if (previousGrant !== null) {
+      grantNotes.push(`Kept the previous rule ${previousGrant} because another approved tool uses it.`);
+    }
     rollback.push({
       path: settingsFile,
       undo() {
@@ -621,10 +628,7 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
       `Promoted ${staged.path} -> ${scope.displayPath(path, liveAbs)}`,
       `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
-      allowBefore.includes(rule)
-        ? `Rule already present in ${settingsFile} (no-op).`
-        : `Added rule to ${settingsFile} permissions.allow.`,
-      ...(previousRule && allowBefore.includes(previousRule) ? [`Removed the previous rule ${previousRule}.`] : []),
+      ...grantNotes,
       `Live file mode: 0555${uchgResult.ok ? " + uchg" : ` (uchg unavailable: ${uchgResult.reason})`}.`,
       ...(stagingRemoved ? ["Staging draft removed."] : []),
     ].join("\n") + "\n",

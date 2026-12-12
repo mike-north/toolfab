@@ -237,13 +237,60 @@ describe("replacement prefixes inside wrappers", () => {
     ["repos/*/pulls", "repos/$(printf widgets)/pulls", false],
     ["repos/*/pulls", "repos/${OWNER:-$(printf widgets)}/pulls", false],
     ["repos/*/pulls", "repos/$((1 + 2))/pulls", false],
+    ["repos/*/pulls", 'repos/"$((1 + 2))"/pulls', true],
+    ["repos/*/pulls", "repos/<(printf widgets)/pulls", true],
     ["repos/*/pulls", "repos/$OWNER*/pulls", false],
-  ] as const)("matches parameter-bearing argv against %s in %s", (word, argument, redirect) => {
+  ] as const)("matches expansion-bearing argv against %s in %s", (word, argument, redirect) => {
     const proj = newProj();
     const home = newHome();
     const replaces = `gh api ${word}`;
     const command = `gh api ${argument}`;
     registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [replaces] }]);
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      expect.soft(pre(host, command, proj, home).includes(':"deny"'), host).toBe(redirect);
+    }
+    expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
+  });
+
+  it.each([
+    ["gh pr view * --comments", 'gh pr view "$(gh pr list --json number -q \'.[0].number\')" --comments', true],
+    ["gh pr view 42 --comments", 'gh pr view "$(printf %s 42)" --comments', false],
+    ["gh pr view * --comments", "gh pr view $(printf %s 42) --comments", false],
+    ["gh api repos/*/pulls", 'gh api "repos/$(printf %s widgets)/pulls"', true],
+    ["gh api user", 'env GH_PAGER="$PAGER" gh api user', true],
+    ["gh api user", "env GH_PAGER=$PAGER gh api user", true],
+    ["gh api user", 'env "GH_PAGER=$PAGER" GH_PROMPT_DISABLED=1 gh api user', true],
+    ["gh pr view *", 'env GH_PAGER="$(printf less)" gh pr view 1', true],
+    ["gh pr view *", 'GH_PAGER="$PAGER" gh pr view 1', true],
+    ["gh pr view *", 'env GH_PAGER "$PAGER" gh pr view 1', false],
+    ...["bash", "sh", "zsh", "ksh", "dash"].flatMap((shell) => [
+      ["./legacy-report.sh", `${shell} -n ./legacy-report.sh`, false],
+      ["./legacy-report.sh", `${shell} -o noexec ./legacy-report.sh`, false],
+      ["./legacy-report.sh", `${shell} -x ./legacy-report.sh`, true],
+    ] as const),
+    ["./legacy-report.sh", "bash -nx +n ./legacy-report.sh", true],
+    ["./legacy-report.sh", "bash --version ./legacy-report.sh", false],
+    ["./legacy-report.sh", "bash --dump-strings ./legacy-report.sh", false],
+    ["./legacy-report.sh", "bash -D ./legacy-report.sh", false],
+    ["./legacy-report.sh", "zsh --noexec ./legacy-report.sh", false],
+    ["./status.mjs", "node --prof-process ./status.mjs", false],
+    ["./status.mjs", "node --check ./status.mjs", false],
+    ["./status.mjs", "node --test ./status.mjs", true],
+    ["curl", "curl http://localhost:8080/report -o report.json", false],
+    ["curl", "curl http://127.0.0.1:8080/report", false],
+    ["curl", "curl --url=http://localhost/report", false],
+    ["curl https://example.com/report", "curl https://example.com/report -o localhost-sample.json", true],
+    ["curl", 'curl -H "X-Reference: http://localhost/report" https://example.com/report', true],
+    ["curl", 'curl --header="X-Reference: http://127.0.0.1/report" https://example.com/report', true],
+    ["curl", "curl http://localhost/report --url https://example.com/report", true],
+    ["curl", "curl http://localhost.example.com/report", true],
+    ["curl", "curl http://localhost@example.com/report", true],
+    ["wget", "wget --output-document http://localhost/report https://example.com/report", true],
+    ["wget", "wget --output-document report.json http://127.0.0.1/report", false],
+  ] as const)("checks %s against %s on each host", (prefix, command, redirect) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
     for (const host of ["claude", "cursor", "codex"] as const) {
       expect.soft(pre(host, command, proj, home).includes(':"deny"'), host).toBe(redirect);
     }
@@ -515,8 +562,61 @@ describe("replacement lifecycle", () => {
     expect.soft(readFileSync(settings, "utf8")).toContain(reportGrant);
     if (operation === "approve") {
       expect.soft(readFileSync(settings, "utf8")).toContain("Bash(toolfab run renamed:*)");
+      expect.soft(applied.stdout).toContain(`Kept the previous rule ${reportGrant} because another approved tool uses it.`);
+      expect.soft(applied.stdout).not.toContain("Removed the previous rule");
     }
     expect.soft(runCli(["run", "report", "--help"], opts).stderr).toContain("usage: report");
+  });
+
+  it.each([false, true])("migrates same-named legacy approvals and revokes only the requested scope (user: %s)", (userRevoke) => {
+    const proj = newProj();
+    const other = newProj();
+    const home = newHome();
+    const name = "report";
+    const projectLive = "scripts/use-only-toolfab-to-run/report";
+    const personalLive = "use-only-toolfab-to-run/report";
+    const personalPath = join(home, ".config/toolfab", personalLive);
+    const scopes = [
+      { project: proj, flags: [], state: join(proj, ".claude/toolfab"), live: projectLive, prefix: "git status", output: "project" },
+      { project: other, flags: ["--user"], state: join(home, ".config/toolfab"), live: personalLive, prefix: "git branch", output: "personal" },
+    ];
+    // Recreate the stored shape of approvals made before replacement prefixes
+    // existed, with separate live files and grants established by the CLI.
+    for (const scope of scopes) {
+      const options = { proj: scope.project, home };
+      const drafted = runCli(["draft", name, ...scope.flags, "--replaces", scope.prefix], options);
+      expect(drafted.status, drafted.stderr).toBe(0);
+      writeFileSync(join(scope.state, "staging", name), `#!/bin/bash\nprintf '%s\\n' '${scope.output}'\n`);
+      const approved = runCli(["approve", scope.live, ...scope.flags], options);
+      expect(approved.status, approved.stderr).toBe(0);
+      const registryPath = join(scope.state, "registry.json");
+      writeFileSync(registryPath, readFileSync(registryPath, "utf8").replace(/      "replaces": \[[^\]]*\],\n/, '      "covers": ["legacy"],\n'));
+      expect(readFileSync(registryPath, "utf8")).not.toContain('"replaces"');
+    }
+    const options = { proj, home };
+    for (const scope of scopes) {
+      const drafted = runCli(["draft", name, ...scope.flags, "--replaces", scope.prefix], options);
+      expect(drafted.status, drafted.stderr).toBe(0);
+      const approved = runCli(["approve", scope.live, ...scope.flags], options);
+      expect(approved.status, approved.stderr).toBe(0);
+    }
+
+    expect(runCli(["run", name], options).stdout).toBe("project\n");
+    expect(runCli(["run", name], { proj: other, home }).stdout).toBe("personal\n");
+    expect(runCli(["check", "git status"], options).stdout).toContain("would redirect");
+    expect(runCli(["check", "git branch"], options).stdout).not.toContain("would redirect");
+    expect(runCli(["check", "git branch"], { proj: other, home }).stdout).toContain("would redirect");
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      expect(pre(host, "git status", proj, home)).toContain(`Run \`${host === "claude" ? "toolfab run report" : projectLive}\``);
+      expect(pre(host, "git branch", proj, home)).not.toContain(':"deny"');
+      expect(pre(host, "git branch", other, home)).toContain(`Run \`${host === "claude" ? "toolfab run report" : personalPath}\``);
+    }
+
+    const revoked = runCli(["revoke", name, ...(userRevoke ? ["--user"] : [])], options);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(join(proj, projectLive))).toBe(userRevoke);
+    expect(existsSync(personalPath)).toBe(!userRevoke);
+    expect(runCli(["run", name], userRevoke ? options : { proj: other, home }).stdout).toBe(userRevoke ? "project\n" : "personal\n");
   });
 
   it.each(["project", "user"] as const)("enforces a %s replacement through the installed hooks", (scope) => {

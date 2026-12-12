@@ -6507,7 +6507,7 @@ function resolveArgv0(site, options) {
 }
 
 // packages/toolfab/src/lib/node-script-options.ts
-var _NODE_NON_SCRIPT_MODE = /^(?:-[ep]|-[chv]$|--(?:eval|print|run|check|help|version|v8-options|completion-bash|build-sea|experimental-sea-config)(?:=|$))/;
+var _NODE_NON_SCRIPT_MODE = /^(?:-[ep]|-[chv]$|--(?:eval|print|run|check|help|version|v8-options|completion-bash|prof-process|build-sea|experimental-sea-config)(?:=|$))/;
 var _NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set([
   ..._LEGACY_WRAPPER_OPTIONS.node.filter((flag) => !_NODE_NON_SCRIPT_MODE.test(flag)),
   "-C",
@@ -6592,14 +6592,168 @@ var _NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set([
   "--watch-path"
 ]);
 
-// packages/toolfab/src/lib/watch-defaults.ts
+// packages/toolfab/src/lib/download-exemption.ts
 import { basename } from "node:path";
-var LOCAL_DESTINATION = /localhost|127\.0\.0\.1/;
-var DOWNLOAD_COMMANDS = ["curl", "wget"];
-var _DOWNLOAD_WATCH_PATTERNS = DOWNLOAD_COMMANDS.map((command) => String.raw`(^|[|&;( ])${command}\b(?!.*(${LOCAL_DESTINATION.source}))`);
+var DOWNLOAD_OPTIONS = {
+  curl: {
+    values: /* @__PURE__ */ new Set([
+      "--cookie",
+      "--cookie-jar",
+      "--data",
+      "--data-ascii",
+      "--data-binary",
+      "--data-raw",
+      "--data-urlencode",
+      "--dump-header",
+      "--form",
+      "--form-string",
+      "--header",
+      "--max-time",
+      "--output",
+      "--output-dir",
+      "--referer",
+      "--request",
+      "--retry",
+      "--upload-file",
+      "--user",
+      "--user-agent",
+      "--write-out",
+      "--connect-timeout",
+      "-A",
+      "-b",
+      "-c",
+      "-d",
+      "-D",
+      "-e",
+      "-F",
+      "-H",
+      "-m",
+      "-o",
+      "-T",
+      "-u",
+      "-w",
+      "-X"
+    ]),
+    flags: /* @__PURE__ */ new Set([
+      "--compressed",
+      "--disable",
+      "--fail",
+      "--fail-with-body",
+      "--globoff",
+      "--head",
+      "--include",
+      "--insecure",
+      "--location",
+      "--next",
+      "--no-progress-meter",
+      "--remote-name",
+      "--show-error",
+      "--silent",
+      "--verbose",
+      "-:",
+      "-f",
+      "-g",
+      "-G",
+      "-I",
+      "-i",
+      "-k",
+      "-L",
+      "-N",
+      "-O",
+      "-q",
+      "-S",
+      "-s",
+      "-v",
+      "-4",
+      "-6"
+    ])
+  },
+  wget: {
+    values: /* @__PURE__ */ new Set([
+      "--append-output",
+      "--directory-prefix",
+      "--header",
+      "--output-document",
+      "--output-file",
+      "--post-data",
+      "--referer",
+      "--timeout",
+      "--tries",
+      "--user",
+      "--user-agent",
+      "-a",
+      "-o",
+      "-O",
+      "-P",
+      "-t",
+      "-T",
+      "-U"
+    ]),
+    flags: /* @__PURE__ */ new Set([
+      "--continue",
+      "--no-check-certificate",
+      "--no-verbose",
+      "--quiet",
+      "--server-response",
+      "--spider",
+      "--verbose",
+      "-c",
+      "-nv",
+      "-q",
+      "-S",
+      "-v",
+      "-4",
+      "-6"
+    ])
+  }
+};
+function isLoopbackUrl(word) {
+  if (!word || /[\s{}]/.test(word)) return false;
+  const schemeless = /^(?:localhost|127\.0\.0\.1)(?:[:/?#]|$)/i.test(word);
+  const url = URL.parse(schemeless ? `http://${word}` : word);
+  return url?.hostname === "localhost" || url?.hostname === "127.0.0.1";
+}
+function optionOperands(word, { values, flags }) {
+  if (flags.has(word)) return 0;
+  if (values.has(word)) return 1;
+  if (word.startsWith("--")) {
+    const equals = word.indexOf("=");
+    return equals > 0 && values.has(word.slice(0, equals)) ? 0 : void 0;
+  }
+  for (let index = 1; index < word.length; index++) {
+    const flag = `-${word.charAt(index)}`;
+    if (values.has(flag)) return index === word.length - 1 ? 1 : 0;
+    if (!flags.has(flag)) return void 0;
+  }
+  return word.length > 1 ? 0 : void 0;
+}
 function _hasInheritedDownloadExemption(argv) {
   const [executable, ...args] = argv;
-  return !!executable && DOWNLOAD_COMMANDS.includes(basename(executable)) && args.some((word) => word !== null && LOCAL_DESTINATION.test(word));
+  if (!executable) return false;
+  const command = basename(executable);
+  if (command !== "curl" && command !== "wget") return false;
+  let optionsEnded = false;
+  let hasUrl = false;
+  for (let index = 0; index < args.length; index++) {
+    const word = args[index];
+    if (word == null) return false;
+    if (!optionsEnded && word === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    if (!optionsEnded && command === "curl" && (word === "--url" || word.startsWith("--url="))) {
+      if (!isLoopbackUrl(word === "--url" ? args[++index] : word.slice("--url=".length))) return false;
+    } else if (!optionsEnded && word.startsWith("-")) {
+      const operands = optionOperands(word, DOWNLOAD_OPTIONS[command]);
+      if (operands === void 0 || index + operands >= args.length) return false;
+      index += operands;
+      continue;
+    } else if (!isLoopbackUrl(word)) {
+      return false;
+    }
+    hasUrl = true;
+  }
+  return hasUrl;
 }
 
 // packages/toolfab/src/lib/replaces.ts
@@ -6636,9 +6790,9 @@ function _readReplaces(value) {
   }
   return prefixes;
 }
-var PARAMETER_PLACEHOLDER = "\uE000";
-var PARAMETER_HOLE = "\0";
-function scalarParameter(parameter2) {
+var EXPANSION_PLACEHOLDER = "\uE000";
+var EXPANSION_HOLE = "\0";
+function scalarParameter(parameter2, oneField) {
   let scalar = true;
   walk(parameter2, (part) => {
     if (part?.Type === "ParamExp") {
@@ -6648,31 +6802,32 @@ function scalarParameter(parameter2) {
         const index = resolveWord(part.Index, { dialect: "bash", context: "command-argument" });
         if (!index.static || index.text === "@" || index.text === "*") scalar = false;
       }
-    } else if (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp") {
+    } else if (!oneField && (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp")) {
       scalar = false;
     }
     return scalar;
   });
   return scalar;
 }
-function parameterWord(word, facts) {
+function expansionWord(word, facts) {
   if (!word?.Parts || facts?.features.length !== 1 || facts.features[0] !== "expansion") return null;
-  const projection = { parameters: 0, projectable: true };
+  const oneField = facts.fields.min === 1 && facts.fields.max === 1;
+  const projection = { expansions: 0, projectable: true };
   const project = (part) => {
-    if (part?.Type === "ParamExp" && scalarParameter(part)) {
-      projection.parameters++;
-      return { Type: "Lit", Value: PARAMETER_PLACEHOLDER, ValuePos: part.Dollar, ValueEnd: nodeEnd(part) };
+    if (part?.Type === "ParamExp" && scalarParameter(part, oneField) || oneField && (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp")) {
+      projection.expansions++;
+      return { Type: "Lit", Value: EXPANSION_PLACEHOLDER, ValuePos: nodePos(part), ValueEnd: nodeEnd(part) };
     }
     if (part?.Type === "DblQuoted" && !part.Dollar) return { ...part, Parts: part.Parts?.map(project) ?? null };
     if (part?.Type !== "Lit" && part?.Type !== "SglQuoted") projection.projectable = false;
     return part;
   };
   const parts = word.Parts.map(project);
-  if (!projection.projectable || projection.parameters === 0) return null;
+  if (!projection.projectable || projection.expansions === 0) return null;
   const decoded = resolveWord({ ...word, Parts: parts }, { context: "command-argument" });
   if (!decoded.static) return null;
-  const fragments = decoded.text.split(PARAMETER_PLACEHOLDER);
-  return fragments.length === projection.parameters + 1 ? { parameterPattern: fragments.join(PARAMETER_HOLE) } : null;
+  const fragments = decoded.text.split(EXPANSION_PLACEHOLDER);
+  return fragments.length === projection.expansions + 1 ? { expansionPattern: fragments.join(EXPANSION_HOLE) } : null;
 }
 function _invokesApprovedTool(argv, tools, cwd, inspectFile) {
   const [executable, verb, name] = argv;
@@ -6835,6 +6990,7 @@ function scriptArgvStart(argv, facts, start, interpreter) {
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return void 0;
   const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   let scanningShellOptions = true;
+  let noexec = false;
   const singleOperand = (index) => {
     const bounds = facts?.[index]?.fields;
     return argv[index] != null || bounds?.min === 1 && bounds.max === 1;
@@ -6842,11 +6998,17 @@ function scriptArgvStart(argv, facts, start, interpreter) {
   for (let index = start + 1; index < argv.length; index++) {
     const word = argv[index];
     if (!word || word === "-") return void 0;
-    if (!scanningShellOptions) return index;
+    if (!scanningShellOptions) return noexec ? void 0 : index;
     if (word === "--") {
-      return argv[index + 1] && argv[index + 1] !== "-" ? index + 1 : void 0;
+      return !noexec && argv[index + 1] && argv[index + 1] !== "-" ? index + 1 : void 0;
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
+      if (word === "--help" || word === "--version") return void 0;
+      if (leaf === "bash" && (word === "--dump-strings" || word === "--dump-po-strings")) return void 0;
+      if (leaf === "zsh") {
+        if (word === "--noexec" || word === "--no-exec") noexec = true;
+        if (word === "--exec") noexec = false;
+      }
       if (shell.optionTerminatorWords?.includes(word)) {
         scanningShellOptions = false;
         continue;
@@ -6857,26 +7019,32 @@ function scriptArgvStart(argv, facts, start, interpreter) {
       }
       if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--")) continue;
       const letters = word.slice(1).split("");
+      const enabled = word.startsWith("-");
       for (const [position2, letter] of letters.entries()) {
-        if (letter === "s" && word.startsWith("-")) return void 0;
+        if (enabled && (letter === "s" || leaf === "bash" && letter === "D")) return void 0;
+        if (letter === "n") noexec = enabled;
         if (shell.optionTerminatorLetters?.includes(letter)) scanningShellOptions = false;
         if (!shell.operandOptions.includes(letter)) continue;
-        if (shell.operandAttachment === "rest-of-cluster" && position2 + 1 < letters.length) break;
+        if (shell.operandAttachment === "rest-of-cluster" && position2 + 1 < letters.length) {
+          if (letter === "o" && word.slice(position2 + 2) === "noexec") noexec = enabled;
+          break;
+        }
         const next = argv[index + 1];
         if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
         if (!singleOperand(++index)) return void 0;
+        if (letter === "o" && next === "noexec") noexec = enabled;
       }
       continue;
     }
     if (leaf === "node" && _NODE_NON_SCRIPT_MODE.test(word)) return void 0;
-    if (!word.startsWith("-")) return index;
+    if (!word.startsWith("-")) return noexec ? void 0 : index;
     if (leaf === "node" && _NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
       if (!singleOperand(++index)) return void 0;
     }
   }
   return void 0;
 }
-function resolveReplacementArgv0(site) {
+function resolveReplacementArgv0(site, words) {
   let remaining = site;
   let originalIndices = site.argv.map((_word, index) => index);
   for (; ; ) {
@@ -6884,7 +7052,10 @@ function resolveReplacementArgv0(site) {
     const { chain, chainIndices, effective } = resolution;
     const flagIndex = chainIndices.at(-1);
     const wrapper = chain.at(-2);
-    if (!effective.static && effective.reason === "embedded-command" && wrapper?.static && /(^|\/)env$/.test(wrapper.text) && flagIndex !== void 0) {
+    if (effective.static || !wrapper?.static || basename2(wrapper.text) !== "env" || flagIndex === void 0) {
+      return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
+    }
+    if (effective.reason === "embedded-command") {
       const flag = remaining.argv[flagIndex];
       const operand = remaining.argv[flagIndex + 1];
       const separate = flag?.static && (flag.text === "-S" || flag.text === "--split-string") && operand?.static && operand.text === "";
@@ -6902,6 +7073,21 @@ function resolveReplacementArgv0(site) {
         continue;
       }
     }
+    const originalIndex = originalIndices[flagIndex];
+    const argument = originalIndex === void 0 ? null : words[originalIndex];
+    const argvFacts = remaining.argvFacts;
+    const facts = argvFacts?.[flagIndex];
+    const prefix = argument && typeof argument !== "string" ? argument.expansionPattern : facts?.knownPrefix;
+    const assignment = prefix?.match(/^[A-Za-z_][A-Za-z0-9_]*=/)?.[0];
+    if (assignment && argvFacts && facts && !facts.resolution.static) {
+      const resolution2 = { static: true, text: assignment };
+      remaining = {
+        ...remaining,
+        argv: remaining.argv.map((word, index) => index === flagIndex ? resolution2 : word),
+        argvFacts: argvFacts.map((word, index) => index === flagIndex ? { ...word, resolution: resolution2 } : word)
+      };
+      continue;
+    }
     return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
   }
 }
@@ -6913,13 +7099,13 @@ function _replacementArgv(command, exclude) {
     const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
+      const words = site.argv.map((word, index) => word.static ? word.text : expansionWord(site.node.Args?.[index], site.argvFacts?.[index]));
+      const { chain, chainIndices, effective } = resolveReplacementArgv0(site, words);
       const start = chainIndices.at(-1);
       const terminal = start !== void 0 && effective.static ? argv.slice(start) : void 0;
       const script = start !== void 0 && effective.static ? scriptArgvStart(argv, site.argvFacts, start, effective.text) : void 0;
       const execution = script === void 0 ? terminal : argv.slice(script);
       if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
-      const words = site.argv.map((word, index) => word.static ? word.text : parameterWord(site.node.Args?.[index], site.argvFacts?.[index]));
       const invocations = chainIndices.flatMap(
         (start2, position2) => chain[position2]?.static ? [words.slice(start2)] : []
       );
@@ -6934,7 +7120,7 @@ function _replacementArgv(command, exclude) {
 }
 function matchesWord(pattern, argument) {
   if (!pattern.includes("*")) return pattern === argument;
-  const word = typeof argument === "string" ? argument : argument?.parameterPattern;
+  const word = typeof argument === "string" ? argument : argument?.expansionPattern;
   if (!word || /\s/.test(word)) return false;
   const [first = "", ...fragments] = pattern.split("*");
   const last = fragments.pop() ?? "";

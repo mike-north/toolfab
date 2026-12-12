@@ -5,11 +5,11 @@
 import { basename, resolve } from "node:path";
 
 import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, resolveWord, type CommandSite, type WordFacts, type WrapperSpec } from "sh-analysis";
-import { ParseError, Pipe, PipeAll, nodeEnd, parseSync, walk, type Node, type ParamExp, type Word, type WordPart } from "sh-ast";
+import { ParseError, Pipe, PipeAll, nodeEnd, nodePos, parseSync, walk, type Node, type ParamExp, type Word, type WordPart } from "sh-ast";
 
 import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
 import { _NODE_NON_SCRIPT_MODE, _NODE_SCRIPT_OPTION_OPERANDS } from "./node-script-options.js";
-import { _hasInheritedDownloadExemption } from "./watch-defaults.js";
+import { _hasInheritedDownloadExemption } from "./download-exemption.js";
 import { _executableRealpath } from "./invocation-path.js";
 
 /** Augment sh-analysis's wrapper grammar with the inherited separate operands and BSD time's -l. */
@@ -57,16 +57,16 @@ export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | n
   return prefixes;
 }
 
-/** Parameter slots can be covered only by wildcards. Other unresolved words retain their position. @internal */
-export type _ReplacementArgv = readonly (string | { readonly parameterPattern: string } | null)[];
+/** Unknown text within one argument can be covered only by a wildcard. @internal */
+export type _ReplacementArgv = readonly (string | { readonly expansionPattern: string } | null)[];
 
-/** A temporary literal lets sh-analysis decode the original shell quoting around each parameter. */
-const PARAMETER_PLACEHOLDER = "\uE000";
+/** A temporary literal lets sh-analysis decode the original quoting around each expansion. */
+const EXPANSION_PLACEHOLDER = "\uE000";
 /** An internal hole cannot be part of a registered prefix or a shell argument. */
-const PARAMETER_HOLE = "\0";
+const EXPANSION_HOLE = "\0";
 
-/** Reject expansions which can explicitly produce a list or contain a different expansion kind. */
-function scalarParameter(parameter: ParamExp): boolean {
+/** Keep the established scalar-parameter assumption for unquoted words with unknown field bounds. */
+function scalarParameter(parameter: ParamExp, oneField: boolean): boolean {
   let scalar = true;
   walk(parameter, (part) => {
     if (part?.Type === "ParamExp") {
@@ -76,7 +76,7 @@ function scalarParameter(parameter: ParamExp): boolean {
         const index = resolveWord(part.Index, { dialect: "bash", context: "command-argument" });
         if (!index.static || index.text === "@" || index.text === "*") scalar = false;
       }
-    } else if (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp") {
+    } else if (!oneField && (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp")) {
       scalar = false;
     }
     return scalar;
@@ -84,27 +84,29 @@ function scalarParameter(parameter: ParamExp): boolean {
   return scalar;
 }
 
-/** Preserve every literal run of a parameter-only word, including those between parameters. */
-function parameterWord(word: Word | null | undefined, facts: WordFacts | undefined): _ReplacementArgv[number] {
+/** Preserve literal runs around scalar parameters and other expansions known to supply one field. */
+function expansionWord(word: Word | null | undefined, facts: WordFacts | undefined): _ReplacementArgv[number] {
   if (!word?.Parts || facts?.features.length !== 1 || facts.features[0] !== "expansion") return null;
-  const projection = { parameters: 0, projectable: true };
+  const oneField = facts.fields.min === 1 && facts.fields.max === 1;
+  const projection = { expansions: 0, projectable: true };
   const project = (part: WordPart | null): WordPart | null => {
-    if (part?.Type === "ParamExp" && scalarParameter(part)) {
-      projection.parameters++;
-      return { Type: "Lit", Value: PARAMETER_PLACEHOLDER, ValuePos: part.Dollar, ValueEnd: nodeEnd(part) };
+    if ((part?.Type === "ParamExp" && scalarParameter(part, oneField)) ||
+      (oneField && (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp"))) {
+      projection.expansions++;
+      return { Type: "Lit", Value: EXPANSION_PLACEHOLDER, ValuePos: nodePos(part), ValueEnd: nodeEnd(part) };
     }
     if (part?.Type === "DblQuoted" && !part.Dollar) return { ...part, Parts: part.Parts?.map(project) ?? null };
     if (part?.Type !== "Lit" && part?.Type !== "SglQuoted") projection.projectable = false;
     return part;
   };
   const parts = word.Parts.map(project);
-  if (!projection.projectable || projection.parameters === 0) return null;
+  if (!projection.projectable || projection.expansions === 0) return null;
   // The original observation already checked syntax and byte spans. The
   // synthetic word keeps its quote nodes solely for literal decoding.
   const decoded = resolveWord({ ...word, Parts: parts }, { context: "command-argument" });
   if (!decoded.static) return null;
-  const fragments = decoded.text.split(PARAMETER_PLACEHOLDER);
-  return fragments.length === projection.parameters + 1 ? { parameterPattern: fragments.join(PARAMETER_HOLE) } : null;
+  const fragments = decoded.text.split(EXPANSION_PLACEHOLDER);
+  return fragments.length === projection.expansions + 1 ? { expansionPattern: fragments.join(EXPANSION_HOLE) } : null;
 }
 
 /**
@@ -339,6 +341,8 @@ function scriptArgvStart(
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return undefined;
   const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   let scanningShellOptions = true;
+  // Syntax-only mode can be enabled and disabled by successive shell options.
+  let noexec = false;
   // An unresolved option value can still be skipped when it is one field.
   const singleOperand = (index: number) => {
     const bounds = facts?.[index]?.fields;
@@ -347,11 +351,17 @@ function scriptArgvStart(
   for (let index = start + 1; index < argv.length; index++) {
     const word = argv[index];
     if (!word || word === "-") return undefined;
-    if (!scanningShellOptions) return index;
+    if (!scanningShellOptions) return noexec ? undefined : index;
     if (word === "--") {
-      return argv[index + 1] && argv[index + 1] !== "-" ? index + 1 : undefined;
+      return !noexec && argv[index + 1] && argv[index + 1] !== "-" ? index + 1 : undefined;
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
+      if (word === "--help" || word === "--version") return undefined;
+      if (leaf === "bash" && (word === "--dump-strings" || word === "--dump-po-strings")) return undefined;
+      if (leaf === "zsh") {
+        if (word === "--noexec" || word === "--no-exec") noexec = true;
+        if (word === "--exec") noexec = false;
+      }
       if (shell.optionTerminatorWords?.includes(word)) {
         scanningShellOptions = false;
         continue;
@@ -364,20 +374,26 @@ function scriptArgvStart(
       // The shell grammar distinguishes a separate operand from one attached
       // to the rest of a cluster, for example Bash -o errexit and ksh -oerrexit.
       const letters = word.slice(1).split("");
+      const enabled = word.startsWith("-");
       for (const [position, letter] of letters.entries()) {
-        if (letter === "s" && word.startsWith("-")) return undefined;
+        if (enabled && (letter === "s" || (leaf === "bash" && letter === "D"))) return undefined;
+        if (letter === "n") noexec = enabled;
         if (shell.optionTerminatorLetters?.includes(letter)) scanningShellOptions = false;
         if (!shell.operandOptions.includes(letter)) continue;
-        if (shell.operandAttachment === "rest-of-cluster" && position + 1 < letters.length) break;
+        if (shell.operandAttachment === "rest-of-cluster" && position + 1 < letters.length) {
+          if (letter === "o" && word.slice(position + 2) === "noexec") noexec = enabled;
+          break;
+        }
         const next = argv[index + 1];
         if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
         if (!singleOperand(++index)) return undefined;
+        if (letter === "o" && next === "noexec") noexec = enabled;
       }
       continue;
     }
     // sh-analysis reports shell -c; Node's eval and print are also non-file modes.
     if (leaf === "node" && _NODE_NON_SCRIPT_MODE.test(word)) return undefined;
-    if (!word.startsWith("-")) return index;
+    if (!word.startsWith("-")) return noexec ? undefined : index;
     if (leaf === "node" && _NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
       if (!singleOperand(++index)) return undefined;
     }
@@ -386,11 +402,11 @@ function scriptArgvStart(
 }
 
 /**
- * Resolve wrappers on AST-backed words. An empty env split adds no words, so
- * the remaining argv still describes the utility. Preserve the original
- * indices for matching wrapper prefixes as the operator wrote them.
+ * Resolve wrappers on AST-backed words. An empty env split adds no words.
+ * An env assignment with a fixed name contributes only its identity to the
+ * wrapper resolver. Preserve original arguments and indices for matching.
  */
-function resolveReplacementArgv0(site: CommandSite): ReturnType<typeof resolveArgv0> {
+function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): ReturnType<typeof resolveArgv0> {
   let remaining = site;
   let originalIndices = site.argv.map((_word, index) => index);
   for (;;) {
@@ -398,8 +414,10 @@ function resolveReplacementArgv0(site: CommandSite): ReturnType<typeof resolveAr
     const { chain, chainIndices, effective } = resolution;
     const flagIndex = chainIndices.at(-1);
     const wrapper = chain.at(-2);
-    if (!effective.static && effective.reason === "embedded-command" &&
-      wrapper?.static && /(^|\/)env$/.test(wrapper.text) && flagIndex !== undefined) {
+    if (effective.static || !wrapper?.static || basename(wrapper.text) !== "env" || flagIndex === undefined) {
+      return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
+    }
+    if (effective.reason === "embedded-command") {
       const flag = remaining.argv[flagIndex];
       const operand = remaining.argv[flagIndex + 1];
       const separate = flag?.static && (flag.text === "-S" || flag.text === "--split-string") && operand?.static && operand.text === "";
@@ -417,6 +435,23 @@ function resolveReplacementArgv0(site: CommandSite): ReturnType<typeof resolveAr
         continue;
       }
     }
+    const originalIndex = originalIndices[flagIndex];
+    const argument = originalIndex === undefined ? null : words[originalIndex];
+    const argvFacts = remaining.argvFacts;
+    const facts = argvFacts?.[flagIndex];
+    const prefix = argument && typeof argument !== "string" ? argument.expansionPattern : facts?.knownPrefix;
+    const assignment = prefix?.match(/^[A-Za-z_][A-Za-z0-9_]*=/)?.[0];
+    if (assignment && argvFacts && facts && !facts.resolution.static) {
+      // Only env's assignment scan sees this stand-in. Prefix matching
+      // still sees the original value, with its original uncertainty.
+      const resolution = { static: true, text: assignment } as const;
+      remaining = {
+        ...remaining,
+        argv: remaining.argv.map((word, index) => index === flagIndex ? resolution : word),
+        argvFacts: argvFacts.map((word, index) => index === flagIndex ? { ...word, resolution } : word),
+      };
+      continue;
+    }
     return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
   }
 }
@@ -430,7 +465,8 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
     const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
+      const words = site.argv.map((word, index) => word.static ? word.text : expansionWord(site.node.Args?.[index], site.argvFacts?.[index]));
+      const { chain, chainIndices, effective } = resolveReplacementArgv0(site, words);
       const start = chainIndices.at(-1);
       const terminal = start !== undefined && effective.static ? argv.slice(start) : undefined;
       const script = start !== undefined && effective.static
@@ -438,7 +474,6 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
         : undefined;
       const execution = script === undefined ? terminal : argv.slice(script);
       if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
-      const words = site.argv.map((word, index) => word.static ? word.text : parameterWord(site.node.Args?.[index], site.argvFacts?.[index]));
       // An index can also point to a flag or operand where resolution stopped.
       // Only a known command starts an invocation, even if a later link is unknown.
       const invocations: _ReplacementArgv[] = chainIndices.flatMap((start, position) =>
@@ -462,7 +497,7 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
  */
 function matchesWord(pattern: string, argument: _ReplacementArgv[number] | undefined): boolean {
   if (!pattern.includes("*")) return pattern === argument;
-  const word = typeof argument === "string" ? argument : argument?.parameterPattern;
+  const word = typeof argument === "string" ? argument : argument?.expansionPattern;
   if (!word || /\s/.test(word)) return false;
   const [first = "", ...fragments] = pattern.split("*");
   const last = fragments.pop() ?? "";

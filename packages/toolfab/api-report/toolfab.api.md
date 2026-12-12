@@ -308,7 +308,7 @@ export function _renderLintReport(result: _LintResult): string;
 
 // @internal
 export type _ReplacementArgv = readonly (string | {
-    readonly parameterPattern: string;
+    readonly expansionPattern: string;
 } | null)[];
 
 // @internal

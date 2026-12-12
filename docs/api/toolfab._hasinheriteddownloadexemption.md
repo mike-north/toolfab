@@ -4,7 +4,7 @@
 
 ## \_hasInheritedDownloadExemption() function
 
-Apply the local-download exception to one resolved invocation's arguments.
+An exemption requires at least one explicit URL and all URL operands to be loopback. Unknown words or option grammars leave ordinary replacement matching in effect.
 
 **Signature:**
 

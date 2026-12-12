@@ -4,12 +4,12 @@
 
 ## \_ReplacementArgv type
 
-Parameter slots can be covered only by wildcards. Other unresolved words retain their position.
+Unknown text within one argument can be covered only by a wildcard.
 
 **Signature:**
 
 ```typescript
 export type _ReplacementArgv = readonly (string | {
-    readonly parameterPattern: string;
+    readonly expansionPattern: string;
 } | null)[];
 ```

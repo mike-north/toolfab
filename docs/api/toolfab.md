@@ -149,7 +149,7 @@ Format one path argument for a POSIX shell, preserving literal single quotes. Th
 
 </td><td>
 
-Apply the local-download exception to one resolved invocation's arguments.
+An exemption requires at least one explicit URL and all URL operands to be loopback. Unknown words or option grammars leave ordinary replacement matching in effect.
 
 
 </td></tr>
@@ -1382,7 +1382,7 @@ Interpreters `toolfab run` knows how to hand exact bytes to.
 
 </td><td>
 
-Parameter slots can be covered only by wildcards. Other unresolved words retain their position.
+Unknown text within one argument can be covered only by a wildcard.
 
 
 </td></tr>

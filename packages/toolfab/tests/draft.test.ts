@@ -238,9 +238,11 @@ describe("toolfab draft safety", () => {
     expect(registryOf(root, state).tools.map((tool) => tool["approvedName"])).toEqual(["report", "other"]);
 
     const peerFlags = user ? [] : ["--user"];
-    const reserved = runCli(["draft", "report", ...peerFlags, "--replaces", "git status"], opts);
+    const peer = runCli(["draft", "report", ...peerFlags, "--replaces", "git status"], opts);
+    expect(peer.status, peer.stderr).toBe(0);
+    const reserved = runCli(["draft", "report", ...flags, "--replaces", "git status"], opts);
     expect(reserved.status, reserved.stdout).toBe(1);
-    expect(reserved.stderr).toContain('holds the approved name "report"');
+    expect(reserved.stderr).toContain(`toolfab revoke report${user ? " --user" : ""}`);
   });
 
   it("refuses to change an approved tool's live metadata", () => {
@@ -267,7 +269,7 @@ describe("toolfab draft safety", () => {
     expect(existsSync(join(proj, ".claude", "toolfab", "registry.json"))).toBe(false);
   });
 
-  it.each([false, true])("refuses to draft a name held by an approval in the other scope (user draft: %s)", (userDraft) => {
+  it.each([false, true])("lets draft and approve reuse a name held by an approval in the other scope (user draft: %s)", (userDraft) => {
     const proj = newProj();
     const home = newHome();
     const flags = userDraft ? ["--user"] : [];
@@ -278,13 +280,10 @@ describe("toolfab draft safety", () => {
     if (userDraft) writeProjectRegistry(proj, [owner]);
     else writeUserRegistry(home, [{ ...owner, path: "use-only-toolfab-to-run/foo" }]);
     const r = runCli(draftArgs, { proj, home });
-    expect(r.status, r.stdout).toBe(1);
-    expect(r.stderr).toContain('tool "changed-foo"');
-    expect(r.stderr).toContain('approved name "foo"');
+    expect(r.status, r.stderr).toBe(0);
     const path = userDraft ? "foo" : "scripts/use-only-toolfab-to-run/foo";
     const approved = runCli(["approve", path, ...flags, "--dry-run"], { proj, home });
-    expect(approved.status, approved.stdout).toBe(1);
-    expect(approved.stderr).toBe(r.stderr);
+    expect(approved.status, approved.stderr).toBe(0);
   });
 
   it("lets a personal draft reuse the name of an approval quarantined in the home project registry", () => {
