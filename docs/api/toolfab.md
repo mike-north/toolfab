@@ -1285,6 +1285,28 @@ The oldest supported version as \[major, minor\], matching package.json `engines
 </td></tr>
 <tr><td>
 
+[\_NODE\_NON\_SCRIPT\_MODE](./toolfab._node_non_script_mode.md)
+
+
+</td><td>
+
+These modes take code, a package command, or other input in place of a script entrypoint. Informational and syntax-check modes do not run the file.
+
+
+</td></tr>
+<tr><td>
+
+[\_NODE\_SCRIPT\_OPTION\_OPERANDS](./toolfab._node_script_option_operands.md)
+
+
+</td><td>
+
+Required separate operands from the documented Node.js CLI and its aliases. Options with optional attached values, such as --inspect and --config-file, do not consume the following word. V8's documented numeric flags are included where they support a separate value.
+
+
+</td></tr>
+<tr><td>
+
 [\_TOOL\_NAME](./toolfab._tool_name.md)
 
 
@@ -1360,7 +1382,7 @@ Interpreters `toolfab run` knows how to hand exact bytes to.
 
 </td><td>
 
-Unresolved words retain their position so a prefix cannot match across an expansion.
+Parameter slots can be covered only by wildcards. Other unresolved words retain their position.
 
 
 </td></tr>

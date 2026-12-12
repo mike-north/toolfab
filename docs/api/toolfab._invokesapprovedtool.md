@@ -13,7 +13,7 @@ export declare function _invokesApprovedTool<Tool extends {
     path: string;
     root: string;
     identity: unknown;
-}>(argv: _ReplacementArgv, tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
+}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
 ```
 
 ## Parameters
@@ -41,7 +41,7 @@ argv
 
 </td><td>
 
-[\_ReplacementArgv](./toolfab._replacementargv.md)
+readonly (string \| null)\[\]
 
 
 </td><td>

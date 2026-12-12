@@ -7296,6 +7296,92 @@ var _LEGACY_WRAPPER_OPTIONS = {
   node: ["-r", "--require", "--import", "--loader", "-e", "--eval", "-p", "--print", "--env-file"]
 };
 
+// src/lib/node-script-options.ts
+var _NODE_NON_SCRIPT_MODE = /^(?:-[ep]|-[chv]$|--(?:eval|print|run|check|help|version|v8-options|completion-bash|build-sea|experimental-sea-config)(?:=|$))/;
+var _NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set([
+  ..._LEGACY_WRAPPER_OPTIONS.node.filter((flag) => !_NODE_NON_SCRIPT_MODE.test(flag)),
+  "-C",
+  "--conditions",
+  "--allow-fs-read",
+  "--allow-fs-write",
+  "--bench-isolation",
+  "--bench-name-pattern",
+  "--bench-reporter",
+  "--bench-reporter-destination",
+  "--bench-samples",
+  "--bench-warmup",
+  "--build-snapshot-config",
+  "--cpu-prof-dir",
+  "--cpu-prof-interval",
+  "--cpu-prof-name",
+  "--debug-port",
+  "--inspect-port",
+  "--inspect-publish-uid",
+  "--diagnostic-dir",
+  "--disable-proto",
+  "--disable-warning",
+  "--dns-result-order",
+  "--env-file-if-exists",
+  "--experimental-config-file",
+  "--experimental-default-type",
+  "--experimental-loader",
+  "--experimental-package-map",
+  "--experimental-test-isolation",
+  "--experimental-test-tag-filter",
+  "--heap-prof-dir",
+  "--heap-prof-interval",
+  "--heap-prof-name",
+  "--heapsnapshot-near-heap-limit",
+  "--heapsnapshot-signal",
+  "--icu-data-dir",
+  "--input-type",
+  "--localstorage-file",
+  "--max-http-header-size",
+  "--max-old-space-size",
+  "--max-old-space-size-percentage",
+  "--max-semi-space-size",
+  "--network-family-autoselection-attempt-timeout",
+  "--openssl-config",
+  "--process-timeout",
+  "--redirect-warnings",
+  "--report-dir",
+  "--report-directory",
+  "--report-filename",
+  "--report-signal",
+  "--secure-heap",
+  "--secure-heap-min",
+  "--snapshot-blob",
+  "--stack-trace-limit",
+  "--test-concurrency",
+  "--test-coverage-branches",
+  "--test-coverage-exclude",
+  "--test-coverage-functions",
+  "--test-coverage-include",
+  "--test-coverage-lines",
+  "--test-global-setup",
+  "--test-isolation",
+  "--test-name-pattern",
+  "--test-random-seed",
+  "--test-reporter",
+  "--test-reporter-destination",
+  "--test-rerun-failures",
+  "--test-shard",
+  "--test-skip-pattern",
+  "--test-timeout",
+  "--title",
+  "--tls-cipher-list",
+  "--tls-keylog",
+  "--trace-event-categories",
+  "--trace-event-file-pattern",
+  "--trace-require-module",
+  "--unhandled-rejections",
+  "--use-largepages",
+  "--v8-pool-size",
+  "--vfs-load",
+  "--watch-kill-signal",
+  "--watch-path"
+]);
+
 // src/lib/watch-defaults.ts
 import { basename as basename2 } from "node:path";
 var LOCAL_DESTINATION = /localhost|127\.0\.0\.1/;
@@ -7313,19 +7399,22 @@ var BASH_TRANSPARENT_WRAPPERS = [
     if (names.includes("sudo")) return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.sudo])] };
     if (names.includes("env")) {
       const inherited = _LEGACY_WRAPPER_OPTIONS.env.filter((flag) => !unresolvableFlags.includes(flag));
-      return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ...inherited])] };
+      return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ...inherited, "-P"])] };
     }
     if (names.includes("time")) {
-      return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])], noArgFlags: [.../* @__PURE__ */ new Set([...noArgFlags, "-l"])] };
+      return {
+        ...wrapper,
+        argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])],
+        noArgFlags: [.../* @__PURE__ */ new Set([...noArgFlags, "-l", "-v", "-a", "--append", "-q", "--quiet"])],
+        stopsChainFlags: ["--help", "-V", "--version"]
+      };
     }
     return wrapper;
   }),
   // Bash's builtin invokes its operand directly and has no executable-path alias.
   { names: ["builtin"], shellBuiltin: true }
 ];
-var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "node"]);
-var NODE_CODE_OPTION = /^(?:-[ep]|--(?:eval|print)(?:=|$))/;
-var NODE_SCRIPT_OPTION_OPERANDS = new Set(_LEGACY_WRAPPER_OPTIONS.node.filter((flag) => !NODE_CODE_OPTION.test(flag)));
+var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "ksh", "ksh93", "dash", "node"]);
 function _readReplaces(value) {
   if (!Array.isArray(value) || value.length === 0) return null;
   const prefixes = [];
@@ -7336,6 +7425,44 @@ function _readReplaces(value) {
     prefixes.push({ text, words: text.trim().split(/\s+/) });
   }
   return prefixes;
+}
+var PARAMETER_PLACEHOLDER = "\uE000";
+var PARAMETER_HOLE = "\0";
+function scalarParameter(parameter2) {
+  let scalar = true;
+  walk(parameter2, (part) => {
+    if (part?.Type === "ParamExp") {
+      const name = part.Param?.Value;
+      if (typeof name !== "string" || name === "@" || name === "*" || part.Names !== 0) scalar = false;
+      if (part.Index?.Type === "Word") {
+        const index = resolveWord(part.Index, { dialect: "bash", context: "command-argument" });
+        if (!index.static || index.text === "@" || index.text === "*") scalar = false;
+      }
+    } else if (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp") {
+      scalar = false;
+    }
+    return scalar;
+  });
+  return scalar;
+}
+function parameterWord(word, facts) {
+  if (!word?.Parts || facts?.features.length !== 1 || facts.features[0] !== "expansion") return null;
+  const projection = { parameters: 0, projectable: true };
+  const project = (part) => {
+    if (part?.Type === "ParamExp" && scalarParameter(part)) {
+      projection.parameters++;
+      return { Type: "Lit", Value: PARAMETER_PLACEHOLDER, ValuePos: part.Dollar, ValueEnd: nodeEnd(part) };
+    }
+    if (part?.Type === "DblQuoted" && !part.Dollar) return { ...part, Parts: part.Parts?.map(project) ?? null };
+    if (part?.Type !== "Lit" && part?.Type !== "SglQuoted") projection.projectable = false;
+    return part;
+  };
+  const parts = word.Parts.map(project);
+  if (!projection.projectable || projection.parameters === 0) return null;
+  const decoded = resolveWord({ ...word, Parts: parts }, { context: "command-argument" });
+  if (!decoded.static) return null;
+  const fragments = decoded.text.split(PARAMETER_PLACEHOLDER);
+  return fragments.length === projection.parameters + 1 ? { parameterPattern: fragments.join(PARAMETER_HOLE) } : null;
 }
 function _invokesApprovedTool(argv, tools, cwd, inspectFile) {
   const [executable, verb, name] = argv;
@@ -7493,32 +7620,48 @@ function timingPrefixes(root) {
   });
   return prefixes;
 }
-function scriptArgv(argv, start, interpreter) {
+function scriptArgvStart(argv, facts, start, interpreter) {
   const leaf = basename3(interpreter);
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return void 0;
   const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
+  let scanningShellOptions = true;
+  const singleOperand = (index) => {
+    const bounds = facts?.[index]?.fields;
+    return argv[index] != null || bounds?.min === 1 && bounds.max === 1;
+  };
   for (let index = start + 1; index < argv.length; index++) {
     const word = argv[index];
     if (!word || word === "-") return void 0;
+    if (!scanningShellOptions) return index;
     if (word === "--") {
-      return argv[index + 1] && argv[index + 1] !== "-" ? argv.slice(index + 1) : void 0;
+      return argv[index + 1] && argv[index + 1] !== "-" ? index + 1 : void 0;
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
-      const longOperand = shell.operandLongOptions?.includes(word);
-      if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--") && !longOperand) continue;
+      if (shell.optionTerminatorWords?.includes(word)) {
+        scanningShellOptions = false;
+        continue;
+      }
+      if (shell.operandLongOptions?.includes(word)) {
+        if (!singleOperand(++index)) return void 0;
+        continue;
+      }
+      if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--")) continue;
       const letters = word.slice(1).split("");
-      const takesOperand = longOperand ? 1 : letters.filter((letter) => shell.operandOptions.includes(letter)).length;
-      if (!longOperand && word.startsWith("-") && letters.includes("s")) return void 0;
-      const operands = argv.slice(index + 1, index + 1 + takesOperand);
-      if (operands.length !== takesOperand || operands.includes(null)) return void 0;
-      index += takesOperand;
+      for (const [position2, letter] of letters.entries()) {
+        if (letter === "s" && word.startsWith("-")) return void 0;
+        if (shell.optionTerminatorLetters?.includes(letter)) scanningShellOptions = false;
+        if (!shell.operandOptions.includes(letter)) continue;
+        if (shell.operandAttachment === "rest-of-cluster" && position2 + 1 < letters.length) break;
+        const next = argv[index + 1];
+        if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
+        if (!singleOperand(++index)) return void 0;
+      }
       continue;
     }
-    if (leaf === "node" && NODE_CODE_OPTION.test(word)) return void 0;
-    if (!word.startsWith("-")) return argv.slice(index);
-    if (leaf === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
-      if (argv[index + 1] == null) return void 0;
-      index++;
+    if (leaf === "node" && _NODE_NON_SCRIPT_MODE.test(word)) return void 0;
+    if (!word.startsWith("-")) return index;
+    if (leaf === "node" && _NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+      if (!singleOperand(++index)) return void 0;
     }
   }
   return void 0;
@@ -7563,14 +7706,15 @@ function _replacementArgv(command, exclude) {
       const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
       const start = chainIndices.at(-1);
       const terminal = start !== void 0 && effective.static ? argv.slice(start) : void 0;
-      const script = start !== void 0 && effective.static ? scriptArgv(argv, start, effective.text) : void 0;
-      const execution = script ?? terminal;
+      const script = start !== void 0 && effective.static ? scriptArgvStart(argv, site.argvFacts, start, effective.text) : void 0;
+      const execution = script === void 0 ? terminal : argv.slice(script);
       if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
+      const words = site.argv.map((word, index) => word.static ? word.text : parameterWord(site.node.Args?.[index], site.argvFacts?.[index]));
       const invocations = chainIndices.flatMap(
-        (start2, position2) => chain[position2]?.static ? [argv.slice(start2)] : []
+        (start2, position2) => chain[position2]?.static ? [words.slice(start2)] : []
       );
-      if (script) invocations.push(script);
-      for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...argv]);
+      if (script !== void 0) invocations.push(words.slice(script));
+      for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...words]);
       return invocations;
     });
   } catch (error) {
@@ -7578,8 +7722,9 @@ function _replacementArgv(command, exclude) {
     throw error;
   }
 }
-function matchesWord(pattern, word) {
-  if (!pattern.includes("*")) return pattern === word;
+function matchesWord(pattern, argument) {
+  if (!pattern.includes("*")) return pattern === argument;
+  const word = typeof argument === "string" ? argument : argument?.parameterPattern;
   if (!word || /\s/.test(word)) return false;
   const [first = "", ...fragments] = pattern.split("*");
   const last = fragments.pop() ?? "";
@@ -9675,6 +9820,10 @@ New tools require at least one --replaces. Repeat the flag for multiple
 prefixes. Each prefix lists the leading argv words, for example
 --replaces "gh api repos/*/pulls/*/comments". Asterisks stay within one
 non-empty word without whitespace. Trailing arguments are allowed.
+For example, gh api repos/acme/widgets/pulls/42/comments --paginate matches.
+gh api --paginate repos/acme/widgets/pulls/42/comments does not match because
+the option appears between prefix words. For that order, also declare
+--replaces "gh api --paginate repos/*/pulls/*/comments".
 Re-running with --replaces replaces the proposed list. For an approved tool,
 the new list stays staged until approval. The live purpose, args and scope
 cannot be changed with draft.

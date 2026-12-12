@@ -135,7 +135,7 @@ export function _invokesApprovedTool<Tool extends {
     path: string;
     root: string;
     identity: unknown;
-}>(argv: _ReplacementArgv, tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
+}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
@@ -224,6 +224,12 @@ export function _nameReservationError(scope: _Scope, registry: _Registry, index:
 export function _needsInvocationPathQuoting(path: string): boolean;
 
 // @internal
+export const _NODE_NON_SCRIPT_MODE: RegExp;
+
+// @internal
+export const _NODE_SCRIPT_OPTION_OPERANDS: ReadonlySet<string>;
+
+// @internal
 export function _nodeVersionWarning(version: string): string | null;
 
 // @internal
@@ -301,10 +307,12 @@ export function _registryPathFor(root: string): string;
 export function _renderLintReport(result: _LintResult): string;
 
 // @internal
-export type _ReplacementArgv = readonly (string | null)[];
+export type _ReplacementArgv = readonly (string | {
+    readonly parameterPattern: string;
+} | null)[];
 
 // @internal
-export function _replacementArgv(command: string, exclude?: (terminal: _ReplacementArgv) => boolean): readonly _ReplacementArgv[];
+export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
 
 // @internal
 export interface _ReplacementPrefix {

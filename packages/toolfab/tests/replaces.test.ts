@@ -136,6 +136,7 @@ describe("replacement prefixes", () => {
       "./status.mjs detail",
       "bash ./status.sh detail",
       "sh ./status.sh detail",
+      "zsh ./status.sh detail",
       "source ./status.sh detail",
       ". ./status.sh detail",
       "node ./status.mjs detail",
@@ -152,7 +153,6 @@ describe("replacement prefixes", () => {
     for (const command of [
       "bash ./status.sh summary",
       "cat ./status.sh detail",
-      "zsh ./status.sh detail",
       "bash -c 'printf %s' ./status.sh detail",
       "bash -s ./status.sh detail",
       "node -e 'console.log(0)' ./status.mjs detail",
@@ -222,6 +222,34 @@ describe("replacement prefixes", () => {
 });
 
 describe("replacement prefixes inside wrappers", () => {
+  it.each([
+    ["repos/*/pulls/*/comments", "repos/acme/widgets/pulls/$PR/comments", true],
+    ["repos/*/pulls", "repos/$OWNER/$REPO/pulls", true],
+    ["repos/acme/*/pulls", 'repos/acme/"${REPO}"/pulls', true],
+    ["repos/acme/*/pulls", 'repos/acme/"${REPO:-widgets}"/pulls', true],
+    ["repos/*/pulls/*/comments", "repos/acme/widgets/pulls/$PR/reviews", false],
+    ["repos/acme/*/pulls", "repos/$OWNER/widgets/pulls", false],
+    ["repos/*/pulls", "repos/$OWNER/pulls/$REPO", false],
+    ["repos/*/widgets/*/pulls", "repos/$OWNER/other/$REPO/pulls", false],
+    ["repos/acme/widgets/pulls/42/comments", "repos/acme/widgets/pulls/$PR/comments", false],
+    ["repos/*/pulls", 'repos/"$@"/pulls', false],
+    ["repos/*/pulls", 'repos/"${NAMES[@]}"/pulls', false],
+    ["repos/*/pulls", "repos/$(printf widgets)/pulls", false],
+    ["repos/*/pulls", "repos/${OWNER:-$(printf widgets)}/pulls", false],
+    ["repos/*/pulls", "repos/$((1 + 2))/pulls", false],
+    ["repos/*/pulls", "repos/$OWNER*/pulls", false],
+  ] as const)("matches parameter-bearing argv against %s in %s", (word, argument, redirect) => {
+    const proj = newProj();
+    const home = newHome();
+    const replaces = `gh api ${word}`;
+    const command = `gh api ${argument}`;
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [replaces] }]);
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      expect.soft(pre(host, command, proj, home).includes(':"deny"'), host).toBe(redirect);
+    }
+    expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
+  });
+
   it.each(["builtin printf report", "command builtin printf report", "builtin -- printf report"])(
     "matches the command under %s on every host", (command) => {
       const proj = newProj();

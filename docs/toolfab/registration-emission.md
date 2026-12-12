@@ -24,9 +24,12 @@ such as `repos/*/pulls/*/comments`. Other characters are literal.
 The hooks and `toolfab check` use the same argv facts from sh-ast and sh-analysis.
 The shell analyzer resolves quoting, escapes, wrapper chains, and interpreter
 script operands. Prefixes can name Bash's `time` keyword as well as the
-standalone `time` utility. If a required word cannot be resolved statically,
-that invocation cannot establish a match. Curl and wget retain the shipped
-watchlist's local exceptions for arguments containing `localhost` or `127.0.0.1`.
+standalone `time` utility. In wildcard words, a scalar parameter expansion
+can stand for text within one word when the known text fits the pattern.
+For example, `repos/*/pulls/*/comments` matches
+`repos/acme/widgets/pulls/$PR/comments`. Fully literal prefix words still
+require a known exact value. Curl and wget retain the shipped watchlist's
+local exceptions for arguments containing `localhost` or `127.0.0.1`.
 Function bodies contribute command sites when a statically named direct call
 can reach a definition already encountered by the matcher. Subshells
 inherit existing definitions and keep changes local to their own execution.
@@ -66,6 +69,8 @@ resolves to the approved file, including by bare name through the host's
   `./branch-report` to identify the project tool.
 - If a line fails to parse as Bash, the hook makes no replacement decision
   anywhere on that line. This includes Zsh-only glob qualifiers such as `*.ts(N)`.
+- Bash accepts `time -p ! command`, but the bundled parser rejects that
+  spelling, so the hook makes no replacement decision for it.
 - The hook can match `xargs` itself. Checking the command it runs requires
   [sh-analysis to report the xargs command](https://github.com/mike-north/sh-analysis/issues/38).
 - The hook can match shell invocations such as `bash -c` and `sh -c`.

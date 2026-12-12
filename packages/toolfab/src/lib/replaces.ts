@@ -4,10 +4,11 @@
  */
 import { basename, resolve } from "node:path";
 
-import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, type CommandSite, type WrapperSpec } from "sh-analysis";
-import { ParseError, Pipe, PipeAll, parseSync, walk, type Node } from "sh-ast";
+import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, resolveWord, type CommandSite, type WordFacts, type WrapperSpec } from "sh-analysis";
+import { ParseError, Pipe, PipeAll, nodeEnd, parseSync, walk, type Node, type ParamExp, type Word, type WordPart } from "sh-ast";
 
 import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
+import { _NODE_NON_SCRIPT_MODE, _NODE_SCRIPT_OPTION_OPERANDS } from "./node-script-options.js";
 import { _hasInheritedDownloadExemption } from "./watch-defaults.js";
 import { _executableRealpath } from "./invocation-path.js";
 
@@ -18,10 +19,15 @@ const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
     if (names.includes("sudo")) return { ...wrapper, argFlags: [...new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.sudo])] };
     if (names.includes("env")) {
       const inherited = _LEGACY_WRAPPER_OPTIONS.env.filter((flag) => !unresolvableFlags.includes(flag));
-      return { ...wrapper, argFlags: [...new Set([...argFlags, ...inherited])] };
+      return { ...wrapper, argFlags: [...new Set([...argFlags, ...inherited, "-P"])] };
     }
     if (names.includes("time")) {
-      return { ...wrapper, argFlags: [...new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])], noArgFlags: [...new Set([...noArgFlags, "-l"])] };
+      return {
+        ...wrapper,
+        argFlags: [...new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])],
+        noArgFlags: [...new Set([...noArgFlags, "-l", "-v", "-a", "--append", "-q", "--quiet"])],
+        stopsChainFlags: ["--help", "-V", "--version"],
+      };
     }
     return wrapper;
   }),
@@ -30,13 +36,7 @@ const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
 ];
 
 /** File-running external interpreters can appear on PATH or as explicit executable paths. */
-const SCRIPT_INTERPRETERS = new Set(["bash", "sh", "node"]);
-
-/** Node eval and print take code, so subsequent words are data instead of a script path. */
-const NODE_CODE_OPTION = /^(?:-[ep]|--(?:eval|print)(?:=|$))/;
-
-/** Inherited Node options that consume a separate operand before a script file. */
-const NODE_SCRIPT_OPTION_OPERANDS = new Set<string>(_LEGACY_WRAPPER_OPTIONS.node.filter((flag) => !NODE_CODE_OPTION.test(flag)));
+const SCRIPT_INTERPRETERS = new Set(["bash", "sh", "zsh", "ksh", "ksh93", "dash", "node"]);
 
 /** A reviewed spelling and the argv positions it constrains. @internal */
 export interface _ReplacementPrefix {
@@ -57,8 +57,55 @@ export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | n
   return prefixes;
 }
 
-/** Unresolved words retain their position so a prefix cannot match across an expansion. @internal */
-export type _ReplacementArgv = readonly (string | null)[];
+/** Parameter slots can be covered only by wildcards. Other unresolved words retain their position. @internal */
+export type _ReplacementArgv = readonly (string | { readonly parameterPattern: string } | null)[];
+
+/** A temporary literal lets sh-analysis decode the original shell quoting around each parameter. */
+const PARAMETER_PLACEHOLDER = "\uE000";
+/** An internal hole cannot be part of a registered prefix or a shell argument. */
+const PARAMETER_HOLE = "\0";
+
+/** Reject expansions which can explicitly produce a list or contain a different expansion kind. */
+function scalarParameter(parameter: ParamExp): boolean {
+  let scalar = true;
+  walk(parameter, (part) => {
+    if (part?.Type === "ParamExp") {
+      const name = part.Param?.Value;
+      if (typeof name !== "string" || name === "@" || name === "*" || part.Names !== 0) scalar = false;
+      if (part.Index?.Type === "Word") {
+        const index = resolveWord(part.Index, { dialect: "bash", context: "command-argument" });
+        if (!index.static || index.text === "@" || index.text === "*") scalar = false;
+      }
+    } else if (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp") {
+      scalar = false;
+    }
+    return scalar;
+  });
+  return scalar;
+}
+
+/** Preserve every literal run of a parameter-only word, including those between parameters. */
+function parameterWord(word: Word | null | undefined, facts: WordFacts | undefined): _ReplacementArgv[number] {
+  if (!word?.Parts || facts?.features.length !== 1 || facts.features[0] !== "expansion") return null;
+  const projection = { parameters: 0, projectable: true };
+  const project = (part: WordPart | null): WordPart | null => {
+    if (part?.Type === "ParamExp" && scalarParameter(part)) {
+      projection.parameters++;
+      return { Type: "Lit", Value: PARAMETER_PLACEHOLDER, ValuePos: part.Dollar, ValueEnd: nodeEnd(part) };
+    }
+    if (part?.Type === "DblQuoted" && !part.Dollar) return { ...part, Parts: part.Parts?.map(project) ?? null };
+    if (part?.Type !== "Lit" && part?.Type !== "SglQuoted") projection.projectable = false;
+    return part;
+  };
+  const parts = word.Parts.map(project);
+  if (!projection.projectable || projection.parameters === 0) return null;
+  // The original observation already checked syntax and byte spans. The
+  // synthetic word keeps its quote nodes solely for literal decoding.
+  const decoded = resolveWord({ ...word, Parts: parts }, { context: "command-argument" });
+  if (!decoded.static) return null;
+  const fragments = decoded.text.split(PARAMETER_PLACEHOLDER);
+  return fragments.length === projection.parameters + 1 ? { parameterPattern: fragments.join(PARAMETER_HOLE) } : null;
+}
 
 /**
  * Approved invocations are governed by the tool's pin and the host's
@@ -68,7 +115,7 @@ export type _ReplacementArgv = readonly (string | null)[];
  * @internal
  */
 export function _invokesApprovedTool<Tool extends { path: string; root: string; identity: unknown }>(
-  argv: _ReplacementArgv,
+  argv: readonly (string | null)[],
   tools: readonly Tool[],
   cwd: string,
   inspectFile?: (tool: Tool) => void,
@@ -282,35 +329,57 @@ function timingPrefixes(root: Node): ReadonlyMap<Node, readonly _ReplacementArgv
  * remaining legacy file forms start at the first operand after interpreter
  * options. Only that file's own argument tail participates in a replacement.
  */
-function scriptArgv(argv: _ReplacementArgv, start: number, interpreter: string): _ReplacementArgv | undefined {
+function scriptArgvStart(
+  argv: readonly (string | null)[],
+  facts: readonly WordFacts[] | undefined,
+  start: number,
+  interpreter: string,
+): number | undefined {
   const leaf = basename(interpreter);
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return undefined;
   const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
+  let scanningShellOptions = true;
+  // An unresolved option value can still be skipped when it is one field.
+  const singleOperand = (index: number) => {
+    const bounds = facts?.[index]?.fields;
+    return argv[index] != null || (bounds?.min === 1 && bounds.max === 1);
+  };
   for (let index = start + 1; index < argv.length; index++) {
     const word = argv[index];
     if (!word || word === "-") return undefined;
+    if (!scanningShellOptions) return index;
     if (word === "--") {
-      return argv[index + 1] && argv[index + 1] !== "-" ? argv.slice(index + 1) : undefined;
+      return argv[index + 1] && argv[index + 1] !== "-" ? index + 1 : undefined;
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
-      const longOperand = shell.operandLongOptions?.includes(word);
-      if (shell.noOperandLongOptions?.includes(word) || (word.startsWith("--") && !longOperand)) continue;
-      // Bash and sh take a separate word for each -o/-O or +o/+O in a
-      // cluster. A long option can take a file that is not the script.
+      if (shell.optionTerminatorWords?.includes(word)) {
+        scanningShellOptions = false;
+        continue;
+      }
+      if (shell.operandLongOptions?.includes(word)) {
+        if (!singleOperand(++index)) return undefined;
+        continue;
+      }
+      if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--")) continue;
+      // The shell grammar distinguishes a separate operand from one attached
+      // to the rest of a cluster, for example Bash -o errexit and ksh -oerrexit.
       const letters = word.slice(1).split("");
-      const takesOperand = longOperand ? 1 : letters.filter((letter) => shell.operandOptions.includes(letter)).length;
-      if (!longOperand && word.startsWith("-") && letters.includes("s")) return undefined;
-      const operands = argv.slice(index + 1, index + 1 + takesOperand);
-      if (operands.length !== takesOperand || operands.includes(null)) return undefined;
-      index += takesOperand;
+      for (const [position, letter] of letters.entries()) {
+        if (letter === "s" && word.startsWith("-")) return undefined;
+        if (shell.optionTerminatorLetters?.includes(letter)) scanningShellOptions = false;
+        if (!shell.operandOptions.includes(letter)) continue;
+        if (shell.operandAttachment === "rest-of-cluster" && position + 1 < letters.length) break;
+        const next = argv[index + 1];
+        if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
+        if (!singleOperand(++index)) return undefined;
+      }
       continue;
     }
     // sh-analysis reports shell -c; Node's eval and print are also non-file modes.
-    if (leaf === "node" && NODE_CODE_OPTION.test(word)) return undefined;
-    if (!word.startsWith("-")) return argv.slice(index);
-    if (leaf === "node" && NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
-      if (argv[index + 1] == null) return undefined;
-      index++;
+    if (leaf === "node" && _NODE_NON_SCRIPT_MODE.test(word)) return undefined;
+    if (!word.startsWith("-")) return index;
+    if (leaf === "node" && _NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+      if (!singleOperand(++index)) return undefined;
     }
   }
   return undefined;
@@ -353,7 +422,7 @@ function resolveReplacementArgv0(site: CommandSite): ReturnType<typeof resolveAr
 }
 
 /** Project wrapper prefixes, omitting a whole site when its resolved invocation is excluded. @internal */
-export function _replacementArgv(command: string, exclude?: (terminal: _ReplacementArgv) => boolean): readonly _ReplacementArgv[] {
+export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[] {
   try {
     const dialect = "bash";
     const root = parseSync(command);
@@ -365,17 +434,18 @@ export function _replacementArgv(command: string, exclude?: (terminal: _Replacem
       const start = chainIndices.at(-1);
       const terminal = start !== undefined && effective.static ? argv.slice(start) : undefined;
       const script = start !== undefined && effective.static
-        ? scriptArgv(argv, start, effective.text)
+        ? scriptArgvStart(argv, site.argvFacts, start, effective.text)
         : undefined;
-      const execution = script ?? terminal;
+      const execution = script === undefined ? terminal : argv.slice(script);
       if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
+      const words = site.argv.map((word, index) => word.static ? word.text : parameterWord(site.node.Args?.[index], site.argvFacts?.[index]));
       // An index can also point to a flag or operand where resolution stopped.
       // Only a known command starts an invocation, even if a later link is unknown.
       const invocations: _ReplacementArgv[] = chainIndices.flatMap((start, position) =>
-        chain[position]?.static ? [argv.slice(start)] : [],
+        chain[position]?.static ? [words.slice(start)] : [],
       );
-      if (script) invocations.push(script);
-      for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...argv]);
+      if (script !== undefined) invocations.push(words.slice(script));
+      for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...words]);
       return invocations;
     });
   } catch (error) {
@@ -390,8 +460,9 @@ export function _replacementArgv(command: string, exclude?: (terminal: _Replacem
  * Wildcards stay inside one nonempty, whitespace-free argv word. Find the
  * literal fragments in order to avoid a backtracking search on arbitrary input.
  */
-function matchesWord(pattern: string, word: string | null | undefined): boolean {
-  if (!pattern.includes("*")) return pattern === word;
+function matchesWord(pattern: string, argument: _ReplacementArgv[number] | undefined): boolean {
+  if (!pattern.includes("*")) return pattern === argument;
+  const word = typeof argument === "string" ? argument : argument?.parameterPattern;
   if (!word || /\s/.test(word)) return false;
   const [first = "", ...fragments] = pattern.split("*");
   const last = fragments.pop() ?? "";

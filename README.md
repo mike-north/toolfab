@@ -205,7 +205,16 @@ See the [registration reference](docs/toolfab/registration-emission.md) for matc
 
 Previously approved entries without `replaces` remain runnable and replace no commands.
 If present, leftover `covers` data is ignored. Add the new declaration with
-`toolfab draft <name> --replaces "<prefix>"`, then approve the staged revision.
+`toolfab draft`, then approve the staged revision. For the PR-comments example:
+
+```sh
+toolfab draft pr-comments --replaces 'gh api repos/acme/widgets/pulls/*/comments'
+```
+
+The prefix matches `gh api repos/acme/widgets/pulls/42/comments --paginate`.
+It does not match `gh api --paginate repos/acme/widgets/pulls/42/comments`
+because the option appears between prefix words. Declare a separate prefix
+for each argument order you want to redirect.
 
 ## Project tools and personal tools
 

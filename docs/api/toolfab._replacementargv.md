@@ -4,10 +4,12 @@
 
 ## \_ReplacementArgv type
 
-Unresolved words retain their position so a prefix cannot match across an expansion.
+Parameter slots can be covered only by wildcards. Other unresolved words retain their position.
 
 **Signature:**
 
 ```typescript
-export type _ReplacementArgv = readonly (string | null)[];
+export type _ReplacementArgv = readonly (string | {
+    readonly parameterPattern: string;
+} | null)[];
 ```

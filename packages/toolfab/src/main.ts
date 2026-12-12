@@ -201,6 +201,10 @@ New tools require at least one --replaces. Repeat the flag for multiple
 prefixes. Each prefix lists the leading argv words, for example
 --replaces "gh api repos/*/pulls/*/comments". Asterisks stay within one
 non-empty word without whitespace. Trailing arguments are allowed.
+For example, gh api repos/acme/widgets/pulls/42/comments --paginate matches.
+gh api --paginate repos/acme/widgets/pulls/42/comments does not match because
+the option appears between prefix words. For that order, also declare
+--replaces "gh api --paginate repos/*/pulls/*/comments".
 Re-running with --replaces replaces the proposed list. For an approved tool,
 the new list stays staged until approval. The live purpose, args and scope
 cannot be changed with draft.

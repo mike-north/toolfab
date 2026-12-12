@@ -20,14 +20,16 @@ const script = "#!/bin/bash\nprintf 'report\\n'\n";
 /** Separate replacement decisions from the integrity denial Claude uses for direct approved scripts. */
 type Decision = "redirect" | "allow" | "integrity-denial";
 
-/** Each named difference fixes both sides' expected decision so the exception cannot go stale silently. */
+/** Freeze intentional argv-prefix differences from raw text matching on both sides. */
 interface CorpusRow {
   readonly id: string;
   readonly command: string;
   readonly prefix: string;
   readonly watch?: "defaults";
+  readonly legacyCover?: string;
   readonly legacy?: Decision;
-  readonly difference?: { readonly name: string; readonly current: Decision | Readonly<Record<Host, Decision>> };
+  readonly argvPrefixDifference?: { readonly name: string; readonly current: Decision | Readonly<Record<Host, Decision>> };
+  readonly parserLimit?: string;
   readonly path?: "approved" | "symlink" | "other-first" | "alias";
   readonly drifted?: boolean;
   readonly advice?: boolean;
@@ -103,11 +105,11 @@ function wrapperCorpus(): CorpusRow[] {
   }));
   const code = ["-e", "--eval", "-p", "--print"].map((flag): CorpusRow => ({
     id: `Node inline code ${flag}`, command: `node ${flag} '0' ./status.mjs detail`, prefix: "./status.mjs detail",
-    difference: { name: "Node inline-code operands leave trailing words as data", current: "allow" },
+    argvPrefixDifference: { name: "Node inline-code operands leave trailing words as data", current: "allow" },
   }));
   return [...simple, ...operands, ...code, {
     id: "nonempty env split", command: "env -S 'printf %s' git --version", prefix: "git --version",
-    difference: { name: "Nonempty env split is an opaque command operand", current: "allow" },
+    argvPrefixDifference: { name: "Nonempty env split is an opaque command operand", current: "allow" },
   }];
 }
 
@@ -119,17 +121,67 @@ const downloadRows = ["curl", "wget"].flatMap((prefix): CorpusRow[] => [
   })),
 ]);
 
+/** The migration is compared against the actual legacy README regex. */
+const commentsPrefix = "gh api repos/acme/widgets/pulls/*/comments";
+const legacyCommentsCover = String.raw`gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments`;
+
+/** These modeled wrapper forms all leave the same argv prefix as a direct invocation. */
+const addedWrapperRows: CorpusRow[] = [
+  ...["env -P /usr/bin", "command time -v", "command time -vq", "command time -a", "command time -q",
+    "command time --append", "command time --quiet", "command time --verbose", "command time --portability"].map((wrapper) => ({
+    id: wrapper, command: `${wrapper} git status`, prefix: "git status",
+  })),
+  ...["zsh", "/bin/zsh", "ksh", "ksh93", "dash", "zsh -o ERR_EXIT", "zsh -oERR_EXIT", "ksh -o errexit", "ksh -oerrexit", "dash -e"].map((wrapper) => ({
+    id: `${wrapper} script`, command: `${wrapper} ./status.sh detail`, prefix: "./status.sh detail",
+  })),
+  ...([
+    ["--conditions", "development"], ["-C", "development"], ["--env-file-if-exists", ".env"], ["--inspect-port", "9230"],
+    ["--experimental-loader", "./loader.mjs"], ["--input-type", "module"], ["--cpu-prof-dir", "./profile"],
+    ["--max-http-header-size", "8192"], ["--dns-result-order", "ipv4first"], ["--test-reporter", "spec"],
+    ["--trace-event-categories", "node"], ["--stack-trace-limit", "32"], ["--redirect-warnings", "./warnings.log"],
+  ] as const).map(([flag, value]) => ({
+    id: `Node ${flag} operand`, command: `node ${flag} ${value} ./status.mjs detail`, prefix: "./status.mjs detail",
+  })),
+  { id: "Node attached required option", command: "node --conditions=development ./status.mjs detail", prefix: "./status.mjs detail" },
+  { id: "Node attached optional option", command: "node --inspect=9230 ./status.mjs detail", prefix: "./status.mjs detail" },
+  { id: "Node bare optional option", command: "node --inspect ./status.mjs detail", prefix: "./status.mjs detail" },
+  { id: "Node single-field parameter as an option operand", command: 'node --conditions "$MODE" ./status.mjs detail', prefix: "./status.mjs detail" },
+];
+
 /** Keep the corpus explicit about lexical matches the shell facts intentionally refine. */
 const corpus: CorpusRow[] = [
   ...wrapperCorpus(),
+  ...addedWrapperRows,
   ...downloadRows,
   { id: "per-host advice", command: "git status --short", prefix: "git status", advice: true },
   { id: "word boundary", command: "git statusline", prefix: "git status", legacy: "allow" },
+  ...["true # git status", "echo git status", "command -v git status", "command -V git status"].map((command): CorpusRow => ({
+    id: command, command, prefix: "git status",
+    argvPrefixDifference: { name: "Comments, arguments and lookup queries do not execute that argv", current: "allow" },
+  })),
+  ...["git status>/tmp/report", "git 2>/dev/null status"].map((command): CorpusRow => ({
+    id: command, command, prefix: "git status", legacy: "allow",
+    argvPrefixDifference: { name: "Redirections are outside argv", current: "redirect" },
+  })),
+  { id: "quoted source operand", command: 'source "./status.sh" detail', prefix: "./status.sh detail", legacy: "allow",
+    argvPrefixDifference: { name: "Shell quote removal resolves an argv word", current: "redirect" } },
+  ...["curl https://example.com/; curl http://localhost:8080/", "curl https://example.com/ # localhost is down"].map((command): CorpusRow => ({
+    id: command, command, prefix: "curl", watch: "defaults", legacy: "allow",
+    argvPrefixDifference: { name: "A loopback exception applies to one invocation", current: "redirect" },
+  })),
+  { id: "local curl followed by echo", command: "curl http://localhost:8080/; echo curl", prefix: "curl", watch: "defaults",
+    argvPrefixDifference: { name: "A loopback exception applies to one invocation", current: "allow" } },
+  ...["gh api --paginate repos/acme/widgets/pulls/42/comments", "gh api -X GET repos/acme/widgets/pulls/42/comments",
+    "gh_dotcom api repos/acme/widgets/pulls/42/comments"].map((command): CorpusRow => ({
+    id: command, command, prefix: commentsPrefix, legacyCover: legacyCommentsCover, watch: "defaults",
+    argvPrefixDifference: { name: "A prefix requires the declared executable and consecutive argv words", current: "allow" },
+  })),
   { id: "sudo environment assignment", command: "A=1 env -u NAME git status", prefix: "git status" },
   { id: "option terminator", command: "command -- git status", prefix: "git status" },
   ...["time git status", "command time git status", "env time git status"].map((command) => ({ id: command, command, prefix: "time git status" })),
   { id: "unwrapped time prefix", command: "git status", prefix: "time git status", legacy: "allow" },
   { id: "timing target", command: "time -p git status", prefix: "git status" },
+  { id: "time -p with negation", command: "time -p ! git status", prefix: "git status", parserLimit: "The bundled Bash parser rejects time -p !." },
   { id: "time keyword option", command: "time -p git status", prefix: "time -p git status" },
   { id: "time keyword before a pipeline", command: "time git status | cat", prefix: "time git status" },
   { id: "time keyword does not decorate later pipeline stages", command: "time printf x | git status", prefix: "time git status", legacy: "allow" },
@@ -150,25 +202,25 @@ const corpus: CorpusRow[] = [
   })),
   { id: "legacy Node script path", command: "node scripts/legacy.mjs", prefix: "scripts/legacy.mjs" },
   { id: "literal wildcard argument", command: "gh api repos/acme/widgets/pulls/42/comments", prefix: "gh api repos/*/pulls/*/comments", watch: "defaults" },
-  { id: "unresolved wildcard argument", command: "gh api repos/acme/widgets/pulls/$PR/comments", prefix: "gh api repos/*/pulls/*/comments", watch: "defaults",
-    difference: { name: "Unresolved expansions cannot establish a prefix", current: "allow" } },
+  { id: "parameter in wildcard argument", command: "gh api repos/acme/widgets/pulls/$PR/comments", prefix: "gh api repos/*/pulls/*/comments", watch: "defaults" },
+  { id: "parameter pair in wildcard argument", command: "gh api repos/$OWNER/$REPO/pulls", prefix: "gh api repos/*/pulls", watch: "defaults" },
   { id: "quoted argument", command: "git 'status'", prefix: "git status", legacy: "allow",
-    difference: { name: "Shell quote removal resolves an argv word", current: "redirect" } },
+    argvPrefixDifference: { name: "Shell quote removal resolves an argv word", current: "redirect" } },
   { id: "called function", command: "f() { git status; }; f", prefix: "git status" },
   { id: "uncalled function", command: "f() { git status; }; declare -f f", prefix: "git status",
-    difference: { name: "An uncalled function body does not execute", current: "allow" } },
+    argvPrefixDifference: { name: "An uncalled function body does not execute", current: "allow" } },
   { id: "subshell function", command: "(f() { git status; }); f", prefix: "git status",
-    difference: { name: "A subshell definition does not escape", current: "allow" } },
+    argvPrefixDifference: { name: "A subshell definition does not escape", current: "allow" } },
   { id: "approved script on PATH", command: name, prefix: "branch-*", path: "approved", legacy: "allow" },
   { id: "approved script through a PATH symlink", command: name, prefix: "branch-*", path: "symlink", legacy: "allow" },
   { id: "different executable comes first on PATH", command: name, prefix: "branch-*", path: "other-first", legacy: "allow",
-    difference: { name: "A basename alone does not identify the approved replacement", current: "redirect" } },
+    argvPrefixDifference: { name: "A basename alone does not identify the approved replacement", current: "redirect" } },
   { id: "differently named PATH alias", command: "branch-alias", prefix: "branch-*", path: "alias",
-    difference: { name: "A PATH alias identifies the pinned script", current: { claude: "integrity-denial", cursor: "allow", codex: "allow" } } },
+    argvPrefixDifference: { name: "A PATH alias identifies the pinned script", current: { claude: "integrity-denial", cursor: "allow", codex: "allow" } } },
   { id: "drifted script behind a differently named PATH alias", command: "branch-alias", prefix: "branch-*", path: "alias", drifted: true,
-    difference: { name: "A PATH alias identifies the pinned script", current: "integrity-denial" } },
+    argvPrefixDifference: { name: "A PATH alias identifies the pinned script", current: "integrity-denial" } },
   { id: "quoted PATH alias to a drifted script", command: "'branch-alias'", prefix: "branch-*", path: "alias", drifted: true, legacy: "allow",
-    difference: { name: "A PATH alias identifies the pinned script", current: "integrity-denial" } },
+    argvPrefixDifference: { name: "A PATH alias identifies the pinned script", current: "integrity-denial" } },
 ];
 
 it.each(corpus)("$id matches the pinned hook on all three hosts", (row) => {
@@ -178,7 +230,7 @@ it.each(corpus)("$id matches the pinned hook on all three hosts", (row) => {
   const target = join(project, live);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, row.drifted ? "#!/bin/bash\nexit 1\n" : script, { mode: 0o755 });
-  const cover = coverFor(row.prefix);
+  const cover = row.legacyCover ?? coverFor(row.prefix);
   writeFileSync(join(state, "registry.json"), JSON.stringify({
     tools: [{
       name, path: live, status: "approved", approvedName: name,
@@ -205,9 +257,9 @@ it.each(corpus)("$id matches the pinned hook on all three hosts", (row) => {
     const direct = row.path && row.command === name && host === "claude";
     const expected = direct ? "integrity-denial" : row.legacy ?? "redirect";
     expect.soft(decision(before), `${host}, pinned baseline`).toBe(expected);
-    const difference = row.difference;
-    const detail = difference ? `${host}, ${difference.name}` : `${host}, parity`;
-    const current = difference?.current ?? decision(before);
+    const difference = row.argvPrefixDifference;
+    const detail = `${host}, ${row.parserLimit ?? difference?.name ?? "shared decision"}`;
+    const current = row.parserLimit ? "allow" : difference?.current ?? decision(before);
     expect.soft(decision(after), detail).toBe(typeof current === "string" ? current : current[host]);
     if (row.advice) {
       const call = host === "claude" ? `toolfab run ${name}` : live;
