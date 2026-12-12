@@ -50,12 +50,13 @@ whole time a revision is pending, so there is no re-sign lockout.
 inverse of promotion (docs/toolfab/staged-live-split.md §Promotion,
 "Demotion/retirement"): it retires a tool that is no longer wanted. It runs
 as its own safety-ordered apply manifest — deliberately in the opposite
-order from promotion, so the capability is always gone before the artifact:
+order from promotion:
 
-1. **Remove the `permissionRule` from the scope's `settings.json` first.**
-   The standing grant disappears before anything else changes, so there is
-   never a window where an `allow` rule names a path that's about to stop
-   being live.
+1. **Update the `permissionRule` in the scope's `settings.json` first.**
+   Keep the grant while another approved entry in a consulted registry still
+   uses it; otherwise remove it. The lookup covers the current project, home
+   project, personal registry, and a project owning the resolved settings
+   path. Other projects sharing an external settings file may not be found.
 2. **De-register by marking the registry entry `status: "retired"`.**
    Steering only ever treats a `status: "approved"` entry as registered (per
    the [steering ↔ toolfab
@@ -69,10 +70,8 @@ order from promotion, so the capability is always gone before the artifact:
 
 If there is no registry entry for the path at all (a stale grant or
 lingering file outlived its entry — manual edit, corruption, a reset
-registry), step 2 has nothing to flip; steps 1 and 3 still tear down
-whatever standing grant or live file remains, so an explicit `revoke` never
-leaves a stale capability behind just because the registry doesn't know
-about it.
+registry), step 2 has nothing to flip; steps 1 and 3 still remove an
+unshared standing grant and any live file at that path.
 
 **Retired entries are kept, not deleted.** Revoke keeps the entry (with its
 `approvedSha256` and `permissionRule` intact) so a tool's history stays
@@ -80,8 +79,9 @@ auditable — matching
 [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md)
 §"Promotion integration": "Revocation stays human-gated through the same
 ceremony; a revoked tool's seal is not deleted... the registry state and
-live placement are what change." Only its live placement and standing grant
-are removed.
+live placement are what change." Its live placement is removed, and its
+standing grant is removed when no other approved entry in the consulted
+registries uses it.
 
 Each step is independently idempotent: it inspects the current state and
 only acts if something remains to do. Revoking an already-retired tool, or a

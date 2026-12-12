@@ -16,7 +16,7 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync as chmodSync2, existsSync as existsSync7, readFileSync as readFileSync5, statSync as statSync3, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync7, readFileSync as readFileSync5, statSync as statSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 // src/lib/fsutil.ts
@@ -472,7 +472,7 @@ function _hasOtherGrantOwner(scope, path, rule) {
 }
 
 // src/lib/lifecycle-target.ts
-import { existsSync as existsSync3 } from "node:fs";
+import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
 
 // src/lib/run-rule.ts
 var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
@@ -509,7 +509,11 @@ By path: \`toolfab ${verb} ${_formatPathArgument(`./${path}`)}${user}${preview}\
 function hasOrphanTarget(scope, path) {
   const live = scope.scriptAbs(path);
   if (existsSync3(live)) {
-    return true;
+    try {
+      return statSync3(live).isFile();
+    } catch {
+      return false;
+    }
   }
   const settings = _readSettingsStrict(scope.settingsFile);
   if (!settings.ok || !_isRecord(settings.value["permissions"])) {
@@ -1205,7 +1209,7 @@ function migrateProtection(registry, scope) {
     if (!existsSync7(abs)) continue;
     let mode;
     try {
-      mode = statSync3(abs).mode & 511;
+      mode = statSync4(abs).mode & 511;
     } catch {
       continue;
     }
@@ -1474,7 +1478,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   let uchgResult;
   let staleRegistryNote = null;
   try {
-    const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync3(liveAbs).mode & 4095 } : null;
+    const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync4(liveAbs).mode & 4095 } : null;
     if (isRevision && _chflagsAvailable()) {
       const cleared = _tryChflags("nouchg", liveAbs);
       if (!cleared.ok) {
@@ -1791,7 +1795,7 @@ import { existsSync as existsSync9 } from "node:fs";
 
 // src/lib/replacement-migration.ts
 function _replacementMigrationProblem(tool, userScope) {
-  if (tool?.status !== "approved" || tool.replaces !== void 0 || !("covers" in tool)) {
+  if (tool?.status !== "approved" || tool.replaces !== void 0 || !("covers" in tool) || Array.isArray(tool.covers) && tool.covers.length === 0) {
     return null;
   }
   const scope = userScope ? " --user" : "";
@@ -1875,7 +1879,9 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
     const line = _verifyTool(tool, scope);
     const migration = _replacementMigrationProblem(tool, userScope);
     if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
-    process.stdout.write(`${STATUS_PAD[line.status]}${line.name}	${line.path}${migration ? ` \u2014 Warning: ${migration}` : ""}
+    process.stdout.write(`${STATUS_PAD[line.status]}${line.name}	${line.path}
+`);
+    if (migration) process.stderr.write(`Warning: ${line.name}: ${migration}
 `);
   }
   return anyBad ? 1 : 0;
@@ -2638,7 +2644,6 @@ function _runCheck(command) {
       }
       const migration = _replacementMigrationProblem(tool, s.userScope);
       if (migration) invalid.push(`${_metadataText(tool.name)} (${s.label}): ${migration}`);
-      if (s.label === "user" && projectNames.has(tool.name)) continue;
       const staged = _readStagedDraft(tool.staged);
       if (staged) {
         const declaration = _pendingReplaces(tool, staged);
@@ -2646,6 +2651,7 @@ function _runCheck(command) {
         if (prefixes) pending.push(`${_metadataText(tool.name)} (${s.label}): ${prefixes.map(({ text }) => `\`${text}\``).join(", ")}`);
         else if (declaration !== void 0) invalid.push(`${_metadataText(tool.name)}: replaces must be a non-empty list of one-line prefixes.`);
       }
+      if (s.label === "user" && projectNames.has(tool.name)) continue;
       const covers = Array.isArray(tool.covers) ? tool.covers : [];
       for (const entry2 of covers) {
         const pattern = coverPattern(entry2);
@@ -2736,7 +2742,7 @@ import {
   readFileSync as readFileSync9,
   renameSync as renameSync2,
   rmSync as rmSync2,
-  statSync as statSync4,
+  statSync as statSync5,
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
@@ -2908,7 +2914,7 @@ function sweepStaleCopies(root) {
     if (!entry.startsWith("r-")) continue;
     const path = join8(root, entry);
     try {
-      if (now - statSync4(path).mtimeMs > STALE_COPY_MS) rmSync2(path, { recursive: true, force: true });
+      if (now - statSync5(path).mtimeMs > STALE_COPY_MS) rmSync2(path, { recursive: true, force: true });
     } catch {
     }
   }

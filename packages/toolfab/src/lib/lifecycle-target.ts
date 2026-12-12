@@ -1,5 +1,5 @@
 /** Resolve lifecycle operands within one registry before a command can touch the selected artifact. */
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 
 import { _readSettingsStrict } from "./fsutil.js";
 import { _hasOtherGrantOwner } from "./grant-ownership.js";
@@ -31,7 +31,12 @@ function conflictingTargets(scope: _Scope, verb: _LifecycleVerb, name: string, p
 function hasOrphanTarget(scope: _Scope, path: string): boolean {
   const live = scope.scriptAbs(path);
   if (existsSync(live)) {
-    return true;
+    // A directory cannot be a script target, even if a stale path grant exists.
+    try {
+      return statSync(live).isFile();
+    } catch {
+      return false;
+    }
   }
   const settings = _readSettingsStrict(scope.settingsFile);
   if (!settings.ok || !_isRecord(settings.value["permissions"])) {

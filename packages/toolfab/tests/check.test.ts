@@ -48,6 +48,17 @@ function watchInProject(proj: string, patterns: string[]): void {
 }
 
 describe("toolfab check", () => {
+  it("shows pending declarations from both scopes for drafts with the same name", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [{ name: "report", path: "scripts/agent-tools/report", status: "draft", staged: { path: ".claude/toolfab/staging/report", replaces: ["git status"] } }]);
+    writeUserRegistry(home, [{ name: "report", path: "use-only-toolfab-to-run/report", status: "draft", staged: { path: "staging/report", replaces: ["git branch"] } }]);
+    const result = runCli(["check", "git status"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("report (project): `git status`");
+    expect(result.stdout).toContain("report (user): `git branch`");
+    expect(result.stdout).not.toContain("would redirect");
+  });
   it("keeps covers and the watchlist authoritative when a tool declares replaces", () => {
     const proj = newProj();
     const home = newHome();

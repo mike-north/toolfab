@@ -132,8 +132,6 @@ export function _runCheck(command: string): number {
       }
       const migration = _replacementMigrationProblem(tool, s.userScope);
       if (migration) invalid.push(`${_metadataText(tool.name)} (${s.label}): ${migration}`);
-      // A hidden approval still needs migration even though it cannot redirect here.
-      if (s.label === "user" && projectNames.has(tool.name)) continue;
       const staged = _readStagedDraft(tool.staged);
       if (staged) {
         const declaration = _pendingReplaces(tool, staged);
@@ -141,6 +139,8 @@ export function _runCheck(command: string): number {
         if (prefixes) pending.push(`${_metadataText(tool.name)} (${s.label}): ${prefixes.map(({ text }) => `\`${text}\``).join(", ")}`);
         else if (declaration !== undefined) invalid.push(`${_metadataText(tool.name)}: replaces must be a non-empty list of one-line prefixes.`);
       }
+      // Shadowing affects redirect selection, not declarations awaiting approval.
+      if (s.label === "user" && projectNames.has(tool.name)) continue;
       const covers: unknown[] = Array.isArray(tool.covers) ? tool.covers : [];
       for (const entry of covers) {
         const pattern = coverPattern(entry);

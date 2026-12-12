@@ -6,6 +6,34 @@ import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegist
 
 afterAll(cleanupTmpDirs);
 
+it("keeps verification path fields unchanged and reports migration on stderr", () => {
+  const proj = newProj();
+  const home = newHome();
+  const path = "scripts/agent-tools/report";
+  const sha = writeLive(proj, "report", "#!/bin/bash\necho ok\n");
+  writeProjectRegistry(proj, [{ name: "report", path, status: "approved", approvedSha256: sha, covers: ["git status"] }]);
+  const result = runCli(["verify", path], { proj, home });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe(`OK       report\t${path}\n`);
+  expect(result.stdout.trimEnd().split("\t")[1]).toBe(path);
+  expect(result.stderr).toMatch(/warning.*report.*covers.*replaces/i);
+});
+
+it("does not report migration for an empty covers list", () => {
+  const proj = newProj();
+  const home = newHome();
+  const path = "scripts/agent-tools/report";
+  const sha = writeLive(proj, "report", "#!/bin/bash\necho ok\n");
+  writeProjectRegistry(proj, [{ name: "report", path, status: "approved", approvedSha256: sha, covers: [] }]);
+  const verify = runCli(["verify"], { proj, home });
+  const check = runCli(["check", "git status"], { proj, home });
+  expect(verify.status).toBe(0);
+  expect(check.status).toBe(0);
+  expect(verify.stderr).not.toMatch(/covers.*replaces/i);
+  expect(verify.stdout).not.toMatch(/covers.*replaces/i);
+  expect(check.stdout).not.toMatch(/covers.*replaces/i);
+});
+
 it("stages optional prefixes alongside covers and publishes them on approval", () => {
   const proj = newProj();
   const home = newHome();
@@ -36,7 +64,7 @@ it("reports legacy covers as a warning while retaining the redirect and successf
   expect(check.stdout).toContain("would redirect");
   const verify = runCli(["verify"], { proj, home });
   expect(verify.status).toBe(0);
-  expect(verify.stdout).toMatch(/covers.*replaces/i);
+  expect(verify.stderr).toMatch(/covers.*replaces/i);
 });
 
 it("rejects invalid prefixes without writing a draft", () => {
@@ -95,7 +123,7 @@ it("keeps a migration warning while a declaration is only staged", () => {
   expect(drafted.status, drafted.stderr).toBe(0);
   const verify = runCli(["verify"], { proj, home });
   expect(verify.status).toBe(0);
-  expect(verify.stdout).toMatch(/covers.*replaces/i);
+  expect(verify.stderr).toMatch(/covers.*replaces/i);
 });
 
 it.each(["project", "user", "older grant"] as const)("retains the approved name after editing metadata (%s)", (scope) => {

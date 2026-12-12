@@ -118,7 +118,8 @@ export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): nu
     const line = _verifyTool(tool, scope);
     const migration = _replacementMigrationProblem(tool, userScope);
     if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
-    process.stdout.write(`${STATUS_PAD[line.status]}${line.name}\t${line.path}${migration ? ` — Warning: ${migration}` : ""}\n`);
+    process.stdout.write(`${STATUS_PAD[line.status]}${line.name}\t${line.path}\n`);
+    if (migration) process.stderr.write(`Warning: ${line.name}: ${migration}\n`);
   }
 
   return anyBad ? 1 : 0;

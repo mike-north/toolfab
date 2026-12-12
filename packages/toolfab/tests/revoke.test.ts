@@ -21,7 +21,7 @@ import { _required } from '../src/lib/validation.js';
  * @see docs/toolfab/staged-live-split.md
  * @see docs/toolfab/attest-it-admission.md
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -102,6 +102,20 @@ function seedLiveTool(proj: string, name = "mytool"): { sha: string } {
 }
 
 describe("lifecycle target disambiguation", () => {
+  it.each(["scripts", "docs", "test"])("selects the approved %s tool when a directory has the same name", (name) => {
+    const proj = newProj();
+    const home = newHome();
+    mkdirSync(join(proj, name), { recursive: true });
+    const path = `scripts/agent-tools/${name}`;
+    writeFileSync(join(proj, path), LIVE);
+    writeProjectRegistry(proj, [liveApprovedTool(name, sha256Hex(LIVE))]);
+    writeGrantedSettings(proj, `Bash(${name}:*)`);
+    const result = runCli(["revoke", name, "--dry-run"], { proj, home });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`Tool: ${name}\n`);
+    expect(result.stdout).toContain(`Live path: ${path}\n`);
+    expect(result.stderr).not.toContain(`./${name}`);
+  });
   it.each(["file and grant", "file only", "grant only"] as const)(
     "refuses a bare name that also selects an orphan with %s",
     (orphanState) => {
