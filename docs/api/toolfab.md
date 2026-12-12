@@ -452,6 +452,17 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
+[\_optionSpelling(word)](./toolfab._optionspelling.md)
+
+
+</td><td>
+
+Preserve a fixed option spelling when the operand contains runtime text. The marker is operand data and cannot complete a cluster of short flags.
+
+
+</td></tr>
+<tr><td>
+
 [\_pendingReplaces(entry, staged)](./toolfab._pendingreplaces.md)
 
 

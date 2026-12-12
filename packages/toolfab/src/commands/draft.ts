@@ -18,7 +18,7 @@ import { _ambiguousEntryMessage, _findToolEntry, _isPlainObject, _metadataText, 
 import { _nameReservationError } from "../lib/name-reservation.js";
 import { _readReplaces } from "../lib/replaces.js";
 import { _registeredToolName, _wasRetiredAs } from "../lib/run-rule.js";
-import { _isQuarantinedRegistryPath, _resolveScope, _USER_LIVE_DIR, type _Scope } from "../lib/scope.js";
+import { _isQuarantinedRegistryPath, _resolveHome, _resolveScope, _USER_LIVE_DIR, _userRegistryPath, type _Scope } from "../lib/scope.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
 export interface _DraftOptions {
@@ -229,6 +229,18 @@ export function _runDraft(opts: _DraftOptions): number {
   if (index >= 0) tools[index] = entry;
   else tools.push(entry);
 
+  // The project entry takes precedence as soon as it exists. Its staged
+  // executable and replacement prefixes still require approval.
+  let shadowNote = "";
+  if (scope.kind === "project" && !existing) {
+    const home = _resolveHome();
+    const personal = home ? _readRegistry(_userRegistryPath(home)) : null;
+    if (personal?.tools.some((tool) => tool !== null && _registeredToolName(tool) === name &&
+      !_isQuarantinedRegistryPath(tool.path, "user"))) {
+      shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.\n`;
+    }
+  }
+
   // Write the staged script first: a registry entry pointing at a missing file is the worse half-state.
   let scriptNote: string;
   if (existsSync(stagedAbs) || lstatExists(stagedAbs)) {
@@ -259,6 +271,7 @@ export function _runDraft(opts: _DraftOptions): number {
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
+      shadowNote +
       `Staged changes take effect on approval.\n\n` +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +

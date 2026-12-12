@@ -39,8 +39,10 @@ The matcher skips environment assignments
 before looking for the wrapped command and handles interpreter modes such as
 `bash -n` without treating the file operand as an invocation.
 Curl and wget keep the loopback exception when every explicit URL operand
-has hostname `localhost` or `127.0.0.1`. Option operands such as filenames
-and header values do not count as URLs.
+identifies `localhost` or `127.0.0.1` in the command text. For example, the
+matcher treats `$PORT` as the port in `http://localhost:$PORT/health` without
+evaluating it. Option operands such as filenames and header values do not
+count as URLs, including attached values like `--output="$TMPDIR/health.json"`.
 Function bodies contribute command sites when a statically named direct call
 can reach a definition already encountered by the matcher. Subshells
 inherit existing definitions and keep changes local to their own execution.
@@ -95,7 +97,7 @@ path. The same resolved file participates in replacement matching.
 - The interpreter matcher can treat a script operand after Zsh's
   `-o no_exec` as an invocation even though Zsh only checks its syntax.
 - The hook cannot resolve the target of `sudo --non-interactive`, Zsh's
-  `noglob`, `stdbuf`, or a command string passed to `env -S`.
+  `noglob`, `stdbuf` (including Homebrew's `gstdbuf`), or a command string passed to `env -S`.
   [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
 - The matcher uses one position per parsed runtime word. The shell can
   drop an empty unquoted variable, as in `PR=; gh pr view $PR`, or split

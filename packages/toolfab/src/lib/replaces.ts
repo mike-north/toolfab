@@ -11,26 +11,31 @@ import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
 import { _NODE_NON_SCRIPT_MODE, _NODE_SCRIPT_OPTION_OPERANDS } from "./node-script-options.js";
 import { _hasInheritedDownloadExemption } from "./download-exemption.js";
 import { _executableRealpath, _scriptRealpath } from "./invocation-path.js";
-import { _projectRuntimeWord, type _RuntimeWord } from "./runtime-word.js";
+import { _optionSpelling, _projectRuntimeWord, type _RuntimeWord } from "./runtime-word.js";
+
+/** Homebrew ships these modeled utilities under a GNU `g`-prefixed name. */
+const HOMEBREW_GNU_WRAPPERS = new Set(["env", "nice", "nohup", "time", "timeout"]);
 
 /** Augment sh-analysis's wrapper grammar with the inherited separate operands and BSD time's -l. */
 const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
     const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
+    const aliases = names.filter((name) => HOMEBREW_GNU_WRAPPERS.has(name)).map((name) => `g${name}`);
+    const withAliases = aliases.length ? { ...wrapper, names: [...names, ...aliases] } : wrapper;
     if (names.includes("sudo")) return { ...wrapper, argFlags: [...new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.sudo])] };
     if (names.includes("env")) {
       const inherited = _LEGACY_WRAPPER_OPTIONS.env.filter((flag) => !unresolvableFlags.includes(flag));
-      return { ...wrapper, argFlags: [...new Set([...argFlags, ...inherited, "-P"])] };
+      return { ...withAliases, argFlags: [...new Set([...argFlags, ...inherited, "-P"])] };
     }
     if (names.includes("time")) {
       return {
-        ...wrapper,
+        ...withAliases,
         argFlags: [...new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])],
         noArgFlags: [...new Set([...noArgFlags, "-l", "-v", "-a", "--append", "-q", "--quiet"])],
         stopsChainFlags: ["--help", "-V", "--version"],
       };
     }
-    return wrapper;
+    return withAliases;
   }),
   // Bash's builtin invokes its operand directly and has no executable-path alias.
   { names: ["builtin"], shellBuiltin: true },
@@ -283,19 +288,6 @@ function timingPrefixes(root: Node): ReadonlyMap<Node, readonly _ReplacementArgv
 }
 
 /**
- * Models can consume an attached operand when the parsed runtime word
- * fixes the option spelling. The marker is operand data and cannot
- * accidentally complete a cluster of short flags.
- */
-function optionSpelling(word: _ReplacementArgv[number] | undefined): string | null {
-  if (typeof word === "string") {
-    return word;
-  }
-  const prefix = word?.fragments[0] ?? "";
-  return /^(?:--[^=]+=|[+-][^+-])/.test(prefix) ? `${prefix}\uE000` : null;
-}
-
-/**
  * Project a script invocation from the terminal interpreter's decoded words.
  * sh-analysis identifies outer wrappers and shell command-string mode. The
  * remaining legacy file forms start at the first operand after interpreter
@@ -315,8 +307,15 @@ function scriptArgvStart(
   // Once the option grammar assigns a word to an operand, its value does
   // not determine where scanning resumes. Keep one position per word.
   for (let index = start + 1; index < words.length; index++) {
-    if (!scanningShellOptions) return !noexec && words[index] != null && words[index] !== "-" ? index : undefined;
-    const word = optionSpelling(words[index]);
+    const argument = words[index];
+    if (!scanningShellOptions) return !noexec && argument != null && argument !== "-" ? index : undefined;
+    // A fixed leading path character establishes the operand's position even
+    // when matching must still account for runtime text in its name.
+    if (argument && typeof argument !== "string") {
+      const first = argument.fragments[0]?.[0];
+      if (first && first !== "-" && (!shell || first !== "+")) return noexec ? undefined : index;
+    }
+    const word = _optionSpelling(argument);
     if (!word || word === "-") return undefined;
     if (word === "--") {
       return !noexec && words[index + 1] != null && words[index + 1] !== "-" ? index + 1 : undefined;
@@ -351,7 +350,7 @@ function scriptArgvStart(
           if (letter === "o" && word.slice(position + 2) === "noexec") noexec = enabled;
           break;
         }
-        const next = optionSpelling(words[index + 1]);
+        const next = _optionSpelling(words[index + 1]);
         if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
         if (words[++index] == null) return undefined;
         if (letter === "o" && next === "noexec") noexec = enabled;
@@ -385,7 +384,9 @@ function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): Re
       return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
     }
     const wrapperName = basename(wrapper.text);
-    if (wrapperName === "env" && effective.reason === "embedded-command") {
+    const spec = BASH_TRANSPARENT_WRAPPERS.find(({ names, shellBuiltin }) =>
+      names.includes(shellBuiltin === true ? wrapper.text : wrapperName));
+    if (spec?.assignmentOperands === "env" && effective.reason === "embedded-command") {
       const flag = remaining.argv[flagIndex];
       const operand = remaining.argv[flagIndex + 1];
       const separate = flag?.static && (flag.text === "-S" || flag.text === "--split-string") && operand?.static && operand.text === "";
@@ -405,8 +406,6 @@ function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): Re
     }
     const original = originalIndices[flagIndex];
     const word = original === undefined ? null : words[original];
-    const spec = BASH_TRANSPARENT_WRAPPERS.find(({ names, shellBuiltin }) =>
-      names.includes(shellBuiltin === true ? wrapper.text : wrapperName));
     const argvFacts = remaining.argvFacts;
     if (word && typeof word !== "string" && spec && argvFacts) {
       const assignment = spec.assignmentOperands === undefined ? undefined : /^[A-Za-z_][A-Za-z0-9_]*=/.exec(word.fragments[0] ?? "")?.[0];
@@ -414,7 +413,7 @@ function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): Re
       const positional = (spec.positionalOperandsBeforeCommand ?? 0) > 0
         ? (prefix.startsWith("-") ? `${prefix}\uE000` : "0")
         : null;
-      const operand = optionSpelling(word) ?? assignment ?? positional;
+      const operand = _optionSpelling(word) ?? assignment ?? positional;
       if (operand !== null) {
         const standIn = { static: true, text: operand } as const;
         const trial = {
@@ -454,7 +453,9 @@ export function _replacementArgv(command: string, cwd: string, exclude?: (termin
       const scriptOperand = script === undefined ? null : argv[script];
       const scriptPath = scriptOperand && effective.static ? _scriptRealpath(scriptOperand, cwd, effective.text) : null;
       const execution = script === undefined ? terminal : [scriptPath, ...argv.slice(script + 1)];
-      if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
+      if (execution && exclude?.(execution)) return [];
+      const download = script === undefined ? (terminal && words.slice(start)) : [scriptPath, ...words.slice(script + 1)];
+      if (download && _hasInheritedDownloadExemption(download)) return [];
       // An index can also point to a flag or operand where resolution stopped.
       // Only a known command starts an invocation, even if a later link is unknown.
       const invocations: _ReplacementArgv[] = chainIndices.flatMap((start, position) =>

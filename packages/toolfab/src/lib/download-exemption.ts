@@ -1,6 +1,8 @@
 /** Identify the loopback URL operands covered by the inherited download exception. */
 import { basename } from "node:path";
 
+import { _optionSpelling, type _RuntimeWord } from "./runtime-word.js";
+
 /** Only options with known arity can establish that the remaining operands are URLs. */
 const DOWNLOAD_OPTIONS = {
   curl: {
@@ -20,12 +22,30 @@ const DOWNLOAD_OPTIONS = {
   },
 };
 
-/** Validate the URL authority and accept the usual schemeless local spelling. */
-function isLoopbackUrl(word: string | null | undefined): boolean {
-  if (!word || /[\s{}]/.test(word)) return false;
-  const schemeless = /^(?:localhost|127\.0\.0\.1)(?:[:/?#]|$)/i.test(word);
-  const url = URL.parse(schemeless ? `http://${word}` : word);
+/** A runtime hole can fill the port or resource, after a literal loopback hostname. */
+const LOOPBACK_URL_PREFIX = /^(?:[a-z][\da-z+.-]*:\/\/)?(?:localhost|127\.0\.0\.1)[:/?#]/i;
+
+/**
+ * Validate the written URL, including the usual schemeless local spelling.
+ * A sample value checks the URL template's fixed syntax. The hook has no
+ * runtime expansion values, so this is a syntactic exemption.
+ */
+function isLoopbackUrl(word: string | _RuntimeWord | null | undefined): boolean {
+  if (!word) return false;
+  if (typeof word !== "string" && !LOOPBACK_URL_PREFIX.test(word.fragments[0] ?? "")) return false;
+  const text = typeof word === "string" ? word : word.fragments.join("1");
+  if (/[\s{}]/.test(text)) return false;
+  const schemeless = /^(?:localhost|127\.0\.0\.1)(?:[:/?#]|$)/i.test(text);
+  const url = URL.parse(schemeless ? `http://${text}` : text);
   return url?.hostname === "localhost" || url?.hostname === "127.0.0.1";
+}
+
+/** Read a URL attached to its option while keeping runtime holes in the operand. */
+function attachedUrl(word: string | _RuntimeWord): string | _RuntimeWord {
+  const offset = "--url=".length;
+  if (typeof word === "string") return word.slice(offset);
+  const [prefix = "", ...fragments] = word.fragments;
+  return { fragments: [prefix.slice(offset), ...fragments] };
 }
 
 /** Return the number of following words consumed by a known non-URL option. */
@@ -51,9 +71,9 @@ function optionOperands(word: string, { values, flags }: typeof DOWNLOAD_OPTIONS
  * @see https://www.gnu.org/software/wget/manual/html_node/Invoking.html
  * @internal
  */
-export function _hasInheritedDownloadExemption(argv: readonly (string | null)[]): boolean {
+export function _hasInheritedDownloadExemption(argv: readonly (string | _RuntimeWord | null)[]): boolean {
   const [executable, ...args] = argv;
-  if (!executable) return false;
+  if (typeof executable !== "string" || !executable) return false;
   const command = basename(executable);
   if (command !== "curl" && command !== "wget") return false;
   let optionsEnded = false;
@@ -61,14 +81,15 @@ export function _hasInheritedDownloadExemption(argv: readonly (string | null)[])
   for (let index = 0; index < args.length; index++) {
     const word = args[index];
     if (word == null) return false;
+    const option = optionsEnded ? null : _optionSpelling(word);
     if (!optionsEnded && word === "--") {
       optionsEnded = true;
       continue;
     }
-    if (!optionsEnded && command === "curl" && (word === "--url" || word.startsWith("--url="))) {
-      if (!isLoopbackUrl(word === "--url" ? args[++index] : word.slice("--url=".length))) return false;
-    } else if (!optionsEnded && word.startsWith("-")) {
-      const operands = optionOperands(word, DOWNLOAD_OPTIONS[command]);
+    if (command === "curl" && (option === "--url" || option?.startsWith("--url="))) {
+      if (!isLoopbackUrl(option === "--url" ? args[++index] : attachedUrl(word))) return false;
+    } else if (option?.startsWith("-")) {
+      const operands = optionOperands(option, DOWNLOAD_OPTIONS[command]);
       if (operands === undefined || index + operands >= args.length) return false;
       index += operands;
       continue;

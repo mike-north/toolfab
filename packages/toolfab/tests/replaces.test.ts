@@ -225,6 +225,12 @@ describe("replacement prefixes", () => {
 describe("replacement prefixes inside wrappers", () => {
   it.each([
     ["printf report", "timeout 5 printf report", true],
+    ["kubectl get pods", "gtimeout 15s kubectl get pods", true],
+    ["printf report", '"/opt/homebrew/bin/gtimeout" --kill-after="$AFTER" "$LIMIT" printf report', true],
+    ["printf report", 'genv --split-string= gnice -n"$LEVEL" printf report', true],
+    ["printf report", "gnohup printf report", true],
+    ["printf report", 'gtime -o "$LOG" printf report', true],
+    ["printf report", "gcommand printf report", false],
     ["printf report", 'SECONDS_LIMIT=5; timeout "$SECONDS_LIMIT" printf report', true],
     ["printf report", "timeout -- $SECONDS_LIMIT printf report", true],
     ["printf report", 'timeout --kill-after="$AFTER" "$SECONDS_LIMIT" printf report', true],
@@ -244,12 +250,38 @@ describe("replacement prefixes inside wrappers", () => {
     ["./legacy-report.sh", 'bash --rcfile "$RC" ./legacy-report.sh', true],
     ["./legacy-report.sh", 'bash --rcfile "$RC" -c "$CODE" ./legacy-report.sh', false],
     ["./legacy-report.sh", 'bash -O "$OPTION" -c "$CODE" ./legacy-report.sh', false],
+    ["scripts/generate-*.sh --check", 'bash scripts/generate-"$TARGET".sh --check', true],
+    ["scripts/generate-*.sh --check", "bash scripts/generate-*.sh --check", true],
+    ["scripts/generate-*.sh --check", 'bash -- scripts/generate-"$TARGET".sh --check', true],
+    ["scripts/generate-*.sh --check", 'bash -c ":" scripts/generate-"$TARGET".sh --check', false],
+    ["scripts/generate-*.sh --check", 'bash scripts/publish-"$TARGET".sh --check', false],
+    ["scripts/generate-*.sh --check", 'bash "$OPTION" scripts/generate-site.sh --check', false],
   ] as const)("consumes options and operands for %s in %s", (prefix, command, redirect) => {
     const proj = newProj();
     const home = newHome();
     registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
     for (const host of ["claude", "cursor", "codex"] as const) {
       expect.soft(pre(host, command, proj, home).includes(':"deny"'), host).toBe(redirect);
+    }
+    expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
+  });
+
+  it.each([
+    ["curl", 'curl -fsS --output="$TMPDIR/health.json" http://localhost:3000/health', false],
+    ["curl", 'curl -fsS --output "$TMPDIR/health.json" http://localhost:3000/health', false],
+    ["curl", 'curl -fsS "http://localhost:$PORT/health"', false],
+    ["curl", 'curl --url="http://127.0.0.1:$PORT/$ENDPOINT"', false],
+    ["wget", 'wget --output-document="$TMPDIR/health.json" "http://localhost:3000/$ENDPOINT"', false],
+    ["curl", 'curl -fsS --output="$TMPDIR/health.json" "http://$HOST:3000/health"', true],
+    ["curl", 'curl -fsS "http://localhost:$USER@example.com/health"', true],
+    ["curl", 'curl -fsS "http://localhost$SUFFIX/health"', true],
+    ["curl", 'curl -fsS "http://localhost:$PORT/health" "http://$HOST/status"', true],
+  ] as const)("limits the download exemption to loopback URL operands in %s", (prefix, command, redirect) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      expect.soft(pre(host, command, proj, home).includes(':"deny"'), `${host}: ${command}`).toBe(redirect);
     }
     expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
   });

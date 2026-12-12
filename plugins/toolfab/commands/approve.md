@@ -13,8 +13,8 @@ This command couples an allowlist grant to one reviewed version of a script,
 promoted from staging to live per
 [`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md).
 The mechanical, security-critical steps — reading the staged draft, placing it
-at live, computing the sha256, pinning the registry entry, and granting the
-permission rule — are performed by the deterministic `toolfab` CLI, never
+at live, computing the sha256, installing the grant, and publishing the
+registry pin — are performed by the deterministic `toolfab` CLI, never
 freehanded in prose. **The commit run is a human act**: you only ever run the
 read-only preview.
 
@@ -65,8 +65,9 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
    written for that human and explains exactly what the commit does: place
    the staged bytes atomically, set the live file to `0555` plus the BSD
    immutable flag where available, recompute the sha256 from the placed
-   bytes and pin it, add exactly one `Bash(...:*)` rule to the scope's
-   `settings.json`, clear the entry's `staged` field, and remove the staging
+   bytes, install the `Bash(...:*)` grant in the scope's `settings.json`,
+   publish the pin, replacement prefixes, and approved status while clearing
+   the entry's `staged` field in one registry write, and remove the staging
    file. It is fail-closed and idempotent: interrupted promotions leave live
    refused-closed until a re-run, and re-running converges.
 

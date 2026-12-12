@@ -12,6 +12,17 @@ export interface _RuntimeWord {
   readonly fragments: readonly string[];
 }
 
+/**
+ * Preserve a fixed option spelling when the operand contains runtime text.
+ * The marker is operand data and cannot complete a cluster of short flags.
+ * @internal
+ */
+export function _optionSpelling(word: string | _RuntimeWord | null | undefined): string | null {
+  if (typeof word === "string") return word;
+  const prefix = word?.fragments[0] ?? "";
+  return /^(?:--[^=]+=|[+-][^+-])/.test(prefix) ? `${prefix}\uE000` : null;
+}
+
 /** A process argument cannot contain this marker. It stands for any runtime text. */
 const RUNTIME = "\0";
 

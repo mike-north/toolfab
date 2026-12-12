@@ -9,7 +9,7 @@ An exemption requires at least one explicit URL and all URL operands to be loopb
 **Signature:**
 
 ```typescript
-export declare function _hasInheritedDownloadExemption(argv: readonly (string | null)[]): boolean;
+export declare function _hasInheritedDownloadExemption(argv: readonly (string | _RuntimeWord | null)[]): boolean;
 ```
 
 ## Parameters
@@ -37,7 +37,7 @@ argv
 
 </td><td>
 
-readonly (string \| null)\[\]
+readonly (string \| [\_RuntimeWord](./toolfab._runtimeword.md) \| null)\[\]
 
 
 </td><td>

@@ -276,12 +276,12 @@ for the full design, including the write-denial mechanism's honest limits.
 
 `draft` (staged) → user proofreads the exact staged contents →
 `/toolfab:approve <path>` → the deterministic `scripts/toolfab.mjs` CLI
-tool **promotes** the staged draft to live as an atomic apply manifest: place
+tool **promotes** the staged draft to live in this order: place
 the bytes → set `0555` + the BSD immutable flag (`uchg`, where available) →
 recompute the sha256 from the bytes actually placed (never trusted from the
-staging draft) → record `approvedSha256` and the replacement prefixes and set
-`status` to `approved` → install the `Bash(toolfab run <name>:*)` grant → clear the
-entry's `staged` field → remove the staging file. For a user/global tool, the
+staging draft) → install the `Bash(toolfab run <name>:*)` grant → publish
+the pin (`approvedSha256`), replacement prefixes, and `approved` status in
+one registry write that clears `staged` → remove the staging file. For a user/global tool, the
 same command runs `toolfab approve --user`, reading/writing
 `<user-state-dir>/registry.json` and `~/.claude/settings.json` instead, and
 grants the same `Bash(toolfab run <name>:*)` rule there. The hooks read the

@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanupTmpDirs, CLI, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
+import { cleanupTmpDirs, CLI, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry, writeUserStaged } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -85,6 +85,24 @@ describe("toolfab draft", () => {
     const names = registryOf(proj).tools.map((t) => t["name"]);
     expect(names).toEqual(["other", "pr-list"]);
     expect(r.stdout).toContain("kept the existing staged script");
+  });
+
+  it("warns when a new project draft immediately hides an approved personal tool", () => {
+    const options = { proj: newProj(), home: newHome() };
+    const name = "repo-report";
+    const args = ["draft", name, "--replaces", "git status"];
+    const personalDraft = runCli([...args, "--user"], options);
+    expect(personalDraft.status, personalDraft.stderr).toBe(0);
+    writeUserStaged(options.home, name, "#!/bin/bash\nprintf 'personal report\\n'\n");
+    const approval = runCli(["approve", name, "--user"], options);
+    expect(approval.status, approval.stderr).toBe(0);
+    expect(runCli(["run", name], options).stdout).toBe("personal report\n");
+
+    const projectDraft = runCli(args, options);
+    expect(projectDraft.status, projectDraft.stderr).toBe(0);
+    expect.soft(projectDraft.stdout).toContain('you have a personal tool named "repo-report"; in this project the new tool hides it.');
+    expect(runCli(["run", name], options).status).toBe(126);
+    expect(runCli(args, options).stdout).not.toContain("the new tool hides it");
   });
 
   it("re-running updates only the fields given and keeps the rest", () => {

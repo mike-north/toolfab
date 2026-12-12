@@ -37,8 +37,9 @@ for a revision. The human reviews the current draft; the committing invocation r
 a previous preview does not cryptographically bind changed bytes.
 
 The committing `approve` places the staged bytes, sets mode `0555` and, where available, a BSD
-immutable flag, hashes the bytes actually placed, updates the registry pin and status, and adds a
-settings grant before clearing staging. The hook reads replacement prefixes from
+immutable flag, hashes the bytes actually placed, and installs the settings grant before it
+publishes the registry pin, replacement prefixes, and approved status and clears the `staged`
+field in one write. It then removes the staging file. The hook reads replacement prefixes from
 approved entries. `revoke` removes the grant unless another approved entry still
 uses it, then retires the entry and removes the live file. These are local
 operations. A registry entry is retained for a retired tool.

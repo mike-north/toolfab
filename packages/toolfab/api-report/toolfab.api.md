@@ -124,7 +124,7 @@ export function _formatLifecyclePathArgument(path: string): string;
 export function _formatPathArgument(path: string): string;
 
 // @internal
-export function _hasInheritedDownloadExemption(argv: readonly (string | null)[]): boolean;
+export function _hasInheritedDownloadExemption(argv: readonly (string | _RuntimeWord | null)[]): boolean;
 
 // @internal
 export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean;
@@ -270,6 +270,9 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 
 // @internal
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
+
+// @internal
+export function _optionSpelling(word: string | _RuntimeWord | null | undefined): string | null;
 
 // @internal
 export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;

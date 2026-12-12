@@ -174,6 +174,14 @@ describe("plugin documentation", () => {
     expect(readme).toMatch(/attest-it admission seal/i);
     expect(readme).not.toMatch(/extraction debt/i);
   });
+  it.each(["skills/toolfab/SKILL.md", "docs/architecture.md", "commands/approve.md"])(
+    "documents that %s installs the grant before publishing approval",
+    (document) => {
+      // Inline command examples can contain dots that do not end the sentence.
+      const text = readFileSync(join(plugin, document), "utf8").replace(/`[^`\n]*`/g, "`code`").replace(/\s+/g, " ");
+      expect(text).toMatch(/(?:install|add)(?:s)? [^.]*?grant[^.]*?publish(?:es)? [^.]*?pin/i);
+    },
+  );
   it.each([
     ["project", "Purpose-built project scripts live", "Under `<user-state-dir>/`", false],
     ["user", "Global scripts are approved", "## Escape hatch", true],

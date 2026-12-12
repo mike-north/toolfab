@@ -9230,6 +9230,87 @@ var _NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set([
 
 // src/lib/download-exemption.ts
 import { basename as basename3 } from "node:path";
+
+// src/lib/runtime-word.ts
+var import_picomatch = __toESM(require_picomatch2(), 1);
+function _optionSpelling(word) {
+  if (typeof word === "string") return word;
+  const prefix = word?.fragments[0] ?? "";
+  return /^(?:--[^=]+=|[+-][^+-])/.test(prefix) ? `${prefix}\uE000` : null;
+}
+var RUNTIME = "\0";
+var PATHNAME_OPTIONS = {
+  maxLength: 65536,
+  windows: false,
+  fastpaths: false,
+  nonegate: true,
+  noextglob: true,
+  nobrace: true,
+  noglobstar: true,
+  regex: false,
+  posix: true,
+  literalBrackets: false
+};
+function literal2(value, origin) {
+  return { Type: "Lit", Value: value, ValuePos: nodePos(origin), ValueEnd: nodeEnd(origin) };
+}
+function pathnameParts(word, parts) {
+  const unquoted = parts.flatMap((part) => part.Type === "Lit" && typeof part.Value === "string" ? [part.Value] : []);
+  let marker = "\uE000";
+  while (unquoted.some((value) => value.includes(marker))) marker += "\uE000";
+  const opaque = /* @__PURE__ */ new Map();
+  const slotFor = (part) => {
+    const slot = `${marker}${String(opaque.size)}${marker}`;
+    opaque.set(slot, part);
+    return slot;
+  };
+  const pattern = parts.map((part) => {
+    if (part.Type !== "Lit" || typeof part.Value !== "string") return slotFor(part);
+    return part.Value.replaceAll(/\\{2}/g, (pair) => slotFor(literal2(pair, part)));
+  }).join("");
+  const { tokens } = import_picomatch.default.parse(`_${pattern}_`, PATHNAME_OPTIONS);
+  const projected = tokens.map(
+    ({ type, value }) => type === "star" || type === "globstar" || type === "qmark" || type === "bracket" && value.startsWith("[") ? RUNTIME : value
+  ).join("").slice(1, -1);
+  const slots = new RegExp(`(${marker}[0-9]+${marker})`, "u");
+  return projected.split(slots).map((text) => opaque.get(text) ?? literal2(text, word));
+}
+function mask(part) {
+  if (part.Type === "Lit" || part.Type === "SglQuoted") return part;
+  if (part.Type === "DblQuoted" && !part.Dollar) {
+    return { ...part, Parts: part.Parts?.map((child) => child && mask(child)) ?? null };
+  }
+  return literal2(RUNTIME, part);
+}
+function _projectRuntimeWord(word, facts) {
+  if (!word?.Parts || !facts?.features.some((feature) => feature !== "unsupported")) return null;
+  const projected = { ...word };
+  if (facts.features.includes("brace")) splitBraces(projected);
+  const parts = projected.Parts?.filter((part) => part !== null) ?? [];
+  if (parts.length !== projected.Parts?.length) return null;
+  let segments;
+  try {
+    segments = facts.features.includes("glob") ? pathnameParts(projected, parts) : parts;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+  projected.Parts = segments.map(mask);
+  const options = { dialect: "bash", context: "command-argument", filenameGeneration: false, braceExpansion: false };
+  const decoded = resolveWord(projected, options);
+  let text;
+  if (decoded.static) {
+    text = decoded.text;
+  } else if (decoded.reason === "tilde") {
+    const edges = describeWord(projected, options);
+    text = `${edges.knownPrefix}${RUNTIME}${edges.knownSuffix}`;
+  } else {
+    return null;
+  }
+  return text.includes(RUNTIME) ? { fragments: text.split(RUNTIME) } : null;
+}
+
+// src/lib/download-exemption.ts
 var DOWNLOAD_OPTIONS = {
   curl: {
     values: /* @__PURE__ */ new Set([
@@ -9343,11 +9424,21 @@ var DOWNLOAD_OPTIONS = {
     ])
   }
 };
+var LOOPBACK_URL_PREFIX = /^(?:[a-z][\da-z+.-]*:\/\/)?(?:localhost|127\.0\.0\.1)[:/?#]/i;
 function isLoopbackUrl(word) {
-  if (!word || /[\s{}]/.test(word)) return false;
-  const schemeless = /^(?:localhost|127\.0\.0\.1)(?:[:/?#]|$)/i.test(word);
-  const url = URL.parse(schemeless ? `http://${word}` : word);
+  if (!word) return false;
+  if (typeof word !== "string" && !LOOPBACK_URL_PREFIX.test(word.fragments[0] ?? "")) return false;
+  const text = typeof word === "string" ? word : word.fragments.join("1");
+  if (/[\s{}]/.test(text)) return false;
+  const schemeless = /^(?:localhost|127\.0\.0\.1)(?:[:/?#]|$)/i.test(text);
+  const url = URL.parse(schemeless ? `http://${text}` : text);
   return url?.hostname === "localhost" || url?.hostname === "127.0.0.1";
+}
+function attachedUrl(word) {
+  const offset = "--url=".length;
+  if (typeof word === "string") return word.slice(offset);
+  const [prefix = "", ...fragments] = word.fragments;
+  return { fragments: [prefix.slice(offset), ...fragments] };
 }
 function optionOperands(word, { values, flags }) {
   if (flags.has(word)) return 0;
@@ -9365,7 +9456,7 @@ function optionOperands(word, { values, flags }) {
 }
 function _hasInheritedDownloadExemption(argv) {
   const [executable, ...args] = argv;
-  if (!executable) return false;
+  if (typeof executable !== "string" || !executable) return false;
   const command = basename3(executable);
   if (command !== "curl" && command !== "wget") return false;
   let optionsEnded = false;
@@ -9373,14 +9464,15 @@ function _hasInheritedDownloadExemption(argv) {
   for (let index = 0; index < args.length; index++) {
     const word = args[index];
     if (word == null) return false;
+    const option = optionsEnded ? null : _optionSpelling(word);
     if (!optionsEnded && word === "--") {
       optionsEnded = true;
       continue;
     }
-    if (!optionsEnded && command === "curl" && (word === "--url" || word.startsWith("--url="))) {
-      if (!isLoopbackUrl(word === "--url" ? args[++index] : word.slice("--url=".length))) return false;
-    } else if (!optionsEnded && word.startsWith("-")) {
-      const operands = optionOperands(word, DOWNLOAD_OPTIONS[command]);
+    if (command === "curl" && (option === "--url" || option?.startsWith("--url="))) {
+      if (!isLoopbackUrl(option === "--url" ? args[++index] : attachedUrl(word))) return false;
+    } else if (option?.startsWith("-")) {
+      const operands = optionOperands(option, DOWNLOAD_OPTIONS[command]);
       if (operands === void 0 || index + operands >= args.length) return false;
       index += operands;
       continue;
@@ -9392,98 +9484,27 @@ function _hasInheritedDownloadExemption(argv) {
   return hasUrl;
 }
 
-// src/lib/runtime-word.ts
-var import_picomatch = __toESM(require_picomatch2(), 1);
-var RUNTIME = "\0";
-var PATHNAME_OPTIONS = {
-  maxLength: 65536,
-  windows: false,
-  fastpaths: false,
-  nonegate: true,
-  noextglob: true,
-  nobrace: true,
-  noglobstar: true,
-  regex: false,
-  posix: true,
-  literalBrackets: false
-};
-function literal2(value, origin) {
-  return { Type: "Lit", Value: value, ValuePos: nodePos(origin), ValueEnd: nodeEnd(origin) };
-}
-function pathnameParts(word, parts) {
-  const unquoted = parts.flatMap((part) => part.Type === "Lit" && typeof part.Value === "string" ? [part.Value] : []);
-  let marker = "\uE000";
-  while (unquoted.some((value) => value.includes(marker))) marker += "\uE000";
-  const opaque = /* @__PURE__ */ new Map();
-  const slotFor = (part) => {
-    const slot = `${marker}${String(opaque.size)}${marker}`;
-    opaque.set(slot, part);
-    return slot;
-  };
-  const pattern = parts.map((part) => {
-    if (part.Type !== "Lit" || typeof part.Value !== "string") return slotFor(part);
-    return part.Value.replaceAll(/\\{2}/g, (pair) => slotFor(literal2(pair, part)));
-  }).join("");
-  const { tokens } = import_picomatch.default.parse(`_${pattern}_`, PATHNAME_OPTIONS);
-  const projected = tokens.map(
-    ({ type, value }) => type === "star" || type === "globstar" || type === "qmark" || type === "bracket" && value.startsWith("[") ? RUNTIME : value
-  ).join("").slice(1, -1);
-  const slots = new RegExp(`(${marker}[0-9]+${marker})`, "u");
-  return projected.split(slots).map((text) => opaque.get(text) ?? literal2(text, word));
-}
-function mask(part) {
-  if (part.Type === "Lit" || part.Type === "SglQuoted") return part;
-  if (part.Type === "DblQuoted" && !part.Dollar) {
-    return { ...part, Parts: part.Parts?.map((child) => child && mask(child)) ?? null };
-  }
-  return literal2(RUNTIME, part);
-}
-function _projectRuntimeWord(word, facts) {
-  if (!word?.Parts || !facts?.features.some((feature) => feature !== "unsupported")) return null;
-  const projected = { ...word };
-  if (facts.features.includes("brace")) splitBraces(projected);
-  const parts = projected.Parts?.filter((part) => part !== null) ?? [];
-  if (parts.length !== projected.Parts?.length) return null;
-  let segments;
-  try {
-    segments = facts.features.includes("glob") ? pathnameParts(projected, parts) : parts;
-  } catch (error) {
-    if (error instanceof SyntaxError) return null;
-    throw error;
-  }
-  projected.Parts = segments.map(mask);
-  const options = { dialect: "bash", context: "command-argument", filenameGeneration: false, braceExpansion: false };
-  const decoded = resolveWord(projected, options);
-  let text;
-  if (decoded.static) {
-    text = decoded.text;
-  } else if (decoded.reason === "tilde") {
-    const edges = describeWord(projected, options);
-    text = `${edges.knownPrefix}${RUNTIME}${edges.knownSuffix}`;
-  } else {
-    return null;
-  }
-  return text.includes(RUNTIME) ? { fragments: text.split(RUNTIME) } : null;
-}
-
 // src/lib/replaces.ts
+var HOMEBREW_GNU_WRAPPERS = /* @__PURE__ */ new Set(["env", "nice", "nohup", "time", "timeout"]);
 var BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
     const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
+    const aliases = names.filter((name) => HOMEBREW_GNU_WRAPPERS.has(name)).map((name) => `g${name}`);
+    const withAliases = aliases.length ? { ...wrapper, names: [...names, ...aliases] } : wrapper;
     if (names.includes("sudo")) return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.sudo])] };
     if (names.includes("env")) {
       const inherited = _LEGACY_WRAPPER_OPTIONS.env.filter((flag) => !unresolvableFlags.includes(flag));
-      return { ...wrapper, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ...inherited, "-P"])] };
+      return { ...withAliases, argFlags: [.../* @__PURE__ */ new Set([...argFlags, ...inherited, "-P"])] };
     }
     if (names.includes("time")) {
       return {
-        ...wrapper,
+        ...withAliases,
         argFlags: [.../* @__PURE__ */ new Set([...argFlags, ..._LEGACY_WRAPPER_OPTIONS.time])],
         noArgFlags: [.../* @__PURE__ */ new Set([...noArgFlags, "-l", "-v", "-a", "--append", "-q", "--quiet"])],
         stopsChainFlags: ["--help", "-V", "--version"]
       };
     }
-    return wrapper;
+    return withAliases;
   }),
   // Bash's builtin invokes its operand directly and has no executable-path alias.
   { names: ["builtin"], shellBuiltin: true }
@@ -9656,13 +9677,6 @@ function timingPrefixes(root) {
   });
   return prefixes;
 }
-function optionSpelling(word) {
-  if (typeof word === "string") {
-    return word;
-  }
-  const prefix = word?.fragments[0] ?? "";
-  return /^(?:--[^=]+=|[+-][^+-])/.test(prefix) ? `${prefix}\uE000` : null;
-}
 function scriptArgvStart(words, start, interpreter) {
   const leaf = basename4(interpreter);
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return void 0;
@@ -9670,8 +9684,13 @@ function scriptArgvStart(words, start, interpreter) {
   let scanningShellOptions = true;
   let noexec = false;
   for (let index = start + 1; index < words.length; index++) {
-    if (!scanningShellOptions) return !noexec && words[index] != null && words[index] !== "-" ? index : void 0;
-    const word = optionSpelling(words[index]);
+    const argument = words[index];
+    if (!scanningShellOptions) return !noexec && argument != null && argument !== "-" ? index : void 0;
+    if (argument && typeof argument !== "string") {
+      const first = argument.fragments[0]?.[0];
+      if (first && first !== "-" && (!shell || first !== "+")) return noexec ? void 0 : index;
+    }
+    const word = _optionSpelling(argument);
     if (!word || word === "-") return void 0;
     if (word === "--") {
       return !noexec && words[index + 1] != null && words[index + 1] !== "-" ? index + 1 : void 0;
@@ -9704,7 +9723,7 @@ function scriptArgvStart(words, start, interpreter) {
           if (letter === "o" && word.slice(position2 + 2) === "noexec") noexec = enabled;
           break;
         }
-        const next = optionSpelling(words[index + 1]);
+        const next = _optionSpelling(words[index + 1]);
         if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
         if (words[++index] == null) return void 0;
         if (letter === "o" && next === "noexec") noexec = enabled;
@@ -9731,7 +9750,8 @@ function resolveReplacementArgv0(site, words) {
       return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
     }
     const wrapperName = basename4(wrapper.text);
-    if (wrapperName === "env" && effective.reason === "embedded-command") {
+    const spec = BASH_TRANSPARENT_WRAPPERS.find(({ names, shellBuiltin }) => names.includes(shellBuiltin === true ? wrapper.text : wrapperName));
+    if (spec?.assignmentOperands === "env" && effective.reason === "embedded-command") {
       const flag = remaining.argv[flagIndex];
       const operand = remaining.argv[flagIndex + 1];
       const separate = flag?.static && (flag.text === "-S" || flag.text === "--split-string") && operand?.static && operand.text === "";
@@ -9751,13 +9771,12 @@ function resolveReplacementArgv0(site, words) {
     }
     const original = originalIndices[flagIndex];
     const word = original === void 0 ? null : words[original];
-    const spec = BASH_TRANSPARENT_WRAPPERS.find(({ names, shellBuiltin }) => names.includes(shellBuiltin === true ? wrapper.text : wrapperName));
     const argvFacts = remaining.argvFacts;
     if (word && typeof word !== "string" && spec && argvFacts) {
       const assignment = spec.assignmentOperands === void 0 ? void 0 : /^[A-Za-z_][A-Za-z0-9_]*=/.exec(word.fragments[0] ?? "")?.[0];
       const prefix = word.fragments[0] ?? "";
       const positional = (spec.positionalOperandsBeforeCommand ?? 0) > 0 ? prefix.startsWith("-") ? `${prefix}\uE000` : "0" : null;
-      const operand = optionSpelling(word) ?? assignment ?? positional;
+      const operand = _optionSpelling(word) ?? assignment ?? positional;
       if (operand !== null) {
         const standIn = { static: true, text: operand };
         const trial = {
@@ -9791,7 +9810,9 @@ function _replacementArgv(command, cwd, exclude) {
       const scriptOperand = script === void 0 ? null : argv[script];
       const scriptPath = scriptOperand && effective.static ? _scriptRealpath(scriptOperand, cwd, effective.text) : null;
       const execution = script === void 0 ? terminal : [scriptPath, ...argv.slice(script + 1)];
-      if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
+      if (execution && exclude?.(execution)) return [];
+      const download = script === void 0 ? terminal && words.slice(start) : [scriptPath, ...words.slice(script + 1)];
+      if (download && _hasInheritedDownloadExemption(download)) return [];
       const invocations = chainIndices.flatMap(
         (start2, position2) => chain[position2]?.static ? [words.slice(start2)] : []
       );
@@ -11296,6 +11317,15 @@ function _runDraft(opts) {
   const tools = [...registry.tools];
   if (index >= 0) tools[index] = entry;
   else tools.push(entry);
+  let shadowNote = "";
+  if (scope.kind === "project" && !existing) {
+    const home = _resolveHome();
+    const personal = home ? _readRegistry(_userRegistryPath(home)) : null;
+    if (personal?.tools.some((tool) => tool !== null && _registeredToolName(tool) === name && !_isQuarantinedRegistryPath(tool.path, "user"))) {
+      shadowNote = `Note: you have a personal tool named "${name}"; in this project the new tool hides it.
+`;
+    }
+  }
   let scriptNote;
   if (existsSync12(stagedAbs) || lstatExists(stagedAbs)) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
@@ -11319,7 +11349,7 @@ function _runDraft(opts) {
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.
-Staged changes take effect on approval.
+` + shadowNote + `Staged changes take effect on approval.
 
 Next:
   1. Write the script in ${lintTarget}.

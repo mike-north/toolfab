@@ -39,7 +39,7 @@ mechanism and its honest limits, the promotion step, and the registry/schema cha
 4. **Promotion is shaped as an apply manifest from day one.** The interim promoter is
    `/toolfab:approve`; per D-010 the ratification layer's reconciler eventually executes
    declarative apply manifests. Approve therefore *internally* computes a manifest
-   (place file → set mode → update pin → ensure rule) and executes it, so the reconciler
+   (place file → set mode → compute pin → ensure rule → publish pin) and executes it, so the reconciler
    swap replaces the executor without changing the on-disk contract.
 
 ## The three states
