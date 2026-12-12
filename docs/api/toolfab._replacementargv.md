@@ -4,12 +4,11 @@
 
 ## \_ReplacementArgv type
 
-Runtime words contribute one syntactic position. Only a wildcard can cover their unknown text.
+A literal word carries its decoded value. A runtime word occupies one position even when the shell could expand it to several fields. Null means the analyzer supplied no usable observation for the word.
 
 **Signature:**
 
 ```typescript
-export type _ReplacementArgv = readonly (string | {
-    readonly runtimePattern: string;
-} | null)[];
+export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
 ```
+**References:** [\_RuntimeWord](./toolfab._runtimeword.md)

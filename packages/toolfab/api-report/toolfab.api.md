@@ -4,6 +4,9 @@
 
 ```ts
 
+import { Word } from 'sh-ast';
+import { WordFacts } from 'sh-analysis';
+
 // @internal
 export const _ADMISSION_GATE_ID = "toolfab-admission";
 
@@ -275,6 +278,9 @@ export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unkno
 export function _projectRoot(): string;
 
 // @internal
+export function _projectRuntimeWord(word: Word | null | undefined, facts: WordFacts | undefined): _RuntimeWord | null;
+
+// @internal
 export function _readJsonOrNull(path: string): unknown;
 
 // @internal
@@ -322,9 +328,7 @@ export function _registryPathFor(root: string): string;
 export function _renderLintReport(result: _LintResult): string;
 
 // @internal
-export type _ReplacementArgv = readonly (string | {
-    readonly runtimePattern: string;
-} | null)[];
+export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
 
 // @internal
 export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
@@ -400,6 +404,12 @@ export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
 export function _runRuleFor(name: string): string;
+
+// @internal
+export interface _RuntimeWord {
+    // (undocumented)
+    readonly fragments: readonly string[];
+}
 
 // @internal
 export function _runTool(input: _RunOptions): Promise<number>;

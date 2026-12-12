@@ -228,10 +228,12 @@ describe("replacement prefixes inside wrappers", () => {
     ["repos/acme/*/pulls", 'repos/acme/"${REPO}"/pulls', true],
     ["repos/acme/*/pulls", 'repos/acme/"${REPO:-widgets}"/pulls', true],
     ["repos/*/pulls/*/comments", "repos/acme/widgets/pulls/$PR/reviews", false],
-    ["repos/acme/*/pulls", "repos/$OWNER/widgets/pulls", false],
-    ["repos/*/pulls", "repos/$OWNER/pulls/$REPO", false],
-    ["repos/*/widgets/*/pulls", "repos/$OWNER/other/$REPO/pulls", false],
-    ["repos/acme/widgets/pulls/42/comments", "repos/acme/widgets/pulls/$PR/comments", false],
+    ["repos/acme/*/pulls", "repos/$OWNER/widgets/pulls", true],
+    ["repos/*/pulls", "repos/$OWNER/pulls/$REPO", true],
+    ["repos/*/widgets/*/pulls", "repos/$OWNER/other/$REPO/pulls", true],
+    ["repos/acme/widgets/pulls/42/comments", "repos/acme/widgets/pulls/$PR/comments", true],
+    ["repos/acme/widgets/pulls/42/comments", "repos/acme/widgets/pulls/$PR/reviews", false],
+    ["repos/acme/widgets/pulls/42/comments", "repos/$OWNER/other/$REPO/pulls/$PR/comments", false],
     ["repos/*/pulls", 'repos/"$@"/pulls', true],
     ["repos/*/pulls", 'repos/"${NAMES[@]}"/pulls', true],
     ["repos/*/pulls", "repos/$(printf widgets)/pulls", true],
@@ -239,8 +241,8 @@ describe("replacement prefixes inside wrappers", () => {
     ["repos/*/pulls", "repos/$((1 + 2))/pulls", true],
     ["repos/*/pulls", 'repos/"$((1 + 2))"/pulls', true],
     ["repos/*/pulls", "repos/<(printf widgets)/pulls", true],
-    ["repos/*/pulls", "repos/$OWNER*/pulls", false],
-  ] as const)("matches expansion-bearing argv against %s in %s", (word, argument, redirect) => {
+    ["repos/*/pulls", "repos/$OWNER*/pulls", true],
+  ] as const)("checks that runtime and pattern words share a possible value: %s in %s", (word, argument, redirect) => {
     const proj = newProj();
     const home = newHome();
     const replaces = `gh api ${word}`;
@@ -254,13 +256,28 @@ describe("replacement prefixes inside wrappers", () => {
 
   it.each([
     ["gh pr view * --comments", 'gh pr view "$(gh pr list --json number -q \'.[0].number\')" --comments', true],
-    ["gh pr view 42 --comments", 'gh pr view "$(printf %s 42)" --comments', false],
+    ["gh pr view 42 --comments", 'gh pr view "$(printf %s 42)" --comments', true],
     ["gh pr view * --comments", "gh pr view $(printf %s 42) --comments", true],
     ["gh pr view * --comments", "pr=41; gh pr view $((pr+1)) --comments", true],
-    ["gh pr view 42 --comments", "pr=41; gh pr view $((pr+1)) --comments", false],
+    ["gh pr view 42 --comments", "pr=41; gh pr view $((pr+1)) --comments", true],
     ["git add *", "git add docs/*.md", true],
-    ["git add docs/README.md", "git add docs/*.md", false],
+    ["git add docs/README.md", "git add docs/*.md", true],
     ["git add *", 'git add "meeting notes.txt"', false],
+    ["git add src/*.ts", "git add src/*.ts", true],
+    ["git add src/*.ts", "git add docs/*.ts", false],
+    ["git add src/*.ts", "git add src/*.tsx", false],
+    ["git add src/*.ts", 'git add "src/"*.ts', true],
+    ["git add src/*.ts", 'git add "docs/"*.ts', false],
+    ["git add src/*.ts", "git add src/file?.ts", true],
+    ["git add src/*.ts", "git add docs/file[ab].ts", false],
+    ["git add src/*.ts", 'git add "bad ${SPACE}/path.ts"', false],
+    ["git add src/*/fixed.ts", "git add src/*/other.ts", false],
+    ["git add src/*/fixed.ts", "git add src/*/${FILE}.ts", true],
+    [String.raw`git add src/a\\*.ts`, String.raw`git add src/a\\\\*.ts`, true],
+    [String.raw`git add src/a\b*.ts`, String.raw`git add src/a\\\\*.ts`, false],
+    ["git add src/*.ts", "git add src/one.ts", true],
+    ["git add src/*.ts", 'git add "src/one two.ts"', false],
+    ["git add src/*.ts", "git add docs/one.ts", false],
     ["gh api repos/*/pulls", 'gh api "repos/$(printf %s widgets)/pulls"', true],
     ["gh api user", 'env GH_PAGER="$PAGER" gh api user', true],
     ["gh api user", "env GH_PAGER=$PAGER gh api user", true],
@@ -833,14 +850,16 @@ describe("replacement lifecycle", () => {
     }
 
     const basename = runCli(["revoke", "custom-report", "--user", "--dry-run"], opts);
-    expect.soft(basename.status).toBe(1);
-    expect.soft(basename.stderr).toContain('Use its recorded live path');
+    expect.soft(basename.status, basename.stderr).toBe(0);
+    expect.soft(basename.stdout).toContain("Tool: report");
+    expect.soft(basename.stdout).toContain(liveFile);
 
     const args = ["revoke", "report", "--user"];
     const preview = runCli([...args, "--dry-run"], opts);
     expect(preview.status, preview.stderr).toBe(0);
     expect.soft(preview.stdout).toContain(liveFile);
     expect.soft(preview.stdout).toContain(grant);
+    expect.soft(basename.stdout).toBe(preview.stdout);
     if (retry) {
       const interrupted = runCli(args, { ...opts, env: { TOOLFAB_REVOKE_KILL_AFTER: "revoke-registry" } });
       expect(interrupted.status, interrupted.stderr).toBe(9);

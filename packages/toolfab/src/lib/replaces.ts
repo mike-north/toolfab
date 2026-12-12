@@ -4,13 +4,14 @@
  */
 import { basename, resolve } from "node:path";
 
-import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, resolveWord, type CommandSite, type WordFacts, type WrapperSpec } from "sh-analysis";
-import { ParseError, Pipe, PipeAll, nodeEnd, nodePos, parseSync, walk, type Node, type Word, type WordPart } from "sh-ast";
+import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, type CommandSite, type WordFacts, type WrapperSpec } from "sh-analysis";
+import { ParseError, Pipe, PipeAll, parseSync, walk, type Node } from "sh-ast";
 
 import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
 import { _NODE_NON_SCRIPT_MODE, _NODE_SCRIPT_OPTION_OPERANDS } from "./node-script-options.js";
 import { _hasInheritedDownloadExemption } from "./download-exemption.js";
 import { _executableRealpath } from "./invocation-path.js";
+import { _projectRuntimeWord, type _RuntimeWord } from "./runtime-word.js";
 
 /** Augment sh-analysis's wrapper grammar with the inherited separate operands and BSD time's -l. */
 const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
@@ -57,40 +58,13 @@ export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | n
   return prefixes;
 }
 
-/** Runtime words contribute one syntactic position. Only a wildcard can cover their unknown text. @internal */
-export type _ReplacementArgv = readonly (string | { readonly runtimePattern: string } | null)[];
-
-/** The temporary literal preserves the surrounding quote structure for sh-analysis. */
-const RUNTIME_PLACEHOLDER = "\uE000";
-/** This internal unknown-text marker cannot occur in a prefix or shell argument. */
-const RUNTIME_HOLE = "\0";
-
 /**
- * Project every word that sh-analysis identifies as runtime-dependent using
- * the same rule. Preserve fixed text when the parser exposes separate
- * parts, so an embedded wildcard still needs its literal anchors.
+ * A literal word carries its decoded value. A runtime word occupies one
+ * position even when the shell could expand it to several fields. Null
+ * means the analyzer supplied no usable observation for the word.
+ * @internal
  */
-function runtimeWord(word: Word | null | undefined, facts: WordFacts | undefined): _ReplacementArgv[number] {
-  if (!facts?.features.some((feature) => feature !== "unsupported")) return null;
-  const parts = word?.Parts;
-  let holes = 0;
-  const project = (part: WordPart | null): WordPart | null => {
-    if (part === null || part.Type === "Lit" || part.Type === "SglQuoted") return part;
-    if (part.Type === "DblQuoted" && !part.Dollar) return { ...part, Parts: part.Parts?.map(project) ?? null };
-    holes++;
-    return { Type: "Lit", Value: RUNTIME_PLACEHOLDER, ValuePos: nodePos(part), ValueEnd: nodeEnd(part) };
-  };
-  if (word && parts) {
-    const decoded = resolveWord({ ...word, Parts: parts.map(project) }, { context: "command-argument" });
-    if (holes > 0 && decoded.static) {
-      const fragments = decoded.text.split(RUNTIME_PLACEHOLDER);
-      if (fragments.length === holes + 1) return { runtimePattern: fragments.join(RUNTIME_HOLE) };
-    }
-  }
-  // For an opaque word, including a glob embedded in a literal node, use
-  // only the literal edges sh-analysis can guarantee.
-  return { runtimePattern: `${facts.knownPrefix}${RUNTIME_HOLE}${facts.knownSuffix}` };
-}
+export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
 
 /**
  * Approved invocations are governed by the tool's pin and the host's
@@ -389,7 +363,7 @@ function scriptArgvStart(
  * An env assignment with a fixed name contributes only its identity to the
  * wrapper resolver. Preserve original arguments and indices for matching.
  */
-function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): ReturnType<typeof resolveArgv0> {
+function resolveReplacementArgv0(site: CommandSite): ReturnType<typeof resolveArgv0> {
   let remaining = site;
   let originalIndices = site.argv.map((_word, index) => index);
   for (;;) {
@@ -418,13 +392,12 @@ function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): Re
         continue;
       }
     }
-    const originalIndex = originalIndices[flagIndex];
-    const argument = originalIndex === undefined ? null : words[originalIndex];
     const argvFacts = remaining.argvFacts;
     const facts = argvFacts?.[flagIndex];
-    const prefix = argument && typeof argument !== "string" ? argument.runtimePattern : facts?.knownPrefix;
-    const assignment = prefix?.match(/^[A-Za-z_][A-Za-z0-9_]*=/)?.[0];
-    if (assignment && argvFacts && facts && !facts.resolution.static) {
+    // A fixed NAME= before the first dynamic part identifies an env assignment.
+    const runtime = facts && !facts.resolution.static ? _projectRuntimeWord(remaining.node.Args?.[flagIndex], facts) : null;
+    const assignment = /^[A-Za-z_][A-Za-z0-9_]*=/.exec(runtime?.fragments[0] ?? "")?.[0];
+    if (assignment && argvFacts) {
       // Only env's assignment scan sees this stand-in. Prefix matching
       // still sees the original value, with its original uncertainty.
       const resolution = { static: true, text: assignment } as const;
@@ -448,8 +421,7 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
     const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const words = site.argv.map((word, index) => word.static ? word.text : runtimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
-      const { chain, chainIndices, effective } = resolveReplacementArgv0(site, words);
+      const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
       const start = chainIndices.at(-1);
       const terminal = start !== undefined && effective.static ? argv.slice(start) : undefined;
       const script = start !== undefined && effective.static
@@ -457,6 +429,7 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
         : undefined;
       const execution = script === undefined ? terminal : argv.slice(script);
       if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
+      const words = argv.map((word, index) => word ?? _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
       // An index can also point to a flag or operand where resolution stopped.
       // Only a known command starts an invocation, even if a later link is unknown.
       const invocations: _ReplacementArgv[] = chainIndices.flatMap((start, position) =>
@@ -474,25 +447,38 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
   }
 }
 
-/**
- * Wildcards stay inside one nonempty, whitespace-free argv word. Find the
- * literal fragments in order to avoid a backtracking search on arbitrary input.
- */
-function matchesWord(pattern: string, argument: _ReplacementArgv[number] | undefined): boolean {
-  if (!pattern.includes("*")) return pattern === argument;
-  const word = typeof argument === "string" ? argument : argument?.runtimePattern;
+/** Match a known word against the fixed fragments around arbitrary holes. */
+function matchesLiteral(fragments: readonly string[], word: string): boolean {
   if (!word || /\s/.test(word)) return false;
-  const [first = "", ...fragments] = pattern.split("*");
-  const last = fragments.pop() ?? "";
+  const first = fragments[0] ?? "";
+  const last = fragments.at(-1) ?? "";
   if (!word.startsWith(first) || !word.endsWith(last)) return false;
   let cursor = first.length;
   const end = word.length - last.length;
-  for (const fragment of fragments) {
+  for (const fragment of fragments.slice(1, -1)) {
     const index = word.indexOf(fragment, cursor);
     if (index < 0) return false;
     cursor = index + fragment.length;
   }
   return cursor <= end;
+}
+
+/** Test whether a declaration and the observed argument can describe the same word. */
+function matchesWord(pattern: string, argument: _ReplacementArgv[number] | undefined): boolean {
+  if (argument == null) return false;
+  if (!pattern.includes("*")) return typeof argument === "string" ? pattern === argument : matchesLiteral(argument.fragments, pattern);
+  const declared = pattern.split("*");
+  if (typeof argument === "string") return matchesLiteral(declared, argument);
+
+  // Both sides have arbitrary holes. Once their anchored ends agree, a
+  // common word can fit the interior fragments from both sides in order.
+  if (argument.fragments.some((fragment) => /\s/.test(fragment))) return false;
+  const declaredStart = declared[0] ?? "";
+  const declaredEnd = declared.at(-1) ?? "";
+  const actualStart = argument.fragments[0] ?? "";
+  const actualEnd = argument.fragments.at(-1) ?? "";
+  return (declaredStart.startsWith(actualStart) || actualStart.startsWith(declaredStart)) &&
+    (declaredEnd.endsWith(actualEnd) || actualEnd.endsWith(declaredEnd));
 }
 
 /** Find the first declared prefix satisfied by a represented invocation. @internal */

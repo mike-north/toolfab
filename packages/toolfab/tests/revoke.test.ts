@@ -102,6 +102,25 @@ function seedLiveTool(proj: string, name = "mytool"): { sha: string } {
 }
 
 describe("lifecycle target disambiguation", () => {
+  it.each(["report.sh", "report"])("revokes an unambiguous bare path %s", (path) => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const name = "report";
+    writeProjectRegistry(proj, [{ ...liveApprovedTool(name, sha256Hex(LIVE)), path }]);
+    writeFileSync(join(proj, path), LIVE);
+    writeGrantedSettings(proj, RULE(name));
+
+    const preview = runCli(["revoke", path, "--dry-run"], opts);
+    expect.soft(preview.status, preview.stderr).toBe(0);
+    expect.soft(preview.stdout).toContain(`Tool: ${name}\n`);
+    expect.soft(preview.stdout).toContain(`Live path: ${path}\n`);
+    const revoked = runCli(["revoke", path], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(join(proj, path))).toBe(false);
+    expect(ruleCount(settingsPathOf(proj), RULE(name))).toBe(0);
+    expect(readRegistryFile(regPathOf(proj)).tools[0]).toMatchObject({ name, path, status: "retired" });
+  });
+
   it.each(["project", "user"] as const)("refuses a %s bare operand that names two approvals", (scope) => {
     const proj = newProj();
     const home = newHome();

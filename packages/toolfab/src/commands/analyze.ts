@@ -20,16 +20,17 @@
  * (values masked) and additionally secret-redacted.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { _readRegistry, _isPlainObject } from "../lib/registry.js";
 import { _hookRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath, _userStateDir } from "../lib/scope.js";
-import { _matchReplacement, _readReplaces, _replacementArgv, type _ReplacementPrefix } from "../lib/replaces.js";
+import { _invokesApprovedTool, _matchReplacement, _readReplaces, _replacementArgv, type _ReplacementPrefix } from "../lib/replaces.js";
 import { _registeredToolName } from "../lib/run-rule.js";
 import { _miningWatchlist } from "../lib/mining-watchlist.js";
 
-/** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
+/** A history observation carries the original cwd for relative invocation paths. */
 interface HistoryEntry {
   ts: string | null;
+  cwd: string | null;
   command: string;
   exitCode: number | null;
 }
@@ -114,35 +115,42 @@ function parseHistory(historyPath: string): HistoryEntry[] {
     const command = parsed["command"];
     if (typeof command !== "string" || !command.trim()) continue;
     const ts = typeof parsed["ts"] === "string" ? parsed["ts"] : null;
+    const cwd = typeof parsed["cwd"] === "string" && isAbsolute(parsed["cwd"]) ? parsed["cwd"] : null;
     const exitCode = typeof parsed["exitCode"] === "number" ? parsed["exitCode"] : null;
-    entries.push({ ts, command, exitCode });
+    entries.push({ ts, cwd, command, exitCode });
   }
   return entries;
 }
 
-/** Collect approved declarations with the project-first name resolution used at invocation. */
-function approvedTools(): { name: string; prefixes: readonly _ReplacementPrefix[] }[] {
-  const root = _projectRoot();
-  const home = _resolveHome();
+/** Approved artifacts still qualify for the invocation exemption without a replacement declaration. */
+interface ApprovedTool {
+  name: string;
+  identity: unknown;
+  root: string;
+  path: string;
+  prefixes: readonly _ReplacementPrefix[] | null;
+}
+
+/** Collect approved artifacts with the project-first name resolution used at invocation. */
+function approvedTools(root: string, home: string | null): ApprovedTool[] {
   const projectRegPath = _registryPathFor(root);
   const userRegPath = home ? _userRegistryPath(home) : null;
   const conflated = userRegPath !== null && _sameFile(projectRegPath, userRegPath);
   const homeProject = home !== null && _sameFile(root, home);
-  const registries = [
-    ...(conflated ? [] : [_readRegistry(projectRegPath)?.tools.filter((tool) => _hookRegistryPath(tool?.path, "project", homeProject) !== null) ?? []]),
-    ...(userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _hookRegistryPath(tool?.path, "user") !== null) ?? []] : []),
-  ];
-  const tools: { name: string; prefixes: readonly _ReplacementPrefix[] }[] = [];
+  const registries: { kind: "project" | "user"; regPath: string; root: string }[] = [];
+  if (!conflated) registries.push({ kind: "project", regPath: projectRegPath, root });
+  if (userRegPath) registries.push({ kind: "user", regPath: userRegPath, root: dirname(userRegPath) });
+  const tools: ApprovedTool[] = [];
   const projectNames = new Set<unknown>();
-  for (const [index, registry] of registries.entries()) {
-    for (const tool of registry) {
-      if (typeof tool?.path !== "string") continue;
+  for (const registry of registries) {
+    for (const tool of _readRegistry(registry.regPath)?.tools ?? []) {
+      if (!tool) continue;
+      const path = _hookRegistryPath(tool.path, registry.kind, homeProject);
       const identity = _registeredToolName(tool);
-      if (projectNames.has(identity)) continue;
-      const prefixes = _readReplaces(tool.replaces);
-      if (index === 0 && !conflated) projectNames.add(identity);
-      if (tool.status !== "approved" || !prefixes) continue;
-      tools.push({ name: typeof identity === "string" ? identity : "(unnamed)", prefixes });
+      if (path === null || (registry.kind === "user" && projectNames.has(identity))) continue;
+      if (registry.kind === "project") projectNames.add(identity);
+      if (tool.status !== "approved") continue;
+      tools.push({ name: typeof identity === "string" ? identity : "(unnamed)", identity, root: registry.root, path, prefixes: _readReplaces(tool.replaces) });
     }
   }
   return tools;
@@ -179,7 +187,8 @@ export function _runAnalyze(): number {
     userConfigPath && !_sameFile(userConfigPath, projectConfigPath) ? userConfigPath : null,
     projectConfigPath,
   );
-  const tools = approvedTools();
+  const targets = approvedTools(root, home);
+  const tools = targets.filter(({ prefixes }) => prefixes !== null);
 
   const clusters = new Map<string, Cluster>();
   let replacedTotal = 0;
@@ -188,7 +197,9 @@ export function _runAnalyze(): number {
     const signature = _redactSecrets(_normalizeCommand(entry.command));
     const watched = watchlist.some((pattern) => pattern.test(entry.command));
     if (watched) watchedTotal++;
-    const invocations = tools.length ? _replacementArgv(entry.command) : [];
+    const invocations = tools.length > 0
+      ? _replacementArgv(entry.command, (argv) => _invokesApprovedTool(argv, targets, entry.cwd ?? root))
+      : [];
     const replacedBy = tools.filter(({ prefixes }) => _matchReplacement(prefixes, invocations)).map(({ name }) => name);
     if (replacedBy.length) replacedTotal++;
     const stages = entry.command.split(/\|\||&&|[|;&\n]/).length;

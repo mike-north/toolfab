@@ -23,16 +23,19 @@ such as `repos/*/pulls/*/comments`. A quoted filename like
 `"meeting notes.txt"` contains whitespace and does not fill `*`.
 Other characters are literal.
 
-The hooks and `toolfab check` use the same argv facts from sh-ast and sh-analysis.
+The hooks, `toolfab check` and `toolfab analyze` use the same argv facts from
+sh-ast and sh-analysis.
 The shell analyzer resolves quoting, escapes, wrapper chains, and interpreter
 script operands. Prefixes can name Bash's `time` keyword as well as the
-standalone `time` utility. A runtime word can fill one wildcard position
-when its known text fits the pattern. This includes quoted or unquoted
-parameter, command and arithmetic expansions, as well as unquoted globs.
-For example, `repos/*/pulls/*/comments` matches
-`repos/acme/widgets/pulls/$PR/comments`, and `gh pr view * --comments`
-matches `gh pr view $((pr+1)) --comments`. Fully literal prefix
-words require a known exact value. The matcher skips environment assignments
+standalone `time` utility. Each expansion or unquoted glob operator can
+supply any text. A runtime word matches when it and the declared word
+allow a common nonempty, whitespace-free value. For example, the
+`repos/*/pulls/*/comments` pattern matches
+`repos/acme/widgets/pulls/$PR/comments`. The literal tail `/reviews`
+prevents a match for `repos/acme/widgets/pulls/$PR/reviews`.
+`git add src/*.ts` matches the unquoted glob `src/*.ts` and the known path
+`src/report.ts`. A `docs/*.ts` argument has an incompatible prefix.
+The matcher skips environment assignments
 before looking for the wrapped command and handles interpreter modes such as
 `bash -n` without treating the file operand as an invocation.
 Curl and wget keep the loopback exception when every explicit URL operand
@@ -58,7 +61,8 @@ replacement decision.
 
 An approved script is excluded from replacement matching when the executable
 resolves to the approved file, including by bare name through the host's
-`PATH`. The normal pin and host permission checks still apply.
+`PATH`. The normal pin and host permission checks still apply. History
+analysis uses the same exclusion with the recorded working directory.
 
 ## Limits
 
@@ -83,15 +87,18 @@ resolves to the approved file, including by bare name through the host's
   [sh-analysis to report the xargs command](https://github.com/mike-north/sh-analysis/issues/38).
 - The hook can match shell invocations such as `bash -c` and `sh -c`.
   Checking the script they run requires [sh-analysis to report the embedded program operand](https://github.com/mike-north/sh-analysis/issues/32).
+- A direct declaration builtin such as `export -p` can be absent from the
+  command facts. The matcher can see the wrapped form `command export -p`.
+- The interpreter matcher can treat a script operand after Zsh's
+  `-o no_exec` as an invocation even though Zsh only checks its syntax.
 - The hook cannot resolve the target of `sudo --non-interactive`, Zsh's
   `noglob`, `stdbuf`, or a command string passed to `env -S`.
   [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
 - The matcher uses one position per parsed runtime word. The shell can
   drop an empty unquoted variable, as in `PR=; gh pr view $PR`, or split
   one into multiple arguments, as in `refs='main feature'; git diff $refs --stat`.
-  A glob can also yield multiple arguments. A literal prefix such as
-  `git status` requires a known value in each position, so it misses
-  `ACTION=status; git "$ACTION"`.
+  A glob can also yield multiple arguments. The matcher does not evaluate
+  variable assignments or enumerate pathname matches.
 - A `cd` inside a command can change which approved script a relative
   path names. The exemption checks the host's initial working directory.
 - The approved-file check looks up bare executable names on the host's

@@ -4,7 +4,7 @@
 
 ## \_resolveLifecycleTarget() function
 
-Revoke accepts a bare registered name for compatibility and can still clean up an orphan by path. Approve and verify keep their path default. For every verb an explicit path bypasses name lookup, and --name bypasses the argument's path interpretation. A collision in a bare argument refuses before either interpretation can act.
+Revoke accepts a bare registered name or a live path, including an orphan path. Approve and verify keep their path default. For every verb an explicit path bypasses name lookup, and --name bypasses the argument's path interpretation. A collision in a bare argument refuses before either interpretation can act.
 
 **Signature:**
 

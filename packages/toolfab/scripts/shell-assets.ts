@@ -35,11 +35,13 @@ export const shellAssetOptions: BuildOptions = {
 export function writeShellNotices(outDir: string): void {
   const astRoot = join(dirname(fileURLToPath(import.meta.resolve("sh-ast"))), "..");
   const analysisRoot = join(dirname(fileURLToPath(import.meta.resolve("sh-analysis"))), "..");
+  const pathnameRoot = dirname(fileURLToPath(import.meta.resolve("picomatch")));
   const notices = [
     "# Shell parser licenses and notices",
     "## sh-analysis\n\n" + readFileSync(join(analysisRoot, "LICENSE"), "utf8").trimEnd(),
     "## sh-ast\n\n" + readFileSync(join(astRoot, "LICENSE"), "utf8").trimEnd(),
     readFileSync(join(astRoot, "THIRD_PARTY_NOTICES.md"), "utf8").trimEnd(),
+    "## picomatch\n\n" + readFileSync(join(pathnameRoot, "LICENSE"), "utf8").trimEnd(),
   ];
   writeFileSync(join(outDir, "sh-ast-NOTICES.md"), notices.join("\n\n") + "\n");
 }

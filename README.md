@@ -196,8 +196,10 @@ An approved tool's `replaces` list defines the leading argv words that trigger a
 The hook matches parsed shell invocations, including separate commands in pipelines and
 lists. Extra trailing arguments still match. `*` matches within a single nonempty word
 without whitespace, including inside paths such as `repos/*/pulls/*/comments`.
-A quoted argument like `"meeting notes.txt"` does not match `*`. All other
-characters are literal. Use `toolfab check "<command>"` to confirm a match.
+A quoted argument like `"meeting notes.txt"` does not match `*`. For a
+runtime word, expansions and unquoted glob operators can supply any text.
+The command word and the declared word must allow a common value.
+Use `toolfab check "<command>"` to confirm a match.
 
 On Claude Code, Cursor, and Codex, the hook denies matching shell commands and
 points agents to the approved tool. Claude Code uses `toolfab run <name>` for

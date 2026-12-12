@@ -109,8 +109,8 @@ What the commit run does (deterministic and idempotent):
 The registry entry itself is KEPT, not deleted, so its history (name, pinned
 hash, the rule it held) stays auditable.
 
-A bare tool name selects the registry entry by its recorded identity. An
-approved entry keeps its approved name even if the registry name was edited.
+A bare argument can identify one entry by its recorded name or live path.
+An approved entry keeps its approved name even if the registry name was edited.
 If a bare argument names two entries, use --name for the registered name
 or prefix the recorded live path with ./ to choose the path. Project paths
 are relative to the project root. With --user, use the approved name or a
@@ -157,9 +157,11 @@ revise it. An existing staged script is never overwritten.
 
 New tools require at least one --replaces. Repeat the flag for multiple
 prefixes. Each prefix lists the leading argv words, for example
---replaces "gh api repos/*/pulls/*/comments". Asterisks stay within one
-non-empty word without whitespace. A quoted filename containing spaces
-does not match *. Trailing arguments are allowed.
+--replaces "gh api repos/*/pulls/*/comments". In a known argument, an
+asterisk matches within one non-empty word without whitespace. A quoted
+filename containing spaces does not match *. Runtime parts such as
+expansions and glob operators can supply any text. The command word and
+the prefix word must allow a common value. Trailing arguments are allowed.
 For example, gh api repos/acme/widgets/pulls/42/comments --paginate matches.
 gh api --paginate repos/acme/widgets/pulls/42/comments does not match because
 the option appears between prefix words. For that order, also declare

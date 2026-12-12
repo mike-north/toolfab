@@ -474,6 +474,17 @@ Resolve the inherited host/project root precedence; an empty host override falls
 </td></tr>
 <tr><td>
 
+[\_projectRuntimeWord(word, facts)](./toolfab._projectruntimeword.md)
+
+
+</td><td>
+
+Recover the literal text in a runtime word without evaluating its expansions.
+
+
+</td></tr>
+<tr><td>
+
 [\_readJsonOrNull(path)](./toolfab._readjsonornull.md)
 
 
@@ -633,7 +644,7 @@ Resolve the user's home directory defensively: `os.homedir()` can throw or retur
 
 </td><td>
 
-Revoke accepts a bare registered name for compatibility and can still clean up an orphan by path. Approve and verify keep their path default. For every verb an explicit path bypasses name lookup, and --name bypasses the argument's path interpretation. A collision in a bare argument refuses before either interpretation can act.
+Revoke accepts a bare registered name or a live path, including an orphan path. Approve and verify keep their path default. For every verb an explicit path bypasses name lookup, and --name bypasses the argument's path interpretation. A collision in a bare argument refuses before either interpretation can act.
 
 
 </td></tr>
@@ -1116,6 +1127,17 @@ Options for one run; `projectDir` is an explicit --project given before the name
 </td></tr>
 <tr><td>
 
+[\_RuntimeWord](./toolfab._runtimeword.md)
+
+
+</td><td>
+
+A decoded literal before, between, or after the runtime parts of a word.
+
+
+</td></tr>
+<tr><td>
+
 [\_Scope](./toolfab._scope.md)
 
 
@@ -1415,7 +1437,7 @@ The verbs that accept an explicit approved name or a live path in one scope.
 
 </td><td>
 
-Runtime words contribute one syntactic position. Only a wildcard can cover their unknown text.
+A literal word carries its decoded value. A runtime word occupies one position even when the shell could expand it to several fields. Null means the analyzer supplied no usable observation for the word.
 
 
 </td></tr>

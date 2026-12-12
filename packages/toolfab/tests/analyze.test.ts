@@ -11,9 +11,9 @@ import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegist
 
 afterAll(cleanupTmpDirs);
 
-/** Deterministic history line (fixed timestamps — never Date.now()). */
-function historyLine(command: string, exitCode = 0, ts = "2024-01-15T10:30:00Z"): string {
-  return JSON.stringify({ ts, cwd: "/proj", command, exitCode });
+/** Deterministic history line with a working directory for resolving the recorded invocation. */
+function historyLine(command: string, exitCode = 0, cwd = "/proj"): string {
+  return JSON.stringify({ ts: "2024-01-15T10:30:00Z", cwd, command, exitCode });
 }
 
 function writeHistory(proj: string, lines: string[]): void {
@@ -67,6 +67,49 @@ describe("toolfab analyze", () => {
     const candidates = r.stdout.split("## Watched but uncovered")[1] ?? "";
     expect(candidates).toContain("No watched clusters");
     expect(candidates).not.toContain("pulls/");
+  });
+
+  it("credits a runtime argument against an embedded wildcard and still checks literal paths", () => {
+    const proj = newProj();
+    writeProjectRegistry(proj, [{
+      name: "stage-source", path: "scripts/agent-tools/stage-source", status: "approved", replaces: ["git add src/*.ts"],
+    }]);
+    writeHistory(proj, [
+      historyLine("git add src/*.ts"), historyLine("git add src/one.ts"), historyLine("git add docs/one.ts"),
+      historyLine("git add docs/*.ts"), historyLine("git add src/*.tsx"),
+    ]);
+    const result = runCli(["analyze"], { proj, home: newHome() });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("2 invocation(s) with an approved replacement");
+    expect(result.stdout).toContain("`git add src/*.ts`");
+    expect(result.stdout).not.toContain("`git add docs/one.ts`");
+    expect(result.stdout).not.toContain("`git add docs/*.ts`");
+    expect(result.stdout).not.toContain("`git add src/*.tsx`");
+  });
+
+  it("excludes approved scripts and CLI calls using the recorded working directory", () => {
+    const proj = newProj();
+    const sha = writeLive(proj, "report", "#!/bin/bash\nprintf 'report\\n'\n");
+    const legacySha = writeLive(proj, "legacy", "#!/bin/bash\nprintf 'legacy\\n'\n");
+    writeProjectRegistry(proj, [
+      {
+        name: "report", path: "scripts/agent-tools/report", status: "approved", approvedSha256: sha,
+        replaces: ["bash *", "toolfab run report"],
+      },
+      { name: "legacy", path: "scripts/agent-tools/legacy", status: "approved", approvedSha256: legacySha },
+    ]);
+    writeHistory(proj, [
+      historyLine("bash scripts/agent-tools/report", 0, proj),
+      historyLine("bash ./report", 0, join(proj, "scripts", "agent-tools")),
+      historyLine("bash scripts/agent-tools/legacy", 0, proj),
+      historyLine("toolfab run report", 0, proj),
+      historyLine("bash scripts/ordinary/report", 0, proj),
+    ]);
+    const result = runCli(["analyze"], { proj, home: newHome() });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("1 invocation(s) with an approved replacement");
+    expect(result.stdout).toContain("`bash scripts/ordinary/report`");
+    expect(result.stdout).not.toContain("`bash ./report`");
   });
 
   it("reports a single watched GitHub CLI API call without a replacement as a forge candidate", () => {

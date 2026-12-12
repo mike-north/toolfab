@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "attest-it": "^0.10.1",
+    "picomatch": "^4.0.7",
     "sh-analysis": "^0.4.0",
     "sh-ast": "^0.13.0"
   },
@@ -39,6 +40,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
+    "@types/picomatch": "4.0.3",
     "esbuild": "^0.25.0",
     "typescript": "6.0.3"
   },

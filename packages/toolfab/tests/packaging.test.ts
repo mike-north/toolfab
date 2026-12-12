@@ -113,6 +113,7 @@ describe("npm artifact with stale pre-rename dist output", () => {
     expect([...entries].sort()).toEqual([
       "package/README.md", "package/dist/sh-ast-NOTICES.md", "package/dist/sh-ast.wasm", "package/dist/toolfab.mjs", "package/package.json",
     ]);
+    expect(readFileSync(join(unpacked, "package/dist/sh-ast-NOTICES.md"), "utf8")).toContain("## picomatch");
     for (const entry of entries) {
       expect(entry.toLowerCase()).not.toContain(retiredName);
       if (!entry.endsWith(".wasm")) expect(readFileSync(join(unpacked, entry), "utf8").toLowerCase()).not.toContain(retiredName);

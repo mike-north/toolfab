@@ -143,7 +143,7 @@ Field reference:
 | `purpose` | One sentence: what the tool does. Shown to the agent in redirect messages. |
 | `args` | Human-readable argument summary (e.g. `<pr-number>`), shown in the suggested call. |
 | `scope` | What the tool is bounded to (repo/org/read-only). Documentation for the reviewer. |
-| `replaces` | Last approved list of command prefixes. Each lists the leading argv words, with `*` matching inside one nonempty whitespace-free word. Trailing words are allowed. Only approved entries redirect. |
+| `replaces` | Last approved list of command prefixes. Each lists the leading argv words. A `*` can match inside one nonempty whitespace-free argument. Expansions and unquoted glob operators can supply any text. A command word and a declared word match when they allow a common value. Trailing arguments are allowed. Only approved entries redirect. |
 | `status` | `draft` (registered, not yet approved), `approved`, or `retired` (revoked via `toolfab revoke <path>` — see "Revoke: demotion/retirement" above and the design doc's Rollout/Demotion notes). Only `approved` tools redirect; invoking a `draft`/`retired`/unapproved tool is denied. |
 | `approvedSha256` | sha256 of the **live** script's bytes, recomputed from the bytes actually placed at promotion time (never trusted from `staged.sha256`) and pinned by `/toolfab:approve`. The hook denies execution if the on-disk live file no longer matches. |
 | `interpreter` | `bash` or `node`: what `toolfab run` hands the verified bytes to. Pinned by approve from the reviewed shebang (a script without one is `bash`); `toolfab run` refuses an approved entry without it, or one whose shebang names a different interpreter. |

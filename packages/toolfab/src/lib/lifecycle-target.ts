@@ -25,8 +25,8 @@ function conflictingTargets(scope: _Scope, verb: _LifecycleVerb, name: string, p
 }
 
 /**
- * Revoke accepts a bare registered name for compatibility and can still
- * clean up an orphan by path. Approve and verify keep their path default.
+ * Revoke accepts a bare registered name or a live path, including an
+ * orphan path. Approve and verify keep their path default.
  * For every verb an explicit path bypasses name lookup, and --name bypasses
  * the argument's path interpretation. A collision in a bare argument
  * refuses before either interpretation can act.
@@ -83,10 +83,6 @@ export function _resolveLifecycleTarget(
   }
   if (nameOnly) {
     return { ok: false, error: `Error: no matching tool named "${name}" in the ${scope.kind} registry. Nothing written.\n` };
-  }
-  if (verb === "revoke" && requested.index !== -1) {
-    return { ok: false, error:
-      `Error: "${name}" names a live path but is not the registered tool name. Use its recorded live path. Nothing written.\n` };
   }
   return { ok: true, path: requestedPath, index: requested.index };
 }
