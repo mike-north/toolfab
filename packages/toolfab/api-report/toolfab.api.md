@@ -4,6 +4,9 @@
 
 ```ts
 
+import { Word } from 'sh-ast';
+import { WordFacts } from 'sh-analysis';
+
 // @internal
 export const _ADMISSION_GATE_ID = "toolfab-admission";
 
@@ -80,14 +83,12 @@ export type _ChflagsResult = {
 };
 
 // @internal
-export function _defaultWatchlistPath(): string | null;
+export const _DOWNLOAD_WATCH_PATTERNS: string[];
 
 // @internal
 export interface _DraftOptions {
     // (undocumented)
     args?: string | undefined;
-    // (undocumented)
-    covers?: string[] | undefined;
     // (undocumented)
     name: string;
     // (undocumented)
@@ -99,17 +100,13 @@ export interface _DraftOptions {
     scope?: string | undefined;
     // (undocumented)
     userScope: boolean;
-    watch?: string[] | undefined;
 }
 
 // @internal
-export function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): _SourcedPattern[];
-
-// @internal
-export function _effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[];
-
-// @internal
 export function _errorMessage(value: unknown): string;
+
+// @internal
+export function _executableRealpath(executable: string, cwd: string): string | null;
 
 // @internal
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
@@ -130,7 +127,16 @@ export function _formatPathArgument(path: string): string;
 export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean;
 
 // @internal
+export function _hookRegistryPath(path: unknown, kind: "project" | "user", homeProject?: boolean): string | null;
+
+// @internal
 export type _Interpreter = "bash" | "node";
+
+// @internal
+export function _invokesApprovedTool<Tool extends {
+    path: string;
+    root: string;
+}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
@@ -203,10 +209,16 @@ export interface _LintResult {
 export function _loadAdmissionState(root: string): _AdmissionLoadResult;
 
 // @internal
+export function _matchReplacement(prefixes: readonly _ReplacementPrefix[] | null, invocations: readonly _ReplacementArgv[]): _ReplacementPrefix | undefined;
+
+// @internal
 export function _metadataText(value: unknown): string;
 
 // @internal
 export const _MIN_NODE_VERSION: readonly [number, number];
+
+// @internal
+export function _miningWatchlist(userConfigPath: string | null, projectConfigPath: string): RegExp[];
 
 // @internal
 export function _nameReservationError(scope: _Scope, registry: _Registry, index: number, name: string): string | null;
@@ -239,10 +251,16 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 
 // @internal
+export function _optionSpelling(word: string | _RuntimeWord | null | undefined): string | null;
+
+// @internal
 export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;
 
 // @internal
 export function _projectRoot(): string;
+
+// @internal
+export function _projectRuntimeWord(word: Word | null | undefined, facts: WordFacts | undefined): _RuntimeWord | null;
 
 // @internal
 export function _readJsonOrNull(path: string): unknown;
@@ -290,6 +308,12 @@ export function _registryPathFor(root: string): string;
 
 // @internal
 export function _renderLintReport(result: _LintResult): string;
+
+// @internal
+export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
+
+// @internal
+export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
 
 // @internal
 export function _replacementMigrationProblem(tool: _ToolEntry | null, userScope: boolean): string | null;
@@ -367,13 +391,16 @@ export function _runRevoke(input: _RevokeOptions): number;
 export function _runRuleFor(name: string): string;
 
 // @internal
+export interface _RuntimeWord {
+    // (undocumented)
+    readonly fragments: readonly string[];
+}
+
+// @internal
 export function _runTool(input: _RunOptions): Promise<number>;
 
 // @internal
 export function _runVerify(input: _VerifyOptions): number;
-
-// @internal
-export function _safeTest(re: RegExp | null, s: string): boolean;
 
 // @internal
 export function _sameFile(a: string, b: string): boolean;
@@ -477,14 +504,6 @@ export interface _SignerPin {
 export function _signerPinPath(root: string): string;
 
 // @internal
-export interface _SourcedPattern {
-    // (undocumented)
-    pattern: string;
-    // (undocumented)
-    source: _WatchlistSource;
-}
-
-// @internal
 export interface _StagedDraft {
     // (undocumented)
     note?: unknown;
@@ -529,9 +548,6 @@ export interface _ToolEntry {
     // (undocumented)
     status?: unknown;
 }
-
-// @internal
-export function _toRegExp(pattern: string, flags?: string): RegExp | null;
 
 // @internal
 export function _tryChflags(flag: "uchg" | "nouchg", absPath: string): _ChflagsResult;
@@ -589,9 +605,6 @@ export function _wasRetiredAs(tool: {
     approvedName?: unknown;
     permissionRule?: unknown;
 }, name: string): boolean;
-
-// @internal
-export type _WatchlistSource = "shipped default" | "user config" | "project config";
 
 // @internal
 export function _writeSettings(path: string, content: string | Buffer | null): void;

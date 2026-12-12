@@ -4,7 +4,7 @@
 
 ## \_formatLifecyclePathArgument() function
 
-Distinguish a root-level path from a registered name in lifecycle commands.
+Mark a project-root artifact as a path so it cannot be read as a tool name or option.
 
 **Signature:**
 

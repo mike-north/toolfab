@@ -6,11 +6,16 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { build } from 'esbuild';
+import { shellAssetOptions } from '../packages/toolfab/scripts/shell-assets.ts';
 
 await test('every maintained hook has a TypeScript source and a reproducible installed executable', async () => {
   for (const name of ['toolfab-check', 'toolfab-write-check', 'toolfab-history']) {
-    const output = await build({ entryPoints: [`plugins/toolfab/src/${name}.ts`], bundle: true, platform: 'node', format: 'esm', target: 'node22', write: false, banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
-    assert.equal(output.outputFiles[0]?.text, readFileSync(`plugins/toolfab/scripts/${name}.mjs`, 'utf8'));
+    const outfile = resolve(`plugins/toolfab/scripts/${name}.mjs`);
+    const output = await build({ ...shellAssetOptions, outfile, entryPoints: [`plugins/toolfab/src/${name}.ts`], bundle: true, platform: 'node', format: 'esm', target: 'node22', write: false, banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
+    assert.ok(output.outputFiles.some((file) => file.path === outfile), outfile);
+    for (const file of output.outputFiles) {
+      assert.deepEqual(Buffer.from(file.contents), readFileSync(file.path), file.path);
+    }
   }
 });
 
@@ -95,7 +100,7 @@ await test('all boundary outcomes run in an actual shallow detached checkout whi
       'tests/registry-boundaries.test.ts',
       'plugins/toolfab/scripts/toolfab.mjs',
       'plugins/toolfab/scripts/toolfab-check.mjs',
-      'plugins/toolfab/skills/toolfab/references/watchlist-defaults.json',
+      'plugins/toolfab/scripts/sh-ast.wasm',
     ]) {
       copyFileSync(file, join(checkout, file));
     }

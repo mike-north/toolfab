@@ -17,24 +17,28 @@ export interface HookInput {
   tool_name?: unknown;
   hook_event_name?: unknown;
   cwd?: unknown;
+  /** Codex supplies a turn identifier on its Bash hook payload. */
+  turn_id?: unknown;
   tool_input?: JsonRecord;
 }
 /** Host tool input is record-shaped when present; unrelated fields remain untrusted. */
 export function parseInput(text: string): HookInput {
   const record = parseRecord(text);
-  return { tool_name: record['tool_name'], hook_event_name: record['hook_event_name'], cwd: record['cwd'], ...(isRecord(record['tool_input']) ? { tool_input: record['tool_input'] } : {}) };
+  return { tool_name: record['tool_name'], hook_event_name: record['hook_event_name'], cwd: record['cwd'], turn_id: record['turn_id'], ...(isRecord(record['tool_input']) ? { tool_input: record['tool_input'] } : {}) };
 }
 /** A registered executable path survives independently of optional, untrusted registry metadata. */
 export interface Tool {
   path: string;
   name?: unknown;
   status?: unknown;
-  covers?: unknown;
+  /** The live name recorded at approval and its corresponding execution grant. */
+  approvedName?: unknown;
+  permissionRule?: unknown;
+  /** Registry declarations are validated separately from the tool's path and pin. */
+  replaces?: unknown;
   args?: unknown;
   purpose?: unknown;
   approvedSha256?: unknown;
-  approvedName?: unknown;
-  permissionRule?: unknown;
 }
 /** Establish only the identity needed by invocation/pin guards; consumers narrow unrelated fields when used. */
 export function isTool(value: unknown): value is Tool {

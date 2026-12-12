@@ -4,7 +4,7 @@
 
 ## \_replacementMigrationProblem() function
 
-Check the published declaration so a pending revision cannot make a migration appear complete. Covers remains active in the current hook.
+Legacy covers never produces a redirect. Check the published declaration so a pending revision cannot make a migration appear complete.
 
 **Signature:**
 

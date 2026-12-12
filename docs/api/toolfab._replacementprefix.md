@@ -4,7 +4,7 @@
 
 ## \_ReplacementPrefix interface
 
-A declaration retains its original text and the words it describes.
+A declared spelling and the argv positions it constrains.
 
 **Signature:**
 

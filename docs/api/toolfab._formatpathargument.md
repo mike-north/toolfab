@@ -4,7 +4,7 @@
 
 ## \_formatPathArgument() function
 
-Format one path argument for a POSIX shell, preserving literal single quotes. This is for arguments only; a quoted executable path still cannot be pin-checked.
+Format one path argument for a POSIX shell, preserving literal single quotes.
 
 **Signature:**
 

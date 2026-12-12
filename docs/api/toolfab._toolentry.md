@@ -107,7 +107,7 @@ unknown
 
 </td><td>
 
-_(Optional)_ Existing redirect expressions remain active until the hook adopts replacement prefixes.
+_(Optional)_ Legacy expressions identify approvals that still need a replacement declaration.
 
 
 </td></tr>

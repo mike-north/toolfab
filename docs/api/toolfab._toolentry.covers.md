@@ -4,7 +4,7 @@
 
 ## \_ToolEntry.covers property
 
-Existing redirect expressions remain active until the hook adopts replacement prefixes.
+Legacy expressions identify approvals that still need a replacement declaration.
 
 **Signature:**
 

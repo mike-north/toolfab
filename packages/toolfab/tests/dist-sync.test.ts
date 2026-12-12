@@ -25,6 +25,12 @@ describe("committed plugin bundle", () => {
     const fresh = readFileSync(freshPath, "utf8");
     const committed = readFileSync(CLI, "utf8");
     expect(committed).toBe(fresh);
+    // Compare the parser byte for byte without expanding the binary into
+    // individual assertion values.
+    const parser = readFileSync(join(REPO_ROOT, "plugins", "toolfab", "scripts", "sh-ast.wasm"));
+    expect(parser.equals(readFileSync(join(tmp, "sh-ast.wasm"))), "the installed shell parser matches the build").toBe(true);
+    expect(readFileSync(join(REPO_ROOT, "plugins", "toolfab", "scripts", "sh-ast-NOTICES.md"), "utf8"))
+      .toEqual(readFileSync(join(tmp, "sh-ast-NOTICES.md"), "utf8"));
   });
 
   // The committed plugin copy is tracked as mode 100755 and the Version Packages commit rewrites it;

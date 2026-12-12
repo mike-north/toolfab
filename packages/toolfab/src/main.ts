@@ -83,7 +83,7 @@ Usage:
 Admission gate (project scope, docs/toolfab/attest-it-admission.md): once
 \`approve --setup\` has run for this project, every promotion additionally
 requires a valid attest-it seal — a cryptographic, presence-backed human
-signature over the staged draft AND its registry entry (covers/grants/
+signature over the staged draft AND its registry entry (replaces/grants/
 permissionRule). Seal it yourself, in your own terminal, with
 \`attest-it run --suite toolfab-admission\` before re-running approve.
 Projects that have never run --setup are unaffected (today's pin-only
@@ -151,21 +151,24 @@ re-running converges.
 `;
 
 /** Integrity help exposes the read-only live-pin check and its failure exit status. */
-const VERIFY_HELP = `toolfab verify — read-only integrity check of LIVE pins
+const VERIFY_HELP = `toolfab verify — check live pins and legacy replacements
 
 Usage:
   toolfab verify [--user] [<path>]
   toolfab verify --name <approved-name> [--user]
+
+If a bare argument names two entries, use --name for the approved name
+or prefix the recorded live path with ./ to choose the path.
 
 Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
   draft    not yet approved
-  retired  revoked via \`toolfab revoke\` — no live file, no grant
+  retired  entry revoked via \`toolfab revoke\`
 
-Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
-An approved entry with covers but no replaces is reported as a warning.
+Exit 1 if any file drifted or is missing, or if an approved legacy covers
+entry needs a replaces declaration. Otherwise exits 0.
 `;
 
 /** Proposal help explains the bounded syntax stopgap and its assessment boundary. */
@@ -187,51 +190,54 @@ reported as such — never silently implied to have run.
 Exit 0 on pass (warnings allowed), 1 on errors.
 `;
 
-/** Drafting help covers the fields an agent would otherwise hand-write into registry JSON. */
+/** Drafting help describes defaults and when a declaration takes effect. */
 const DRAFT_HELP = `toolfab draft — scaffold a staged draft and its registry entry
 
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
-                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
-                [--replaces "<prefix>"]...
+                [--scope "<text>"] [--replaces "<prefix>"]...
                 [--note "<text>"]
 
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
 use-only-toolfab-to-run/<name> are under the user state directory.
+Names are unique within the selected registry. A project entry shadows a
+personal entry of the same name in that project.
 If no staged script exists it writes a
 skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
-Re-running updates only the fields you pass. For an approved tool, draft
-only stages a script revision: its purpose, args, scope and covers are live
-at once, so draft refuses to change them. --covers may be repeated and
-replaces the whole covers list; each value must be a valid JavaScript
-regular expression. Covers only redirect commands the watchlist watches:
-test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
---watch "<regex>" to add a pattern to watchlist.add in the scope's
-config.json (.claude/toolfab/config.json, or <user-state-dir>/config.json
-with --user). See toolfab --help for the user state location.
---replaces records one or more command prefixes with the staged draft. They
-are published on approval; the current hook continues to use covers.
+New tools require at least one --replaces. Repeat the flag for multiple
+prefixes. Each prefix lists the leading argv words, for example
+--replaces "gh api repos/*/pulls/*/comments". In a known argument, an
+asterisk matches within one non-empty word without whitespace. A quoted
+filename containing spaces does not match *. Runtime parts such as
+expansions and glob operators can supply any text. The command word and
+the prefix word must allow a common value. Trailing arguments are allowed.
+For example, gh api repos/acme/widgets/pulls/42/comments --paginate matches.
+gh api --paginate repos/acme/widgets/pulls/42/comments does not match because
+the option appears between prefix words. For that order, also declare
+--replaces "gh api --paginate repos/*/pulls/*/comments".
+Re-running with --replaces replaces the proposed list. For an approved tool,
+the new list stays staged until approval. The live purpose, args and scope
+cannot be changed with draft.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs \`toolfab approve\`.
 `;
 
-/** Redirect-check help explains the two conditions the hook needs before it redirects. */
+/** Redirect-check help describes approved and pending prefixes. */
 const CHECK_HELP = `toolfab check — explain the hook's redirect decision for one command
 
 Usage:
   toolfab check "<command>"
 
-Prints which effective watchlist pattern watches the command (shipped
-defaults, then <user-state-dir>/config.json, then the project's
-.claude/toolfab/config.json), which registered tools' covers match it (both
-scopes, any status), and the result: redirected to an approved tool, will be
-redirected once a draft is approved, or passed through to the normal
-permission flow. Read-only. Quote the command so your shell passes it as one
+Reports the matching replaces prefixes in both scopes and the resulting
+redirect or normal permission flow. Shows which draft prefixes would match
+after approval, and flags approved entries that need a replaces declaration.
+Exits 1 if an approved legacy covers entry still needs a replaces declaration.
+Read-only. Quote the command so your shell passes it as one
 argument.
 `;
 
@@ -261,9 +267,8 @@ Usage:
   toolfab analyze
 
 Reads .claude/toolfab/history.jsonl, clusters commands by normalized shape,
-counts frequency/failures, and classifies each cluster against the effective
-watchlist and approved tools' covers patterns. Output is relay-markdown of
-FACTS only — the agent applies the authoring-checklist rubric on top.
+counts frequency and failures, and names approved replacements. Watched
+commands without a replacement are candidates for forging.
 
 The history log can contain inline secrets; every emitted example is
 normalized and secret-redacted, and the raw log should never leave the
@@ -301,10 +306,8 @@ no tool of that name.
 
 /** Parse draft's flags; a string result is the usage error to print. */
 function parseDraftArgs(rest: string[]): _DraftOptions | string {
-  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--replaces", "--note"]);
+  const valued = new Set(["--purpose", "--args", "--scope", "--replaces", "--note"]);
   const values: Record<string, string> = {};
-  const covers: string[] = [];
-  const watch: string[] = [];
   const replaces: string[] = [];
   const names: string[] = [];
   let userScope = false;
@@ -316,9 +319,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
       const value = rest[i + 1];
       if (value === undefined) return `${arg} needs a value.`;
       i++;
-      if (arg === "--covers") covers.push(value);
-      else if (arg === "--watch") watch.push(value);
-      else if (arg === "--replaces") replaces.push(value);
+      if (arg === "--replaces") replaces.push(value);
       else values[arg] = value;
     } else if (arg.startsWith("--")) {
       return `unknown option "${arg}".`;
@@ -334,8 +335,6 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     args: values["--args"],
     scope: values["--scope"],
     note: values["--note"],
-    covers: covers.length > 0 ? covers : undefined,
-    watch: watch.length > 0 ? watch : undefined,
     replaces: replaces.length > 0 ? replaces : undefined,
   };
 }

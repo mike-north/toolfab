@@ -19,7 +19,6 @@ import { _nameReservationError } from "../lib/name-reservation.js";
 import { _readReplaces } from "../lib/replaces.js";
 import { _registeredToolName, _wasRetiredAs } from "../lib/run-rule.js";
 import { _isQuarantinedRegistryPath, _resolveHome, _resolveScope, _USER_LIVE_DIR, _userRegistryPath, type _Scope } from "../lib/scope.js";
-import { _toRegExp } from "../lib/watchlist.js";
 
 /** Fields the caller may set; an omitted field keeps whatever the entry already has. @internal */
 export interface _DraftOptions {
@@ -28,9 +27,6 @@ export interface _DraftOptions {
   purpose?: string | undefined;
   args?: string | undefined;
   scope?: string | undefined;
-  covers?: string[] | undefined;
-  /** Patterns added to the scope's active watchlist. */
-  watch?: string[] | undefined;
   /** Commands the proposed version replaces, published only by approval. */
   replaces?: readonly string[] | undefined;
   note?: string | undefined;
@@ -121,15 +117,6 @@ export function _runDraft(opts: _DraftOptions): number {
     process.stderr.write('Error: each --replaces value must be a non-empty command prefix on one line. Nothing written.\n');
     return 1;
   }
-  for (const [flag, patterns] of [["--covers", opts.covers], ["--watch", opts.watch]] as const) {
-    for (const pattern of patterns ?? []) {
-      if (!_toRegExp(pattern)) {
-        process.stderr.write(`Error: ${flag} "${pattern}" is not a valid JavaScript regular expression. Nothing written.\n`);
-        return 1;
-      }
-    }
-  }
-
   const resolution = _resolveScope(opts.userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
@@ -156,31 +143,6 @@ export function _runDraft(opts: _DraftOptions): number {
     registry = parsed;
   } else {
     registry = { version: 1, tools: [] };
-  }
-
-  const configPath = join(scope.stateDir, "config.json");
-  let config: Record<string, unknown> | null = null;
-  if (opts.watch && opts.watch.length > 0) {
-    const raw = existsSync(configPath) ? _readJsonOrNull(configPath) : {};
-    if (!_isPlainObject(raw)) {
-      process.stderr.write(`Error: ${configPath} exists but does not parse as a JSON object. Fix it first; nothing written.\n`);
-      return 1;
-    }
-    if (existsSync(configPath) && lstatSync(configPath).isSymbolicLink()) {
-      process.stderr.write(`Error: ${configPath} is a symlink; edit the file it points to by hand. Nothing written.\n`);
-      return 1;
-    }
-    if (raw["watchlist"] !== undefined && !_isPlainObject(raw["watchlist"])) {
-      process.stderr.write(`Error: "watchlist" in ${configPath} is not an object. Fix it first; nothing written.\n`);
-      return 1;
-    }
-    const watchlist = _isPlainObject(raw["watchlist"]) ? raw["watchlist"] : {};
-    if (watchlist["add"] !== undefined && !Array.isArray(watchlist["add"])) {
-      process.stderr.write(`Error: "watchlist.add" in ${configPath} is not an array. Fix it first; nothing written.\n`);
-      return 1;
-    }
-    const add: unknown[] = Array.isArray(watchlist["add"]) ? watchlist["add"] : [];
-    config = { ...raw, watchlist: { ...watchlist, add: [...add, ...opts.watch.filter((p) => !add.includes(p))] } };
   }
 
   const target = draftTarget(registry, scope, name, defaultPath);
@@ -213,7 +175,6 @@ export function _runDraft(opts: _DraftOptions): number {
       ["--purpose", opts.purpose],
       ["--args", opts.args],
       ["--scope", opts.scope],
-      ["--covers", opts.covers],
     ] as const
   ).filter(([, value]) => value !== undefined);
   if (existing?.status === "approved" && metadataFlags.length > 0) {
@@ -240,6 +201,10 @@ export function _runDraft(opts: _DraftOptions): number {
   const pendingReplaces = opts.replaces ?? (
     previousReplaces === undefined && isDraft ? registeredReplaces : previousReplaces
   );
+  if (!isRevision && !_readReplaces(pendingReplaces ?? registeredReplaces)) {
+    process.stderr.write('Error: a draft requires at least one --replaces "<prefix>". Nothing written.\n');
+    return 1;
+  }
   const entry: _ToolEntry = {
     ...existingFields,
     name,
@@ -247,7 +212,6 @@ export function _runDraft(opts: _DraftOptions): number {
     ...(opts.purpose !== undefined ? { purpose: opts.purpose } : existing?.purpose !== undefined ? {} : { purpose: "" }),
     ...(opts.args !== undefined ? { args: opts.args } : existing?.args !== undefined ? {} : { args: "" }),
     ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
-    ...(opts.covers !== undefined ? { covers: opts.covers } : existing?.covers !== undefined ? {} : { covers: [] }),
     ...(!isDraft && registeredReplaces !== undefined ? { replaces: registeredReplaces } : {}),
     status: existing?.status ?? "draft",
     // The staged hash is advisory bookkeeping that approve never trusts; a stale one is dropped.
@@ -300,14 +264,12 @@ export function _runDraft(opts: _DraftOptions): number {
       : `wrote a skeleton script to ${stagedPath}`;
   }
   _atomicWrite(scope.regPath, _toJsonFile({ ...registry, tools }));
-  if (config) _atomicWrite(configPath, _toJsonFile(config));
 
   const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : _formatLifecyclePathArgument(livePath);
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
       shadowNote +
-      (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.\n` : "") +
       `Staged changes take effect on approval.\n\n` +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +
