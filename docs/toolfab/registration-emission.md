@@ -63,6 +63,9 @@ An approved script is excluded from replacement matching when the executable
 resolves to the approved file, including by bare name through the host's
 `PATH`. The normal pin and host permission checks still apply. History
 analysis uses the same exclusion with the recorded working directory.
+Interpreter script operands resolve from that working directory. Bash and
+sh also search `PATH` for a missing bare script, while Node uses the local
+path. The same resolved file participates in replacement matching.
 
 ## Limits
 
@@ -109,6 +112,8 @@ analysis uses the same exclusion with the recorded working directory.
   an input file stays eligible for a replacement.
 - If a shell function is redefined before it is called, the hook can deny the
   call based on a replacement prefix in an earlier definition.
+- The matcher does not evaluate conditions. It can redirect `test -f x && git status`
+  even if `test -f x` would skip `git status`.
 - Function matching follows the parsed command structure. It reads
   definitions in source order across branches and visits each loop body
   once, so definitions in skipped branches can count and calls on later
@@ -136,6 +141,9 @@ shows the prefixes ready for approval.
 Approval publishes the reviewed prefixes with the tool's pin and name after
 the script placement and grant write succeed.
 Revocation marks the entry retired so the hook stops using its prefixes.
+If a bare revoke argument identifies both a registered tool and a
+different path with a live orphan or legacy grant, specify `--name` or
+`./<path>` to select one.
 The name recorded at approval controls what `toolfab run` accepts and what
 the hooks suggest until revocation. To change it, revoke the tool by its recorded live path and
 re-draft under the original or edited name. The draft keeps the recorded

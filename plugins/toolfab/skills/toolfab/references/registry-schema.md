@@ -51,9 +51,10 @@ restore the previous script and grant and leaves the draft available for retry.
 inverse of promotion (docs/toolfab/staged-live-split.md §Promotion,
 "Demotion/retirement"): it retires a tool that is no longer wanted. It runs
 as its own safety-ordered apply manifest — deliberately in the opposite
-order from promotion, so the capability is always gone before the artifact:
+order from promotion, so an exclusive grant is removed before the artifact:
 
-1. Remove the tool's `permissionRule` from the allowlist.
+1. Remove the tool's `permissionRule` from the allowlist unless another
+   approved entry still uses it.
 2. Mark the registry entry `status: "retired"` to withdraw its replacement prefixes.
 3. Clear the BSD immutable flag where available (`chflags nouchg` — its
    absence is the same honest platform degradation as promotion's, not an

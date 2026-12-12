@@ -21,7 +21,8 @@ check, and the pending-drafts report; you relay its markdown verbatim.
    with their three-way drift state (pending / live-drifted-too /
    staged-missing / new), shadowing notes, and summary counts. A `retired`
    tool was revoked via the `/toolfab:approve` command's revoke ceremony
-   (`toolfab revoke <path>` at the CLI): no live file, no grant — distinct
+   (`toolfab revoke <path>` at the CLI). Its live file was removed, and any
+   retained grant is used by another approved entry. Retirement is distinct
    from `draft` (never approved), since this one *was* live and was
    deliberately retired. Do not re-derive hashes, re-render tables, or add
    reasoning on top.

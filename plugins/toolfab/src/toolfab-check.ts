@@ -209,7 +209,7 @@ function main() {
     const prefixes = _readReplaces(tool.replaces);
     if (prefixes === null) continue;
     try {
-      invocations ??= _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool: direct }) => {
+      invocations ??= _replacementArgv(command, cwd, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool: direct }) => {
         // A resolved alias or quoted filename can identify the approved file
         // even when the inherited pre-parser scan did not recognize it.
         if (inspected.has(direct)) return;

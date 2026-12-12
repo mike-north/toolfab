@@ -2,15 +2,15 @@
  * Registry replacement declarations are word prefixes. Shell interpretation is
  * delegated to sh-ast and sh-analysis; only the declaration has its own grammar.
  */
-import { basename, resolve } from "node:path";
+import { basename, relative, resolve } from "node:path";
 
-import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, type CommandSite, type WordFacts, type WrapperSpec } from "sh-analysis";
+import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, type CommandSite, type WrapperSpec } from "sh-analysis";
 import { ParseError, Pipe, PipeAll, parseSync, walk, type Node } from "sh-ast";
 
 import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
 import { _NODE_NON_SCRIPT_MODE, _NODE_SCRIPT_OPTION_OPERANDS } from "./node-script-options.js";
 import { _hasInheritedDownloadExemption } from "./download-exemption.js";
-import { _executableRealpath } from "./invocation-path.js";
+import { _executableRealpath, _scriptRealpath } from "./invocation-path.js";
 import { _projectRuntimeWord, type _RuntimeWord } from "./runtime-word.js";
 
 /** Augment sh-analysis's wrapper grammar with the inherited separate operands and BSD time's -l. */
@@ -283,14 +283,26 @@ function timingPrefixes(root: Node): ReadonlyMap<Node, readonly _ReplacementArgv
 }
 
 /**
+ * Models can consume an attached operand when the parsed runtime word
+ * fixes the option spelling. The marker is operand data and cannot
+ * accidentally complete a cluster of short flags.
+ */
+function optionSpelling(word: _ReplacementArgv[number] | undefined): string | null {
+  if (typeof word === "string") {
+    return word;
+  }
+  const prefix = word?.fragments[0] ?? "";
+  return /^(?:--[^=]+=|[+-][^+-])/.test(prefix) ? `${prefix}\uE000` : null;
+}
+
+/**
  * Project a script invocation from the terminal interpreter's decoded words.
  * sh-analysis identifies outer wrappers and shell command-string mode. The
  * remaining legacy file forms start at the first operand after interpreter
  * options. Only that file's own argument tail participates in a replacement.
  */
 function scriptArgvStart(
-  argv: readonly (string | null)[],
-  facts: readonly WordFacts[] | undefined,
+  words: _ReplacementArgv,
   start: number,
   interpreter: string,
 ): number | undefined {
@@ -300,17 +312,14 @@ function scriptArgvStart(
   let scanningShellOptions = true;
   // Syntax-only mode can be enabled and disabled by successive shell options.
   let noexec = false;
-  // An unresolved option value can still be skipped when it is one field.
-  const singleOperand = (index: number) => {
-    const bounds = facts?.[index]?.fields;
-    return argv[index] != null || (bounds?.min === 1 && bounds.max === 1);
-  };
-  for (let index = start + 1; index < argv.length; index++) {
-    const word = argv[index];
+  // Once the option grammar assigns a word to an operand, its value does
+  // not determine where scanning resumes. Keep one position per word.
+  for (let index = start + 1; index < words.length; index++) {
+    if (!scanningShellOptions) return !noexec && words[index] != null && words[index] !== "-" ? index : undefined;
+    const word = optionSpelling(words[index]);
     if (!word || word === "-") return undefined;
-    if (!scanningShellOptions) return noexec ? undefined : index;
     if (word === "--") {
-      return !noexec && argv[index + 1] && argv[index + 1] !== "-" ? index + 1 : undefined;
+      return !noexec && words[index + 1] != null && words[index + 1] !== "-" ? index + 1 : undefined;
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
       if (word === "--help" || word === "--version") return undefined;
@@ -324,7 +333,7 @@ function scriptArgvStart(
         continue;
       }
       if (shell.operandLongOptions?.includes(word)) {
-        if (!singleOperand(++index)) return undefined;
+        if (words[++index] == null) return undefined;
         continue;
       }
       if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--")) continue;
@@ -333,6 +342,7 @@ function scriptArgvStart(
       const letters = word.slice(1).split("");
       const enabled = word.startsWith("-");
       for (const [position, letter] of letters.entries()) {
+        if (letter === "c" && (enabled || shell.plusCSelectsCommand === true)) return undefined;
         if (enabled && (letter === "s" || (leaf === "bash" && letter === "D"))) return undefined;
         if (letter === "n") noexec = enabled;
         if (shell.optionTerminatorLetters?.includes(letter)) scanningShellOptions = false;
@@ -341,9 +351,9 @@ function scriptArgvStart(
           if (letter === "o" && word.slice(position + 2) === "noexec") noexec = enabled;
           break;
         }
-        const next = argv[index + 1];
+        const next = optionSpelling(words[index + 1]);
         if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
-        if (!singleOperand(++index)) return undefined;
+        if (words[++index] == null) return undefined;
         if (letter === "o" && next === "noexec") noexec = enabled;
       }
       continue;
@@ -352,7 +362,7 @@ function scriptArgvStart(
     if (leaf === "node" && _NODE_NON_SCRIPT_MODE.test(word)) return undefined;
     if (!word.startsWith("-")) return noexec ? undefined : index;
     if (leaf === "node" && _NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
-      if (!singleOperand(++index)) return undefined;
+      if (words[++index] == null) return undefined;
     }
   }
   return undefined;
@@ -363,7 +373,7 @@ function scriptArgvStart(
  * An env assignment with a fixed name contributes only its identity to the
  * wrapper resolver. Preserve original arguments and indices for matching.
  */
-function resolveReplacementArgv0(site: CommandSite): ReturnType<typeof resolveArgv0> {
+function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): ReturnType<typeof resolveArgv0> {
   let remaining = site;
   let originalIndices = site.argv.map((_word, index) => index);
   for (;;) {
@@ -371,10 +381,11 @@ function resolveReplacementArgv0(site: CommandSite): ReturnType<typeof resolveAr
     const { chain, chainIndices, effective } = resolution;
     const flagIndex = chainIndices.at(-1);
     const wrapper = chain.at(-2);
-    if (effective.static || !wrapper?.static || basename(wrapper.text) !== "env" || flagIndex === undefined) {
+    if (effective.static || !wrapper?.static || flagIndex === undefined) {
       return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
     }
-    if (effective.reason === "embedded-command") {
+    const wrapperName = basename(wrapper.text);
+    if (wrapperName === "env" && effective.reason === "embedded-command") {
       const flag = remaining.argv[flagIndex];
       const operand = remaining.argv[flagIndex + 1];
       const separate = flag?.static && (flag.text === "-S" || flag.text === "--split-string") && operand?.static && operand.text === "";
@@ -392,28 +403,40 @@ function resolveReplacementArgv0(site: CommandSite): ReturnType<typeof resolveAr
         continue;
       }
     }
+    const original = originalIndices[flagIndex];
+    const word = original === undefined ? null : words[original];
+    const spec = BASH_TRANSPARENT_WRAPPERS.find(({ names, shellBuiltin }) =>
+      names.includes(shellBuiltin === true ? wrapper.text : wrapperName));
     const argvFacts = remaining.argvFacts;
-    const facts = argvFacts?.[flagIndex];
-    // A fixed NAME= before the first dynamic part identifies an env assignment.
-    const runtime = facts && !facts.resolution.static ? _projectRuntimeWord(remaining.node.Args?.[flagIndex], facts) : null;
-    const assignment = /^[A-Za-z_][A-Za-z0-9_]*=/.exec(runtime?.fragments[0] ?? "")?.[0];
-    if (assignment && argvFacts) {
-      // Only env's assignment scan sees this stand-in. Prefix matching
-      // still sees the original value, with its original uncertainty.
-      const resolution = { static: true, text: assignment } as const;
-      remaining = {
-        ...remaining,
-        argv: remaining.argv.map((word, index) => index === flagIndex ? resolution : word),
-        argvFacts: argvFacts.map((word, index) => index === flagIndex ? { ...word, resolution } : word),
-      };
-      continue;
+    if (word && typeof word !== "string" && spec && argvFacts) {
+      const assignment = spec.assignmentOperands === undefined ? undefined : /^[A-Za-z_][A-Za-z0-9_]*=/.exec(word.fragments[0] ?? "")?.[0];
+      const prefix = word.fragments[0] ?? "";
+      const positional = (spec.positionalOperandsBeforeCommand ?? 0) > 0
+        ? (prefix.startsWith("-") ? `${prefix}\uE000` : "0")
+        : null;
+      const operand = optionSpelling(word) ?? assignment ?? positional;
+      if (operand !== null) {
+        const standIn = { static: true, text: operand } as const;
+        const trial = {
+          ...remaining,
+          argv: remaining.argv.map((value, index) => index === flagIndex ? standIn : value),
+          argvFacts: argvFacts.map((facts, index) => index === flagIndex ? { ...facts, resolution: standIn } : facts),
+        };
+        // Let sh-analysis decide whether its grammar consumed the word.
+        // Never turn the stand-in into a reported executable or selector.
+        const observed = resolveArgv0(trial, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+        if (!observed.chainIndices.includes(flagIndex)) {
+          remaining = trial;
+          continue;
+        }
+      }
     }
     return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
   }
 }
 
 /** Project wrapper prefixes, omitting a whole site when its resolved invocation is excluded. @internal */
-export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[] {
+export function _replacementArgv(command: string, cwd: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[] {
   try {
     const dialect = "bash";
     const root = parseSync(command);
@@ -421,21 +444,39 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
     const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
+      const words = argv.map((word, index) => word ?? _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
+      const { chain, chainIndices, effective } = resolveReplacementArgv0(site, words);
       const start = chainIndices.at(-1);
       const terminal = start !== undefined && effective.static ? argv.slice(start) : undefined;
       const script = start !== undefined && effective.static
-        ? scriptArgvStart(argv, site.argvFacts, start, effective.text)
+        ? scriptArgvStart(words, start, effective.text)
         : undefined;
-      const execution = script === undefined ? terminal : argv.slice(script);
+      const scriptOperand = script === undefined ? null : argv[script];
+      const scriptPath = scriptOperand && effective.static ? _scriptRealpath(scriptOperand, cwd, effective.text) : null;
+      const execution = script === undefined ? terminal : [scriptPath, ...argv.slice(script + 1)];
       if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
-      const words = argv.map((word, index) => word ?? _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
       // An index can also point to a flag or operand where resolution stopped.
       // Only a known command starts an invocation, even if a later link is unknown.
       const invocations: _ReplacementArgv[] = chainIndices.flatMap((start, position) =>
         chain[position]?.static ? [words.slice(start)] : [],
       );
-      if (script !== undefined) invocations.push(words.slice(script));
+      if (script !== undefined) {
+        invocations.push(words.slice(script));
+        if (scriptPath) {
+          // The operand and the resolved file can have different spellings.
+          // Match declarations against both using the same file chosen for
+          // the approved-script exemption.
+          const local = relative(_executableRealpath(resolve(cwd), cwd) ?? cwd, scriptPath);
+          const spellings = new Set([scriptPath, local]);
+          if (!local.startsWith("../")) {
+            spellings.add(`./${local}`);
+          }
+          spellings.delete(scriptOperand ?? "");
+          for (const spelling of spellings) {
+            invocations.push([spelling, ...words.slice(script + 1)]);
+          }
+        }
+      }
       for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...words]);
       return invocations;
     });

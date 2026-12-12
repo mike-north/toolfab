@@ -145,7 +145,8 @@ export function _runCheck(command: string): number {
   }
 
   const targets = registrations.filter(({ status }) => status === "approved");
-  const invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, process.cwd()));
+  const cwd = process.cwd();
+  const invocations = _replacementArgv(command, cwd, (argv) => _invokesApprovedTool(argv, targets, cwd));
   const hits: ReplacementHit[] = [];
   for (const { tool, identity, scopeLabel, status, ready, pending } of registrations) {
     for (const [prefixes, state] of [[ready, status], [pending, "pending revision"]] as const) {

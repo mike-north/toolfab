@@ -65,8 +65,8 @@ declarations and the resulting redirect over parsed argv words. See
   presence — that is the feature the design relies on, not a limitation to work around.
 - **`revoke`** — `approve`'s symmetric demotion/retirement counterpart (`staged-live-split.md`
   §Promotion, "Demotion/retirement"; `attest-it-admission.md` §"Promotion integration"). Same
-  human-gated ceremony, run in the opposite safety order: remove the standing `settings.json` grant
-  first, then mark the registry entry `retired` (which is also the steering de-registration — steering
+  human-gated ceremony. Remove the standing `settings.json` grant first unless another
+  approved entry still uses it, then mark the registry entry `retired` (which is also the steering de-registration — steering
   only ever honors `status: "approved"`), then remove the live file. The registry entry is kept, not
   deleted, so a retired tool's history stays auditable.
 - **`lint`** — the proposal gate: shellcheck plus the forge rule pack, plus header-body-hash agreement

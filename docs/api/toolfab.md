@@ -606,7 +606,7 @@ Render a lint result as deterministic, relay-friendly text.
 </td></tr>
 <tr><td>
 
-[\_replacementArgv(command, exclude)](./toolfab._replacementargv.md)
+[\_replacementArgv(command, cwd, exclude)](./toolfab._replacementargv.md)
 
 
 </td><td>
@@ -799,6 +799,17 @@ Check live artifact pins and signal missing or drifted approved files with a fai
 </td><td>
 
 Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
+
+
+</td></tr>
+<tr><td>
+
+[\_scriptRealpath(script, cwd, interpreter)](./toolfab._scriptrealpath.md)
+
+
+</td><td>
+
+Interpreters read their operands as files, without an execute-bit check. Bash and sh can search PATH for a bare script missing in the working directory. Bash's source builtins search PATH before that directory.
 
 
 </td></tr>

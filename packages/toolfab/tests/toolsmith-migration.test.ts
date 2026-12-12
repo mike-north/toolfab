@@ -82,8 +82,11 @@ it("declares a prefix before drafting and approving a personal tool", () => {
 it("describes shared-grant retention in revoke help and the command references", () => {
   const help = runCli(["revoke", "--help"], { proj: newProj(), home: newHome() });
   expect(help.status, help.stderr).toBe(0);
-  const docs = ["docs/cli.md", "README.md"].map((file) => readFileSync(join(REPO_ROOT, file), "utf8"));
+  const docs = [
+    "docs/cli.md", "README.md", "plugins/toolfab/commands/approve.md", "plugins/toolfab/commands/approve.toml",
+    "plugins/toolfab/README.md", "plugins/toolfab/docs/architecture.md", "docs/toolfab/cli-surface.md",
+  ].map((file) => readFileSync(join(REPO_ROOT, file), "utf8"));
   for (const text of [help.stdout, ...docs]) {
-    expect.soft(text).toMatch(/unless another\s+approved entry\s+still uses it/);
+    expect.soft(text.replace(/\s+/g, " ")).toContain("unless another approved entry still uses it");
   }
 });

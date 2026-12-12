@@ -4,10 +4,10 @@
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { _readRegistry } from "../src/lib/registry.js";
-import { cleanupTmpDirs, makeTmpDir, newHome, newProj, REPO_ROOT, runCli, writeLive } from "./helpers.js";
+import { cleanupTmpDirs, makeTmpDir, newHome, newProj, REPO_ROOT, runCli, sha256Hex, writeLive } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
@@ -18,7 +18,7 @@ const GATE = join(REPO_ROOT, "plugins", "toolfab", "scripts", "toolfab-gate.sh")
 const CURSOR_SHIM = join(REPO_ROOT, "plugins", "toolfab", "hooks", "cursor-shim.mjs");
 
 /** Exercise the installed gate with the host's payload and project context. */
-function pre(host: "claude" | "cursor" | "codex", command: string, proj: string, home: string, gate = GATE, cwd = proj): string {
+function pre(host: "claude" | "cursor" | "codex", command: string, proj: string, home: string, gate = GATE, cwd = proj, path = process.env["PATH"]): string {
   const cursor = host === "cursor";
   const result = spawnSync(cursor ? process.execPath : "bash", cursor
     ? [CURSOR_SHIM, "preToolUse", "--", `bash "${gate}"`]
@@ -38,6 +38,7 @@ function pre(host: "claude" | "cursor" | "codex", command: string, proj: string,
       CLAUDE_TOOLFAB_HOOK: undefined,
       CODEX_HOME: host === "codex" ? join(home, ".codex") : undefined,
       HOME: home,
+      PATH: path,
       XDG_CONFIG_HOME: "",
     },
     encoding: "utf8",
@@ -222,6 +223,37 @@ describe("replacement prefixes", () => {
 });
 
 describe("replacement prefixes inside wrappers", () => {
+  it.each([
+    ["printf report", "timeout 5 printf report", true],
+    ["printf report", 'SECONDS_LIMIT=5; timeout "$SECONDS_LIMIT" printf report', true],
+    ["printf report", "timeout -- $SECONDS_LIMIT printf report", true],
+    ["printf report", 'timeout --kill-after="$AFTER" "$SECONDS_LIMIT" printf report', true],
+    ["printf report", 'nice --adjustment="$LEVEL" printf report', true],
+    ["printf report", 'nice -n"$LEVEL" printf report', true],
+    ["printf report", 'env --unset="$NAME" printf report', true],
+    ["printf report", 'sudo -u"$USER" printf report', true],
+    ["printf report", 'sudo LABEL="$LABEL" printf report', true],
+    ["printf report", 'env --split-string="$WORDS" printf report', false],
+    ["printf report", 'timeout "$SECONDS_LIMIT" "$TARGET" printf report', false],
+    ["printf report", 'timeout 5 "$TARGET" printf report', false],
+    ["scripts/report.mjs detail", 'node --env-file "$ENV_FILE" scripts/report.mjs detail', true],
+    ["scripts/report.mjs detail", 'ENV_FILE=local.env; node --env-file="$ENV_FILE" scripts/report.mjs detail', true],
+    ["scripts/report.mjs detail", "node --conditions=$MODE scripts/report.mjs detail", true],
+    ["scripts/report.mjs detail", 'node --eval="$JS" scripts/report.mjs detail', false],
+    ["scripts/report.mjs detail", 'node "$SWITCH" scripts/report.mjs detail', false],
+    ["./legacy-report.sh", 'bash --rcfile "$RC" ./legacy-report.sh', true],
+    ["./legacy-report.sh", 'bash --rcfile "$RC" -c "$CODE" ./legacy-report.sh', false],
+    ["./legacy-report.sh", 'bash -O "$OPTION" -c "$CODE" ./legacy-report.sh', false],
+  ] as const)("consumes options and operands for %s in %s", (prefix, command, redirect) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      expect.soft(pre(host, command, proj, home).includes(':"deny"'), host).toBe(redirect);
+    }
+    expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
+  });
+
   it.each([
     ["repos/*/pulls/*/comments", "repos/acme/widgets/pulls/$PR/comments", true],
     ["repos/*/pulls", "repos/$OWNER/$REPO/pulls", true],
@@ -489,6 +521,39 @@ describe("function call sites", () => {
 });
 
 describe("replacement lifecycle", () => {
+  it.each([
+    ["node report.mjs", false],
+    ["node ./report.mjs", false],
+    ["bash report.sh", false],
+    ["sh report.sh", false],
+    ["node report.sh", true],
+    ["node ordinary.mjs detail", true],
+  ] as const)("uses interpreter script lookup for %s", (command, redirect) => {
+    const proj = newProj();
+    const home = newHome();
+    const bin = join(proj, "fixtures");
+    mkdirSync(bin);
+    const source = "#!/bin/bash\nprintf 'report\\n'\n";
+    const module = "#!/usr/bin/env node\nconsole.log('report');\n";
+    writeFileSync(join(proj, "report.mjs"), module);
+    writeFileSync(join(bin, "report.sh"), source);
+    writeFileSync(join(proj, "ordinary.mjs"), module);
+    registry(proj, [
+      { name: "report", path: "report.mjs", status: "approved", approvedSha256: sha256Hex(module),
+        replaces: ["report.mjs", "./ordinary.mjs detail"] },
+      { name: "shell-report", path: "fixtures/report.sh", status: "approved", approvedSha256: sha256Hex(source),
+        replaces: ["report.sh"] },
+    ]);
+    const path = [bin, process.env["PATH"]].filter(Boolean).join(delimiter);
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      const outcome = pre(host, command, proj, home, GATE, proj, path);
+      expect.soft(outcome.includes(':"deny"'), host).toBe(redirect);
+    }
+    const check = runCli(["check", command], { proj, home, cwd: proj, env: { PATH: path } });
+    expect(check.status, check.stderr).toBe(0);
+    expect(check.stdout.includes("would redirect")).toBe(redirect);
+  });
+
   it.each(["claude", "cursor", "codex"] as const)("allows approved replacement advice in %s even when its executable matches a prefix", (host) => {
     const proj = newProj();
     const home = newHome();

@@ -197,8 +197,9 @@ export function _runAnalyze(): number {
     const signature = _redactSecrets(_normalizeCommand(entry.command));
     const watched = watchlist.some((pattern) => pattern.test(entry.command));
     if (watched) watchedTotal++;
+    const cwd = entry.cwd ?? root;
     const invocations = tools.length > 0
-      ? _replacementArgv(entry.command, (argv) => _invokesApprovedTool(argv, targets, entry.cwd ?? root))
+      ? _replacementArgv(entry.command, cwd, (argv) => _invokesApprovedTool(argv, targets, cwd))
       : [];
     const replacedBy = tools.filter(({ prefixes }) => _matchReplacement(prefixes, invocations)).map(({ name }) => name);
     if (replacedBy.length) replacedTotal++;

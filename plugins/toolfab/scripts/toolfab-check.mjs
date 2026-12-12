@@ -1866,7 +1866,11 @@ function userStateSpellings(stateDir, home, path2) {
 
 // packages/toolfab/src/lib/invocation-path.ts
 import { accessSync, constants, realpathSync, statSync as statSync2 } from "node:fs";
-import { delimiter, resolve as resolve2 } from "node:path";
+import { basename, delimiter, resolve as resolve2 } from "node:path";
+function pathCandidates(name, cwd) {
+  const path2 = process.env["PATH"];
+  return path2 === void 0 ? [] : path2.split(delimiter).map((directory) => resolve2(cwd, directory, name));
+}
 function _executableRealpath(executable, cwd) {
   if (executable.includes("/")) {
     try {
@@ -1875,13 +1879,33 @@ function _executableRealpath(executable, cwd) {
       return null;
     }
   }
-  const path2 = process.env["PATH"];
-  for (const directory of path2 === void 0 ? [] : path2.split(delimiter)) {
-    const candidate = resolve2(cwd, directory, executable);
+  for (const candidate of pathCandidates(executable, cwd)) {
     try {
       if (!statSync2(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
       return realpathSync(candidate);
+    } catch {
+    }
+  }
+  return null;
+}
+function _scriptRealpath(script, cwd, interpreter) {
+  const local = resolve2(cwd, script);
+  const leaf = basename(interpreter);
+  let candidates = [local];
+  if (!script.includes("/")) {
+    if (leaf === "bash" || leaf === "sh") {
+      candidates = [local, ...pathCandidates(script, cwd)];
+    } else if (leaf === "source" || leaf === ".") {
+      candidates = [...pathCandidates(script, cwd), local];
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      if (statSync2(candidate).isFile()) {
+        accessSync(candidate, constants.R_OK);
+        return realpathSync(candidate);
+      }
     } catch {
     }
   }
@@ -2005,7 +2029,7 @@ function _findToolEntry(tools, path2) {
 }
 
 // packages/toolfab/src/lib/replaces.ts
-import { basename as basename2, resolve as resolve3 } from "node:path";
+import { basename as basename3, relative as relative2, resolve as resolve3 } from "node:path";
 
 // node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
 var SYNTAX_SCHEMA = {
@@ -7288,14 +7312,14 @@ function describeWord(word, options) {
   const knownSuffix = resolution.static ? resolution.text : edges && !observation.truncatesWord && !observation.zshParameter && !observation.mkshEquals ? fragment.suffix : "";
   const slash = knownSuffix.lastIndexOf("/");
   const component = resolution.static || slash !== -1 ? knownSuffix.slice(slash + 1) : "";
-  const basename4 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
+  const basename5 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => features.has(reason)),
     fields,
     knownPrefix,
     knownSuffix,
-    basename: basename4,
+    basename: basename5,
     quoted
   };
 }
@@ -7378,14 +7402,14 @@ function combineDeclarationFacts(ordinary, declaration) {
     max: ordinary.fields.max === null || declaration.fields.max === null ? null : Math.max(ordinary.fields.max, declaration.fields.max)
   };
   const atMostOne = fields.max !== null && fields.max <= 1;
-  const basename4 = ordinary.basename;
+  const basename5 = ordinary.basename;
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => reason === resolution.reason || ordinary.features.includes(reason) || declaration.features.includes(reason)),
     fields,
     knownPrefix: atMostOne ? sharedEdge(ordinary.knownPrefix, declaration.knownPrefix) : "",
     knownSuffix: atMostOne ? sharedEdge(ordinary.knownSuffix, declaration.knownSuffix, true) : "",
-    basename: atMostOne && fields.min === 1 && basename4.known && declaration.basename.known && basename4.text === declaration.basename.text ? basename4 : { known: false },
+    basename: atMostOne && fields.min === 1 && basename5.known && declaration.basename.known && basename5.text === declaration.basename.text ? basename5 : { known: false },
     quoted: ordinary.quoted || declaration.quoted
   };
 }
@@ -8394,7 +8418,7 @@ var _NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set([
 ]);
 
 // packages/toolfab/src/lib/download-exemption.ts
-import { basename } from "node:path";
+import { basename as basename2 } from "node:path";
 var DOWNLOAD_OPTIONS = {
   curl: {
     values: /* @__PURE__ */ new Set([
@@ -8531,7 +8555,7 @@ function optionOperands(word, { values, flags }) {
 function _hasInheritedDownloadExemption(argv) {
   const [executable, ...args] = argv;
   if (!executable) return false;
-  const command = basename(executable);
+  const command = basename2(executable);
   if (command !== "curl" && command !== "wget") return false;
   let optionsEnded = false;
   let hasUrl = false;
@@ -8668,7 +8692,7 @@ function _readReplaces(value) {
 function _invokesApprovedTool(argv, tools, cwd, inspectFile) {
   const [executable, verb, name] = argv;
   if (!executable) return false;
-  const leaf = basename2(executable);
+  const leaf = basename3(executable);
   if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && tools.some((tool2) => tool2.identity === name)) return true;
   if (tools.length === 0) return false;
   const absolute = _executableRealpath(executable, cwd);
@@ -8821,22 +8845,25 @@ function timingPrefixes(root) {
   });
   return prefixes;
 }
-function scriptArgvStart(argv, facts, start, interpreter) {
-  const leaf = basename2(interpreter);
+function optionSpelling(word) {
+  if (typeof word === "string") {
+    return word;
+  }
+  const prefix = word?.fragments[0] ?? "";
+  return /^(?:--[^=]+=|[+-][^+-])/.test(prefix) ? `${prefix}\uE000` : null;
+}
+function scriptArgvStart(words, start, interpreter) {
+  const leaf = basename3(interpreter);
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return void 0;
   const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   let scanningShellOptions = true;
   let noexec = false;
-  const singleOperand = (index) => {
-    const bounds = facts?.[index]?.fields;
-    return argv[index] != null || bounds?.min === 1 && bounds.max === 1;
-  };
-  for (let index = start + 1; index < argv.length; index++) {
-    const word = argv[index];
+  for (let index = start + 1; index < words.length; index++) {
+    if (!scanningShellOptions) return !noexec && words[index] != null && words[index] !== "-" ? index : void 0;
+    const word = optionSpelling(words[index]);
     if (!word || word === "-") return void 0;
-    if (!scanningShellOptions) return noexec ? void 0 : index;
     if (word === "--") {
-      return !noexec && argv[index + 1] && argv[index + 1] !== "-" ? index + 1 : void 0;
+      return !noexec && words[index + 1] != null && words[index + 1] !== "-" ? index + 1 : void 0;
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
       if (word === "--help" || word === "--version") return void 0;
@@ -8850,13 +8877,14 @@ function scriptArgvStart(argv, facts, start, interpreter) {
         continue;
       }
       if (shell.operandLongOptions?.includes(word)) {
-        if (!singleOperand(++index)) return void 0;
+        if (words[++index] == null) return void 0;
         continue;
       }
       if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--")) continue;
       const letters = word.slice(1).split("");
       const enabled = word.startsWith("-");
       for (const [position2, letter] of letters.entries()) {
+        if (letter === "c" && (enabled || shell.plusCSelectsCommand === true)) return void 0;
         if (enabled && (letter === "s" || leaf === "bash" && letter === "D")) return void 0;
         if (letter === "n") noexec = enabled;
         if (shell.optionTerminatorLetters?.includes(letter)) scanningShellOptions = false;
@@ -8865,9 +8893,9 @@ function scriptArgvStart(argv, facts, start, interpreter) {
           if (letter === "o" && word.slice(position2 + 2) === "noexec") noexec = enabled;
           break;
         }
-        const next = argv[index + 1];
+        const next = optionSpelling(words[index + 1]);
         if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
-        if (!singleOperand(++index)) return void 0;
+        if (words[++index] == null) return void 0;
         if (letter === "o" && next === "noexec") noexec = enabled;
       }
       continue;
@@ -8875,12 +8903,12 @@ function scriptArgvStart(argv, facts, start, interpreter) {
     if (leaf === "node" && _NODE_NON_SCRIPT_MODE.test(word)) return void 0;
     if (!word.startsWith("-")) return noexec ? void 0 : index;
     if (leaf === "node" && _NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
-      if (!singleOperand(++index)) return void 0;
+      if (words[++index] == null) return void 0;
     }
   }
   return void 0;
 }
-function resolveReplacementArgv0(site) {
+function resolveReplacementArgv0(site, words) {
   let remaining = site;
   let originalIndices = site.argv.map((_word, index) => index);
   for (; ; ) {
@@ -8888,10 +8916,11 @@ function resolveReplacementArgv0(site) {
     const { chain, chainIndices, effective } = resolution;
     const flagIndex = chainIndices.at(-1);
     const wrapper = chain.at(-2);
-    if (effective.static || !wrapper?.static || basename2(wrapper.text) !== "env" || flagIndex === void 0) {
+    if (effective.static || !wrapper?.static || flagIndex === void 0) {
       return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
     }
-    if (effective.reason === "embedded-command") {
+    const wrapperName = basename3(wrapper.text);
+    if (wrapperName === "env" && effective.reason === "embedded-command") {
       const flag = remaining.argv[flagIndex];
       const operand = remaining.argv[flagIndex + 1];
       const separate = flag?.static && (flag.text === "-S" || flag.text === "--split-string") && operand?.static && operand.text === "";
@@ -8909,23 +8938,33 @@ function resolveReplacementArgv0(site) {
         continue;
       }
     }
+    const original = originalIndices[flagIndex];
+    const word = original === void 0 ? null : words[original];
+    const spec = BASH_TRANSPARENT_WRAPPERS.find(({ names, shellBuiltin }) => names.includes(shellBuiltin === true ? wrapper.text : wrapperName));
     const argvFacts = remaining.argvFacts;
-    const facts = argvFacts?.[flagIndex];
-    const runtime = facts && !facts.resolution.static ? _projectRuntimeWord(remaining.node.Args?.[flagIndex], facts) : null;
-    const assignment = /^[A-Za-z_][A-Za-z0-9_]*=/.exec(runtime?.fragments[0] ?? "")?.[0];
-    if (assignment && argvFacts) {
-      const resolution2 = { static: true, text: assignment };
-      remaining = {
-        ...remaining,
-        argv: remaining.argv.map((word, index) => index === flagIndex ? resolution2 : word),
-        argvFacts: argvFacts.map((word, index) => index === flagIndex ? { ...word, resolution: resolution2 } : word)
-      };
-      continue;
+    if (word && typeof word !== "string" && spec && argvFacts) {
+      const assignment = spec.assignmentOperands === void 0 ? void 0 : /^[A-Za-z_][A-Za-z0-9_]*=/.exec(word.fragments[0] ?? "")?.[0];
+      const prefix = word.fragments[0] ?? "";
+      const positional = (spec.positionalOperandsBeforeCommand ?? 0) > 0 ? prefix.startsWith("-") ? `${prefix}\uE000` : "0" : null;
+      const operand = optionSpelling(word) ?? assignment ?? positional;
+      if (operand !== null) {
+        const standIn = { static: true, text: operand };
+        const trial = {
+          ...remaining,
+          argv: remaining.argv.map((value, index) => index === flagIndex ? standIn : value),
+          argvFacts: argvFacts.map((facts, index) => index === flagIndex ? { ...facts, resolution: standIn } : facts)
+        };
+        const observed = resolveArgv0(trial, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+        if (!observed.chainIndices.includes(flagIndex)) {
+          remaining = trial;
+          continue;
+        }
+      }
     }
     return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
   }
 }
-function _replacementArgv(command, exclude) {
+function _replacementArgv(command, cwd, exclude) {
   try {
     const dialect = "bash";
     const root = parseSync(command);
@@ -8933,17 +8972,32 @@ function _replacementArgv(command, exclude) {
     const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const { chain, chainIndices, effective } = resolveReplacementArgv0(site);
+      const words = argv.map((word, index) => word ?? _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
+      const { chain, chainIndices, effective } = resolveReplacementArgv0(site, words);
       const start = chainIndices.at(-1);
       const terminal = start !== void 0 && effective.static ? argv.slice(start) : void 0;
-      const script = start !== void 0 && effective.static ? scriptArgvStart(argv, site.argvFacts, start, effective.text) : void 0;
-      const execution = script === void 0 ? terminal : argv.slice(script);
+      const script = start !== void 0 && effective.static ? scriptArgvStart(words, start, effective.text) : void 0;
+      const scriptOperand = script === void 0 ? null : argv[script];
+      const scriptPath = scriptOperand && effective.static ? _scriptRealpath(scriptOperand, cwd, effective.text) : null;
+      const execution = script === void 0 ? terminal : [scriptPath, ...argv.slice(script + 1)];
       if (execution && (exclude?.(execution) || _hasInheritedDownloadExemption(execution))) return [];
-      const words = argv.map((word, index) => word ?? _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
       const invocations = chainIndices.flatMap(
         (start2, position2) => chain[position2]?.static ? [words.slice(start2)] : []
       );
-      if (script !== void 0) invocations.push(words.slice(script));
+      if (script !== void 0) {
+        invocations.push(words.slice(script));
+        if (scriptPath) {
+          const local = relative2(_executableRealpath(resolve3(cwd), cwd) ?? cwd, scriptPath);
+          const spellings = /* @__PURE__ */ new Set([scriptPath, local]);
+          if (!local.startsWith("../")) {
+            spellings.add(`./${local}`);
+          }
+          spellings.delete(scriptOperand ?? "");
+          for (const spelling of spellings) {
+            invocations.push([spelling, ...words.slice(script + 1)]);
+          }
+        }
+      }
       for (const prefix of timed.get(site.node) ?? []) invocations.push([...prefix, ...words]);
       return invocations;
     });
@@ -9004,7 +9058,7 @@ function _registeredToolName(tool) {
 // plugins/toolfab/src/toolfab-check.ts
 import { readFileSync as readFileSync2 } from "node:fs";
 import { createHash } from "node:crypto";
-import { join as join2, isAbsolute as isAbsolute2, basename as basename3, resolve as resolve4, sep as sep2 } from "node:path";
+import { join as join2, isAbsolute as isAbsolute2, basename as basename4, resolve as resolve4, sep as sep2 } from "node:path";
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
   let input;
@@ -9090,7 +9144,7 @@ function main() {
     const prefixes = _readReplaces(tool.replaces);
     if (prefixes === null) continue;
     try {
-      invocations ??= _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool: direct }) => {
+      invocations ??= _replacementArgv(command, cwd, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool: direct }) => {
         if (inspected.has(direct)) return;
         inspected.add(direct);
         const blocked2 = directDenial(direct);
@@ -9225,9 +9279,9 @@ function invokesLegacyUserTool(command, cwd, home) {
 }
 function matchesTool(exec, tool, cwd, home, pathHit) {
   if (pathHit !== null) return pathHit === _executableRealpath(resolve4(tool._root, tool.path), cwd);
-  const base = basename3(tool.path);
+  const base = basename4(tool.path);
   if (exec === base || exec === tool.identity) return true;
-  if (tool._scope === "project") return tool.path === exec || tool.path === exec.replace(/^\.\//, "") || basename3(exec) === base;
+  if (tool._scope === "project") return tool.path === exec || tool.path === exec.replace(/^\.\//, "") || basename4(exec) === base;
   const userFile = join2(tool._root, tool.path);
   if (home && userStateSpellings(tool._root, home, tool.path).includes(exec)) return true;
   if (!exec.includes("/") && !exec.includes(sep2)) return false;

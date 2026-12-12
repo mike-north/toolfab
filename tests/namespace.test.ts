@@ -170,7 +170,7 @@ describe("plugin documentation", () => {
     expect(readme).toMatch(/review a staged script and its replacement prefixes/i);
     expect(readme).toMatch(/approval promotes the script.*?SHA-256 pin.*?prefixes/i);
     expect(readme).toMatch(/hook denies matching shell commands and directs agents to the approved tool/i);
-    expect(readme).toMatch(/revocation withdraws the grant and retires the entry/i);
+    expect(readme).toMatch(/revocation retires the entry and removes the live file, retaining any grant that another approved entry still uses/i);
     expect(readme).toMatch(/attest-it admission seal/i);
     expect(readme).not.toMatch(/extraction debt/i);
   });

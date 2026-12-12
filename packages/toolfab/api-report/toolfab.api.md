@@ -331,7 +331,7 @@ export function _renderLintReport(result: _LintResult): string;
 export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
 
 // @internal
-export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
+export function _replacementArgv(command: string, cwd: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
 
 // @internal
 export interface _ReplacementPrefix {
@@ -457,6 +457,9 @@ export type _ScopeResolution = {
     ok: false;
     error: string;
 };
+
+// @internal
+export function _scriptRealpath(script: string, cwd: string, interpreter: string): string | null;
 
 // @internal
 export interface _SealCheckFail {

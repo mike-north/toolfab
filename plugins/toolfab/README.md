@@ -186,7 +186,8 @@ all remaining entries are omitted whole and the marker is appended.
   `approve` previews or promotes, `revoke` previews or retires, `verify` checks
   pins, `lint` checks a draft with the inherited shell stopgap, `list` reports
   inventory and drift, and `analyze` mines project history. Human-run `revoke`
-  removes the grant before retiring the entry and removing the live file. Both
+  removes the grant unless another approved entry still uses it, then retires
+  the entry and removes its live file. Both
   approve and revoke provide a `--dry-run` preview.
 
 ## Files it uses
@@ -239,7 +240,8 @@ You can review a staged script and its replacement prefixes before approving
 it locally. Approval promotes the script, records its SHA-256 pin and prefixes,
 and grants its invocation in Claude Code settings. On all three hosts, the hook
 denies matching shell commands and directs agents to the approved tool.
-Revocation withdraws the grant and retires the entry. Projects can also require
+Revocation retires the entry and removes the live file, retaining any grant
+that another approved entry still uses. Projects can also require
 an attest-it admission seal. Verifying that
 admission requires the owner's presence is a manual test.
 

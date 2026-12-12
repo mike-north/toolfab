@@ -1,6 +1,12 @@
 /** The CLI and installed hooks share path guidance for commands shown to the user. */
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { delimiter, resolve } from "node:path";
+import { basename, delimiter, resolve } from "node:path";
+
+/** Relative entries in PATH use the same starting directory as the invocation. */
+function pathCandidates(name: string, cwd: string): string[] {
+  const path = process.env["PATH"];
+  return path === undefined ? [] : path.split(delimiter).map((directory) => resolve(cwd, directory, name));
+}
 
 /**
  * Resolve a literal executable at the hook's working directory. For a bare
@@ -12,15 +18,43 @@ export function _executableRealpath(executable: string, cwd: string): string | n
   if (executable.includes("/")) {
     try { return realpathSync(resolve(cwd, executable)); } catch { return null; }
   }
-  const path = process.env["PATH"];
-  for (const directory of path === undefined ? [] : path.split(delimiter)) {
-    const candidate = resolve(cwd, directory, executable);
+  for (const candidate of pathCandidates(executable, cwd)) {
     try {
       if (!statSync(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
       return realpathSync(candidate);
     } catch {
       // Missing and non-executable entries do not stop shell PATH search.
+    }
+  }
+  return null;
+}
+
+/**
+ * Interpreters read their operands as files, without an execute-bit check.
+ * Bash and sh can search PATH for a bare script missing in the working
+ * directory. Bash's source builtins search PATH before that directory.
+ * @internal
+ */
+export function _scriptRealpath(script: string, cwd: string, interpreter: string): string | null {
+  const local = resolve(cwd, script);
+  const leaf = basename(interpreter);
+  let candidates = [local];
+  if (!script.includes("/")) {
+    if (leaf === "bash" || leaf === "sh") {
+      candidates = [local, ...pathCandidates(script, cwd)];
+    } else if (leaf === "source" || leaf === ".") {
+      candidates = [...pathCandidates(script, cwd), local];
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      if (statSync(candidate).isFile()) {
+        accessSync(candidate, constants.R_OK);
+        return realpathSync(candidate);
+      }
+    } catch {
+      // Missing files and unusable PATH entries do not identify a script.
     }
   }
   return null;

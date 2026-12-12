@@ -1,10 +1,13 @@
 /** Resolve lifecycle operands within one registry before a command can touch the selected artifact. */
 import { existsSync } from "node:fs";
 
+import { _readSettingsStrict } from "./fsutil.js";
+import { _hasOtherGrantOwner } from "./grant-ownership.js";
 import { _formatPathArgument } from "./invocation-path.js";
 import { _ambiguousEntryMessage, _findToolEntry, type _ToolEntry } from "./registry.js";
 import { _registeredToolName, _TOOL_NAME, _wasRetiredAs } from "./run-rule.js";
 import { _isQuarantinedRegistryPath, type _Scope } from "./scope.js";
+import { _isArray, _isRecord } from "./validation.js";
 
 /** The artifact's normalized path and unique record, or a refusal that selects neither. @internal */
 export type _LifecycleTarget = { ok: true; path: string; index: number } | { ok: false; error: string };
@@ -13,15 +16,30 @@ export type _LifecycleTarget = { ok: true; path: string; index: number } | { ok:
 export type _LifecycleVerb = "approve" | "revoke" | "verify";
 
 /** Describe both disambiguated commands. Mutating verbs offer a preview. */
-function conflictingTargets(scope: _Scope, verb: _LifecycleVerb, name: string, path: string): _LifecycleTarget {
+function conflictingTargets(scope: _Scope, verb: _LifecycleVerb, name: string, path: string, orphan: boolean): _LifecycleTarget {
   const user = scope.kind === "user" ? " --user" : "";
   const preview = verb === "verify" ? "" : " --dry-run";
   return {
     ok: false,
-    error: `Error: "${name}" names two different entries in the ${scope.kind} registry. Nothing written.\n` +
+    error: `Error: "${name}" selects both a name and a different ${orphan ? "unregistered path" : "entry"} in ${scope.kind} scope. Nothing written.\n` +
       `By name: \`toolfab ${verb} --name ${name}${user}${preview}\`\n` +
       `By path: \`toolfab ${verb} ${_formatPathArgument(`./${path}`)}${user}${preview}\`\n`,
   };
+}
+
+/** An unregistered path still has a revoke target when cleanup can remove a file or a grant. */
+function hasOrphanTarget(scope: _Scope, path: string): boolean {
+  const live = scope.scriptAbs(path);
+  if (existsSync(live)) {
+    return true;
+  }
+  const settings = _readSettingsStrict(scope.settingsFile);
+  if (!settings.ok || !_isRecord(settings.value["permissions"])) {
+    return false;
+  }
+  const allow = settings.value["permissions"]["allow"];
+  const rule = scope.legacyRuleFor(path, live);
+  return _isArray(allow) && allow.includes(rule) && !_hasOtherGrantOwner(scope, path, rule);
 }
 
 /**
@@ -62,13 +80,15 @@ export function _resolveLifecycleTarget(
     });
   }
   const named = matches[0];
+  const orphan = verb === "revoke" && !nameOnly && requested.index === -1 &&
+    matches.some((tool) => scope.normalizeRegistered(tool.path) !== requestedPath) && hasOrphanTarget(scope, requestedPath);
   const collides = requested.index !== -1 && matches.some((tool) => tools[requested.index] !== tool);
   const selectName = nameOnly || verb === "revoke";
   if (matches.length > 1 && (selectName || collides)) {
     return { ok: false, error:
       `Error: more than one ${scope.kind} registry entry is named "${name}". Use the recorded live path. Nothing written.\n` };
   }
-  if (collides) return conflictingTargets(scope, verb, name, requestedPath);
+  if (collides || orphan) return conflictingTargets(scope, verb, name, requestedPath, orphan);
   if (selectName && named !== undefined) {
     const path = scope.normalizeRegistered(named.path);
     if (path === null) {

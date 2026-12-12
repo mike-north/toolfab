@@ -102,6 +102,48 @@ function seedLiveTool(proj: string, name = "mytool"): { sha: string } {
 }
 
 describe("lifecycle target disambiguation", () => {
+  it.each(["file and grant", "file only", "grant only"] as const)(
+    "refuses a bare name that also selects an orphan with %s",
+    (orphanState) => {
+      const proj = newProj();
+      const opts = { proj, home: newHome() };
+      const name = "branch-report";
+      const registered = `scripts/agent-tools/${name}`;
+      const registeredFile = join(proj, registered);
+      const orphan = join(proj, name);
+      const legacyGrant = `Bash(${name}:*)`;
+      const approvedGrant = `Bash(toolfab run ${name}:*)`;
+      writeFileSync(registeredFile, LIVE);
+      writeProjectRegistry(proj, [{ ...liveApprovedTool(name, sha256Hex(LIVE)), permissionRule: approvedGrant }]);
+      if (orphanState !== "grant only") writeFileSync(orphan, LIVE, { mode: 0o755 });
+      writeFileSync(settingsPathOf(proj), JSON.stringify({
+        permissions: { allow: orphanState === "file only" ? [approvedGrant] : [approvedGrant, legacyGrant] },
+      }));
+      const statePaths = [regPathOf(proj), settingsPathOf(proj), registeredFile, orphan];
+      const snapshot = () => statePaths.map((path) => existsSync(path) ? readFileSync(path, "utf8") : null);
+      const before = snapshot();
+
+      for (const flags of [["--dry-run"], []]) {
+        const refused = runCli(["revoke", name, ...flags], opts);
+        expect.soft(refused.status, refused.stdout).toBe(1);
+        expect.soft(refused.stderr).toContain("toolfab revoke --name branch-report");
+        expect.soft(refused.stderr).toContain("toolfab revoke ./branch-report");
+        expect(snapshot()).toEqual(before);
+      }
+
+      const named = runCli(["revoke", "--name", name, "--dry-run"], opts);
+      expect(named.status, named.stderr).toBe(0);
+      expect(named.stdout).toContain(`Live path: ${registered}`);
+      const removed = runCli(["revoke", `./${name}`], opts);
+      expect(removed.status, removed.stderr).toBe(0);
+      expect(existsSync(orphan)).toBe(false);
+      expect(ruleCount(settingsPathOf(proj), legacyGrant)).toBe(0);
+      expect(readFileSync(registeredFile, "utf8")).toBe(LIVE);
+      expect(readRegistryFile(regPathOf(proj)).tools[0]?.["status"]).toBe("approved");
+      expect(ruleCount(settingsPathOf(proj), approvedGrant)).toBe(1);
+    },
+  );
+
   it.each(["report.sh", "report"])("revokes an unambiguous bare path %s", (path) => {
     const proj = newProj();
     const opts = { proj, home: newHome() };
