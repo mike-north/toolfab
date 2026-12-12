@@ -26,8 +26,10 @@ Other characters are literal.
 The hooks, `toolfab check` and `toolfab analyze` use the same argv facts from
 sh-ast and sh-analysis.
 The shell analyzer resolves quoting, escapes, wrapper chains, and interpreter
-script operands. Prefixes can name Bash's `time` keyword as well as the
-standalone `time` utility. Each expansion or unquoted glob operator can
+script operands, including scripts run by `node inspect`. It follows the
+command selected by `pnpm exec`, `pnpm dlx`, `npx`, `npm exec`, `yarn exec`,
+`yarn dlx`, `bunx`, and `bun x`. Prefixes can name Bash's `time` keyword as
+well as the standalone `time` utility. Each expansion or unquoted glob operator can
 supply any text. A runtime word matches when it and the declared word
 allow a common nonempty, whitespace-free value. For example, the
 `repos/*/pulls/*/comments` pattern matches

@@ -8500,6 +8500,83 @@ function _projectRuntimeWord(word, facts) {
 }
 
 // packages/toolfab/src/lib/download-exemption.ts
+var WGET_BOOLEAN_OPTIONS = [
+  "--adjust-extension",
+  "--ask-password",
+  "--auth-no-challenge",
+  "--background",
+  "--backup-converted",
+  "--backups",
+  "--cache",
+  "--check-certificate",
+  "--continue",
+  "--convert-file-only",
+  "--convert-links",
+  "--content-disposition",
+  "--content-on-error",
+  "--cookies",
+  "--debug",
+  "--delete-after",
+  "--directories",
+  "--dns-cache",
+  "--follow-ftp",
+  "--force-directories",
+  "--force-html",
+  "--ftp-stmlf",
+  "--ftps-clear-data-connection",
+  "--ftps-fallback-to-ftp",
+  "--ftps-implicit",
+  "--ftps-resume-ssl",
+  "--glob",
+  "--host-directories",
+  "--hsts",
+  "--html-extension",
+  "--htmlify",
+  "--http-keep-alive",
+  "--https-only",
+  "--ignore-case",
+  "--ignore-length",
+  "--if-modified-since",
+  "--inet4-only",
+  "--inet6-only",
+  "--iri",
+  "--keep-badhash",
+  "--keep-session-cookies",
+  "--mirror",
+  "--netrc",
+  "--page-requisites",
+  "--passive-ftp",
+  "--preserve-permissions",
+  "--protocol-directories",
+  "--proxy",
+  "--quiet",
+  "--random-wait",
+  "--recursive",
+  "--relative",
+  "--remove-listing",
+  "--report-speed",
+  "--restrict-file-names",
+  "--retr-symlinks",
+  "--retry-connrefused",
+  "--retry-on-host-error",
+  "--save-headers",
+  "--server-response",
+  "--show-progress",
+  "--span-hosts",
+  "--spider",
+  "--strict-comments",
+  "--timestamping",
+  "--trust-server-names",
+  "--unlink",
+  "--use-server-timestamps",
+  "--verbose",
+  "--warc-cdx",
+  "--warc-compression",
+  "--warc-digests",
+  "--warc-keep-log",
+  "--wdebug",
+  "--xattr"
+];
 var DOWNLOAD_OPTIONS = {
   curl: {
     // curl 8.14.1 `--help all` supplies the long names and their short aliases.
@@ -8834,42 +8911,141 @@ var DOWNLOAD_OPTIONS = {
     ])
   },
   wget: {
+    // Explicit config, command-file and URL-list inputs can add transfers
+    // that are invisible in argv. They remain outside the exemption.
     values: /* @__PURE__ */ new Set([
+      "--accept",
+      "--accept-regex",
       "--append-output",
+      "--base",
+      "--bind-address",
+      "--bind-dns-address",
+      "--body-data",
+      "--body-file",
+      "--ca-certificate",
+      "--ca-directory",
+      "--certificate",
+      "--certificate-type",
+      "--ciphers",
+      "--compression",
+      "--connect-timeout",
+      "--crl-file",
+      "--cut-dirs",
+      "--default-page",
       "--directory-prefix",
+      "--dns-servers",
+      "--dns-timeout",
+      "--domains",
+      "--dot-style",
+      "--egd-file",
+      "--exclude-directories",
+      "--exclude-domains",
+      "--follow-tags",
+      "--ftp-password",
+      "--ftp-user",
       "--header",
+      "--hsts-file",
+      "--http-passwd",
+      "--http-password",
+      "--http-user",
+      "--ignore-tags",
+      "--include-directories",
+      "--level",
+      "--limit-rate",
+      "--load-cookies",
+      "--local-encoding",
+      "--max-redirect",
+      "--metalink-index",
+      "--method",
+      "--no",
       "--output-document",
       "--output-file",
+      "--password",
+      "--pinnedpubkey",
       "--post-data",
+      "--post-file",
+      "--prefer-family",
+      "--preferred-location",
+      "--private-key",
+      "--private-key-type",
+      "--progress",
+      "--proxy-passwd",
+      "--proxy-password",
+      "--proxy-user",
+      "--quota",
+      "--random-file",
+      "--read-timeout",
       "--referer",
+      "--regex-type",
+      "--reject",
+      "--reject-regex",
+      "--rejected-log",
+      "--remote-encoding",
+      "--retry-on-http-error",
+      "--save-cookies",
+      "--secure-protocol",
+      "--start-pos",
       "--timeout",
       "--tries",
+      "--use-askpass",
       "--user",
       "--user-agent",
+      "--wait",
+      "--waitretry",
+      "--warc-dedup",
+      "--warc-file",
+      "--warc-header",
+      "--warc-max-size",
+      "--warc-tempdir",
+      "-A",
       "-a",
-      "-o",
+      "-B",
+      "-D",
+      "-I",
+      "-l",
+      "-n",
       "-O",
+      "-o",
       "-P",
-      "-t",
+      "-Q",
+      "-R",
       "-T",
-      "-U"
+      "-t",
+      "-U",
+      "-w",
+      "-X",
+      "-Y"
     ]),
     flags: /* @__PURE__ */ new Set([
-      "--continue",
-      "--no-check-certificate",
-      "--no-verbose",
-      "--quiet",
-      "--server-response",
-      "--spider",
-      "--verbose",
+      ...WGET_BOOLEAN_OPTIONS,
+      ...WGET_BOOLEAN_OPTIONS.map((flag) => `--no-${flag.slice(2)}`),
+      "--clobber",
+      "--dont-remove-listing",
+      "--no-clobber",
+      "--no-config",
+      "--no-parent",
+      "--parent",
+      "-4",
+      "-6",
+      "-b",
       "-c",
-      "-nv",
+      "-d",
+      "-E",
+      "-F",
+      "-H",
+      "-k",
+      "-K",
+      "-L",
+      "-m",
+      "-N",
+      "-p",
       "-q",
+      "-r",
       "-S",
       "-v",
-      "-4",
-      "-6"
-    ])
+      "-x"
+    ]),
+    optionalAttached: /* @__PURE__ */ new Set([...WGET_BOOLEAN_OPTIONS, "--clobber", "--parent"])
   }
 };
 var LOOPBACK_URL_PREFIX = /^(?:[a-z][\da-z+.-]*:\/\/)?(?:localhost|127\.0\.0\.1)[:/?#]/i;
@@ -8892,12 +9068,14 @@ function attachedUrl(word) {
   const [prefix = "", ...fragments] = word.fragments;
   return { fragments: [prefix.slice(offset), ...fragments] };
 }
-function optionOperands(word, { values, flags }) {
+function optionOperands(word, { values, flags, optionalAttached }) {
   if (flags.has(word)) return 0;
   if (values.has(word)) return 1;
   if (word.startsWith("--")) {
     const equals = word.indexOf("=");
-    return equals > 0 && values.has(word.slice(0, equals)) ? 0 : void 0;
+    if (equals === -1) return void 0;
+    const name = word.slice(0, equals);
+    return values.has(name) || optionalAttached?.has(name) ? 0 : void 0;
   }
   for (let index = 1; index < word.length; index++) {
     const flag = `-${word.charAt(index)}`;
@@ -8939,6 +9117,107 @@ function _hasInheritedDownloadExemption(argv) {
 // packages/toolfab/src/lib/replaces.ts
 var HOMEBREW_GNU_WRAPPERS = /* @__PURE__ */ new Set(["env", "nice", "nohup", "time", "timeout"]);
 var BSD_TIME_FLAGS = { values: ["-o"], withoutValues: ["-a", "-h", "-l", "-p"] };
+var RUNNER_INFO_FLAGS = ["-h", "--help", "-v", "-V", "--version"];
+var PNPM_RUNNER_OPTIONS = {
+  argFlags: [
+    "-C",
+    "--dir",
+    "--store-dir",
+    "--state-dir",
+    "--env-file",
+    "--npmrc-auth-file",
+    "--userconfig",
+    "--workspace-packages",
+    "--registry",
+    "--http-proxy",
+    "--https-proxy",
+    "--no-proxy",
+    "--reporter",
+    "--loglevel",
+    "-F",
+    "--filter",
+    "--filter-prod",
+    "--workspace-concurrency",
+    "--test-pattern",
+    "--changed-files-ignore-pattern"
+  ],
+  noArgFlags: [
+    "-r",
+    "--recursive",
+    "-w",
+    "--workspace-root",
+    "-c",
+    "--shell-mode",
+    "-y",
+    "--yes",
+    "--color",
+    "--no-color",
+    "--ignore-workspace",
+    "--no-progress",
+    "--stream",
+    "--aggregate-output",
+    "--use-stderr",
+    "--fail-if-no-match",
+    "--no-fail-if-no-match",
+    "--include-workspace-root",
+    "--no-include-workspace-root",
+    "--sort",
+    "--no-sort",
+    "--reverse",
+    "--parallel"
+  ],
+  noArgFlagPattern: /^--(?:color|config\.[^=]+)=/,
+  stopsChainFlags: RUNNER_INFO_FLAGS
+};
+var NPM_RUNNER_OPTIONS = {
+  argFlags: [
+    "--package",
+    "-w",
+    "--workspace",
+    "--allow-scripts",
+    "--cache",
+    "--registry",
+    "--prefix",
+    "--script-shell",
+    "--loglevel",
+    "--userconfig",
+    "--globalconfig",
+    "--location"
+  ],
+  noArgFlags: [
+    "-y",
+    "--yes",
+    "--no",
+    "--offline",
+    "--prefer-offline",
+    "--prefer-online",
+    "-s",
+    "--silent",
+    "--workspaces",
+    "--no-workspaces",
+    "--include-workspace-root",
+    "--ignore-scripts",
+    "--strict-allow-scripts",
+    "--dangerously-allow-all-scripts"
+  ],
+  noArgFlagPattern: /^--(?:yes|offline|workspaces|include-workspace-root|ignore-scripts|strict-allow-scripts)=(?:true|false)$/,
+  stopsChainFlags: RUNNER_INFO_FLAGS,
+  unresolvableFlags: ["-c", "--call"]
+};
+var BUN_X_OPTIONS = {
+  argFlags: ["-p", "--package", "--cwd", "--env-file", "--minimum-release-age"],
+  noArgFlags: [
+    "--bun",
+    "--no-install",
+    "--use-system-ca",
+    "--use-openssl-ca",
+    "--use-bundled-ca",
+    "--trust",
+    "--verbose",
+    "--silent"
+  ],
+  stopsChainFlags: RUNNER_INFO_FLAGS
+};
 var BASH_TRANSPARENT_WRAPPERS = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
     const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
@@ -8960,8 +9239,30 @@ var BASH_TRANSPARENT_WRAPPERS = [
     return withAliases;
   }),
   // Bash's builtin invokes its operand directly and has no executable-path alias.
-  { names: ["builtin"], shellBuiltin: true }
+  { names: ["builtin"], shellBuiltin: true },
+  // https://pnpm.io/cli/exec and https://pnpm.io/cli/dlx
+  { names: ["pnpm"], ...PNPM_RUNNER_OPTIONS, subcommands: {
+    exec: PNPM_RUNNER_OPTIONS,
+    dlx: { ...PNPM_RUNNER_OPTIONS, argFlags: [...PNPM_RUNNER_OPTIONS.argFlags, "--package", "--allow-build", "--cpu", "--os", "--libc"] }
+  } },
+  // https://docs.npmjs.com/cli/v11/commands/npm-exec/
+  { names: ["npm"], ...NPM_RUNNER_OPTIONS, subcommands: { exec: NPM_RUNNER_OPTIONS, x: NPM_RUNNER_OPTIONS } },
+  {
+    names: ["npx"],
+    ...NPM_RUNNER_OPTIONS,
+    argFlags: [...NPM_RUNNER_OPTIONS.argFlags, "-p", "--shell"],
+    noArgFlags: [...NPM_RUNNER_OPTIONS.noArgFlags, "--no-install"]
+  },
+  // https://yarnpkg.com/cli/exec and https://yarnpkg.com/cli/dlx
+  { names: ["yarn"], argFlags: ["--cwd"], stopsChainFlags: RUNNER_INFO_FLAGS, subcommands: {
+    exec: { stopsChainFlags: RUNNER_INFO_FLAGS },
+    dlx: { argFlags: ["-p", "--package"], noArgFlags: ["-q", "--quiet"], stopsChainFlags: RUNNER_INFO_FLAGS }
+  } },
+  // https://bun.com/docs/pm/bunx
+  { names: ["bun"], argFlags: ["--cwd", "--env-file"], stopsChainFlags: RUNNER_INFO_FLAGS, subcommands: { x: BUN_X_OPTIONS } },
+  { names: ["bunx"], ...BUN_X_OPTIONS }
 ];
+var DIRECT_WRAPPERS = BASH_TRANSPARENT_WRAPPERS.filter(({ subcommands }) => subcommands === void 0);
 var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "ksh", "ksh93", "dash", "node"]);
 function _readReplaces(value) {
   if (!Array.isArray(value) || value.length === 0) return null;
@@ -9135,6 +9436,7 @@ function scriptArgvStart(words, start, interpreter) {
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return void 0;
   const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   let scanningShellOptions = true;
+  let debugging = false;
   let noexec = false;
   for (let index = start + 1; index < words.length; index++) {
     const argument = words[index];
@@ -9145,7 +9447,19 @@ function scriptArgvStart(words, start, interpreter) {
     }
     const word = _optionSpelling(argument);
     if (!word || word === "-") return void 0;
+    if (leaf === "node") {
+      if (word === "inspect" && !debugging) {
+        debugging = true;
+        continue;
+      }
+      if (debugging && (word === "-p" || /^[^:]+:\d+$/.test(word) || /^--probe(?:=|$)/.test(word))) return void 0;
+    }
     if (word === "--") {
+      if (leaf === "node" && !debugging && words[index + 1] === "inspect") {
+        debugging = true;
+        index++;
+        continue;
+      }
       return !noexec && words[index + 1] != null && words[index + 1] !== "-" ? index + 1 : void 0;
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
@@ -9191,11 +9505,19 @@ function scriptArgvStart(words, start, interpreter) {
   }
   return void 0;
 }
-function resolveReplacementArgv0(site, words) {
+function selectArgv(site, keep) {
+  return {
+    ...site,
+    node: { ...site.node, Args: (site.node.Args ?? []).filter(keep) },
+    argv: site.argv.filter(keep),
+    ...site.argvFacts ? { argvFacts: site.argvFacts.filter(keep) } : {}
+  };
+}
+function resolveWrapperChain(site, words, wrappers) {
   let remaining = site;
   let originalIndices = site.argv.map((_word, index) => index);
   for (; ; ) {
-    const resolution = resolveArgv0(remaining, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+    const resolution = resolveArgv0(remaining, { transparentWrappers: wrappers });
     const { chain, chainIndices, effective } = resolution;
     const flagIndex = chainIndices.at(-1);
     const wrapper = chain.at(-2);
@@ -9203,7 +9525,7 @@ function resolveReplacementArgv0(site, words) {
       return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
     }
     const wrapperName = basename3(wrapper.text);
-    const spec = BASH_TRANSPARENT_WRAPPERS.find(({ names, shellBuiltin }) => names.includes(shellBuiltin === true ? wrapper.text : wrapperName));
+    const spec = wrappers.find(({ names, shellBuiltin }) => names.includes(wrapper.text) || shellBuiltin !== true && wrapper.text.startsWith("/") && names.includes(wrapperName));
     if (spec?.assignmentOperands === "env" && effective.reason === "embedded-command") {
       const flag = remaining.argv[flagIndex];
       const operand = remaining.argv[flagIndex + 1];
@@ -9213,12 +9535,7 @@ function resolveReplacementArgv0(site, words) {
         const end2 = flagIndex + (separate ? 2 : 1);
         const keep = (_value, index) => index < flagIndex || index >= end2;
         originalIndices = originalIndices.filter(keep);
-        remaining = {
-          ...remaining,
-          node: { ...remaining.node, Args: (remaining.node.Args ?? []).filter(keep) },
-          argv: remaining.argv.filter(keep),
-          ...remaining.argvFacts ? { argvFacts: remaining.argvFacts.filter(keep) } : {}
-        };
+        remaining = selectArgv(remaining, keep);
         continue;
       }
     }
@@ -9237,14 +9554,54 @@ function resolveReplacementArgv0(site, words) {
           argv: remaining.argv.map((value, index) => index === flagIndex ? standIn : value),
           argvFacts: argvFacts.map((facts, index) => index === flagIndex ? { ...facts, resolution: standIn } : facts)
         };
-        const observed = resolveArgv0(trial, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+        const observed = resolveArgv0(trial, { transparentWrappers: wrappers });
         if (!observed.chainIndices.includes(flagIndex)) {
           remaining = trial;
           continue;
         }
+        if (observed.chainIndices.at(-1) === flagIndex && !isCommandWord(observed.effective)) {
+          return { ...observed, chainIndices: observed.chainIndices.map((index) => originalIndices[index] ?? index) };
+        }
       }
     }
     return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
+  }
+}
+function isCommandWord(word) {
+  if (!word) return false;
+  return word.static || word.reason !== "embedded-command" && word.reason !== "unknown-flag" && word.reason !== "ambiguous-assignment";
+}
+function subcommandTarget(site, words, start, launcher) {
+  const name = launcher.startsWith("/") ? basename3(launcher) : launcher;
+  const outer = BASH_TRANSPARENT_WRAPPERS.find(({ names, subcommands }) => subcommands && names.includes(name));
+  if (!outer?.subcommands) return void 0;
+  const fromLauncher = (_word, index) => index >= start;
+  const launcherSite = selectArgv(site, fromLauncher);
+  const launcherWords = words.slice(start);
+  const selection = resolveWrapperChain(launcherSite, launcherWords, [outer]);
+  const selectorIndex = selection.chainIndices[1];
+  const selector = selection.chain[1];
+  if (selectorIndex === void 0 || !selector?.static || !Object.hasOwn(outer.subcommands, selector.text)) return void 0;
+  const options = outer.subcommands[selector.text];
+  if (!options) return void 0;
+  const afterSelector = (_word, index) => index === 0 || index > selectorIndex;
+  const trail = resolveWrapperChain(selectArgv(launcherSite, afterSelector), launcherWords.filter(afterSelector), [{ names: outer.names, ...options }]);
+  const target = trail.chainIndices[1];
+  return target !== void 0 && isCommandWord(trail.chain[1]) ? start + selectorIndex + target : void 0;
+}
+function resolveReplacementArgv0(site, words) {
+  const chain = [];
+  const chainIndices = [];
+  let offset = 0;
+  for (; ; ) {
+    const remaining = offset === 0 ? site : selectArgv(site, (_word, index) => index >= offset);
+    const resolution = resolveWrapperChain(remaining, words.slice(offset), DIRECT_WRAPPERS);
+    for (const word of resolution.chain) chain.push(word);
+    for (const index of resolution.chainIndices) chainIndices.push(offset + index);
+    const start = chainIndices.at(-1);
+    const target = start !== void 0 && resolution.effective.static ? subcommandTarget(site, words, start, resolution.effective.text) : void 0;
+    if (target === void 0) return { ...resolution, chain, chainIndices };
+    offset = target;
   }
 }
 function _replacementArgv(command, cwd, exclude) {
@@ -9266,11 +9623,10 @@ function _replacementArgv(command, cwd, exclude) {
       if (execution && exclude?.(execution)) return [];
       const download = script === void 0 ? terminal && words.slice(start) : [scriptPath, ...words.slice(script + 1)];
       if (download && _hasInheritedDownloadExemption(download)) return [];
-      const invocations = chainIndices.flatMap(
-        (start2, position2) => chain[position2]?.static ? [words.slice(start2)] : []
-      );
+      const invocationStarts = chainIndices.filter((_index, position2) => isCommandWord(chain[position2]));
+      if (script !== void 0) invocationStarts.push(script);
+      const invocations = invocationStarts.map((index) => words.slice(index));
       if (script !== void 0) {
-        invocations.push(words.slice(script));
         if (scriptPath) {
           const local = relative2(_executableRealpath(resolve3(cwd), cwd) ?? cwd, scriptPath);
           const spellings = /* @__PURE__ */ new Set([scriptPath, local]);

@@ -19,8 +19,49 @@ const HOMEBREW_GNU_WRAPPERS = new Set(["env", "nice", "nohup", "time", "timeout"
 /** macOS time(1) documents -o with a file operand and these four operand-free flags. */
 const BSD_TIME_FLAGS = { values: ["-o"], withoutValues: ["-a", "-h", "-l", "-p"] } as const;
 
+/** A wrapper can select its operand grammar with a literal subcommand. */
+interface ReplacementWrapperSpec extends WrapperSpec {
+  readonly subcommands?: Readonly<Record<string, Omit<WrapperSpec, "names">>>;
+}
+
+/** Help and version flags end package-runner dispatch before a command is selected. */
+const RUNNER_INFO_FLAGS = ["-h", "--help", "-v", "-V", "--version"];
+
+/** pnpm recognizes project options on either side of the subcommand. */
+const PNPM_RUNNER_OPTIONS = {
+  argFlags: ["-C", "--dir", "--store-dir", "--state-dir", "--env-file", "--npmrc-auth-file", "--userconfig",
+    "--workspace-packages", "--registry", "--http-proxy", "--https-proxy", "--no-proxy", "--reporter", "--loglevel",
+    "-F", "--filter", "--filter-prod", "--workspace-concurrency", "--test-pattern", "--changed-files-ignore-pattern"],
+  noArgFlags: ["-r", "--recursive", "-w", "--workspace-root", "-c", "--shell-mode", "-y", "--yes", "--color",
+    "--no-color", "--ignore-workspace", "--no-progress", "--stream", "--aggregate-output", "--use-stderr",
+    "--fail-if-no-match", "--no-fail-if-no-match", "--include-workspace-root", "--no-include-workspace-root",
+    "--sort", "--no-sort", "--reverse", "--parallel"],
+  noArgFlagPattern: /^--(?:color|config\.[^=]+)=/,
+  stopsChainFlags: RUNNER_INFO_FLAGS,
+};
+
+/** npm and npx accept config options and can select opaque shell text with --call. */
+const NPM_RUNNER_OPTIONS = {
+  argFlags: ["--package", "-w", "--workspace", "--allow-scripts", "--cache", "--registry", "--prefix",
+    "--script-shell", "--loglevel", "--userconfig", "--globalconfig", "--location"],
+  noArgFlags: ["-y", "--yes", "--no", "--offline", "--prefer-offline", "--prefer-online", "-s", "--silent",
+    "--workspaces", "--no-workspaces", "--include-workspace-root", "--ignore-scripts", "--strict-allow-scripts",
+    "--dangerously-allow-all-scripts"],
+  noArgFlagPattern: /^--(?:yes|offline|workspaces|include-workspace-root|ignore-scripts|strict-allow-scripts)=(?:true|false)$/,
+  stopsChainFlags: RUNNER_INFO_FLAGS,
+  unresolvableFlags: ["-c", "--call"],
+};
+
+/** bunx and bun x share the package and runtime selection options. */
+const BUN_X_OPTIONS = {
+  argFlags: ["-p", "--package", "--cwd", "--env-file", "--minimum-release-age"],
+  noArgFlags: ["--bun", "--no-install", "--use-system-ca", "--use-openssl-ca", "--use-bundled-ca",
+    "--trust", "--verbose", "--silent"],
+  stopsChainFlags: RUNNER_INFO_FLAGS,
+};
+
 /** Add the inherited wrapper grammar, including standalone time's BSD and GNU forms. */
-const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
+const BASH_TRANSPARENT_WRAPPERS: readonly ReplacementWrapperSpec[] = [
   ...DEFAULT_TRANSPARENT_WRAPPERS.map((wrapper) => {
     const { names, argFlags = [], unresolvableFlags = [], noArgFlags = [] } = wrapper;
     const aliases = names.filter((name) => HOMEBREW_GNU_WRAPPERS.has(name)).map((name) => `g${name}`);
@@ -42,7 +83,27 @@ const BASH_TRANSPARENT_WRAPPERS: readonly WrapperSpec[] = [
   }),
   // Bash's builtin invokes its operand directly and has no executable-path alias.
   { names: ["builtin"], shellBuiltin: true },
+  // https://pnpm.io/cli/exec and https://pnpm.io/cli/dlx
+  { names: ["pnpm"], ...PNPM_RUNNER_OPTIONS, subcommands: {
+    exec: PNPM_RUNNER_OPTIONS,
+    dlx: { ...PNPM_RUNNER_OPTIONS, argFlags: [...PNPM_RUNNER_OPTIONS.argFlags, "--package", "--allow-build", "--cpu", "--os", "--libc"] },
+  } },
+  // https://docs.npmjs.com/cli/v11/commands/npm-exec/
+  { names: ["npm"], ...NPM_RUNNER_OPTIONS, subcommands: { exec: NPM_RUNNER_OPTIONS, x: NPM_RUNNER_OPTIONS } },
+  { names: ["npx"], ...NPM_RUNNER_OPTIONS, argFlags: [...NPM_RUNNER_OPTIONS.argFlags, "-p", "--shell"],
+    noArgFlags: [...NPM_RUNNER_OPTIONS.noArgFlags, "--no-install"] },
+  // https://yarnpkg.com/cli/exec and https://yarnpkg.com/cli/dlx
+  { names: ["yarn"], argFlags: ["--cwd"], stopsChainFlags: RUNNER_INFO_FLAGS, subcommands: {
+    exec: { stopsChainFlags: RUNNER_INFO_FLAGS },
+    dlx: { argFlags: ["-p", "--package"], noArgFlags: ["-q", "--quiet"], stopsChainFlags: RUNNER_INFO_FLAGS },
+  } },
+  // https://bun.com/docs/pm/bunx
+  { names: ["bun"], argFlags: ["--cwd", "--env-file"], stopsChainFlags: RUNNER_INFO_FLAGS, subcommands: { x: BUN_X_OPTIONS } },
+  { names: ["bunx"], ...BUN_X_OPTIONS },
 ];
+
+/** The base resolver can consume these rows without first selecting a subcommand. */
+const DIRECT_WRAPPERS = BASH_TRANSPARENT_WRAPPERS.filter(({ subcommands }) => subcommands === undefined);
 
 /** File-running external interpreters can appear on PATH or as explicit executable paths. */
 const SCRIPT_INTERPRETERS = new Set(["bash", "sh", "zsh", "ksh", "ksh93", "dash", "node"]);
@@ -305,6 +366,7 @@ function scriptArgvStart(
   if (!SCRIPT_INTERPRETERS.has(leaf) && interpreter !== "source" && interpreter !== ".") return undefined;
   const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
   let scanningShellOptions = true;
+  let debugging = false;
   // Syntax-only mode can be enabled and disabled by successive shell options.
   let noexec = false;
   // Once the option grammar assigns a word to an operand, its value does
@@ -320,7 +382,21 @@ function scriptArgvStart(
     }
     const word = _optionSpelling(argument);
     if (!word || word === "-") return undefined;
+    if (leaf === "node") {
+      if (word === "inspect" && !debugging) {
+        debugging = true;
+        continue;
+      }
+      // Interactive inspector attach targets do not name a script to run.
+      if (debugging && (word === "-p" || /^[^:]+:\d+$/.test(word) || /^--probe(?:=|$)/.test(word))) return undefined;
+    }
     if (word === "--") {
+      // Node still dispatches its literal inspect subcommand after the CLI separator.
+      if (leaf === "node" && !debugging && words[index + 1] === "inspect") {
+        debugging = true;
+        index++;
+        continue;
+      }
       return !noexec && words[index + 1] != null && words[index + 1] !== "-" ? index + 1 : undefined;
     }
     if (shell && (word.startsWith("-") || word.startsWith("+"))) {
@@ -370,16 +446,30 @@ function scriptArgvStart(
   return undefined;
 }
 
+/** A resolver view must keep each argv resolution aligned with its parser node and facts. */
+function selectArgv(site: CommandSite, keep: (_word: unknown, index: number) => boolean): CommandSite {
+  return {
+    ...site,
+    node: { ...site.node, Args: (site.node.Args ?? []).filter(keep) },
+    argv: site.argv.filter(keep),
+    ...(site.argvFacts ? { argvFacts: site.argvFacts.filter(keep) } : {}),
+  };
+}
+
 /**
  * Resolve wrappers on AST-backed words. An empty env split adds no words.
  * An env assignment with a fixed name contributes only its identity to the
  * wrapper resolver. Preserve original arguments and indices for matching.
  */
-function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): ReturnType<typeof resolveArgv0> {
+function resolveWrapperChain(
+  site: CommandSite,
+  words: _ReplacementArgv,
+  wrappers: readonly WrapperSpec[],
+): ReturnType<typeof resolveArgv0> {
   let remaining = site;
   let originalIndices = site.argv.map((_word, index) => index);
   for (;;) {
-    const resolution = resolveArgv0(remaining, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+    const resolution = resolveArgv0(remaining, { transparentWrappers: wrappers });
     const { chain, chainIndices, effective } = resolution;
     const flagIndex = chainIndices.at(-1);
     const wrapper = chain.at(-2);
@@ -387,8 +477,8 @@ function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): Re
       return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
     }
     const wrapperName = basename(wrapper.text);
-    const spec = BASH_TRANSPARENT_WRAPPERS.find(({ names, shellBuiltin }) =>
-      names.includes(shellBuiltin === true ? wrapper.text : wrapperName));
+    const spec = wrappers.find(({ names, shellBuiltin }) =>
+      names.includes(wrapper.text) || (shellBuiltin !== true && wrapper.text.startsWith("/") && names.includes(wrapperName)));
     if (spec?.assignmentOperands === "env" && effective.reason === "embedded-command") {
       const flag = remaining.argv[flagIndex];
       const operand = remaining.argv[flagIndex + 1];
@@ -398,12 +488,7 @@ function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): Re
         const end = flagIndex + (separate ? 2 : 1);
         const keep = (_value: unknown, index: number) => index < flagIndex || index >= end;
         originalIndices = originalIndices.filter(keep);
-        remaining = {
-          ...remaining,
-          node: { ...remaining.node, Args: (remaining.node.Args ?? []).filter(keep) },
-          argv: remaining.argv.filter(keep),
-          ...(remaining.argvFacts ? { argvFacts: remaining.argvFacts.filter(keep) } : {}),
-        };
+        remaining = selectArgv(remaining, keep);
         continue;
       }
     }
@@ -426,14 +511,68 @@ function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): Re
         };
         // Let sh-analysis decide whether its grammar consumed the word.
         // Never turn the stand-in into a reported executable or selector.
-        const observed = resolveArgv0(trial, { transparentWrappers: BASH_TRANSPARENT_WRAPPERS });
+        const observed = resolveArgv0(trial, { transparentWrappers: wrappers });
         if (!observed.chainIndices.includes(flagIndex)) {
           remaining = trial;
           continue;
         }
+        // A fixed option spelling can also establish why resolution stops.
+        // Keep that reason so the runtime word cannot match as a command.
+        if (observed.chainIndices.at(-1) === flagIndex && !isCommandWord(observed.effective)) {
+          return { ...observed, chainIndices: observed.chainIndices.map((index) => originalIndices[index] ?? index) };
+        }
       }
     }
     return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
+  }
+}
+
+/** Ignore markers where sh-analysis stopped at syntax that cannot name a command. */
+function isCommandWord(word: ReturnType<typeof resolveArgv0>["effective"] | undefined): boolean {
+  if (!word) return false;
+  return word.static || (word.reason !== "embedded-command" && word.reason !== "unknown-flag" && word.reason !== "ambiguous-assignment");
+}
+
+/**
+ * Locate a literal subcommand using the outer option grammar, then let its
+ * own wrapper spec locate the command. Neither selector nor options are
+ * included in the resulting command chain.
+ */
+function subcommandTarget(site: CommandSite, words: _ReplacementArgv, start: number, launcher: string): number | undefined {
+  const name = launcher.startsWith("/") ? basename(launcher) : launcher;
+  const outer = BASH_TRANSPARENT_WRAPPERS.find(({ names, subcommands }) => subcommands && names.includes(name));
+  if (!outer?.subcommands) return undefined;
+  const fromLauncher = (_word: unknown, index: number) => index >= start;
+  const launcherSite = selectArgv(site, fromLauncher);
+  const launcherWords = words.slice(start);
+  const selection = resolveWrapperChain(launcherSite, launcherWords, [outer]);
+  const selectorIndex = selection.chainIndices[1];
+  const selector = selection.chain[1];
+  if (selectorIndex === undefined || !selector?.static || !Object.hasOwn(outer.subcommands, selector.text)) return undefined;
+  const options = outer.subcommands[selector.text];
+  if (!options) return undefined;
+  const afterSelector = (_word: unknown, index: number) => index === 0 || index > selectorIndex;
+  const trail = resolveWrapperChain(selectArgv(launcherSite, afterSelector), launcherWords.filter(afterSelector), [{ names: outer.names, ...options }]);
+  const target = trail.chainIndices[1];
+  return target !== undefined && isCommandWord(trail.chain[1]) ? start + selectorIndex + target : undefined;
+}
+
+/** Resolve nested wrappers while keeping every command index in the original argv. */
+function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): ReturnType<typeof resolveArgv0> {
+  const chain: ReturnType<typeof resolveArgv0>["chain"][number][] = [];
+  const chainIndices: number[] = [];
+  let offset = 0;
+  for (;;) {
+    const remaining = offset === 0 ? site : selectArgv(site, (_word, index) => index >= offset);
+    const resolution = resolveWrapperChain(remaining, words.slice(offset), DIRECT_WRAPPERS);
+    for (const word of resolution.chain) chain.push(word);
+    for (const index of resolution.chainIndices) chainIndices.push(offset + index);
+    const start = chainIndices.at(-1);
+    const target = start !== undefined && resolution.effective.static
+      ? subcommandTarget(site, words, start, resolution.effective.text)
+      : undefined;
+    if (target === undefined) return { ...resolution, chain, chainIndices };
+    offset = target;
   }
 }
 
@@ -459,13 +598,12 @@ export function _replacementArgv(command: string, cwd: string, exclude?: (termin
       if (execution && exclude?.(execution)) return [];
       const download = script === undefined ? (terminal && words.slice(start)) : [scriptPath, ...words.slice(script + 1)];
       if (download && _hasInheritedDownloadExemption(download)) return [];
-      // An index can also point to a flag or operand where resolution stopped.
-      // Only a known command starts an invocation, even if a later link is unknown.
-      const invocations: _ReplacementArgv[] = chainIndices.flatMap((start, position) =>
-        chain[position]?.static ? [words.slice(start)] : [],
-      );
+      // Both a command and an interpreter's file operand start an invocation
+      // with the same projected word, even when its spelling is decided at runtime.
+      const invocationStarts = chainIndices.filter((_index, position) => isCommandWord(chain[position]));
+      if (script !== undefined) invocationStarts.push(script);
+      const invocations = invocationStarts.map((index) => words.slice(index));
       if (script !== undefined) {
-        invocations.push(words.slice(script));
         if (scriptPath) {
           // The operand and the resolved file can have different spellings.
           // Match declarations against both using the same file chosen for

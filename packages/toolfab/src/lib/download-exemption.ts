@@ -3,6 +3,35 @@ import { basename } from "node:path";
 
 import { _optionSpelling, type _RuntimeWord } from "./runtime-word.js";
 
+/** Option arity determines which following words can be transfer URLs. */
+interface DownloadOptions {
+  readonly values: ReadonlySet<string>;
+  readonly flags: ReadonlySet<string>;
+  readonly optionalAttached?: ReadonlySet<string>;
+}
+
+/**
+ * GNU Wget long options with no separate value. The regular Boolean forms
+ * also accept an attached value and have a generated `--no-` spelling.
+ * @see https://www.gnu.org/software/wget/manual/html_node/Invoking.html
+ * @see https://github.com/mirror/wget/blob/master/src/main.c
+ */
+const WGET_BOOLEAN_OPTIONS = [
+  "--adjust-extension", "--ask-password", "--auth-no-challenge", "--background", "--backup-converted",
+  "--backups", "--cache", "--check-certificate", "--continue", "--convert-file-only", "--convert-links",
+  "--content-disposition", "--content-on-error", "--cookies", "--debug", "--delete-after", "--directories",
+  "--dns-cache", "--follow-ftp", "--force-directories", "--force-html", "--ftp-stmlf", "--ftps-clear-data-connection",
+  "--ftps-fallback-to-ftp", "--ftps-implicit", "--ftps-resume-ssl", "--glob", "--host-directories", "--hsts",
+  "--html-extension", "--htmlify", "--http-keep-alive", "--https-only", "--ignore-case", "--ignore-length",
+  "--if-modified-since", "--inet4-only", "--inet6-only", "--iri", "--keep-badhash", "--keep-session-cookies",
+  "--mirror", "--netrc", "--page-requisites", "--passive-ftp", "--preserve-permissions", "--protocol-directories",
+  "--proxy", "--quiet", "--random-wait", "--recursive", "--relative", "--remove-listing", "--report-speed",
+  "--restrict-file-names", "--retr-symlinks", "--retry-connrefused", "--retry-on-host-error", "--save-headers",
+  "--server-response", "--show-progress", "--span-hosts", "--spider", "--strict-comments", "--timestamping",
+  "--trust-server-names", "--unlink", "--use-server-timestamps", "--verbose", "--warc-cdx", "--warc-compression",
+  "--warc-digests", "--warc-keep-log", "--wdebug", "--xattr",
+];
+
 /** Only options with known arity can establish that the remaining operands are URLs. */
 const DOWNLOAD_OPTIONS = {
   curl: {
@@ -65,22 +94,42 @@ const DOWNLOAD_OPTIONS = {
     ]),
   },
   wget: {
-    values: new Set(["--append-output", "--directory-prefix", "--header", "--output-document", "--output-file", "--post-data",
-      "--referer", "--timeout", "--tries", "--user", "--user-agent", "-a", "-o", "-O", "-P", "-t", "-T", "-U"]),
-    flags: new Set(["--continue", "--no-check-certificate", "--no-verbose", "--quiet", "--server-response", "--spider",
-      "--verbose", "-c", "-nv", "-q", "-S", "-v", "-4", "-6"]),
+    // Explicit config, command-file and URL-list inputs can add transfers
+    // that are invisible in argv. They remain outside the exemption.
+    values: new Set([
+      "--accept", "--accept-regex", "--append-output", "--base", "--bind-address", "--bind-dns-address",
+      "--body-data", "--body-file", "--ca-certificate", "--ca-directory", "--certificate", "--certificate-type",
+      "--ciphers", "--compression", "--connect-timeout", "--crl-file", "--cut-dirs", "--default-page", "--directory-prefix",
+      "--dns-servers", "--dns-timeout", "--domains", "--dot-style", "--egd-file", "--exclude-directories",
+      "--exclude-domains", "--follow-tags", "--ftp-password", "--ftp-user", "--header", "--hsts-file",
+      "--http-passwd", "--http-password", "--http-user", "--ignore-tags", "--include-directories", "--level",
+      "--limit-rate", "--load-cookies", "--local-encoding", "--max-redirect", "--metalink-index", "--method",
+      "--no", "--output-document", "--output-file", "--password", "--pinnedpubkey", "--post-data", "--post-file",
+      "--prefer-family", "--preferred-location", "--private-key", "--private-key-type", "--progress", "--proxy-passwd",
+      "--proxy-password", "--proxy-user", "--quota", "--random-file", "--read-timeout", "--referer", "--regex-type",
+      "--reject", "--reject-regex", "--rejected-log", "--remote-encoding", "--retry-on-http-error", "--save-cookies",
+      "--secure-protocol", "--start-pos", "--timeout", "--tries", "--use-askpass", "--user", "--user-agent", "--wait",
+      "--waitretry", "--warc-dedup", "--warc-file", "--warc-header", "--warc-max-size", "--warc-tempdir",
+      "-A", "-a", "-B", "-D", "-I", "-l", "-n", "-O", "-o", "-P", "-Q", "-R", "-T", "-t", "-U", "-w", "-X", "-Y",
+    ]),
+    flags: new Set([
+      ...WGET_BOOLEAN_OPTIONS, ...WGET_BOOLEAN_OPTIONS.map((flag) => `--no-${flag.slice(2)}`),
+      "--clobber", "--dont-remove-listing", "--no-clobber", "--no-config", "--no-parent", "--parent",
+      "-4", "-6", "-b", "-c", "-d", "-E", "-F", "-H", "-k", "-K", "-L", "-m", "-N", "-p", "-q", "-r", "-S", "-v", "-x",
+    ]),
+    optionalAttached: new Set([...WGET_BOOLEAN_OPTIONS, "--clobber", "--parent"]),
   },
-};
+} satisfies Record<"curl" | "wget", DownloadOptions>;
 
 /** A runtime hole can fill the port or resource, after a literal loopback hostname. */
 const LOOPBACK_URL_PREFIX = /^(?:[a-z][\da-z+.-]*:\/\/)?(?:localhost|127\.0\.0\.1)[:/?#]/i;
 
-/** The scheme, when written, is outside the authority curl uses to name the host. */
+/** The scheme, when written, precedes the authority that names the host. */
 const URL_SCHEME = /^[a-z][\da-z+.-]*:\/\//i;
 
 /**
  * Check the URL authority, including the usual schemeless local spelling.
- * Curl glob syntax in the path or query leaves the authority unchanged.
+ * The path and query leave the authority unchanged, including curl glob syntax.
  * A sample value lets a runtime port participate in the same authority check.
  */
 function isLoopbackUrl(word: string | _RuntimeWord | null | undefined): boolean {
@@ -105,12 +154,14 @@ function attachedUrl(word: string | _RuntimeWord): string | _RuntimeWord {
 }
 
 /** Return the number of following words consumed by a known non-URL option. */
-function optionOperands(word: string, { values, flags }: typeof DOWNLOAD_OPTIONS.curl): number | undefined {
+function optionOperands(word: string, { values, flags, optionalAttached }: DownloadOptions): number | undefined {
   if (flags.has(word)) return 0;
   if (values.has(word)) return 1;
   if (word.startsWith("--")) {
     const equals = word.indexOf("=");
-    return equals > 0 && values.has(word.slice(0, equals)) ? 0 : undefined;
+    if (equals === -1) return undefined;
+    const name = word.slice(0, equals);
+    return values.has(name) || optionalAttached?.has(name) ? 0 : undefined;
   }
   for (let index = 1; index < word.length; index++) {
     const flag = `-${word.charAt(index)}`;
