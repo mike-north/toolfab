@@ -19,16 +19,19 @@ Each prefix is a whitespace-separated sequence of leading argv words.
 The first prefix that matches an invocation identifies the tool's replacement.
 Extra arguments are permitted. `*` matches within a single nonempty
 argv word without whitespace. This also permits path-shaped argument words
-such as `repos/*/pulls/*/comments`. Other characters are literal.
+such as `repos/*/pulls/*/comments`. A quoted filename like
+`"meeting notes.txt"` contains whitespace and does not fill `*`.
+Other characters are literal.
 
 The hooks and `toolfab check` use the same argv facts from sh-ast and sh-analysis.
 The shell analyzer resolves quoting, escapes, wrapper chains, and interpreter
 script operands. Prefixes can name Bash's `time` keyword as well as the
-standalone `time` utility. An expansion that supplies one field can stand
-for text in a wildcard word when the known text fits the pattern.
+standalone `time` utility. A runtime word can fill one wildcard position
+when its known text fits the pattern. This includes quoted or unquoted
+parameter, command and arithmetic expansions, as well as unquoted globs.
 For example, `repos/*/pulls/*/comments` matches
 `repos/acme/widgets/pulls/$PR/comments`, and `gh pr view * --comments`
-matches `gh pr view "$(printf %s 42)" --comments`. Fully literal prefix
+matches `gh pr view $((pr+1)) --comments`. Fully literal prefix
 words require a known exact value. The matcher skips environment assignments
 before looking for the wrapped command and handles interpreter modes such as
 `bash -n` without treating the file operand as an invocation.
@@ -83,10 +86,14 @@ resolves to the approved file, including by bare name through the host's
 - The hook cannot resolve the target of `sudo --non-interactive`, Zsh's
   `noglob`, `stdbuf`, or a command string passed to `env -S`.
   [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
-- The matcher does not evaluate variable values. An unquoted scalar parameter
-  can fill a wildcard even if the shell drops the word, as in
-  `PR=; gh pr view $PR`. A literal prefix such as `git status` requires
-  a known value in each position, so it misses `ACTION=status; git "$ACTION"`.
+- The matcher uses one position per parsed runtime word. The shell can
+  drop an empty unquoted variable, as in `PR=; gh pr view $PR`, or split
+  one into multiple arguments, as in `refs='main feature'; git diff $refs --stat`.
+  A glob can also yield multiple arguments. A literal prefix such as
+  `git status` requires a known value in each position, so it misses
+  `ACTION=status; git "$ACTION"`.
+- A `cd` inside a command can change which approved script a relative
+  path names. The exemption checks the host's initial working directory.
 - The approved-file check looks up bare executable names on the host's
   `PATH`. An invocation such as `env PATH=./approved-bin report` can
   resolve to a different file at runtime.

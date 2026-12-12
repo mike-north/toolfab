@@ -75,6 +75,8 @@ Usage:
   toolfab approve <path> --dry-run      Preview the promotion — read the review surface; no writes
   toolfab approve <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
+  toolfab approve --name <approved-name> [--user] [--dry-run]
+                                          Select a revision by its approved name
   toolfab approve --setup               One-time: scaffold the attest-it admission gate
                                           (project scope only — see below)
 
@@ -106,6 +108,8 @@ What the commit run does (deterministic, idempotent):
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
+If a bare argument names two entries, use --name for the approved name
+or prefix the recorded live path with ./ to choose the path.
 
 Validation failures before placement write nothing. If a write fails before
 publication, approval attempts to restore the prior live script and grant.
@@ -119,15 +123,18 @@ You are the human in this handshake, same as approve. Agents are denied the
 commit run by the toolfab PreToolUse hook — only --dry-run passes for them.
 
 Usage:
-  toolfab revoke <name-or-path>         Retire: remove the rule, mark retired, remove the live file
+  toolfab revoke <name-or-path>         Retire the entry and remove the live file
   toolfab revoke <name-or-path> --dry-run
                                           Preview the revoke — no writes
   toolfab revoke <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
+  toolfab revoke --name <name> [--user] [--dry-run]
+                                          Select by registered name only
 
-What the commit run does (deterministic, idempotent, in this order — the
-capability is always removed before the artifact):
-  1. removes the tool's Bash(...) grant from the scope's settings.json allowlist
+What the commit run does (deterministic and idempotent):
+  1. removes the tool's execution grant (Bash(toolfab run <name>:*) for new
+     approvals) from the scope's settings.json allowlist unless another
+     approved entry still uses it
   2. marks the registry entry status: "retired" (this is also the
      de-registration — steering only honors "approved" entries)
   3. clears the BSD immutable flag where available and removes the live file
@@ -137,7 +144,8 @@ hash, the rule it held) stays auditable.
 
 A bare tool name selects the registry entry by its recorded identity. An
 approved entry keeps its approved name even if the registry name was edited.
-Use an explicit relative path to select the file directly. Project paths
+If a bare argument names two entries, use --name for the registered name
+or prefix the recorded live path with ./ to choose the path. Project paths
 are relative to the project root. With --user, use the approved name or a
 path under "use-only-toolfab-to-run/", relative to the user state directory.
 
@@ -151,13 +159,17 @@ const VERIFY_HELP = `toolfab verify — read-only integrity check of LIVE pins
 
 Usage:
   toolfab verify [--user] [<path>]
+  toolfab verify --name <approved-name> [--user]
+
+If a bare argument names two entries, use --name for the approved name
+or prefix the recorded live path with ./ to choose the path.
 
 Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
   draft    not yet approved
-  retired  revoked via \`toolfab revoke\` — no live file, no grant
+  retired  entry revoked via \`toolfab revoke\`
 
 Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
 `;
@@ -202,7 +214,8 @@ revise it. An existing staged script is never overwritten.
 New tools require at least one --replaces. Repeat the flag for multiple
 prefixes. Each prefix lists the leading argv words, for example
 --replaces "gh api repos/*/pulls/*/comments". Asterisks stay within one
-non-empty word without whitespace. Trailing arguments are allowed.
+non-empty word without whitespace. A quoted filename containing spaces
+does not match *. Trailing arguments are allowed.
 For example, gh api repos/acme/widgets/pulls/42/comments --paginate matches.
 gh api --paginate repos/acme/widgets/pulls/42/comments does not match because
 the option appears between prefix words. For that order, also declare
@@ -406,12 +419,13 @@ function main(): void {
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
-      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
+      const nameOnly = rest.includes("--name");
+      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run" && a !== "--name");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + APPROVE_HELP);
         process.exit(1);
       }
-      process.exit(_runApprove({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
+      process.exit(_runApprove({ rawPath: pathArgs[0], nameOnly, commit: !dryRun, userScope }));
       break;
     }
     case "revoke": {
@@ -421,12 +435,13 @@ function main(): void {
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
-      const targetArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
+      const nameOnly = rest.includes("--name");
+      const targetArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run" && a !== "--name");
       if (targetArgs.length !== 1 || !targetArgs[0]) {
         process.stderr.write("Error: expected exactly one <name-or-path> argument.\n\n" + REVOKE_HELP);
         process.exit(1);
       }
-      process.exit(_runRevoke({ rawPath: targetArgs[0], commit: !dryRun, userScope }));
+      process.exit(_runRevoke({ rawPath: targetArgs[0], nameOnly, commit: !dryRun, userScope }));
       break;
     }
     case "verify": {
@@ -435,12 +450,13 @@ function main(): void {
         process.exit(0);
       }
       const userScope = rest.includes("--user");
-      const pathArgs = rest.filter((a) => a !== "--user");
-      if (pathArgs.length > 1) {
+      const nameOnly = rest.includes("--name");
+      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--name");
+      if (pathArgs.length > 1 || (nameOnly && !pathArgs[0])) {
         process.stderr.write("Error: verify takes at most one <path> argument.\n\n" + VERIFY_HELP);
         process.exit(1);
       }
-      process.exit(_runVerify({ rawPath: pathArgs[0], userScope }));
+      process.exit(_runVerify({ rawPath: pathArgs[0], nameOnly, userScope }));
       break;
     }
     case "lint": {

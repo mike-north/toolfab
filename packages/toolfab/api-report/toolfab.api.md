@@ -27,6 +27,8 @@ export interface _ApproveOptions {
     // (undocumented)
     commit: boolean;
     // (undocumented)
+    nameOnly?: boolean;
+    // (undocumented)
     rawPath: string;
     // (undocumented)
     userScope: boolean;
@@ -176,6 +178,19 @@ export const _LEGACY_WRAPPER_OPTIONS: {
 export function _legacyUserStateDir(home: string): string;
 
 // @internal
+export type _LifecycleTarget = {
+    ok: true;
+    path: string;
+    index: number;
+} | {
+    ok: false;
+    error: string;
+};
+
+// @internal
+export type _LifecycleVerb = "approve" | "revoke" | "verify";
+
+// @internal
 export interface _LintFinding {
     // (undocumented)
     message: string;
@@ -308,7 +323,7 @@ export function _renderLintReport(result: _LintResult): string;
 
 // @internal
 export type _ReplacementArgv = readonly (string | {
-    readonly expansionPattern: string;
+    readonly runtimePattern: string;
 } | null)[];
 
 // @internal
@@ -329,6 +344,9 @@ export function _required<T>(value: T): NonNullable<T>;
 export function _resolveHome(): string | null;
 
 // @internal
+export function _resolveLifecycleTarget(scope: _Scope, tools: readonly (_ToolEntry | null)[], verb: _LifecycleVerb, argument: string, requestedPath: string, nameOnly?: boolean): _LifecycleTarget;
+
+// @internal
 export function _resolveScope(userScope: boolean): _ScopeResolution;
 
 // @internal
@@ -338,6 +356,8 @@ export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: num
 export interface _RevokeOptions {
     // (undocumented)
     commit: boolean;
+    // (undocumented)
+    nameOnly?: boolean;
     // (undocumented)
     rawPath: string;
     // (undocumented)
@@ -569,6 +589,8 @@ export interface _VerifyLine {
 
 // @internal
 export interface _VerifyOptions {
+    // (undocumented)
+    nameOnly?: boolean;
     // (undocumented)
     rawPath?: string | undefined;
     // (undocumented)

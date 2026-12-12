@@ -51,9 +51,10 @@ import { existsSync, unlinkSync } from "node:fs";
 import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags, _writeSettings } from "../lib/fsutil.js";
 import { _hasOtherGrantOwner } from "../lib/grant-ownership.js";
 import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
-import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
-import { _isQuarantinedRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
-import { _registeredToolName, _TOOL_NAME, _wasRetiredAs } from "../lib/run-rule.js";
+import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
+import { _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _resolveScope, type _Scope } from "../lib/scope.js";
+import { _registeredToolName, _TOOL_NAME } from "../lib/run-rule.js";
 
 /**
  * Test-only fault injection: exits immediately after the named apply step,
@@ -71,58 +72,9 @@ function killAfter(step: string): void {
 /** Retirement options distinguish a read-only preview and the user/project registry being retired. @internal */
 export interface _RevokeOptions {
   rawPath: string;
+  nameOnly?: boolean;
   commit: boolean;
   userScope: boolean;
-}
-
-/** The target ties every revoke step to one validated artifact in the selected scope. */
-type RevokeTarget = { ok: true; path: string; index: number } | { ok: false; error: string };
-
-/**
- * A bare name selects registered artifacts only by their registry identity.
- * Its default path remains useful for orphan cleanup. Explicit paths address
- * the artifact directly.
- */
-function revokeTarget(scope: _Scope, registry: _Registry | null, argument: string, requestedPath: string): RevokeTarget {
-  const tools = registry?.tools ?? [];
-  const name = argument.trim();
-  const byName = _TOOL_NAME.test(name);
-  let path = requestedPath;
-  let named: _ToolEntry | undefined;
-  if (byName) {
-    const eligible = tools.filter((tool): tool is _ToolEntry =>
-      tool !== null && !_isQuarantinedRegistryPath(tool.path, scope.kind, scope.homeProject));
-    let matches = eligible.filter((tool) => _registeredToolName(tool) === name);
-    if (matches.length === 0) {
-      // After the retirement write the old approval identity survives as
-      // provenance. Use it only to finish removing a remaining live file.
-      matches = eligible.filter((tool) => {
-        if (!_wasRetiredAs(tool, name)) return false;
-        const retiredPath = scope.normalizeRegistered(tool.path);
-        return retiredPath !== null && existsSync(scope.scriptAbs(retiredPath));
-      });
-    }
-    if (matches.length > 1) {
-      return { ok: false, error: `Error: more than one ${scope.kind} registry entry is named "${name}". Revoke by its recorded live path. Nothing written.\n` };
-    }
-    [named] = matches;
-    if (named !== undefined) {
-      const storedPath = scope.normalizeRegistered(named.path);
-      if (storedPath === null) {
-        return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" has an invalid live path. Nothing written.\n` };
-      }
-      path = storedPath;
-    }
-  }
-  const found = _findToolEntry(tools, path);
-  if (found.ambiguous) return { ok: false, error: _ambiguousEntryMessage(path) };
-  if (named !== undefined && tools[found.index] !== named) {
-    return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" does not have a unique recorded path. Nothing written.\n` };
-  }
-  if (byName && named === undefined && found.index !== -1) {
-    return { ok: false, error: `Error: "${name}" names a live path but is not the registered tool name. Use its recorded live path. Nothing written.\n` };
-  }
-  return { ok: true, path, index: found.index };
 }
 
 /** Prefer the approved name when revoke resolves it to this entry, otherwise spell its validated path. @internal */
@@ -133,7 +85,7 @@ export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: num
   if (typeof name === "string" && _TOOL_NAME.test(name)) {
     const requestedPath = scope.normalize(name);
     if (requestedPath !== null) {
-      const selected = revokeTarget(scope, registry, name, requestedPath);
+      const selected = _resolveLifecycleTarget(scope, registry.tools, "revoke", name, requestedPath);
       if (selected.ok && selected.index === index && selected.path === path) argument = name;
     }
   }
@@ -141,7 +93,7 @@ export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: num
 }
 
 /** Preview or apply inherited retirement, removing the permission grant before the live artifact disappears. @internal */
-export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): number {
+export function _runRevoke({ rawPath, nameOnly, commit, userScope }: _RevokeOptions): number {
   const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
@@ -173,7 +125,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
     }
   }
 
-  const target = revokeTarget(scope, registry, rawPath, requestedPath);
+  const target = _resolveLifecycleTarget(scope, registry?.tools ?? [], "revoke", rawPath, requestedPath, nameOnly);
   if (!target.ok) {
     process.stderr.write(target.error);
     return 1;

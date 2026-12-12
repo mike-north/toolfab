@@ -5,7 +5,7 @@
 import { basename, resolve } from "node:path";
 
 import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, resolveWord, type CommandSite, type WordFacts, type WrapperSpec } from "sh-analysis";
-import { ParseError, Pipe, PipeAll, nodeEnd, nodePos, parseSync, walk, type Node, type ParamExp, type Word, type WordPart } from "sh-ast";
+import { ParseError, Pipe, PipeAll, nodeEnd, nodePos, parseSync, walk, type Node, type Word, type WordPart } from "sh-ast";
 
 import { _LEGACY_WRAPPER_OPTIONS } from "./legacy-wrapper-options.js";
 import { _NODE_NON_SCRIPT_MODE, _NODE_SCRIPT_OPTION_OPERANDS } from "./node-script-options.js";
@@ -57,56 +57,39 @@ export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | n
   return prefixes;
 }
 
-/** Unknown text within one argument can be covered only by a wildcard. @internal */
-export type _ReplacementArgv = readonly (string | { readonly expansionPattern: string } | null)[];
+/** Runtime words contribute one syntactic position. Only a wildcard can cover their unknown text. @internal */
+export type _ReplacementArgv = readonly (string | { readonly runtimePattern: string } | null)[];
 
-/** A temporary literal lets sh-analysis decode the original quoting around each expansion. */
-const EXPANSION_PLACEHOLDER = "\uE000";
-/** An internal hole cannot be part of a registered prefix or a shell argument. */
-const EXPANSION_HOLE = "\0";
+/** The temporary literal preserves the surrounding quote structure for sh-analysis. */
+const RUNTIME_PLACEHOLDER = "\uE000";
+/** This internal unknown-text marker cannot occur in a prefix or shell argument. */
+const RUNTIME_HOLE = "\0";
 
-/** Keep the established scalar-parameter assumption for unquoted words with unknown field bounds. */
-function scalarParameter(parameter: ParamExp, oneField: boolean): boolean {
-  let scalar = true;
-  walk(parameter, (part) => {
-    if (part?.Type === "ParamExp") {
-      const name = part.Param?.Value;
-      if (typeof name !== "string" || name === "@" || name === "*" || part.Names !== 0) scalar = false;
-      if (part.Index?.Type === "Word") {
-        const index = resolveWord(part.Index, { dialect: "bash", context: "command-argument" });
-        if (!index.static || index.text === "@" || index.text === "*") scalar = false;
-      }
-    } else if (!oneField && (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp")) {
-      scalar = false;
-    }
-    return scalar;
-  });
-  return scalar;
-}
-
-/** Preserve literal runs around scalar parameters and other expansions known to supply one field. */
-function expansionWord(word: Word | null | undefined, facts: WordFacts | undefined): _ReplacementArgv[number] {
-  if (!word?.Parts || facts?.features.length !== 1 || facts.features[0] !== "expansion") return null;
-  const oneField = facts.fields.min === 1 && facts.fields.max === 1;
-  const projection = { expansions: 0, projectable: true };
+/**
+ * Project every word that sh-analysis identifies as runtime-dependent using
+ * the same rule. Preserve fixed text when the parser exposes separate
+ * parts, so an embedded wildcard still needs its literal anchors.
+ */
+function runtimeWord(word: Word | null | undefined, facts: WordFacts | undefined): _ReplacementArgv[number] {
+  if (!facts?.features.some((feature) => feature !== "unsupported")) return null;
+  const parts = word?.Parts;
+  let holes = 0;
   const project = (part: WordPart | null): WordPart | null => {
-    if ((part?.Type === "ParamExp" && scalarParameter(part, oneField)) ||
-      (oneField && (part?.Type === "CmdSubst" || part?.Type === "ProcSubst" || part?.Type === "ArithmExp"))) {
-      projection.expansions++;
-      return { Type: "Lit", Value: EXPANSION_PLACEHOLDER, ValuePos: nodePos(part), ValueEnd: nodeEnd(part) };
-    }
-    if (part?.Type === "DblQuoted" && !part.Dollar) return { ...part, Parts: part.Parts?.map(project) ?? null };
-    if (part?.Type !== "Lit" && part?.Type !== "SglQuoted") projection.projectable = false;
-    return part;
+    if (part === null || part.Type === "Lit" || part.Type === "SglQuoted") return part;
+    if (part.Type === "DblQuoted" && !part.Dollar) return { ...part, Parts: part.Parts?.map(project) ?? null };
+    holes++;
+    return { Type: "Lit", Value: RUNTIME_PLACEHOLDER, ValuePos: nodePos(part), ValueEnd: nodeEnd(part) };
   };
-  const parts = word.Parts.map(project);
-  if (!projection.projectable || projection.expansions === 0) return null;
-  // The original observation already checked syntax and byte spans. The
-  // synthetic word keeps its quote nodes solely for literal decoding.
-  const decoded = resolveWord({ ...word, Parts: parts }, { context: "command-argument" });
-  if (!decoded.static) return null;
-  const fragments = decoded.text.split(EXPANSION_PLACEHOLDER);
-  return fragments.length === projection.expansions + 1 ? { expansionPattern: fragments.join(EXPANSION_HOLE) } : null;
+  if (word && parts) {
+    const decoded = resolveWord({ ...word, Parts: parts.map(project) }, { context: "command-argument" });
+    if (holes > 0 && decoded.static) {
+      const fragments = decoded.text.split(RUNTIME_PLACEHOLDER);
+      if (fragments.length === holes + 1) return { runtimePattern: fragments.join(RUNTIME_HOLE) };
+    }
+  }
+  // For an opaque word, including a glob embedded in a literal node, use
+  // only the literal edges sh-analysis can guarantee.
+  return { runtimePattern: `${facts.knownPrefix}${RUNTIME_HOLE}${facts.knownSuffix}` };
 }
 
 /**
@@ -439,7 +422,7 @@ function resolveReplacementArgv0(site: CommandSite, words: _ReplacementArgv): Re
     const argument = originalIndex === undefined ? null : words[originalIndex];
     const argvFacts = remaining.argvFacts;
     const facts = argvFacts?.[flagIndex];
-    const prefix = argument && typeof argument !== "string" ? argument.expansionPattern : facts?.knownPrefix;
+    const prefix = argument && typeof argument !== "string" ? argument.runtimePattern : facts?.knownPrefix;
     const assignment = prefix?.match(/^[A-Za-z_][A-Za-z0-9_]*=/)?.[0];
     if (assignment && argvFacts && facts && !facts.resolution.static) {
       // Only env's assignment scan sees this stand-in. Prefix matching
@@ -465,7 +448,7 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
     const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const argv = site.argv.map((word) => word.static ? word.text : null);
-      const words = site.argv.map((word, index) => word.static ? word.text : expansionWord(site.node.Args?.[index], site.argvFacts?.[index]));
+      const words = site.argv.map((word, index) => word.static ? word.text : runtimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
       const { chain, chainIndices, effective } = resolveReplacementArgv0(site, words);
       const start = chainIndices.at(-1);
       const terminal = start !== undefined && effective.static ? argv.slice(start) : undefined;
@@ -497,7 +480,7 @@ export function _replacementArgv(command: string, exclude?: (terminal: readonly 
  */
 function matchesWord(pattern: string, argument: _ReplacementArgv[number] | undefined): boolean {
   if (!pattern.includes("*")) return pattern === argument;
-  const word = typeof argument === "string" ? argument : argument?.expansionPattern;
+  const word = typeof argument === "string" ? argument : argument?.runtimePattern;
   if (!word || /\s/.test(word)) return false;
   const [first = "", ...fragments] = pattern.split("*");
   const last = fragments.pop() ?? "";

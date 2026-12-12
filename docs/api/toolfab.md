@@ -628,6 +628,17 @@ Resolve the user's home directory defensively: `os.homedir()` can throw or retur
 </td></tr>
 <tr><td>
 
+[\_resolveLifecycleTarget(scope, tools, verb, argument, requestedPath, nameOnly)](./toolfab._resolvelifecycletarget.md)
+
+
+</td><td>
+
+Revoke accepts a bare registered name for compatibility and can still clean up an orphan by path. Approve and verify keep their path default. For every verb an explicit path bypasses name lookup, and --name bypasses the argument's path interpretation. A collision in a bare argument refuses before either interpretation can act.
+
+
+</td></tr>
+<tr><td>
+
 [\_resolveScope(userScope)](./toolfab._resolvescope.md)
 
 
@@ -661,7 +672,7 @@ Render recurrence, approved replacements and watchlist candidates as facts for a
 </td></tr>
 <tr><td>
 
-[\_runApprove({ rawPath, commit, userScope }, input)](./toolfab._runapprove.md)
+[\_runApprove({ rawPath, nameOnly, commit, userScope }, input)](./toolfab._runapprove.md)
 
 
 </td><td>
@@ -727,7 +738,7 @@ Report registries and drift, with one user report for a registry shared by both 
 </td></tr>
 <tr><td>
 
-[\_runRevoke({ rawPath, commit, userScope }, input)](./toolfab._runrevoke.md)
+[\_runRevoke({ rawPath, nameOnly, commit, userScope }, input)](./toolfab._runrevoke.md)
 
 
 </td><td>
@@ -760,7 +771,7 @@ Run an approved tool by name and resolve to its exit status.
 </td></tr>
 <tr><td>
 
-[\_runVerify({ rawPath, userScope }, input)](./toolfab._runverify.md)
+[\_runVerify({ rawPath, nameOnly, userScope }, input)](./toolfab._runverify.md)
 
 
 </td><td>
@@ -1377,12 +1388,34 @@ Interpreters `toolfab run` knows how to hand exact bytes to.
 </td></tr>
 <tr><td>
 
+[\_LifecycleTarget](./toolfab._lifecycletarget.md)
+
+
+</td><td>
+
+The artifact's normalized path and unique record, or a refusal that selects neither.
+
+
+</td></tr>
+<tr><td>
+
+[\_LifecycleVerb](./toolfab._lifecycleverb.md)
+
+
+</td><td>
+
+The verbs that accept an explicit approved name or a live path in one scope.
+
+
+</td></tr>
+<tr><td>
+
 [\_ReplacementArgv](./toolfab._replacementargv.md)
 
 
 </td><td>
 
-Unknown text within one argument can be covered only by a wildcard.
+Runtime words contribute one syntactic position. Only a wildcard can cover their unknown text.
 
 
 </td></tr>

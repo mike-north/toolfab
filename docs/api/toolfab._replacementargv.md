@@ -4,12 +4,12 @@
 
 ## \_ReplacementArgv type
 
-Unknown text within one argument can be covered only by a wildcard.
+Runtime words contribute one syntactic position. Only a wildcard can cover their unknown text.
 
 **Signature:**
 
 ```typescript
 export type _ReplacementArgv = readonly (string | {
-    readonly expansionPattern: string;
+    readonly runtimePattern: string;
 } | null)[];
 ```

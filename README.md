@@ -195,7 +195,8 @@ To change a tool later, re-draft it and approve the staged revision.
 An approved tool's `replaces` list defines the leading argv words that trigger a redirect.
 The hook matches parsed shell invocations, including separate commands in pipelines and
 lists. Extra trailing arguments still match. `*` matches within a single nonempty word
-without whitespace, including inside paths such as `repos/*/pulls/*/comments`. All other
+without whitespace, including inside paths such as `repos/*/pulls/*/comments`.
+A quoted argument like `"meeting notes.txt"` does not match `*`. All other
 characters are literal. Use `toolfab check "<command>"` to confirm a match.
 
 On Claude Code, Cursor, and Codex, the hook denies matching shell commands and
@@ -243,9 +244,10 @@ hosts that show direct paths name the tool instead.
 If `toolfab check` finds `registry.json` in
 `~/.claude/toolfab/`, it prints the active user state directory. Files left
 in the old directory act as project files when you work from home. Move
-personal files out of that directory, then use `toolfab draft <name> --user`
-and `toolfab approve <name> --user` to approve personal tools in the user
-state directory.
+personal files out of that directory, then use
+`toolfab draft <name> --user --replaces '<prefix>'` and
+`toolfab approve <name> --user` to approve personal tools in the user state
+directory.
 
 ## Commands
 
@@ -255,7 +257,7 @@ The CLI, run by you:
 |---|---|
 | `toolfab approve <path> --dry-run` | Show what approving would install, and the permission it would grant |
 | `toolfab approve <path>` | Install a staged draft, pin its hash and allowlist it (human only) |
-| `toolfab revoke <name-or-path> [--user] [--dry-run]` | Remove the allowlist rule and the script, keeping the registry history (human only) |
+| `toolfab revoke <name-or-path> [--user] [--dry-run]` | Retire the entry and remove its script. Remove its `toolfab run` grant unless another approved entry still uses it (human only) |
 | `toolfab verify [<path>]` | Check that approved scripts still match their pinned hashes |
 | `toolfab draft <name> [options]` | Create or update a draft: registry entry plus a skeleton script in staging |
 | `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool |
@@ -264,7 +266,9 @@ The CLI, run by you:
 | `toolfab analyze` | Suggest tools worth building from the agent's logged command history |
 
 Add `--user` to `draft`, `approve`, `revoke` and `verify` for personal tools. Agents may run
-every command here except the commit runs of `approve` and `revoke`. See the
+every command here except the commit runs of `approve` and `revoke`. If an
+argument could name two different entries, use `--name <name>` to select
+the registered name or `./<path>` to select the file. See the
 [CLI reference](docs/cli.md).
 
 In your agent session: `/toolfab` drafts a tool for a need you describe, `/toolfab:approve`

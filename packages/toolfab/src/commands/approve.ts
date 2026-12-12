@@ -30,8 +30,9 @@ import {
 import { _unifiedLineDiff } from "../lib/diff.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _hasOtherGrantOwner } from "../lib/grant-ownership.js";
+import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
 import { _nameReservationError } from "../lib/name-reservation.js";
-import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, _pendingReplaces, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _findToolEntry, _readRegistry, _readStagedDraft, _metadataText, _pendingReplaces, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _resolveScope, type _Scope } from "../lib/scope.js";
 import { _lintGate, _renderLintReport } from "./lint.js";
 import { _readShebang } from "../lib/interpreter.js";
@@ -177,12 +178,13 @@ function migrateProtection(registry: _Registry, scope: _Scope): string[] {
 /** Promotion options separate explicit read-only review from the inherited human-run mutation path. @internal */
 export interface _ApproveOptions {
   rawPath: string;
+  nameOnly?: boolean;
   commit: boolean;
   userScope: boolean;
 }
 
 /** Preview a draft or publish its pin and replacements after admission and placement succeed. @internal */
-export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): number {
+export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOptions): number {
   const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
@@ -190,8 +192,8 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
   }
   const scope = resolution.scope;
 
-  const path = scope.normalize(rawPath);
-  if (!path) {
+  const requestedPath = scope.normalize(rawPath);
+  if (!requestedPath) {
     process.stderr.write(scope.invalidPathMessage(rawPath));
     return 1;
   }
@@ -213,12 +215,12 @@ export function _runApprove({ rawPath, commit, userScope }: _ApproveOptions): nu
     return 1;
   }
 
-  const found = _findToolEntry(registry.tools, path);
-  if (found.ambiguous) {
-    process.stderr.write(_ambiguousEntryMessage(path));
+  const target = _resolveLifecycleTarget(scope, registry.tools, "approve", rawPath, requestedPath, nameOnly);
+  if (!target.ok) {
+    process.stderr.write(target.error);
     return 1;
   }
-  const idx = found.index;
+  const { path, index: idx } = target;
   if (idx === -1) {
     process.stderr.write(
       `Error: no registry entry found with path "${path}". This tool only pins the hash and ` +

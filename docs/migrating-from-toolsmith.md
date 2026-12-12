@@ -27,15 +27,17 @@ managed source, add `toolfab@toolfab` there too, or the next sync disables it.
 
 ## 2. Re-draft and approve personal tools
 
-For each personal tool you still use, run `toolfab draft <name> --user`. Put the
-script in the staging file printed by the command. Preview it with
+For each personal tool you still use, run
+`toolfab draft <name> --user --replaces '<prefix>'` with the leading argv
+words of a command the tool replaces. Repeat `--replaces` for additional
+prefixes. Put the script in the staging file printed by the command. Preview it with
 `toolfab approve <name> --user --dry-run` and install it with
 `toolfab approve <name> --user`. Use the same steps for tools from an
 earlier toolfab installation at `~/.claude/toolfab/`.
 
 Update any invocation that names the old location. Use `toolfab list` to find
-the new path for each tool. Supply at least one `--replaces '<prefix>'` per draft. Old history files contain
-verbatim commands and should be handled as sensitive local data.
+the new path for each tool. Old history files contain verbatim commands and
+should be handled as sensitive local data.
 
 ## 3. Remove the old plugin and grants
 
@@ -54,6 +56,11 @@ git mv .claude/toolsmith/registry.json .claude/toolfab/registry.json
 
 - Move staged drafts under `.claude/toolfab/staging/` and update each draft's `staged.path` in the
   registry to match. Project staging must live under `.claude/toolfab/staging/`.
+- For each pending draft, run `toolfab draft <name> --replaces '<prefix>'`
+  with the leading argv words the tool replaces. This adds the prefix to
+  the existing draft. Preview with `toolfab approve <live-path> --dry-run`
+  and apply with `toolfab approve <live-path>`. Use the live path printed by
+  `draft` for both commands.
 - Live tools under `scripts/agent-tools/` and their project grants do not change.
 - Leave `.claude/toolsmith/history.jsonl` out of version control, and delete it when no longer
   needed. While Toolsmith is still installed, its logger can recreate it.

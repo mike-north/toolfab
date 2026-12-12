@@ -32,7 +32,7 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-{ rawPath, commit, userScope }
+{ rawPath, nameOnly, commit, userScope }
 
 
 </td><td>

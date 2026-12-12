@@ -308,9 +308,9 @@ content-addressed script version, in either scope.
 
 **Retiring a tool that's no longer wanted** is `toolfab revoke <path>` (via
 the `/toolfab:approve` command's revoke ceremony) — the symmetric inverse
-of promotion. It removes the tool's execution grant first, then de-registers and
-marks the entry `retired`, then removes the live file, so there is never a
-moment where a standing grant names a path that no longer exists. Same
+of promotion. It removes the tool's execution grant unless another approved
+entry still uses it, marks the entry `retired`, then removes the live file.
+Same
 human-confirmed ceremony as promotion; same fail-closed, idempotent
 apply-manifest discipline. The registry entry is kept, not deleted — a
 retired tool's history stays auditable.

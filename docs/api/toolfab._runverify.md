@@ -32,7 +32,7 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-{ rawPath, userScope }
+{ rawPath, nameOnly, userScope }
 
 
 </td><td>
