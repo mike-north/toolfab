@@ -1,202 +1,150 @@
-> **Extracted historical reference.** This document records the inherited design,
-> not the founding contract for this repository. Claims below about governing
-> canon, shell-only tools, signing, local promotion, registry-owned matchers, or
-> future delivery are historical. See [the extraction boundary](README.md) for
-> current ownership and the inherited implementation's limitations.
+# Replacement registration
 
-# Registration emission: the toolfab → steering artifact
+The approved registry entry is the source for command replacement. It holds the
+invocation details, the script's integrity pin and the `replaces` prefixes:
 
-2026-07-19 · design for issue #77
-
-> **Status**: **draft proposal**. This document specifies **toolfab's emission side** of
-> contract (historical source path: `../harness-program/contracts/steering-toolfab.md`) §1. The artifact it describes is
-> *read* by command-steering, so the schema is a **shared surface**: it becomes binding on steering
-> only with command-steering maintainers' sign-off. If it proves to need contract status, it graduates into the
-> contract doc by the contract-change process (both repositories' maintainers agree and the change is merged) — the
-> same path the matcher contract (historical source path: `../command-steering/command-pattern-matcher.md`) §4–5 reserves.
-> Nothing here is authored unilaterally as binding on the other party.
-
-Governing canon: contract (historical source path: `../harness-program/contracts/steering-toolfab.md`) §1 (registration),
-§2 (runtime predicates), §3 (verdict payloads); the
-matcher contract (historical source path: `../command-steering/command-pattern-matcher.md`) (D-011 — pattern shape and
-version pinning); the verdict payload schema (historical source path: `../command-steering/verdict-payload-schema.md`)
-(which fields toolfab fills); [staged/live split](./staged-live-split.md) (when emission happens);
-attest-it admission (what the seal covers) — `./attest-it-admission.md`, landing in PR #114;
-the link resolves once that merges.
-
-## The one-way rule, made structural
-
-**Data flows toolfab → steering; control never flows back.** Today the hook reads the registry
-directly because both live in one plugin. After the extraction (#74) that becomes an explicit
-interface, and the discipline has to survive the split:
-
-- Toolfab **writes** registration facts; steering **reads** them. Steering never writes toolfab
-  state; toolfab never reads steering verdicts at runtime.
-- Emission happens **only at admission/promotion** — a human-ratified moment — never at hook time.
-  A registration is therefore always the product of a completed promotion, and steering can treat it
-  as authoritative-until-superseded without re-deriving anything.
-
-## Decision: steering reads toolfab's registry (no duplicate artifact)
-
-Two options were live: (a) toolfab writes into a steering-owned config file, or (b) steering reads
-toolfab's registry directly under a documented, versioned read contract.
-
-**Chosen: (b), with the registry's registration-relevant fields declared a stable read surface.**
-
-Rationale — (a) creates a second copy of facts that already have a home, and every copy is a drift
-surface: a tool could be live-and-pinned in the registry while a stale steering config still names
-the old hash, and the two would disagree exactly when it matters (integrity check). One artifact
-means "the tool is admitted" and "steering knows the tool is admitted" cannot diverge. The cost of
-(b) is that toolfab's registry schema gains a versioned public contract — which it needs anyway,
-since #68 already made its layering semantics load-bearing for steering.
-
-Consequence: `registry.json`'s registration-relevant subset is **read-only public API for
-steering**, versioned, and changed only with the same reader-stability discipline steering applies
-to its telemetry surface.
-
-## The registration record
-
-Per tool, the registration-relevant subset of an approved registry entry:
-
-```jsonc
+```json
 {
-  "name": "gh-pr-reactions",
-  "registrationVersion": 1,              // schema version of THIS subset (see §versioning)
-  "path": "scripts/agent-tools/gh-pr-reactions",   // live path; scope-relative per registry-schema.md
-  "status": "approved",                  // only "approved" registers; draft/retired never do
-  "approvedSha256": "…",                 // the integrity pin (contract §2)
-  "permissionRule": "Bash(scripts/agent-tools/gh-pr-reactions:*)",
-  "purpose": "Read emoji reactions on review comments for a PR in this repo",
+  "name": "pr-comments",
+  "path": "scripts/use-only-toolfab-to-run/pr-comments",
+  "purpose": "Read comments on a pull request",
   "args": "<pr-number>",
-
-  "covers": [                            // detection patterns — matcher contract shape
-    {
-      "pattern": "gh(_\\w+)?\\s+api\\b.*repos/(?<repo>[\\w.-]+/[\\w.-]+)/pulls/(?<pr>\\d+)/comments",
-      "matcherVersion": "1.0.0"
-    }
-  ],
-  "invocationTemplate": "{tool} --repo {repo} --pr {pr}",   // or null → bare pointer
-  "rationale": "PR review comments via a narrow tool; broad gh api stays gated",
-
-  "grants": [                            // grant tuples (contract §1)
-    { "scope": "global", "expiry": null }
-  ]
+  "status": "approved",
+  "permissionRule": "Bash(toolfab run pr-comments:*)",
+  "replaces": ["gh api repos/acme/widgets/pulls/*/comments", "gh pr view"]
 }
 ```
 
-Field-by-field, with the consumer named:
+Each prefix is a whitespace-separated sequence of leading argv words.
+The first prefix that matches an invocation identifies the tool's replacement.
+Extra arguments are permitted. `*` matches within a single nonempty
+argv word without whitespace. This also permits path-shaped argument words
+such as `repos/*/pulls/*/comments`. A quoted filename like
+`"meeting notes.txt"` contains whitespace and does not fill `*`.
+Other characters are literal.
 
-| Field | Consumer | Contract |
-|---|---|---|
-| `path`, `permissionRule` | steering (registered-target identification; runnable-redirect check) | §1, §3 invariant 2 |
-| `approvedSha256` | steering integrity predicate | §2 |
-| `covers[]` | steering matcher | §1; matcher contract §2 |
-| `invocationTemplate` | steering `redirect.filledInvocation` (Tier 1 fill) | verdict schema |
-| `purpose`, `args`, `rationale` | steering `redirect.rationale` / reason text | verdict schema §field ownership |
-| `grants[]` | steering grant predicate | §2 |
-| `status` | steering (gate: only `approved` registers) | §1 |
+The hooks, `toolfab check` and `toolfab analyze` use the same argv facts from
+sh-ast and sh-analysis.
+The shell analyzer resolves quoting, escapes, wrapper chains, and interpreter
+script operands. Prefixes can name Bash's `time` keyword as well as the
+standalone `time` utility. Each expansion or unquoted glob operator can
+supply any text. A runtime word matches when it and the declared word
+allow a common nonempty, whitespace-free value. For example, the
+`repos/*/pulls/*/comments` pattern matches
+`repos/acme/widgets/pulls/$PR/comments`. The literal tail `/reviews`
+prevents a match for `repos/acme/widgets/pulls/$PR/reviews`.
+`git add src/*.ts` matches the unquoted glob `src/*.ts` and the known path
+`src/report.ts`. A `docs/*.ts` argument has an incompatible prefix.
+The matcher skips environment assignments
+before looking for the wrapped command and handles interpreter modes such as
+`bash -n` without treating the file operand as an invocation.
+Curl and wget keep the loopback exception when every explicit URL operand
+has hostname `localhost` or `127.0.0.1`. Option operands such as filenames
+and header values do not count as URLs.
+Function bodies contribute command sites when a statically named direct call
+can reach a definition already encountered by the matcher. Subshells
+inherit existing definitions and keep changes local to their own execution.
+This applies to grouped subshells, substitutions, background commands,
+coprocesses, and individual pipeline stages under the Bash defaults.
 
-**`covers` migrates from bare strings to `{pattern, matcherVersion}` objects** (matcher contract §2).
-Toolfab stamps `matcherVersion` at admission by reading steering's active-version surface (matcher
-contract §5) — so a pattern records the semantics it was *authored and reviewed against*, and a later
-matcher upgrade cannot silently re-interpret it. Migration: a bare-string `covers` entry is read as
-`{pattern: <string>, matcherVersion: "1.0.0"}` (the extraction baseline), so existing registries keep
-working; new/re-promoted tools get an explicit stamp.
+The `replaces` matcher lives in the toolfab hook today and is expected to move
+to [command-steering’s external rule registration](https://github.com/mike-north/command-steering/issues/16).
 
-## Where captures and the template must agree
+## Hook enforcement
 
-`invocationTemplate` placeholders must be exactly the named capture groups declared in that tool's
-`covers` patterns, plus `{tool}`. This is checkable at admission and **must** be checked there:
+The PreToolUse hook reads the project and personal registries and denies a
+match on Claude Code, Cursor, and Codex. Project entries take precedence
+over personal entries of the same name. The hook prints
+`toolfab run <name>` in Claude Code where the run rule applies. Cursor and
+Codex get the tool's path. If the parser fails, the hook returns without a
+replacement decision.
 
-- A template naming a capture no pattern declares can never fill → silently degrades every redirect
-  to a bare pointer.
-- A capture using a wide class (`.+`) violates the matcher contract's narrow-class safety rule
-  (captures are attacker-adjacent and get echoed into a suggested invocation).
+An approved script is excluded from replacement matching when the executable
+resolves to the approved file, including by bare name through the host's
+`PATH`. The normal pin and host permission checks still apply. History
+analysis uses the same exclusion with the recorded working directory.
 
-The proposal gate (`lint`) enforces both at admission time, so a malformed registration cannot be
-promoted. This is the cheap, deterministic half of the redirect-runnability invariant (contract §3
-invariant 2 / the #36 §1 deadlock rule); the other half is that `invocationTemplate`'s rendered form
-must match what `permissionRule` allowlists — also lint-checkable, since both are in the same record.
+## Limits
 
-## Scope layering
+- Without a host-supplied project directory, a session started in a project
+  subdirectory does not see the parent project's replacements. This is the
+  same lookup behavior as before `replaces`.
+- When Cursor supplies the project root but its shell is in a subdirectory,
+  the hook can match a project replacement and suggest a project-relative
+  executable path. That path is runnable from the project root. The former
+  `covers` hook gave the same advice.
+- Cursor and Codex can give advice without a runnable path for a personal
+  tool when the toolfab state directory contains spaces. For example, this
+  can happen with `XDG_CONFIG_HOME` set to `$HOME/Configuration Files`.
+- For a tool stored at the project root, Cursor and Codex can suggest a
+  bare filename such as `branch-report`. From the project root, run it as
+  `./branch-report` to identify the project tool.
+- If a line fails to parse as Bash, the hook makes no replacement decision
+  anywhere on that line. This includes Zsh-only glob qualifiers such as `*.ts(N)`.
+- Bash accepts `time -p ! command`, but the bundled parser rejects that
+  spelling, so the hook makes no replacement decision for it.
+- The hook can match `xargs` itself. Checking the command it runs requires
+  [sh-analysis to report the xargs command](https://github.com/mike-north/sh-analysis/issues/38).
+- The hook can match shell invocations such as `bash -c` and `sh -c`.
+  Checking the script they run requires [sh-analysis to report the embedded program operand](https://github.com/mike-north/sh-analysis/issues/32).
+- A direct declaration builtin such as `export -p` can be absent from the
+  command facts. The matcher can see the wrapped form `command export -p`.
+- The interpreter matcher can treat a script operand after Zsh's
+  `-o no_exec` as an invocation even though Zsh only checks its syntax.
+- The hook cannot resolve the target of `sudo --non-interactive`, Zsh's
+  `noglob`, `stdbuf`, or a command string passed to `env -S`.
+  [Wrapper support in sh-analysis](https://github.com/mike-north/sh-analysis/issues/39)
+- The matcher uses one position per parsed runtime word. The shell can
+  drop an empty unquoted variable, as in `PR=; gh pr view $PR`, or split
+  one into multiple arguments, as in `refs='main feature'; git diff $refs --stat`.
+  A glob can also yield multiple arguments. The matcher does not evaluate
+  variable assignments or enumerate pathname matches.
+- A `cd` inside a command can change which approved script a relative
+  path names. The exemption checks the host's initial working directory.
+- The approved-file check looks up bare executable names on the host's
+  `PATH`. An invocation such as `env PATH=./approved-bin report` can
+  resolve to a different file at runtime.
+- The download exception uses explicit URL operands and recognized option
+  forms. A command with an unknown option or a destination read from
+  an input file stays eligible for a replacement.
+- If a shell function is redefined before it is called, the hook can deny the
+  call based on a replacement prefix in an earlier definition.
+- Function matching follows the parsed command structure. It reads
+  definitions in source order across branches and visits each loop body
+  once, so definitions in skipped branches can count and calls on later
+  iterations can be missed. Bash evaluation order also matters for
+  expansions. For example, Bash can run a command substitution in a
+  redirect before invoking a function, while the matcher visits the
+  function call first. Determining which commands Bash actually runs
+  requires executing the shell.
+- When a project tool shadows a personal tool of the same name, the hook uses
+  the project tool's prefixes.
+- Projects can link their settings to the same central file. If that file
+  has no owning project, Toolfab cannot discover another project's link
+  from the current project. Approving or revoking in one project can remove
+  a grant the other still uses.
 
-Registration inherits the shipped, tested resolution rules — **this spec adds no new layering
-semantics**, it declares the existing ones part of the read contract:
+## Approval and migration
 
-- Registries resolve project + user scope with **project shadowing user on name collision**
-  (`registry-schema.md` shared-contract table).
-- Config layering is defaults → user → project (#68/#69, toolfab 0.4.0).
-- Path resolution is scope-relative exactly as the shared-contract table specifies (project-relative;
-  user entries relative to `<user-state-dir>/` with the `use-only-toolfab-to-run/` prefix rule).
-- A configured location can make both registry paths resolve to the same file. Read a
-  shared registry once as user scope so its paths resolve from the user state directory.
-  A session rooted at home uses `~/.claude/toolfab/` for its project state, including
-  history. Old user registry entries there with the `tools/` prefix are ignored.
-- Malformed registry in either scope = absent **for that scope only**, fail-open (that scope's
-  registrations simply don't exist; the other scope is unaffected). Note the asymmetry that makes
-  this safe: a missing registration removes a *redirect* (a hint) and removes an *integrity pin* — and
-  a tool with no pin has no standing grant to ride, so the failure degrades toward asking, never
-  toward silent execution.
+First approval requires at least one replacement prefix. Declare it with
+`toolfab draft <name> --replaces "<prefix>"`.
+Drafts store the proposed list in `staged.replaces`. During a revision,
+`replaces` still records the last approved list. The project admission seal
+fingerprints the registry and the staged script. `toolfab approve --dry-run`
+shows the prefixes ready for approval.
 
-## Versioning and the reader contract
+Approval publishes the reviewed prefixes with the tool's pin and name after
+the script placement and grant write succeed.
+Revocation marks the entry retired so the hook stops using its prefixes.
+The name recorded at approval controls what `toolfab run` accepts and what
+the hooks suggest until revocation. To change it, revoke the tool by its recorded live path and
+re-draft under the original or edited name. The draft keeps the recorded
+live path and prints the approval command for it. Draft and approval
+require unique names within the selected registry, excluding quarantined
+legacy entries. Project and personal tools can share a name and migrate
+independently. Use `--user` for the personal draft, approval, or revocation.
 
-- `registrationVersion` versions **this subset's shape**, independent of the registry file's own
-  `version`. Steering pins the major it understands.
-- **Unknown major → that entry does not register**, and steering degrades any command that would
-  have matched it to `ask` (fail closed, matching the matcher contract's version-skew rule). It must
-  never be read optimistically.
-- Additive fields are minor bumps; removing/retyping a field or changing a field's meaning is major.
-- Toolfab must not change the registration-relevant subset's shape without a version bump —
-  the writer-side mirror of steering's telemetry reader-stability rule (contract §5).
-
-## Emission points and lifecycle
-
-| Event | Registration effect |
-|---|---|
-| **Promotion** (`approve`, staged/live §Promotion step 6) | write/update the record: pin recomputed from placed bytes, `covers`/template/grants from the reviewed surface, `matcherVersion` stamped |
-| **Revision promoted** | record updated in place (new pin); no window where the record names bytes that aren't live — the pin is written from what was placed |
-| **Revoke** (#120) | record removed **before** the live file, so steering can never redirect to a target that is already gone |
-| **Draft created / staged edit** | **nothing** — staging is invisible to steering (staged/live §three states) |
-
-The writer swaps without the reader noticing: today `approve` writes the record; after the
-ratification layer lands, the reconciler (D-010) applies the same record from a ratified changeset.
-Steering reads the same file either way — which is the point of choosing (b).
-
-## Acceptance criteria
-
-1. **Schema doc** for the registration record with every field's producer and consumer named, and
-   `registrationVersion` semantics stated (this document, on merge).
-2. **`covers` object migration** implemented with bare-string back-compat read as `matcherVersion:
-   "1.0.0"`; existing registries keep redirecting with no edit. Regression test both forms.
-3. **`matcherVersion` stamped at admission** from steering's active-version surface; a test asserts
-   the stamp is read from that surface, never a hardcoded literal (the no-hardcoded-versions rule).
-4. **Lint enforces template/capture agreement** and narrow capture classes: a template naming an
-   undeclared capture, or a pattern using a wide class, fails the proposal gate and cannot be
-   promoted. Negative tests for each.
-5. **Lint enforces redirect runnability**: the rendered invocation form matches what
-   `permissionRule` allowlists (the #36 §1 deadlock rule) — negative test with a mismatched rule.
-6. **One-way rule holds by construction**: no steering code path writes registry state; no toolfab
-   runtime path reads steering verdicts. Asserted by review, and by the absence of any write in
-   steering's registry-read module once #74 lands.
-7. **Round-trip**: admit a tool → record appears → the covered raw command is redirected to the
-   runnable target; revoke → redirect stops. (Interim: against today's in-plugin hook; after #74,
-   against the extracted engine.)
-8. **Docs**: `registry-schema.md` updated with the registration subset and its version.
-
-## Sequencing and dependencies
-
-- **Spec (this doc)**: now — the matcher contract is merged and citable, the verdict schema names its
-  filler fields.
-- **Implementation**: gated on **#74** (engine extraction) so we don't build against a moving reader,
-  and it should land with or immediately after it. The `covers` object migration is the one piece
-  that could ship earlier (it's back-compatible and toolfab-local).
-- **Command-steering maintainers' sign-off** required before this binds steering (status note above).
-
-## Non-goals
-
-- The verdict payload schema (steering's #72) and the matcher semantics (steering's #95) — referenced,
-  never redefined here.
-- The changeset/ratification carrier (the reconciler writes the same record; the ceremony is
-  ratification's).
-- Grant *evaluation* semantics (steering's #73) — this spec fixes only how grants are **carried**.
-- Telemetry (contract §5, steering-owned; toolfab is a reader).
+Approved entries without `replaces` remain runnable and contribute no
+replacement rules. `toolfab check` identifies those entries and reports any
+leftover `covers` data as ignored. Re-draft and approve each tool to add
+replacement prefixes.

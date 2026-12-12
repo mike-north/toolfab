@@ -56,7 +56,7 @@ cat > .claude/toolfab/registry.json <<'EOF'
       "purpose": "Print a greeting",
       "args": "none",
       "scope": "repo",
-      "covers": ["echo\\s+hello"],
+      "replaces": ["echo hello"],
       "status": "draft",
       "approvedSha256": "",
       "permissionRule": "",

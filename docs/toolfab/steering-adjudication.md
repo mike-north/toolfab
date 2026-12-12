@@ -41,15 +41,14 @@ async path that resolves genuine capability gaps without blocking anyone. It **f
 (#37) and extends the routing issue (#42)** — it does not replace either. #37 additionally owns the
 pre-hook log schema, the `steering.rules` config format and its project/user precedence, the harness
 `ask`-list resolution and precedence, and the shared nudge/fatigue policy covering both ask-cost
-advisories (#40) and watchlist `rationale` nudges (#36 §3); a **latency budget with numbers** for the
+advisories (#40) and rationale nudges (#36 §3); a **latency budget with numbers** for the
 not-opted-in, opted-in-miss, and opted-in-hit paths is also #37's job, sharpened operationally by #38's
 benchmark harness. This doc assumes all of that exists and doesn't restate it. Where a mechanism here
 needs a durable record (the evolution-request log, below), it explicitly reuses those conventions
 rather than inventing a fourth log format.
 
-#42 already covers the case where a tool's `covers` fully matches a watched command and denies with a
-named redirect. This doc's *subset* leg is that same case, upgraded from a named pointer to a filled
-invocation; its *gap* leg is what #42 doesn't yet answer: partial coverage.
+The shipped redirect uses the registry's [replacement prefixes](registration-emission.md).
+The proposal below describes additional matching and invocation filling.
 
 ## Three legs — exact hook behavior per case
 
@@ -69,7 +68,7 @@ invocation; its *gap* leg is what #42 doesn't yet answer: partial coverage.
   immediately if the extra capability wasn't actually essential to the task at hand.
 - **No cover**: two sub-cases. A **genuinely novel** command — not in the harness `ask` set, nothing
   the user's own config flagged as approval-worthy — passes straight through, untouched (today's
-  behavior). A command that **matches the `ask` set but no tool's `covers`** gets a **soft block**:
+  behavior). A command that **matches the `ask` set but has no approved replacement** gets a **soft block**:
   the hook returns `deny` with a reason that surfaces the cost ("this needs human approval every time;
   no forged tool covers it"), points at `/toolfab` to forge one, and warns against circumventing the
   permission config by other means. The agent is not stranded — a deliberate one-off re-run carrying a
@@ -85,14 +84,9 @@ invocation; its *gap* leg is what #42 doesn't yet answer: partial coverage.
 
 ## Tier 1 — deterministic template (in-hook, fast)
 
-`covers` today (`registry-schema.md`) is a bare array of RegExp strings tested against the raw
-command. Tier 1 extends each entry from a bare pattern to one carrying **named capture groups** plus
-an **invocation template**:
-
-```
-"gh\\s+api\\b.*repos/(?<repo>[\\w.-]+/[\\w.-]+)/pulls/(?<pr>\\d+)/comments"
-  -> "{tool} --repo {repo} --pr {pr}"
-```
+This proposal considers named captures and invocation templates for
+parameterized redirects. The shipped `replaces` prefixes establish a match
+without extracting arguments for the replacement call.
 
 Two rules keep this safe:
 
@@ -105,11 +99,8 @@ Two rules keep this safe:
   independent of whether the pattern matched at detection time.
 - **Fallback is mandatory.** If the pattern matches but a capture fails to fill or fails
   render-time validation, the hook emits the **generic redirect** — name the tool, no filled args —
-  never a malformed or under-validated filled invocation. The subset verdict is unchanged (it is still
-  the `deny`-plus-redirect of the three-legs table); only the *hint quality* degrades, from a filled
-  invocation to a bare pointer. This reuses the existing never-throw regex machinery
-  (`toRegExp`/`safeTest` in `toolfab-check.mjs`) rather than adding a parallel, riskier extraction
-  path.
+  never a malformed or under-validated filled invocation. The subset verdict remains
+  a denial with a pointer to the replacement.
 
 Tier 1's scope is honest: templates fit path-shaped commands (REST-style URLs with positional
 segments). Query-body commands — GraphQL, and anything whose parameters live in a body rather than a

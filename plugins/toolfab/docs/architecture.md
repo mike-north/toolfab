@@ -1,5 +1,5 @@
 > **Inherited behavior:** This document describes the extracted predecessor implementation as it
-> ships today. Invocation hooks, watchlist/`covers` matching, staged/live promotion, and attest-it
+> ships today. Invocation hooks, registry replacement prefixes, staged/live promotion, and attest-it
 > are extraction debt, not governing principles. The [product principles](https://github.com/mike-north/toolfab/blob/main/docs/product-principles.md)
 > and [integration guide](https://github.com/mike-north/toolfab/blob/main/docs/integration-guide.md) describe direction and are drafts pending
 > maintainer review; the [ecosystem map](https://github.com/mike-north/toolfab/blob/main/AGENTS.md#ecosystem-map) governs ownership.
@@ -15,9 +15,9 @@ its limits and distinguish it from the target model.
 The [Claude hook manifest](../hooks/claude.json) wires three hooks. The Bash pre-tool gate uses
 [`toolfab-gate.sh`](../scripts/toolfab-gate.sh) and
 [`toolfab-check.ts`](../src/toolfab-check.ts). It checks recognized committing `approve` and
-`revoke` command shapes, registered tool status and hash, and watched commands covered by an
-approved tool. A watched command without a covering tool continues to the normal permission flow.
-Matching uses inherited command-text heuristics; it is not complete shell parsing.
+`revoke` command shapes and registered tool status and hash. For replacement
+matching, it compares approved registry prefixes with parsed argv words from
+sh-ast and sh-analysis. Unmatched commands continue to the normal permission flow.
 
 The [write gate](../scripts/toolfab-write-gate.sh) and
 [checker](../src/toolfab-write-check.ts) inspect editing and reading tool payloads for live paths,
@@ -38,8 +38,9 @@ a previous preview does not cryptographically bind changed bytes.
 
 The committing `approve` places the staged bytes, sets mode `0555` and, where available, a BSD
 immutable flag, hashes the bytes actually placed, updates the registry pin and status, and adds a
-settings grant before clearing staging. `revoke` removes the grant, retires the entry, and removes
-the live file. These are local operations. A registry entry is retained for a retired tool.
+settings grant before clearing staging. The hook reads replacement prefixes from
+approved entries. `revoke` removes the grant, retires the entry, and removes the
+live file. These are local operations. A registry entry is retained for a retired tool.
 
 Project scope uses `scripts/use-only-toolfab-to-run/` (older tools: `scripts/agent-tools/`), `.claude/toolfab/registry.json`, and
 `.claude/settings.json`; user scope uses `<user-state-dir>/use-only-toolfab-to-run/`, its adjacent registry, and
@@ -66,9 +67,8 @@ local pin and settings workflow remains.
 The [CLI source](https://github.com/mike-north/toolfab/tree/main/packages/toolfab/src/) implements `approve`, `revoke`, `verify`, `lint`,
 `list`, and `analyze`; the [committed bundle](../scripts/toolfab.mjs) is built from it. `lint` is a
 limited shell assessment stopgap, not the future toolprep assessment. The
-[registry schema](../skills/toolfab/references/registry-schema.md) and
-[watchlist defaults](../skills/toolfab/references/watchlist-defaults.json) describe the inherited
-formats. For setup and the standalone build, see the [README](../README.md).
+[registry schema](../skills/toolfab/references/registry-schema.md) describes the
+declaration and locations. For setup and the standalone build, see the [README](../README.md).
 
 The future proposal branch and PR, merge approval, registry commit pin, and revert revocation are
 not implemented by this local lifecycle.

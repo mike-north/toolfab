@@ -15,6 +15,8 @@ export interface _StagedDraft {
   sha256?: unknown;
   note?: unknown;
   since?: unknown;
+  /** Proposed replacement prefixes; promotion installs them with the staged script. */
+  replaces?: unknown;
 }
 
 /** Registry fields remain untrusted until consumed; optional display metadata must not erase independent path/status/pin evidence. @internal */
@@ -24,10 +26,13 @@ export interface _ToolEntry {
   purpose?: unknown;
   args?: unknown;
   scope?: unknown;
-  /** Preserve inherited records verbatim; mining consumes string covers only, while hooks also accept objects. */
-  covers?: unknown;
+  /** Last published prefixes, retained as history after revocation. Only approved entries redirect. */
+  replaces?: unknown;
   status?: unknown;
+  /** The fixed identity of the approved tool, independent of mutable registry edits. */
+  approvedName?: unknown;
   approvedSha256?: unknown;
+  /** The exact execution grant recorded at approval. */
   permissionRule?: unknown;
   /** The interpreter `toolfab run` hands the verified bytes to; approve pins it from the reviewed shebang. */
   interpreter?: unknown;
@@ -78,6 +83,11 @@ export function _readRegistry(path: string): _Registry | null {
 export function _readStagedDraft(value: unknown): _StagedDraft | null {
   if (!_isPlainObject(value) || typeof value['path'] !== 'string') return null;
   return { ...value, path: value['path'] };
+}
+
+/** A staged list overrides the previous declaration; revisions may inherit it and older drafts stored it at the top level. @internal */
+export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown {
+  return staged.replaces === undefined ? entry.replaces : staged.replaces;
 }
 
 /** Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback. @internal */

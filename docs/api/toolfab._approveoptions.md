@@ -54,6 +54,25 @@ boolean
 </td></tr>
 <tr><td>
 
+[nameOnly?](./toolfab._approveoptions.nameonly.md)
+
+
+</td><td>
+
+
+</td><td>
+
+boolean
+
+
+</td><td>
+
+_(Optional)_
+
+
+</td></tr>
+<tr><td>
+
 [rawPath](./toolfab._approveoptions.rawpath.md)
 
 

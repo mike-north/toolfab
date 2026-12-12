@@ -11,10 +11,9 @@ import { _required } from '../lib/validation.js';
  * the OPPOSITE order from promotion, so the standing capability is always
  * gone before the artifact:
  *
- *   1. remove the permissionRule from the scope's settings.json FIRST — the
- *      capability disappears before anything else changes, so there is
- *      never a window where an allow rule names a path that's about to stop
- *      being live;
+ *   1. remove the permissionRule from the scope's settings.json FIRST
+ *      when no other approval uses it. Shared grants remain available to
+ *      the approvals that still own them;
  *   2. if a registry entry exists, mark it status: "retired" — steering
  *      only ever treats a status:"approved" entry as registered (per the
  *      steering <-> toolfab contract), so flipping status away from
@@ -49,10 +48,13 @@ import { _required } from '../lib/validation.js';
  * preview with --dry-run.
  */
 import { existsSync, unlinkSync } from "node:fs";
-import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
-import { _formatPathArgument } from "../lib/invocation-path.js";
-import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
-import { _resolveScope } from "../lib/scope.js";
+import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags, _writeSettings } from "../lib/fsutil.js";
+import { _hasOtherGrantOwner } from "../lib/grant-ownership.js";
+import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
+import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
+import { _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
+import { _resolveScope, type _Scope } from "../lib/scope.js";
+import { _registeredToolName, _TOOL_NAME } from "../lib/run-rule.js";
 
 /**
  * Test-only fault injection: exits immediately after the named apply step,
@@ -70,12 +72,28 @@ function killAfter(step: string): void {
 /** Retirement options distinguish a read-only preview and the user/project registry being retired. @internal */
 export interface _RevokeOptions {
   rawPath: string;
+  nameOnly?: boolean;
   commit: boolean;
   userScope: boolean;
 }
 
+/** Prefer the approved name when revoke resolves it to this entry, otherwise spell its validated path. @internal */
+export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: number, path: string): string {
+  const entry = _required(registry.tools[index]);
+  const name = _registeredToolName(entry);
+  let argument = _formatLifecyclePathArgument(path);
+  if (typeof name === "string" && _TOOL_NAME.test(name)) {
+    const requestedPath = scope.normalize(name);
+    if (requestedPath !== null) {
+      const selected = _resolveLifecycleTarget(scope, registry.tools, "revoke", name, requestedPath);
+      if (selected.ok && selected.index === index && selected.path === path) argument = name;
+    }
+  }
+  return `toolfab revoke ${argument}${scope.kind === "user" ? " --user" : ""}`;
+}
+
 /** Preview or apply inherited retirement, removing the permission grant before the live artifact disappears. @internal */
-export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): number {
+export function _runRevoke({ rawPath, nameOnly, commit, userScope }: _RevokeOptions): number {
   const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
@@ -83,8 +101,8 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   }
   const scope = resolution.scope;
 
-  const path = scope.normalize(rawPath);
-  if (!path) {
+  const requestedPath = scope.normalize(rawPath);
+  if (!requestedPath) {
     process.stderr.write(scope.invalidPathMessage(rawPath));
     return 1;
   }
@@ -107,13 +125,14 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
     }
   }
 
-  const found = registry ? _findToolEntry(registry.tools, path) : { index: -1, ambiguous: false };
-  if (found.ambiguous) {
-    process.stderr.write(_ambiguousEntryMessage(path));
+  const target = _resolveLifecycleTarget(scope, registry?.tools ?? [], "revoke", rawPath, requestedPath, nameOnly);
+  if (!target.ok) {
+    process.stderr.write(target.error);
     return 1;
   }
-  const idx = found.index;
+  const { path, index: idx } = target;
   const entry: _ToolEntry | null = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
+  const identity = entry && _registeredToolName(entry);
   const noRegistryEntryNote = registry
     ? `No registry entry found for "${path}"`
     : `No registry found at ${regPath}`;
@@ -146,19 +165,21 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       const allowList = _isArray(permissions["allow"]) ? (permissions["allow"]) : null;
       ruleGranted = allowList?.includes(rule) ?? false;
     }
+    const retained = ruleGranted === true && _hasOtherGrantOwner(scope, path, rule);
+    const granted = retained ? "yes (would be kept for another approval)" : ruleGranted ? "yes (would be removed)" : "no (already absent)";
     const ruleLine = !settingsPreview.ok
       ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)`
-      : `Permission rule: ${rule}\nRule currently granted: ${ruleGranted ? "yes (would be removed)" : "no (already absent)"}`;
+      : `Permission rule: ${rule}\nRule currently granted: ${granted}`;
     process.stdout.write(
       [
-        entry ? `Tool: ${_metadataText(entry.name ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
+        entry ? `Tool: ${_metadataText(identity ?? "(unnamed)")}` : `${noRegistryEntryNote} — checking for an orphaned grant/live file.`,
         `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
         !settingsPreview.ok
           ? "DRY RUN — nothing written; the commit run would fail closed until settings.json is fixed."
-          : (entry ? alreadyRetired : true) && ruleGranted === false && !liveExistsNow
+          : (entry ? alreadyRetired : true) && (ruleGranted === false || retained) && !liveExistsNow
             ? "Already fully retired — revoke would be a clean no-op."
             : "DRY RUN — nothing written; re-run without --dry-run to apply.",
       ].join("\n") + "\n",
@@ -168,9 +189,8 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
 
   // --- commit: the apply manifest, executed in safety order ---------------
 
-  // Step 1: remove the permissionRule from settings.json FIRST — the
-  // capability must be gone before the artifact disappears, so there is
-  // never a window where an allow rule grants a path that no longer exists.
+  // Step 1: remove the retiring entry's exclusive grant before touching its
+  // artifact. Another approved entry can still own an identical shared grant.
   // Validate settings.json strictly before any write, same as approve: a
   // malformed settings.json aborts the ENTIRE revoke rather than skipping
   // past it, because we cannot safely prove the rule isn't present without
@@ -186,10 +206,12 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
       ? settingsBefore["permissions"]
       : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? (permissionsBefore["allow"]) : [];
-  const ruleRemoved = allowBefore.includes(rule);
+  const ruleGranted = allowBefore.includes(rule);
+  const ruleRetained = ruleGranted && _hasOtherGrantOwner(scope, path, rule);
+  const ruleRemoved = ruleGranted && !ruleRetained;
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
-    _atomicWrite(
+    _writeSettings(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,
@@ -204,7 +226,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   // treats a status:"approved" entry as registered, so flipping status away
   // from "approved" IS the de-registration — there is no separate
   // registration artifact to touch, and thus no second write for it.
-  // Provenance is kept, not scrubbed (approvedSha256/permissionRule/covers/
+  // Provenance is kept, not scrubbed (approvedName/approvedSha256/permissionRule/replaces/
   // etc. all survive) — a retired entry's history remains auditable. With no
   // entry at all (orphaned grant/file, no registry record), this step is a
   // no-op by construction: there is nothing to retire, only the grant and
@@ -265,7 +287,7 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   if (!ruleRemoved && !statusChanged && !liveRemoved) {
     process.stdout.write(
       entry
-        ? `Already retired: ${_metadataText(entry.name ?? path)} — nothing to do.\n`
+        ? `Already retired: ${_metadataText(identity ?? path)} — nothing to do.\n`
         : `${noRegistryEntryNote} — no stale grant or live file either. Nothing to do.\n`,
     );
     return 0;
@@ -274,11 +296,13 @@ export function _runRevoke({ rawPath, commit, userScope }: _RevokeOptions): numb
   process.stdout.write(
     [
       entry
-        ? `Revoked ${_metadataText(entry.name ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
+        ? `Revoked ${_metadataText(identity ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):`
         : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved
         ? `Removed rule from ${settingsFile} permissions.allow.`
-        : `Rule already absent from ${settingsFile} (no-op).`,
+        : ruleRetained
+          ? `Kept the rule in ${settingsFile} for another approval.`
+          : `Rule already absent from ${settingsFile} (no-op).`,
       entry
         ? statusChanged
           ? `Registry entry marked status: retired.`

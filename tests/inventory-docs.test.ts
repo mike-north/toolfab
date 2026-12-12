@@ -10,7 +10,7 @@ const skill = readFileSync('plugins/toolfab/skills/toolfab/SKILL.md', 'utf8');
 function assertDocumentedLimits(document: string): void {
   const patterns = [
     [/const OUTPUT_LIMIT = (\d+)/, /\b(\d+)-byte output cap/],
-    [/clean\(entry\.name, (\d+)\)/, /names: (\d+) code points/],
+    [/clean\(entry\.identity, (\d+)\)/, /names: (\d+) code points/],
     [/clean\(entry\.purpose, (\d+)\)/, /purposes: (\d+) code points/],
     [/clean\(entry\.args, (\d+)\)/, /argument summaries: (\d+) code points/],
     [/clean\(path, (\d+)\)/, /limited to (\d+) code points/],
@@ -30,7 +30,7 @@ function assertDocumentedLimits(document: string): void {
 
 describe('SessionStart inventory documentation', () => {
   it('keeps the discovery step concise and describes its authority and fallback', () => {
-    const step = skill.split('## Before running a watched command')[1]?.split('\n2.')[0] ?? '';
+    const step = skill.split('## Before running a raw command')[1]?.split('\n2.')[0] ?? '';
     expect(step).toMatch(/SessionStart inventory first/);
     expect(step).toMatch(/primary discovery channel/);
     expect(step).toMatch(/inherited approval status only/);

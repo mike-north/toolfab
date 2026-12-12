@@ -73,6 +73,25 @@ string
 </td></tr>
 <tr><td>
 
+[replaces?](./toolfab._stageddraft.replaces.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ Proposed replacement prefixes; promotion installs them with the staged script.
+
+
+</td></tr>
+<tr><td>
+
 [sha256?](./toolfab._stageddraft.sha256.md)
 
 

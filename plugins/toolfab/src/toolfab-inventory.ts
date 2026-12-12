@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
+import { _runRuleFor, _TOOL_NAME } from '../../../packages/toolfab/src/lib/run-rule.ts';
 import { readInventoryScope } from './inherited-inventory.ts';
 import { parseInput } from './input.ts';
 import { isLegacyUserRegistryPath, resolveHome, sameFile, userStateDir } from './user-state-dir.ts';
@@ -21,17 +22,17 @@ function warningPath(path: string): string {
  * Use the run rule or the user-path fallback when the host sets up the CLI.
  * Withhold direct spellings that the invocation matcher cannot check.
  */
-function invocation(entry: { name: string; path: string; args: string; permissionRule: string }, stateDir?: string): string | null {
+function invocation(entry: { identity: string; path: string; args: string; permissionRule: string }, stateDir?: string): string | null {
   const directPath = stateDir ? join(stateDir, entry.path) : entry.path;
-  const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
+  const validName = _TOOL_NAME.test(entry.identity);
   const hostUsesRunRule = !process.argv.includes('--cursor') && !!process.env['CLAUDE_PROJECT_DIR'];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
   const byName = hostUsesRunRule && validName && (
-    entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` ||
+    entry.permissionRule === _runRuleFor(entry.identity) ||
     (stateDir !== undefined && needsQuoting)
   );
   if (!byName && needsQuoting) return null;
-  const path = byName ? `toolfab run ${entry.name}` : clean(directPath, 500);
+  const path = byName ? `toolfab run ${entry.identity}` : clean(directPath, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
 }
@@ -53,17 +54,17 @@ function main(): void {
   const project = user && sameFile(join(projectDir, 'registry.json'), user.path) ? undefined : readInventoryScope(projectDir);
   const warnings = [project?.warning ? `Warning: project registry ${warningPath(project.path)} is unreadable or malformed.` : '', user?.warning ? `Warning: user registry ${warningPath(user.path)} is unreadable or malformed.` : ''].filter(Boolean);
   const projectEntries = (project?.entries ?? []).filter((entry) => !homeProject || !isLegacyUserRegistryPath(entry.path));
-  const names = new Set(projectEntries.map((entry) => entry.name));
-  const entries = [...projectEntries.map((entry) => ({ entry, scope: 'project' })), ...(user?.entries ?? []).filter((entry) => !names.has(entry.name)).map((entry) => ({ entry, scope: 'user' }))];
+  const names = new Set(projectEntries.map((entry) => entry.identity));
+  const entries = [...projectEntries.map((entry) => ({ entry, scope: 'project' })), ...(user?.entries ?? []).filter((entry) => !names.has(entry.identity)).map((entry) => ({ entry, scope: 'user' }))];
   const seen = new Set<string>();
   const lines = entries.flatMap(({ entry, scope }) => {
-    if (seen.has(entry.name)) return [];
-    seen.add(entry.name);
+    if (seen.has(entry.identity)) return [];
+    seen.add(entry.identity);
     if (entry.status !== 'approved') return [];
     const userScope = scope === 'user';
     const call = invocation(entry, userScope ? userDir ?? undefined : undefined);
     const guidance = call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
-    return [`${clean(entry.name, 120)} [${scope}] — ${clean(entry.purpose, 240)}; ${guidance}`];
+    return [`${clean(entry.identity, 120)} [${scope}] — ${clean(entry.purpose, 240)}; ${guidance}`];
   });
   if (warnings.length === 0 && lines.length === 0) return;
   const result = [...warnings, ...(lines.length ? ['Toolfab inherited approved registry entries (status only; pins and permissions not verified):'] : [])];

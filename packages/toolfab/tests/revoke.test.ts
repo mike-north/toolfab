@@ -35,7 +35,9 @@ import {
   SINCE,
   sha256Hex,
   writeProjectRegistry,
+  writeStaged,
   writeUserRegistry,
+  writeUserStaged,
 } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
@@ -98,6 +100,82 @@ function seedLiveTool(proj: string, name = "mytool"): { sha: string } {
   writeGrantedSettings(proj, RULE(name));
   return { sha };
 }
+
+describe("lifecycle target disambiguation", () => {
+  it.each(["report.sh", "report"])("revokes an unambiguous bare path %s", (path) => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const name = "report";
+    writeProjectRegistry(proj, [{ ...liveApprovedTool(name, sha256Hex(LIVE)), path }]);
+    writeFileSync(join(proj, path), LIVE);
+    writeGrantedSettings(proj, RULE(name));
+
+    const preview = runCli(["revoke", path, "--dry-run"], opts);
+    expect.soft(preview.status, preview.stderr).toBe(0);
+    expect.soft(preview.stdout).toContain(`Tool: ${name}\n`);
+    expect.soft(preview.stdout).toContain(`Live path: ${path}\n`);
+    const revoked = runCli(["revoke", path], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(join(proj, path))).toBe(false);
+    expect(ruleCount(settingsPathOf(proj), RULE(name))).toBe(0);
+    expect(readRegistryFile(regPathOf(proj)).tools[0]).toMatchObject({ name, path, status: "retired" });
+  });
+
+  it.each(["project", "user"] as const)("refuses a %s bare operand that names two approvals", (scope) => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const user = scope === "user";
+    const flags = user ? ["--user"] : [];
+    const state = user ? join(home, ".config/toolfab") : proj;
+    const path = user ? "use-only-toolfab-to-run/report" : "report";
+    const nested = user ? "use-only-toolfab-to-run/nested/report" : "scripts/use-only-toolfab-to-run/report";
+    const stage = user ? "staging" : ".claude/toolfab/staging";
+    const registry = user ? join(state, "registry.json") : regPathOf(proj);
+    const settings = user ? settingsPathOf(home) : settingsPathOf(proj);
+    const entries = [
+      { name: "branch-report", path, status: "draft", replaces: ["git branch"], staged: { path: `${stage}/branch-report` } },
+      { name: "report", path: nested, status: "draft", replaces: ["git status"], staged: { path: `${stage}/report` } },
+    ];
+    if (user) writeUserRegistry(home, entries);
+    else writeProjectRegistry(proj, entries);
+    for (const entry of entries) {
+      if (user) writeUserStaged(home, entry.name, LIVE);
+      else writeStaged(proj, entry.name, LIVE);
+      const approved = runCli(["approve", `./${entry.path}`, ...flags], opts);
+      expect(approved.status, approved.stderr).toBe(0);
+      const drafted = runCli(["draft", entry.name, ...flags, "--replaces", entry.replaces[0] ?? ""], opts);
+      expect(drafted.status, drafted.stderr).toBe(0);
+    }
+    const targets = [registry, settings, join(state, path), join(state, nested)];
+    const before = targets.map((file) => readFileSync(file, "utf8"));
+    const scopeFlag = user ? " --user" : "";
+    for (const verb of ["approve", "revoke", "verify"] as const) {
+      const preview = verb === "verify" ? [] : ["--dry-run"];
+      const result = runCli([verb, "report", ...flags, ...preview], opts);
+      expect.soft(result.status, result.stdout).toBe(1);
+      expect.soft(result.stderr).toContain(`toolfab ${verb} --name report${scopeFlag}`);
+      expect.soft(result.stderr).toContain(`toolfab ${verb} ./${path}${scopeFlag}`);
+      expect.soft(result.stderr).toContain(scope);
+      for (const [target, name] of [[["--name", "report"], "report"], [[`./${path}`], "branch-report"]] as const) {
+        const selected = runCli([verb, ...target, ...flags, ...preview], opts);
+        expect.soft(selected.status, selected.stderr).toBe(0);
+        expect.soft(selected.stdout).toContain(verb === "verify" ? ` ${name}\t` : `Tool: ${name}\n`);
+      }
+    }
+    for (const verb of ["approve", "revoke"]) {
+      expect.soft(runCli([verb, "report", ...flags], opts).status).toBe(1);
+    }
+    expect(targets.map((file) => existsSync(file) ? readFileSync(file, "utf8") : null)).toEqual(before);
+    const removed = runCli(["revoke", `./${path}`, ...flags], opts);
+    expect(removed.status, removed.stderr).toBe(0);
+    expect(existsSync(join(state, path))).toBe(false);
+    expect(existsSync(join(state, nested))).toBe(true);
+    const named = runCli(["revoke", "--name", "report", ...flags], opts);
+    expect(named.status, named.stderr).toBe(0);
+    expect(existsSync(join(state, nested))).toBe(false);
+  });
+});
 
 // ============================================================================
 // AC1 (rule removed first): revoking a live, granted, approved tool removes
@@ -512,6 +590,7 @@ describe("revoke removes a live file protected by a real promotion (mode 0555 + 
       name: "mytool",
       path: "scripts/agent-tools/mytool",
       status: "draft",
+      replaces: ["printf mytool"],
       staged: { path: ".claude/toolfab/staging/mytool", since: SINCE },
     },
   ]);

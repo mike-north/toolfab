@@ -92,12 +92,13 @@ const settingsPathOf = (proj: string): string => join(proj, ".claude", "settings
 const liveAbsOf = (proj: string, name: string): string => join(proj, "scripts", "agent-tools", name);
 const stagedAbsOf = (proj: string, name: string): string => join(proj, ".claude", "toolfab", "staging", name);
 
-/** A user-scope brand-new tool: draft status, only "staged" populated. */
+/** A new personal tool with a replacement declaration and no live approval. */
 function newUserDraftTool(name: string, note = "initial draft"): RegistryToolInit {
   return {
     name,
     path: `use-only-toolfab-to-run/${name}`,
     status: "draft",
+    replaces: [`printf ${name}`],
     staged: { path: `staging/${name}`, sha256: "advisory-only-not-trusted", note, since: SINCE },
   };
 }
@@ -303,11 +304,9 @@ describe("AC4 (continued): a second re-run after full success is a clean no-op",
 });
 
 // ============================================================================
-// review finding #4: step 6's post-rule registry re-read comes back corrupted
-// (concurrent edit / on-disk corruption) — approve must degrade gracefully
-// (fall back to the in-memory pinned state) instead of throwing. The tool is
-// already placed+pinned+granted by this point (steps 1-5 completed); the
-// corrupted-read fault only affects step 6's "clear staged" bookkeeping.
+// A corrupt final registry re-read after the grant write falls back to the
+// original registry snapshot. The final write publishes the pin and clears
+// staging together.
 // ============================================================================
 describe("finding #4: corrupted post-rule registry re-read degrades gracefully", () => {
   const proj = newProj();
@@ -589,7 +588,7 @@ describe("finding #1: chflags nouchg failure aborts before any write", () => {
       ...draft, status: "approved", approvedSha256: sha256Hex(priorBytes), permissionRule: RULE_MYTOOL,
     }] }));
     const result = runCli([verb, "mytool", "--user"], {
-      proj, home, env: { XDG_CONFIG_HOME: xdg, PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` },
+      proj: newProj(), home, env: { XDG_CONFIG_HOME: xdg, PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` },
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`run \`chflags nouchg '${live}'\` by hand`);
@@ -869,7 +868,7 @@ describe("the granted rule runs the tool by name", () => {
     const home = newHome();
     writeUserStaged(home, "mytool", DRAFT);
     writeUserRegistry(home, [
-      { name: "mytool", path: "use-only-toolfab-to-run/mytool", status: "draft", staged: { path: "staging/mytool", note: "n", since: SINCE } },
+      { ...newUserDraftTool("mytool"), staged: { path: "staging/mytool", note: "n", since: SINCE } },
     ]);
     const out = runCli(["approve", "mytool", "--user"], { home, proj: newProj() });
     expect(out.status, out.stderr).toBe(0);

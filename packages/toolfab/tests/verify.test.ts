@@ -61,6 +61,7 @@ function newUserDraftTool(name: string, note = "initial draft"): RegistryToolIni
     name,
     path: `use-only-toolfab-to-run/${name}`,
     status: "draft",
+    replaces: [`printf ${name}`],
     staged: { path: `staging/${name}`, sha256: "advisory-only-not-trusted", note, since: SINCE },
   };
 }
@@ -177,7 +178,6 @@ describe("verify never reads outside project root for absolute/.. registry paths
       purpose: "x",
       args: "",
       scope: "x",
-      covers: [],
       status: "approved",
       approvedSha256: outsideSha,
       permissionRule: `Bash(${outsideFile}:*)`,
@@ -188,7 +188,6 @@ describe("verify never reads outside project root for absolute/.. registry paths
       purpose: "x",
       args: "",
       scope: "x",
-      covers: [],
       status: "approved",
       approvedSha256: "deadbeef",
       permissionRule: "Bash(../../../../etc/passwd:*)",

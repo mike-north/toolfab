@@ -53,12 +53,7 @@ your agent host installed the plugin into). Either works.
 
 1. **An agent reaches for a broad command.** Nothing covers it yet, so the
    PreToolUse hook lets it pass through untouched to the normal permission
-   flow. A watched command without a covering tool is not redirected by
-   this matching rule:
-
-   ```bash
-   $ gh api repos/mike-north/ai-plugins/pulls/7/comments | jq '.[] | {user: .user.login, body}'
-   ```
+   flow.
 
 2. **The pattern recurs**, so the agent dispatches the `tool-curator` agent
    with a capability brief (what it needs, the raw command, repo context, how
@@ -88,7 +83,7 @@ your agent host installed the plugin into). Either works.
    *covered*: the PreToolUse hook denies it and redirects to the tool instead:
 
    ```
-   A purpose-built, pre-approved tool already covers this. Run `toolfab run gh-pr-comments <pr-number>`
+   A purpose-built, pre-approved tool replaces this command. Run `toolfab run gh-pr-comments <pr-number>`
    (the approved `gh-pr-comments` tool) instead of a one-off command — Read review comments on a PR in this
    repo. It exists precisely so this narrow operation is allowlisted while the broad command stays gated.
    If it genuinely does not fit, tell the user why and ask them to run the raw command.
@@ -177,14 +172,9 @@ all remaining entries are omitted whole and the marker is appended.
   with an existing approved tool, a native CLI porcelain command, or a
   curated staging draft (extend/refactor/forge, or a report-only retirement
   proposal). It never promotes to live — `/toolfab:approve` stays human.
-- **A Bash PreToolUse hook** — on a watched Bash command it **redirects** to an
-  already-approved tool (project or user scope) when one `covers` the command,
-  and checks recognized invocations of registered tools for approval and hash drift. Watched-but-uncovered commands pass
-  through untouched. Watchlist and `covers` patterns account for wrapper
-  binaries too — e.g. `gh(_\w+)?\s+api\b` also matches `gh_dotcom api`, a
-  common wrapper that pins `gh` to github.com (note the doubled
-  backslashes once this lives in JSON: `"gh(_\\w+)?\\s+api\\b"`). See
-  `skills/toolfab/references/registry-schema.md`.
+- **A Bash PreToolUse hook** denies a command that matches an approved tool's
+  replacement prefix and prints the tool's invocation. It also checks the
+  status and hash for recognized tool invocations.
 - **A write/read PreToolUse hook** — inspects live-tool writes, targeted
   settings self-grants, and raw history reads. Its scope is the supported host
   tool calls, not every way a file can be accessed.
@@ -206,7 +196,6 @@ Under `<project>/.claude/toolfab/` (see
 
 - `registry.json` — the project's tools and their approval state (commit to
   git).
-- `config.json` — optional watchlist overrides (`add`/`remove` patterns).
 - `history.jsonl` — the Bash log (generated, gitignored automatically).
 
 Purpose-built project scripts live at `scripts/use-only-toolfab-to-run/<name>`. The
@@ -214,15 +203,13 @@ Purpose-built project scripts live at `scripts/use-only-toolfab-to-run/<name>`. 
 `<absolute-plugin-root>/scripts/toolfab.mjs approve <path> --dry-run`. It gives
 the expanded committing command to the human to run in their own terminal:
 `<absolute-plugin-root>/scripts/toolfab.mjs approve <path>`. That committing
-run pins the sha256 and adds `Bash(toolfab run <name>:*)` to `.claude/settings.json`.
+run pins the SHA-256 and adds `Bash(toolfab run <name>:*)` to `.claude/settings.json`.
+The installed hook reads the approved `replaces` list from the registry.
 
 Under `<user-state-dir>/` (same registry schema):
 
 - `registry.json` — the user's global tools and their approval state (not
   committed).
-- `config.json` — optional watchlist overrides that apply to every project
-  (layered under a project's own `config.json`; see
-  `skills/toolfab/references/registry-schema.md`).
 - `use-only-toolfab-to-run/<name>` — the global scripts themselves.
 - `staging/` — pending drafts and revisions.
 - `runs.jsonl` — user-tool run outcomes, and `run/` — private execution copies.
@@ -244,24 +231,26 @@ boundary; this is a guidance and redirection layer.
 
 Works on Claude Code, Codex, and Cursor. The hooks accept both the
 Bash/`PreToolUse` dialect (Claude, Codex) and the Shell/`preToolUse` dialect
-(Cursor), and are built for all three targets via the inherited `aipm` generator from the same source. The extraction preserves
-those generated adapters; the standalone build currently rebuilds the CLI only.
+(Cursor), and are built for all three targets via the inherited `aipm` generator from the same source. The standalone build bundles the CLI and hooks with their shell parser.
 
 ## Where this is heading
 
-This page describes the inherited behavior that ships today. Invocation hooks, watchlist and
-`covers` matching, staged/live promotion and attest-it are extraction debt that later versions
-replace, not governing principles. The
-[product principles](https://github.com/mike-north/toolfab/blob/main/docs/product-principles.md)
+You can review a staged script and its replacement prefixes before approving
+it locally. Approval promotes the script, records its SHA-256 pin and prefixes,
+and grants its invocation in Claude Code settings. On all three hosts, the hook
+denies matching shell commands and directs agents to the approved tool.
+Revocation withdraws the grant and retires the entry. Projects can also require
+an attest-it admission seal. Verifying that
+admission requires the owner's presence is a manual test.
+
+The [product principles](https://github.com/mike-north/toolfab/blob/main/docs/product-principles.md)
 and [integration guide](https://github.com/mike-north/toolfab/blob/main/docs/integration-guide.md)
 describe the direction and are drafts; the
 [ecosystem map](https://github.com/mike-north/toolfab/blob/main/AGENTS.md#ecosystem-map) says
 which project owns what.
 
 
-This README describes inherited local promotion and hash pins. Optional project
-attest-it admission is present; real presence guarantees still need the manual
-test. The [extracted design references](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/README.md) are
+The [extracted design references](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/README.md) are
 historical and do not govern the founding toolbox-project model. PR/merge
 approval, registry commit pins, revert revocation, shell and TypeScript toolbox
 scaffolding, toolprep assessment and external command-steering registration

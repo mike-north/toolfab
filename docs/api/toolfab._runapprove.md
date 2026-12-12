@@ -4,7 +4,7 @@
 
 ## \_runApprove() function
 
-Preview or apply the inherited staged-to-live promotion, retaining pin-before-grant ordering and admission checks.
+Preview a draft or publish its pin and replacements after admission and placement succeed.
 
 **Signature:**
 
@@ -32,7 +32,7 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-{ rawPath, commit, userScope }
+{ rawPath, nameOnly, commit, userScope }
 
 
 </td><td>

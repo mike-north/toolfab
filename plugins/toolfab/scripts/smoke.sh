@@ -53,7 +53,7 @@ cat >"$PROJ/.claude/toolfab/registry.json" <<EOF
       "purpose": "Read emoji reactions on a PR's review comments",
       "args": "<pr-number>",
       "scope": "repo (read-only)",
-      "covers": ["gh(_\\\\w+)?\\\\s+api\\\\b.*comments"],
+      "replaces": ["gh api repos/*/pulls/*/comments"],
       "status": "approved",
       "approvedSha256": "$SHA",
       "permissionRule": "Bash(scripts/agent-tools/gh-pr-reactions:*)"
@@ -62,11 +62,11 @@ cat >"$PROJ/.claude/toolfab/registry.json" <<EOF
 }
 EOF
 
-# 2. Watched+covered command is denied with a redirect naming the tool's path.
+# 2. A matching command is denied with a redirect naming the tool's path.
 OUT="$(pre 'gh api repos/o/r/pulls/1/comments')"
 if printf '%s' "$OUT" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1 \
    && printf '%s' "$OUT" | grep -qF 'Run `scripts/agent-tools/gh-pr-reactions'; then ok; else
-  bad "watched+covered command denied with redirect" "$OUT"
+  bad "matching command denied with redirect" "$OUT"
 fi
 
 # 3. Drifted-hash tool is denied.

@@ -6,10 +6,10 @@
 #
 # Measures wall-clock latency (p50/p95) for three cases:
 #   not-opted-in  -- neither scope has a registry; the hook returns silently.
-#   opted-in-miss -- a registry exists, command is watched but uncovered;
+#   opted-in-miss -- a registry exists, command has no matching prefix;
 #                    the node brain runs and returns no redirect.
 #   opted-in-hit  -- a registry exists, command hits an approved tool's
-#                    `covers`; the node brain denies/redirects.
+#                    `replaces` prefix; the gate denies and names the tool.
 #
 # Also reports a calibrated measurement floor (two of them, layered: a bare
 # fork/exec of `cat`, and a bare `/bin/bash -c` invocation) so a reader can
@@ -89,7 +89,7 @@ write_registry() {
       "purpose": "Read emoji reactions on a PR's review comments",
       "args": "<pr-number>",
       "scope": "repo (read-only)",
-      "covers": ["gh(_\\\\w+)?\\\\s+api\\\\b.*comments"],
+      "replaces": ["gh api repos/*/pulls/*/comments"],
       "status": "approved",
       "approvedSha256": "$SHA",
       "permissionRule": "Bash(scripts/agent-tools/gh-pr-reactions:*)"

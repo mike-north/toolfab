@@ -8,7 +8,9 @@
  */
 import { existsSync } from "node:fs";
 import { _sha256OfFile } from "../lib/fsutil.js";
-import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
+import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _registeredToolName } from "../lib/run-rule.js";
 import { _isLegacyUserRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
@@ -25,7 +27,7 @@ export interface _VerifyLine {
  * @internal
  */
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine {
-  const name = _metadataText(tool?.name ?? "(unnamed)");
+  const name = _metadataText((tool ? _registeredToolName(tool) : null) ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
   // A revoked tool is reported as its own status, distinct from "draft" — it
   // was live once and no longer is, which reads very differently from "not
@@ -70,11 +72,12 @@ const STATUS_PAD: Record<_VerifyStatus, string> = {
 /** Verification can inspect one normalized path or the whole selected registry without mutation. @internal */
 export interface _VerifyOptions {
   rawPath?: string | undefined;
+  nameOnly?: boolean;
   userScope: boolean;
 }
 
 /** Check live artifact pins and signal missing or drifted approved files with a failing exit status. @internal */
-export function _runVerify({ rawPath, userScope }: _VerifyOptions): number {
+export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): number {
   const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
@@ -93,27 +96,23 @@ export function _runVerify({ rawPath, userScope }: _VerifyOptions): number {
     return 1;
   }
 
-  let filterPath: string | null = null;
-  if (rawPath) {
-    filterPath = scope.normalize(rawPath);
-    if (!filterPath) {
+  let tools = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  if (rawPath !== undefined) {
+    const requestedPath = scope.normalize(rawPath);
+    if (!requestedPath) {
       process.stderr.write(`Error: invalid path "${rawPath}".\n`);
       return 1;
     }
-  }
-
-  let tools = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
-  if (filterPath) {
-    const found = _findToolEntry(registry.tools, filterPath);
-    if (found.ambiguous) {
-      process.stderr.write(_ambiguousEntryMessage(filterPath));
+    const target = _resolveLifecycleTarget(scope, registry.tools, "verify", rawPath, requestedPath, nameOnly);
+    if (!target.ok) {
+      process.stderr.write(target.error);
       return 1;
     }
-    tools = found.index === -1 ? [] : [registry.tools[found.index] ?? null];
-  }
-  if (filterPath && tools.length === 0) {
-    process.stderr.write(`Error: no registry entry found with path "${filterPath}".\n`);
-    return 1;
+    if (target.index === -1) {
+      process.stderr.write(`Error: no registry entry found with path "${target.path}".\n`);
+      return 1;
+    }
+    tools = [registry.tools[target.index] ?? null];
   }
 
   let anyBad = false;

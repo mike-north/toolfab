@@ -47,7 +47,7 @@ mechanism and its honest limits, the promotion step, and the registry/schema cha
 | State | Where the bytes live | Executable | Native rule | Steering registration |
 |---|---|---|---|---|
 | **Staged** (new or revision) | `…/staging/<name>` | never (0644) | none | none — steering never sees staging |
-| **Live** | the tool's registered path | yes (0555 — r-x, no write bit; see §write denial) | `Bash(<path>:*)` project scope / `Bash(<ABS>:*)` user scope, per the shared-contract table in `registry-schema.md` | covers + pin + grants per contract §1 |
+| **Live** | the tool's registered path | yes (0555 — r-x, no write bit; see §write denial) | `Bash(<path>:*)` project scope / `Bash(<ABS>:*)` user scope, per the shared-contract table in `registry-schema.md` | replacement prefixes + pin + grants per contract §1 |
 | **Retired** | removed from live path; registry entry deleted or `status: retired` | — | rule removed | registration removed |
 
 An **edit to a live tool never touches live**: the draft accumulates in staging while live
@@ -142,24 +142,28 @@ user `path`).
 
 ## Promotion
 
+See [replacement registration](registration-emission.md) for how hooks use an
+entry's approved replacement prefixes.
+
 `/toolfab:approve <name>` (interim; flag-compatible with today's path argument) becomes:
 
 1. **Gate**: lint the staged file (existing proposal gate); refuse on failure.
 2. **Review surface**: show the human the staged content — as a *diff against live* for a
    revision, full text for a new tool — plus the registration data that ships with it
-   (covers, invocation template, grants). What is reviewed is exactly what is placed.
+   (replacement prefixes, invocation metadata, grants). What is reviewed is exactly what is placed.
 3. **Seal** (once #76 lands): attest-it seal over the staged content; promotion refuses
    without a valid seal. Until #76: the existing approve confirmation stands in.
 4. **Apply** (the manifest, executed deterministically and idempotently):
    `nouchg` live path (if exists) → atomic place (write temp, rename) → `0555` + `uchg` →
-   recompute + write pin → ensure `permissionRule` in the target settings → clear `staged`
-   from the entry → remove the staging file.
+   compute pin → ensure `permissionRule` in the target settings → atomically publish the
+   pin and replacement prefixes and clear `staged` → remove the staging file.
 5. **Register**: emit/update the steering registration per contract §1 (#77's artifact once
    specified; today, the registry fields the hook already reads).
 
-Failure anywhere before step 4 leaves live untouched and the draft in staging. A failure
-*inside* step 4 leaves at worst a live file whose pin doesn't match — which fails closed to
-ask (layer 3) until approve is re-run; the apply is idempotent so re-running converges.
+Validation failure leaves live untouched and the draft in staging. For a write failure
+before publication, approval attempts to restore the previous live file and grant. An
+interruption can leave new bytes under the old pin, which prevents execution until a
+retry completes the approval.
 Nothing in promotion is reachable without the human act (step 2/3) — only humans loosen.
 
 **Demotion/retirement** (`revoke`, small and symmetric): remove rule → remove registration →

@@ -13,6 +13,23 @@ function _unsupportedInvocationPathNote(userScope) {
   return `Toolfab can't check this location in a command yet. ${instruction}`;
 }
 
+// packages/toolfab/src/lib/run-rule.ts
+var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+function _runRuleFor(name) {
+  return `Bash(toolfab run ${name}:*)`;
+}
+function recordedApprovalName(tool) {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  if (typeof tool.permissionRule === "string") {
+    const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+  }
+  return null;
+}
+function _registeredToolName(tool) {
+  return tool.status === "approved" ? recordedApprovalName(tool) ?? tool.name : tool.name;
+}
+
 // plugins/toolfab/src/inherited-inventory.ts
 import { readFileSync } from "node:fs";
 import { join as join2 } from "node:path";
@@ -31,7 +48,7 @@ function isArray(value) {
 }
 function parseInput(text) {
   const record = parseRecord(text);
-  return { tool_name: record["tool_name"], hook_event_name: record["hook_event_name"], cwd: record["cwd"], ...isRecord(record["tool_input"]) ? { tool_input: record["tool_input"] } : {} };
+  return { tool_name: record["tool_name"], hook_event_name: record["hook_event_name"], cwd: record["cwd"], turn_id: record["turn_id"], ...isRecord(record["tool_input"]) ? { tool_input: record["tool_input"] } : {} };
 }
 
 // plugins/toolfab/src/user-state-dir.ts
@@ -83,10 +100,20 @@ function readInventoryScope(stateDir, userScope = false) {
     const entries = [];
     for (const value of data["tools"]) {
       if (value === null) continue;
-      if (!isRecord(value) || typeof value["name"] !== "string" || typeof value["path"] !== "string" || typeof value["status"] !== "string") throw new Error("invalid entry");
+      if (!isRecord(value) || typeof value["path"] !== "string" || typeof value["status"] !== "string") throw new Error("invalid entry");
+      const entry = value;
+      const identity = _registeredToolName(entry);
+      if (typeof identity !== "string") throw new Error("invalid entry name");
       const toolPath = value["path"];
       if (userScope && !isUserToolPath(toolPath)) continue;
-      entries.push({ name: value["name"], path: userScope ? toolPath.trim() : toolPath, status: value["status"], purpose: typeof value["purpose"] === "string" ? value["purpose"] : "", args: typeof value["args"] === "string" ? value["args"] : "", permissionRule: typeof value["permissionRule"] === "string" ? value["permissionRule"] : "" });
+      entries.push({
+        identity,
+        path: userScope ? toolPath.trim() : toolPath,
+        status: value["status"],
+        purpose: typeof value["purpose"] === "string" ? value["purpose"] : "",
+        args: typeof value["args"] === "string" ? value["args"] : "",
+        permissionRule: typeof value["permissionRule"] === "string" ? value["permissionRule"] : ""
+      });
     }
     return { entries, warning: false, path };
   } catch (error) {
@@ -106,12 +133,12 @@ function warningPath(path) {
 }
 function invocation(entry, stateDir) {
   const directPath = stateDir ? join3(stateDir, entry.path) : entry.path;
-  const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
+  const validName = _TOOL_NAME.test(entry.identity);
   const hostUsesRunRule = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
-  const byName = hostUsesRunRule && validName && (entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` || stateDir !== void 0 && needsQuoting);
+  const byName = hostUsesRunRule && validName && (entry.permissionRule === _runRuleFor(entry.identity) || stateDir !== void 0 && needsQuoting);
   if (!byName && needsQuoting) return null;
-  const path = byName ? `toolfab run ${entry.name}` : clean(directPath, 500);
+  const path = byName ? `toolfab run ${entry.identity}` : clean(directPath, 500);
   const args = clean(entry.args, 160);
   return args.trim() ? `${path} ${args}` : path;
 }
@@ -131,17 +158,17 @@ function main() {
   const project = user && sameFile(join3(projectDir, "registry.json"), user.path) ? void 0 : readInventoryScope(projectDir);
   const warnings = [project?.warning ? `Warning: project registry ${warningPath(project.path)} is unreadable or malformed.` : "", user?.warning ? `Warning: user registry ${warningPath(user.path)} is unreadable or malformed.` : ""].filter(Boolean);
   const projectEntries = (project?.entries ?? []).filter((entry) => !homeProject || !isLegacyUserRegistryPath(entry.path));
-  const names = new Set(projectEntries.map((entry) => entry.name));
-  const entries = [...projectEntries.map((entry) => ({ entry, scope: "project" })), ...(user?.entries ?? []).filter((entry) => !names.has(entry.name)).map((entry) => ({ entry, scope: "user" }))];
+  const names = new Set(projectEntries.map((entry) => entry.identity));
+  const entries = [...projectEntries.map((entry) => ({ entry, scope: "project" })), ...(user?.entries ?? []).filter((entry) => !names.has(entry.identity)).map((entry) => ({ entry, scope: "user" }))];
   const seen = /* @__PURE__ */ new Set();
   const lines = entries.flatMap(({ entry, scope }) => {
-    if (seen.has(entry.name)) return [];
-    seen.add(entry.name);
+    if (seen.has(entry.identity)) return [];
+    seen.add(entry.identity);
     if (entry.status !== "approved") return [];
     const userScope = scope === "user";
     const call = invocation(entry, userScope ? userDir ?? void 0 : void 0);
     const guidance = call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
-    return [`${clean(entry.name, 120)} [${scope}] \u2014 ${clean(entry.purpose, 240)}; ${guidance}`];
+    return [`${clean(entry.identity, 120)} [${scope}] \u2014 ${clean(entry.purpose, 240)}; ${guidance}`];
   });
   if (warnings.length === 0 && lines.length === 0) return;
   const result = [...warnings, ...lines.length ? ["Toolfab inherited approved registry entries (status only; pins and permissions not verified):"] : []];

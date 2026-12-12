@@ -10,7 +10,7 @@ toolfab 0.2.0 — purpose-built-tool lifecycle for the toolfab plugin
 Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
-  toolfab revoke <path> [--user] [--dry-run]    Retire a live tool — the symmetric inverse of approve
+  toolfab revoke <name-or-path> [--user] [--dry-run]  Retire a live tool — the symmetric inverse of approve
   toolfab verify [<path>] [--user]              Read-only integrity check of live pins
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
@@ -44,13 +44,15 @@ Usage:
   toolfab approve <path> --dry-run      Preview the promotion — read the review surface; no writes
   toolfab approve <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
+  toolfab approve --name <approved-name> [--user] [--dry-run]
+                                          Select a revision by its approved name
   toolfab approve --setup               One-time: scaffold the attest-it admission gate
                                           (project scope only — see below)
 
 Admission gate (project scope, docs/toolfab/attest-it-admission.md): once
 `approve --setup` has run for this project, every promotion additionally
 requires a valid attest-it seal — a cryptographic, presence-backed human
-signature over the staged draft AND its registry entry (covers/grants/
+signature over the staged draft AND its registry entry (replaces/grants/
 permissionRule). Seal it yourself, in your own terminal, with
 `attest-it run --suite toolfab-admission` before re-running approve.
 Projects that have never run --setup are unaffected (today's pin-only
@@ -66,18 +68,21 @@ What to do:
 What the commit run does (deterministic, idempotent):
   - places the staged bytes at the live path (atomic write + rename)
   - sets the live file to mode 0555 (+ BSD immutable flag where available)
-  - recomputes sha256 from the placed bytes and pins it in the registry
-  - adds exactly one Bash(...) rule to the scope's settings.json allowlist
-  - clears the entry's "staged" field and removes the staging file
+  - computes sha256 from the placed bytes
+  - ensures one Bash(...) rule in the scope's settings.json allowlist
+  - publishes the pin, name, and replacement prefixes and clears "staged"
+    in one registry update
+  - removes the staging file
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
+If a bare argument names two entries, use --name for the approved name
+or prefix the recorded live path with ./ to choose the path.
 
-Fail-closed: any validation failure before placement writes nothing. If
-interrupted mid-apply, live is refused-closed (its pin won't match) until you
-re-run; re-running converges. Every future edit to a promoted tool goes back
-through staging — live never accepts a direct edit.
+Validation failures before placement write nothing. If a write fails before
+publication, approval attempts to restore the prior live script and grant.
+The staged draft stays available for retry. Future edits go through staging.
 
 toolfab revoke — retire a live tool (the symmetric inverse of approve)
 
@@ -85,14 +90,18 @@ You are the human in this handshake, same as approve. Agents are denied the
 commit run by the toolfab PreToolUse hook — only --dry-run passes for them.
 
 Usage:
-  toolfab revoke <path>                 Retire: remove the rule, mark retired, remove the live file
-  toolfab revoke <path> --dry-run       Preview the revoke — no writes
+  toolfab revoke <name-or-path>         Retire the entry and remove the live file
+  toolfab revoke <name-or-path> --dry-run
+                                          Preview the revoke — no writes
   toolfab revoke <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
+  toolfab revoke --name <name> [--user] [--dry-run]
+                                          Select by registered name only
 
-What the commit run does (deterministic, idempotent, in this order — the
-capability is always removed before the artifact):
-  1. removes the tool's Bash(...) rule from the scope's settings.json
+What the commit run does (deterministic and idempotent):
+  1. removes the tool's execution grant (Bash(toolfab run <name>:*) for new
+     approvals) from the scope's settings.json allowlist unless another
+     approved entry still uses it
   2. marks the registry entry status: "retired" (this is also the
      de-registration — steering only honors "approved" entries)
   3. clears the BSD immutable flag where available and removes the live file
@@ -100,9 +109,12 @@ capability is always removed before the artifact):
 The registry entry itself is KEPT, not deleted, so its history (name, pinned
 hash, the rule it held) stays auditable.
 
-<path> is a project-relative path naming a registry entry in
-.claude/toolfab/registry.json. With --user, pass a bare tool name or
-"use-only-toolfab-to-run/<name>", relative to the user state directory.
+A bare argument can identify one entry by its recorded name or live path.
+An approved entry keeps its approved name even if the registry name was edited.
+If a bare argument names two entries, use --name for the registered name
+or prefix the recorded live path with ./ to choose the path. Project paths
+are relative to the project root. With --user, use the approved name or a
+path under "use-only-toolfab-to-run/", relative to the user state directory.
 
 Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
@@ -112,13 +124,17 @@ toolfab verify — read-only integrity check of LIVE pins
 
 Usage:
   toolfab verify [--user] [<path>]
+  toolfab verify --name <approved-name> [--user]
+
+If a bare argument names two entries, use --name for the approved name
+or prefix the recorded live path with ./ to choose the path.
 
 Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
   draft    not yet approved
-  retired  revoked via `toolfab revoke` — no live file, no grant
+  retired  entry revoked via `toolfab revoke`
 
 Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
 
@@ -126,26 +142,33 @@ toolfab draft — scaffold a staged draft and its registry entry
 
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
-                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--scope "<text>"] [--replaces "<prefix>"]...
                 [--note "<text>"]
 
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
 use-only-toolfab-to-run/<name> are under the user state directory.
+Names are unique within the selected registry. A project entry shadows a
+personal entry of the same name in that project.
 If no staged script exists it writes a
 skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
-Re-running updates only the fields you pass. For an approved tool, draft
-only stages a script revision: its purpose, args, scope and covers are live
-at once, so draft refuses to change them. --covers may be repeated and
-replaces the whole covers list; each value must be a valid JavaScript
-regular expression. Covers only redirect commands the watchlist watches:
-test one with `toolfab check "<command>"`. If it says "Watched: no", pass
---watch "<regex>" to add a pattern to watchlist.add in the scope's
-config.json (.claude/toolfab/config.json, or <user-state-dir>/config.json
-with --user). See toolfab --help for the user state location.
+New tools require at least one --replaces. Repeat the flag for multiple
+prefixes. Each prefix lists the leading argv words, for example
+--replaces "gh api repos/*/pulls/*/comments". In a known argument, an
+asterisk matches within one non-empty word without whitespace. A quoted
+filename containing spaces does not match *. Runtime parts such as
+expansions and glob operators can supply any text. The command word and
+the prefix word must allow a common value. Trailing arguments are allowed.
+For example, gh api repos/acme/widgets/pulls/42/comments --paginate matches.
+gh api --paginate repos/acme/widgets/pulls/42/comments does not match because
+the option appears between prefix words. For that order, also declare
+--replaces "gh api --paginate repos/*/pulls/*/comments".
+Re-running with --replaces replaces the proposed list. For an approved tool,
+the new list stays staged until approval. The live purpose, args and scope
+cannot be changed with draft.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs `toolfab approve`.
@@ -155,12 +178,10 @@ toolfab check — explain the hook's redirect decision for one command
 Usage:
   toolfab check "<command>"
 
-Prints which effective watchlist pattern watches the command (shipped
-defaults, then <user-state-dir>/config.json, then the project's
-.claude/toolfab/config.json), which registered tools' covers match it (both
-scopes, any status), and the result: redirected to an approved tool, will be
-redirected once a draft is approved, or passed through to the normal
-permission flow. Read-only. Quote the command so your shell passes it as one
+Reports the matching replaces prefixes in both scopes and the resulting
+redirect or normal permission flow. Shows which draft prefixes would match
+after approval, and flags approved entries that need a replaces declaration.
+Read-only. Quote the command so your shell passes it as one
 argument.
 
 toolfab lint — the proposal gate for staged drafts
@@ -203,9 +224,8 @@ Usage:
   toolfab analyze
 
 Reads .claude/toolfab/history.jsonl, clusters commands by normalized shape,
-counts frequency/failures, and classifies each cluster against the effective
-watchlist and approved tools' covers patterns. Output is relay-markdown of
-FACTS only — the agent applies the authoring-checklist rubric on top.
+counts frequency and failures, and names approved replacements. Watched
+commands without a replacement are candidates for forging.
 
 The history log can contain inline secrets; every emitted example is
 normalized and secret-redacted, and the raw log should never leave the

@@ -1,11 +1,13 @@
 /** Read inherited registry status for discovery, without checking pins or granting permissions. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { _ToolEntry } from '../../../packages/toolfab/src/lib/registry.ts';
+import { _registeredToolName } from '../../../packages/toolfab/src/lib/run-rule.ts';
 import { isArray, isRecord, parseRecord } from './input.ts';
 import { isUserToolPath } from './user-state-dir.ts';
 
 /** Only fields used for discovery cross this seam; registry data remains untrusted. */
-interface InventoryEntry { name: string; path: string; status: string; purpose: string; args: string; permissionRule: string }
+interface InventoryEntry { identity: string; path: string; status: string; purpose: string; args: string; permissionRule: string }
 /** A missing registry is ordinary; an unreadable or malformed one produces a discovery warning. */
 export interface InventoryScope { entries: InventoryEntry[]; warning: boolean; path: string }
 /** Read a whole scope atomically: a malformed entry invalidates the scope rather than hiding it. */
@@ -17,10 +19,20 @@ export function readInventoryScope(stateDir: string, userScope = false): Invento
     const entries: InventoryEntry[] = [];
     for (const value of data['tools']) {
       if (value === null) continue;
-      if (!isRecord(value) || typeof value['name'] !== 'string' || typeof value['path'] !== 'string' || typeof value['status'] !== 'string') throw new Error('invalid entry');
+      if (!isRecord(value) || typeof value['path'] !== 'string' || typeof value['status'] !== 'string') throw new Error('invalid entry');
+      const entry: _ToolEntry = value;
+      const identity = _registeredToolName(entry);
+      if (typeof identity !== 'string') throw new Error('invalid entry name');
       const toolPath = value['path'];
       if (userScope && !isUserToolPath(toolPath)) continue;
-      entries.push({ name: value['name'], path: userScope ? toolPath.trim() : toolPath, status: value['status'], purpose: typeof value['purpose'] === 'string' ? value['purpose'] : '', args: typeof value['args'] === 'string' ? value['args'] : '', permissionRule: typeof value['permissionRule'] === 'string' ? value['permissionRule'] : '' });
+      entries.push({
+        identity,
+        path: userScope ? toolPath.trim() : toolPath,
+        status: value['status'],
+        purpose: typeof value['purpose'] === 'string' ? value['purpose'] : '',
+        args: typeof value['args'] === 'string' ? value['args'] : '',
+        permissionRule: typeof value['permissionRule'] === 'string' ? value['permissionRule'] : '',
+      });
     }
     return { entries, warning: false, path };
   } catch (error: unknown) {

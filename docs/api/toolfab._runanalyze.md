@@ -4,7 +4,7 @@
 
 ## \_runAnalyze() function
 
-Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics.
+Render recurrence, approved replacements and watchlist candidates as facts for authoring review.
 
 **Signature:**
 

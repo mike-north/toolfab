@@ -1,16 +1,21 @@
 /** Distribution contracts protect installed hooks and the main-only, OIDC-only publication boundary. */
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { build } from 'esbuild';
+import { shellAssetOptions } from '../packages/toolfab/scripts/shell-assets.ts';
 
 await test('every maintained hook has a TypeScript source and a reproducible installed executable', async () => {
   for (const name of ['toolfab-check', 'toolfab-write-check', 'toolfab-history']) {
-    const output = await build({ entryPoints: [`plugins/toolfab/src/${name}.ts`], bundle: true, platform: 'node', format: 'esm', target: 'node22', write: false, banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
-    assert.equal(output.outputFiles[0]?.text, readFileSync(`plugins/toolfab/scripts/${name}.mjs`, 'utf8'));
+    const outfile = resolve(`plugins/toolfab/scripts/${name}.mjs`);
+    const output = await build({ ...shellAssetOptions, outfile, entryPoints: [`plugins/toolfab/src/${name}.ts`], bundle: true, platform: 'node', format: 'esm', target: 'node22', write: false, banner: { js: '#!/usr/bin/env node' }, legalComments: 'none' });
+    assert.ok(output.outputFiles.some((file) => file.path === outfile), outfile);
+    for (const file of output.outputFiles) {
+      assert.deepEqual(Buffer.from(file.contents), readFileSync(file.path), file.path);
+    }
   }
 });
 
@@ -20,6 +25,18 @@ await test('CLI documentation covers every public command and option', () => {
   assert.equal(result.status, 0, result.stderr);
   for (const command of ['approve', 'verify', 'lint', 'list', 'analyze', 'revoke']) assert.match(docs, new RegExp(`\\b${command}\\b`));
   for (const option of result.stdout.match(/--[a-z][a-z-]*/g) ?? []) assert.ok(docs.includes(option), option);
+});
+
+await test('shipped replacement guidance describes hook enforcement without promising native policy', () => {
+  const files = globSync([
+    'README.md', 'plugins/toolfab/skills/**/*.{md,json}', 'plugins/toolfab/.*/plugin.json',
+    'docs/**/*.md', '.changeset/*.md',
+  ]);
+  const nativePolicy = /codex\/rules|\.rules\b|execpolicy|soft_deny|autoMode|host\s+rules/i;
+  for (const file of files) {
+    // The command-steering config key is unrelated to native host enforcement.
+    assert.doesNotMatch(readFileSync(file, 'utf8').replaceAll('`steering.rules`', ''), nativePolicy, file);
+  }
 });
 
 await test('validation covers feature pushes while release is main-only with environment OIDC', () => {
@@ -95,7 +112,7 @@ await test('all boundary outcomes run in an actual shallow detached checkout whi
       'tests/registry-boundaries.test.ts',
       'plugins/toolfab/scripts/toolfab.mjs',
       'plugins/toolfab/scripts/toolfab-check.mjs',
-      'plugins/toolfab/skills/toolfab/references/watchlist-defaults.json',
+      'plugins/toolfab/scripts/sh-ast.wasm',
     ]) {
       copyFileSync(file, join(checkout, file));
     }

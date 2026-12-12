@@ -155,7 +155,7 @@ describe('host installation paths', () => {
     mkdirSync(join(state, 'use-only-toolfab-to-run'), { recursive: true });
     writeFileSync(live, bytes);
     writeFileSync(join(state, 'registry.json'), JSON.stringify({ tools: [{
-      ...tool, covers: ['^gh api'], interpreter: 'bash', permissionRule: `Bash(${live}:*)`,
+      ...tool, replaces: ['gh api'], interpreter: 'bash', permissionRule: `Bash(${live}:*)`,
       approvedSha256: createHash('sha256').update(bytes).digest('hex'),
     }] }));
     const env = { ...hostEnvironment(host, plugin, project, home), XDG_CONFIG_HOME: xdg };

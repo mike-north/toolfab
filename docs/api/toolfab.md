@@ -78,45 +78,23 @@ Discover the optional BSD filesystem flag utility; other platforms keep the docu
 </td></tr>
 <tr><td>
 
-[\_defaultWatchlistPath()](./toolfab._defaultwatchlistpath.md)
-
-
-</td><td>
-
-Locate the shipped watchlist defaults. The CLI bundle lives at `<plugin>/scripts/toolfab`<!-- -->, so the defaults sit at `../skills/toolfab/references/watchlist-defaults.json` relative to the executable; CLAUDE\_PLUGIN\_ROOT (set by the host when commands run) wins when present.
-
-
-</td></tr>
-<tr><td>
-
-[\_effectiveWatchlist(userConfigPath, projectConfigPath)](./toolfab._effectivewatchlist.md)
-
-
-</td><td>
-
-The effective watchlist with each pattern's source, defaults ± user ± project config. Defaults resolution: the plugin's on-disk watchlist-defaults.json when one is reachable (CLAUDE\_PLUGIN\_ROOT, or relative to the executable inside the plugin), falling back to the copy bundled at build time — so a bare npm install still classifies against the real shipped defaults.
-
-
-</td></tr>
-<tr><td>
-
-[\_effectiveWatchlistPatterns(userConfigPath, projectConfigPath)](./toolfab._effectivewatchlistpatterns.md)
-
-
-</td><td>
-
-The effective watchlist pattern strings, defaults ± user ± project config.
-
-
-</td></tr>
-<tr><td>
-
 [\_errorMessage(value)](./toolfab._errormessage.md)
 
 
 </td><td>
 
 Unknown thrown values remain printable without pretending every exception is an Error.
+
+
+</td></tr>
+<tr><td>
+
+[\_executableRealpath(executable, cwd)](./toolfab._executablerealpath.md)
+
+
+</td><td>
+
+Resolve a literal executable at the hook's working directory. For a bare name, use the first executable file on the host's PATH, following aliases to their real paths. Relative and empty PATH entries are relative to cwd.
 
 
 </td></tr>
@@ -144,12 +122,67 @@ Where a lifecycle command finds the entry for a tool path it has already normali
 </td></tr>
 <tr><td>
 
+[\_formatLifecyclePathArgument(path)](./toolfab._formatlifecyclepathargument.md)
+
+
+</td><td>
+
+Mark a project-root artifact as a path so it cannot be read as a tool name or option.
+
+
+</td></tr>
+<tr><td>
+
 [\_formatPathArgument(path)](./toolfab._formatpathargument.md)
 
 
 </td><td>
 
 Format one path argument for a POSIX shell, preserving literal single quotes. This is for arguments only; a quoted executable path still cannot be pin-checked.
+
+
+</td></tr>
+<tr><td>
+
+[\_hasInheritedDownloadExemption(argv)](./toolfab._hasinheriteddownloadexemption.md)
+
+
+</td><td>
+
+An exemption requires at least one explicit URL and all URL operands to be loopback. Unknown words or option grammars leave ordinary replacement matching in effect.
+
+
+</td></tr>
+<tr><td>
+
+[\_hasOtherGrantOwner(scope, path, rule)](./toolfab._hasothergrantowner.md)
+
+
+</td><td>
+
+Keep a grant used by another approval writing this settings file. Consult current registries at the time of the decision. An unreadable registry sharing those settings cannot establish that its grants are unused.
+
+
+</td></tr>
+<tr><td>
+
+[\_hookRegistryPath(path, kind, homeProject)](./toolfab._hookregistrypath.md)
+
+
+</td><td>
+
+Return the registry path used by the invocation hook, or null when the entry cannot participate in replacement. Name lookup separately retains malformed records so lifecycle commands can refuse their use.
+
+
+</td></tr>
+<tr><td>
+
+[\_invokesApprovedTool(argv, tools, cwd, inspectFile)](./toolfab._invokesapprovedtool.md)
+
+
+</td><td>
+
+Approved invocations are governed by the tool's pin and the host's normal permissions. Exempt the resolved CLI invocation or file itself, without exempting an unrelated script with the same basename. Hooks can inspect the identified file before deciding how to handle its invocation.
 
 
 </td></tr>
@@ -221,6 +254,17 @@ Recognize inherited provider labels for setup; labels alone do not prove physica
 </td></tr>
 <tr><td>
 
+[\_isQuarantinedRegistryPath(path, kind, homeProject)](./toolfab._isquarantinedregistrypath.md)
+
+
+</td><td>
+
+Retired user paths are invisible to name lookup in user state and in the home project.
+
+
+</td></tr>
+<tr><td>
+
 [\_isRecord(value)](./toolfab._isrecord.md)
 
 
@@ -265,12 +309,45 @@ Load the signer pin (and confirm the gate/suite are still present), fail-closed 
 </td></tr>
 <tr><td>
 
+[\_matchReplacement(prefixes, invocations)](./toolfab._matchreplacement.md)
+
+
+</td><td>
+
+Find the first declared prefix satisfied by a represented invocation.
+
+
+</td></tr>
+<tr><td>
+
 [\_metadataText(value)](./toolfab._metadatatext.md)
 
 
 </td><td>
 
 Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+
+
+</td></tr>
+<tr><td>
+
+[\_miningWatchlist(userConfigPath, projectConfigPath)](./toolfab._miningwatchlist.md)
+
+
+</td><td>
+
+Compile discovery hints in broad-to-specific order. Invalid patterns contribute no match.
+
+
+</td></tr>
+<tr><td>
+
+[\_nameReservationError(scope, registry, index, name)](./toolfab._namereservationerror.md)
+
+
+</td><td>
+
+Report a name owned by any eligible entry other than the one being drafted or approved.
 
 
 </td></tr>
@@ -375,12 +452,34 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
+[\_pendingReplaces(entry, staged)](./toolfab._pendingreplaces.md)
+
+
+</td><td>
+
+A staged list overrides the previous declaration; revisions may inherit it and older drafts stored it at the top level.
+
+
+</td></tr>
+<tr><td>
+
 [\_projectRoot()](./toolfab._projectroot.md)
 
 
 </td><td>
 
 Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
+
+
+</td></tr>
+<tr><td>
+
+[\_projectRuntimeWord(word, facts)](./toolfab._projectruntimeword.md)
+
+
+</td><td>
+
+Recover the literal text in a runtime word without evaluating its expansions.
 
 
 </td></tr>
@@ -403,6 +502,17 @@ Optional registry/config reads return unknown data and leave failure policy to t
 </td><td>
 
 Read the registry envelope and record entries without validating optional metadata. Individual consumers establish path, status, pin and staged-path meaning; a malformed display field must not erase other entries or integrity evidence. Callers decide whether null is a hard error (approve/verify: fail closed) or a reportable condition (list: surface a parse error for the scope).
+
+
+</td></tr>
+<tr><td>
+
+[\_readReplaces(value)](./toolfab._readreplaces.md)
+
+
+</td><td>
+
+Read a nonempty list of nonempty, whitespace-separated declarations.
 
 
 </td></tr>
@@ -463,6 +573,17 @@ Redact obvious secret material before anything is emitted. Belt-and- suspenders 
 </td></tr>
 <tr><td>
 
+[\_registeredToolName(tool)](./toolfab._registeredtoolname.md)
+
+
+</td><td>
+
+Use the recorded identity for active approvals and the draft name for other entries.
+
+
+</td></tr>
+<tr><td>
+
 [\_registryPathFor(root)](./toolfab._registrypathfor.md)
 
 
@@ -480,6 +601,17 @@ Project lifecycle metadata belongs under the renamed toolfab namespace only.
 </td><td>
 
 Render a lint result as deterministic, relay-friendly text.
+
+
+</td></tr>
+<tr><td>
+
+[\_replacementArgv(command, exclude)](./toolfab._replacementargv.md)
+
+
+</td><td>
+
+Project wrapper prefixes, omitting a whole site when its resolved invocation is excluded.
 
 
 </td></tr>
@@ -507,6 +639,17 @@ Resolve the user's home directory defensively: `os.homedir()` can throw or retur
 </td></tr>
 <tr><td>
 
+[\_resolveLifecycleTarget(scope, tools, verb, argument, requestedPath, nameOnly)](./toolfab._resolvelifecycletarget.md)
+
+
+</td><td>
+
+Revoke accepts a bare registered name or a live path, including an orphan path. Approve and verify keep their path default. For every verb an explicit path bypasses name lookup, and --name bypasses the argument's path interpretation. A collision in a bare argument refuses before either interpretation can act.
+
+
+</td></tr>
+<tr><td>
+
 [\_resolveScope(userScope)](./toolfab._resolvescope.md)
 
 
@@ -518,23 +661,34 @@ Build the scope descriptor for project or user scope. Fail-closed on the two har
 </td></tr>
 <tr><td>
 
-[\_runAnalyze()](./toolfab._runanalyze.md)
+[\_revokeCommandFor(scope, registry, index, path)](./toolfab._revokecommandfor.md)
 
 
 </td><td>
 
-Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics.
+Prefer the approved name when revoke resolves it to this entry, otherwise spell its validated path.
 
 
 </td></tr>
 <tr><td>
 
-[\_runApprove({ rawPath, commit, userScope }, input)](./toolfab._runapprove.md)
+[\_runAnalyze()](./toolfab._runanalyze.md)
 
 
 </td><td>
 
-Preview or apply the inherited staged-to-live promotion, retaining pin-before-grant ordering and admission checks.
+Render recurrence, approved replacements and watchlist candidates as facts for authoring review.
+
+
+</td></tr>
+<tr><td>
+
+[\_runApprove({ rawPath, nameOnly, commit, userScope }, input)](./toolfab._runapprove.md)
+
+
+</td><td>
+
+Preview a draft or publish its pin and replacements after admission and placement succeed.
 
 
 </td></tr>
@@ -595,7 +749,7 @@ Report registries and drift, with one user report for a registry shared by both 
 </td></tr>
 <tr><td>
 
-[\_runRevoke({ rawPath, commit, userScope }, input)](./toolfab._runrevoke.md)
+[\_runRevoke({ rawPath, nameOnly, commit, userScope }, input)](./toolfab._runrevoke.md)
 
 
 </td><td>
@@ -628,23 +782,12 @@ Run an approved tool by name and resolve to its exit status.
 </td></tr>
 <tr><td>
 
-[\_runVerify({ rawPath, userScope }, input)](./toolfab._runverify.md)
+[\_runVerify({ rawPath, nameOnly, userScope }, input)](./toolfab._runverify.md)
 
 
 </td><td>
 
 Check live artifact pins and signal missing or drifted approved files with a failing exit status.
-
-
-</td></tr>
-<tr><td>
-
-[\_safeTest(re, s)](./toolfab._safetest.md)
-
-
-</td><td>
-
-A missing or unusable inherited matcher never produces a positive match.
 
 
 </td></tr>
@@ -722,17 +865,6 @@ Toolfab's own signer-fingerprint pin (canon §Trust boundaries item 2). Delibera
 </td><td>
 
 Serialize registry/settings records consistently for atomic replacement and reviewable diffs.
-
-
-</td></tr>
-<tr><td>
-
-[\_toRegExp(pattern, flags)](./toolfab._toregexp.md)
-
-
-</td><td>
-
-Malformed user patterns contribute no match rather than breaking the caller's hook or report.
 
 
 </td></tr>
@@ -821,6 +953,28 @@ VERIFY (canon §Promotion integration step 4): `attest-it verify --json` (signat
 </td><td>
 
 Compute one tool's live-pin verification status. Never throws.
+
+
+</td></tr>
+<tr><td>
+
+[\_wasRetiredAs(tool, name)](./toolfab._wasretiredas.md)
+
+
+</td><td>
+
+A historical name can locate a retired artifact for re-drafting without reserving that name.
+
+
+</td></tr>
+<tr><td>
+
+[\_writeSettings(path, content)](./toolfab._writesettings.md)
+
+
+</td><td>
+
+Write through settings links and retain the target's permission bits. A null snapshot restores absence when approval created a regular file.
 
 
 </td></tr>
@@ -940,6 +1094,17 @@ The tool list is required; unrelated metadata survives lifecycle writes.
 </td></tr>
 <tr><td>
 
+[\_ReplacementPrefix](./toolfab._replacementprefix.md)
+
+
+</td><td>
+
+A reviewed spelling and the argv positions it constrains.
+
+
+</td></tr>
+<tr><td>
+
 [\_RevokeOptions](./toolfab._revokeoptions.md)
 
 
@@ -957,6 +1122,17 @@ Retirement options distinguish a read-only preview and the user/project registry
 </td><td>
 
 Options for one run; `projectDir` is an explicit --project given before the name.
+
+
+</td></tr>
+<tr><td>
+
+[\_RuntimeWord](./toolfab._runtimeword.md)
+
+
+</td><td>
+
+A decoded literal before, between, or after the runtime parts of a word.
 
 
 </td></tr>
@@ -1012,17 +1188,6 @@ What a script's first line says about how it must be run.
 </td><td>
 
 A local human signer identity pins a slug and Ed25519 public key for inherited admission verification.
-
-
-</td></tr>
-<tr><td>
-
-[\_SourcedPattern](./toolfab._sourcedpattern.md)
-
-
-</td><td>
-
-One effective watchlist pattern with the layer that contributed it.
 
 
 </td></tr>
@@ -1109,12 +1274,67 @@ The inherited suite name selects the admission checks scaffolded for attest-it.
 </td></tr>
 <tr><td>
 
+[\_DOWNLOAD\_WATCH\_PATTERNS](./toolfab._download_watch_patterns.md)
+
+
+</td><td>
+
+Mining uses the same defaults and preserves their exact config keys.
+
+
+</td></tr>
+<tr><td>
+
+[\_LEGACY\_WRAPPER\_NAMES](./toolfab._legacy_wrapper_names.md)
+
+
+</td><td>
+
+The exact wrapper spellings recognized by the inherited hook.
+
+
+</td></tr>
+<tr><td>
+
+[\_LEGACY\_WRAPPER\_OPTIONS](./toolfab._legacy_wrapper_options.md)
+
+
+</td><td>
+
+Flag spellings the inherited projection treated as taking a separate operand.
+
+
+</td></tr>
+<tr><td>
+
 [\_MIN\_NODE\_VERSION](./toolfab._min_node_version.md)
 
 
 </td><td>
 
 The oldest supported version as \[major, minor\], matching package.json `engines`<!-- -->.
+
+
+</td></tr>
+<tr><td>
+
+[\_NODE\_NON\_SCRIPT\_MODE](./toolfab._node_non_script_mode.md)
+
+
+</td><td>
+
+These modes take code, a package command, or other input in place of a script entrypoint. Informational and syntax-check modes do not run the file.
+
+
+</td></tr>
+<tr><td>
+
+[\_NODE\_SCRIPT\_OPTION\_OPERANDS](./toolfab._node_script_option_operands.md)
+
+
+</td><td>
+
+Required separate operands from the documented Node.js CLI and its aliases. Options with optional attached values, such as --inspect and --config-file, do not consume the following word. V8's documented numeric flags are included where they support a separate value.
 
 
 </td></tr>
@@ -1190,6 +1410,39 @@ Interpreters `toolfab run` knows how to hand exact bytes to.
 </td></tr>
 <tr><td>
 
+[\_LifecycleTarget](./toolfab._lifecycletarget.md)
+
+
+</td><td>
+
+The artifact's normalized path and unique record, or a refusal that selects neither.
+
+
+</td></tr>
+<tr><td>
+
+[\_LifecycleVerb](./toolfab._lifecycleverb.md)
+
+
+</td><td>
+
+The verbs that accept an explicit approved name or a live path in one scope.
+
+
+</td></tr>
+<tr><td>
+
+[\_ReplacementArgv](./toolfab._replacementargv.md)
+
+
+</td><td>
+
+A literal word carries its decoded value. A runtime word occupies one position even when the shell could expand it to several fields. Null means the analyzer supplied no usable observation for the word.
+
+
+</td></tr>
+<tr><td>
+
 [\_ScopeResolution](./toolfab._scoperesolution.md)
 
 
@@ -1229,17 +1482,6 @@ Settings failures remain distinguishable from an empty settings object so mutati
 </td><td>
 
 Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts.
-
-
-</td></tr>
-<tr><td>
-
-[\_WatchlistSource](./toolfab._watchlistsource.md)
-
-
-</td><td>
-
-Where an effective watchlist pattern came from, so a report can say which file to edit.
 
 
 </td></tr>

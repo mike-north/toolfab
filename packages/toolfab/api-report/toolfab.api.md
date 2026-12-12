@@ -4,6 +4,9 @@
 
 ```ts
 
+import { Word } from 'sh-ast';
+import { WordFacts } from 'sh-analysis';
+
 // @internal
 export const _ADMISSION_GATE_ID = "toolfab-admission";
 
@@ -26,6 +29,8 @@ export function _ambiguousEntryMessage(path: string): string;
 export interface _ApproveOptions {
     // (undocumented)
     commit: boolean;
+    // (undocumented)
+    nameOnly?: boolean;
     // (undocumented)
     rawPath: string;
     // (undocumented)
@@ -78,35 +83,30 @@ export type _ChflagsResult = {
 };
 
 // @internal
-export function _defaultWatchlistPath(): string | null;
+export const _DOWNLOAD_WATCH_PATTERNS: string[];
 
 // @internal
 export interface _DraftOptions {
     // (undocumented)
     args?: string | undefined;
     // (undocumented)
-    covers?: string[] | undefined;
-    // (undocumented)
     name: string;
     // (undocumented)
     note?: string | undefined;
     // (undocumented)
     purpose?: string | undefined;
+    replaces?: readonly string[] | undefined;
     // (undocumented)
     scope?: string | undefined;
     // (undocumented)
     userScope: boolean;
-    watch?: string[] | undefined;
 }
 
 // @internal
-export function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): _SourcedPattern[];
-
-// @internal
-export function _effectiveWatchlistPatterns(userConfigPath: string | null, projectConfigPath: string): string[];
-
-// @internal
 export function _errorMessage(value: unknown): string;
+
+// @internal
+export function _executableRealpath(executable: string, cwd: string): string | null;
 
 // @internal
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
@@ -118,10 +118,29 @@ export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: stri
 };
 
 // @internal
+export function _formatLifecyclePathArgument(path: string): string;
+
+// @internal
 export function _formatPathArgument(path: string): string;
 
 // @internal
+export function _hasInheritedDownloadExemption(argv: readonly (string | null)[]): boolean;
+
+// @internal
+export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean;
+
+// @internal
+export function _hookRegistryPath(path: unknown, kind: "project" | "user", homeProject?: boolean): string | null;
+
+// @internal
 export type _Interpreter = "bash" | "node";
+
+// @internal
+export function _invokesApprovedTool<Tool extends {
+    path: string;
+    root: string;
+    identity: unknown;
+}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
@@ -142,10 +161,37 @@ export function _isPlainObject(value: unknown): value is Record<string, unknown>
 export function _isPresenceBackedKeyType(type: string): boolean;
 
 // @internal
+export function _isQuarantinedRegistryPath(path: unknown, kind: "project" | "user", homeProject?: boolean): boolean;
+
+// @internal
 export function _isRecord(value: unknown): value is Record<string, unknown>;
 
 // @internal
+export const _LEGACY_WRAPPER_NAMES: readonly ["bash", "sh", "env", "command", "exec", "sudo", "nohup", "time", "source", ".", "node"];
+
+// @internal
+export const _LEGACY_WRAPPER_OPTIONS: {
+    readonly sudo: readonly ["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "--user", "--group", "--host", "--prompt", "--chdir", "--role", "--type", "--other-user"];
+    readonly env: readonly ["-u", "-C", "-S", "--unset", "--chdir", "--split-string", "--block-signal", "--default-signal", "--ignore-signal"];
+    readonly time: readonly ["-o", "-f", "--output", "--format"];
+    readonly node: readonly ["-r", "--require", "--import", "--loader", "-e", "--eval", "-p", "--print", "--env-file"];
+};
+
+// @internal
 export function _legacyUserStateDir(home: string): string;
+
+// @internal
+export type _LifecycleTarget = {
+    ok: true;
+    path: string;
+    index: number;
+} | {
+    ok: false;
+    error: string;
+};
+
+// @internal
+export type _LifecycleVerb = "approve" | "revoke" | "verify";
 
 // @internal
 export interface _LintFinding {
@@ -178,13 +224,28 @@ export interface _LintResult {
 export function _loadAdmissionState(root: string): _AdmissionLoadResult;
 
 // @internal
+export function _matchReplacement(prefixes: readonly _ReplacementPrefix[] | null, invocations: readonly _ReplacementArgv[]): _ReplacementPrefix | undefined;
+
+// @internal
 export function _metadataText(value: unknown): string;
 
 // @internal
 export const _MIN_NODE_VERSION: readonly [number, number];
 
 // @internal
+export function _miningWatchlist(userConfigPath: string | null, projectConfigPath: string): RegExp[];
+
+// @internal
+export function _nameReservationError(scope: _Scope, registry: _Registry, index: number, name: string): string | null;
+
+// @internal
 export function _needsInvocationPathQuoting(path: string): boolean;
+
+// @internal
+export const _NODE_NON_SCRIPT_MODE: RegExp;
+
+// @internal
+export const _NODE_SCRIPT_OPTION_OPERANDS: ReadonlySet<string>;
 
 // @internal
 export function _nodeVersionWarning(version: string): string | null;
@@ -211,13 +272,22 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 
 // @internal
+export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;
+
+// @internal
 export function _projectRoot(): string;
+
+// @internal
+export function _projectRuntimeWord(word: Word | null | undefined, facts: WordFacts | undefined): _RuntimeWord | null;
 
 // @internal
 export function _readJsonOrNull(path: string): unknown;
 
 // @internal
 export function _readRegistry(path: string): _Registry | null;
+
+// @internal
+export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | null;
 
 // @internal
 export function _readSettingsStrict(path: string): _SettingsRead;
@@ -235,6 +305,14 @@ export function _readStagedDraft(value: unknown): _StagedDraft | null;
 export function _redactSecrets(text: string): string;
 
 // @internal
+export function _registeredToolName(tool: {
+    status?: unknown;
+    approvedName?: unknown;
+    permissionRule?: unknown;
+    name?: unknown;
+}): unknown;
+
+// @internal
 export interface _Registry {
     // (undocumented)
     [key: string]: unknown;
@@ -250,18 +328,40 @@ export function _registryPathFor(root: string): string;
 export function _renderLintReport(result: _LintResult): string;
 
 // @internal
+export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
+
+// @internal
+export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
+
+// @internal
+export interface _ReplacementPrefix {
+    // (undocumented)
+    readonly text: string;
+    // (undocumented)
+    readonly words: readonly string[];
+}
+
+// @internal
 export function _required<T>(value: T): NonNullable<T>;
 
 // @internal
 export function _resolveHome(): string | null;
 
 // @internal
+export function _resolveLifecycleTarget(scope: _Scope, tools: readonly (_ToolEntry | null)[], verb: _LifecycleVerb, argument: string, requestedPath: string, nameOnly?: boolean): _LifecycleTarget;
+
+// @internal
 export function _resolveScope(userScope: boolean): _ScopeResolution;
+
+// @internal
+export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: number, path: string): string;
 
 // @internal
 export interface _RevokeOptions {
     // (undocumented)
     commit: boolean;
+    // (undocumented)
+    nameOnly?: boolean;
     // (undocumented)
     rawPath: string;
     // (undocumented)
@@ -306,13 +406,16 @@ export function _runRevoke(input: _RevokeOptions): number;
 export function _runRuleFor(name: string): string;
 
 // @internal
+export interface _RuntimeWord {
+    // (undocumented)
+    readonly fragments: readonly string[];
+}
+
+// @internal
 export function _runTool(input: _RunOptions): Promise<number>;
 
 // @internal
 export function _runVerify(input: _VerifyOptions): number;
-
-// @internal
-export function _safeTest(re: RegExp | null, s: string): boolean;
 
 // @internal
 export function _sameFile(a: string, b: string): boolean;
@@ -416,19 +519,12 @@ export interface _SignerPin {
 export function _signerPinPath(root: string): string;
 
 // @internal
-export interface _SourcedPattern {
-    // (undocumented)
-    pattern: string;
-    // (undocumented)
-    source: _WatchlistSource;
-}
-
-// @internal
 export interface _StagedDraft {
     // (undocumented)
     note?: unknown;
     // (undocumented)
     path: string;
+    replaces?: unknown;
     // (undocumented)
     sha256?: unknown;
     // (undocumented)
@@ -445,20 +541,20 @@ export const _TOOL_NAME: RegExp;
 export interface _ToolEntry {
     // (undocumented)
     [key: string]: unknown;
+    approvedName?: unknown;
     // (undocumented)
     approvedSha256?: unknown;
     // (undocumented)
     args?: unknown;
-    covers?: unknown;
     interpreter?: unknown;
     // (undocumented)
     name?: unknown;
     // (undocumented)
     path?: unknown;
-    // (undocumented)
     permissionRule?: unknown;
     // (undocumented)
     purpose?: unknown;
+    replaces?: unknown;
     // (undocumented)
     scope?: unknown;
     // (undocumented)
@@ -466,9 +562,6 @@ export interface _ToolEntry {
     // (undocumented)
     status?: unknown;
 }
-
-// @internal
-export function _toRegExp(pattern: string, flags?: string): RegExp | null;
 
 // @internal
 export function _tryChflags(flag: "uchg" | "nouchg", absPath: string): _ChflagsResult;
@@ -507,6 +600,8 @@ export interface _VerifyLine {
 // @internal
 export interface _VerifyOptions {
     // (undocumented)
+    nameOnly?: boolean;
+    // (undocumented)
     rawPath?: string | undefined;
     // (undocumented)
     userScope: boolean;
@@ -519,7 +614,14 @@ export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
 
 // @internal
-export type _WatchlistSource = "shipped default" | "user config" | "project config";
+export function _wasRetiredAs(tool: {
+    status?: unknown;
+    approvedName?: unknown;
+    permissionRule?: unknown;
+}, name: string): boolean;
+
+// @internal
+export function _writeSettings(path: string, content: string | Buffer | null): void;
 
 // @internal
 export function _writeSignerPin(root: string, pin: _SignerPin): void;

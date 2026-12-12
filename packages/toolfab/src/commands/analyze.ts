@@ -3,15 +3,16 @@
  * `toolfab analyze` — the deterministic half of the mining split
  * (docs/toolfab/cli-surface.md §Verbs): inventories this project's
  * `.claude/toolfab/history.jsonl`, clusters commands, counts frequency,
- * classifies against the effective watchlist and existing tools' `covers`,
+ * identifies invocations with an approved replacement or a watchlist signal,
  * and emits the facts as relay-markdown. The AGENT adds the rubric judgment
  * on top (authoring-checklist.md's Compound/Missing/Guarded/Permission-
  * scopable bar, plus script sketches) — reasoning only where it adds value.
  *
  * Command-shape normalization and stage counts are inherited text heuristics,
  * not shell syntax or resolved command facts. Syntax belongs to sh-ast and
- * observations to sh-analysis; invocation/watchlist matching belongs to
- * command-steering. Mining here must not expand those responsibilities.
+ * observations to sh-analysis. Replacement matching uses the same facts as
+ * the hook, independently of how history is grouped or rendered. The
+ * watchlist is a separate text heuristic for surfacing authoring candidates.
  *
  * Sensitivity: the history log stores full command strings verbatim, which
  * can include inline secrets (registry-schema.md §history.jsonl). This
@@ -19,14 +20,17 @@
  * (values masked) and additionally secret-redacted.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { _readRegistry, _isPlainObject } from "../lib/registry.js";
-import { _isLegacyUserRegistryPath, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath, _userStateDir } from "../lib/scope.js";
-import { _effectiveWatchlistPatterns, _safeTest, _toRegExp } from "../lib/watchlist.js";
+import { _hookRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _userRegistryPath, _userStateDir } from "../lib/scope.js";
+import { _invokesApprovedTool, _matchReplacement, _readReplaces, _replacementArgv, type _ReplacementPrefix } from "../lib/replaces.js";
+import { _registeredToolName } from "../lib/run-rule.js";
+import { _miningWatchlist } from "../lib/mining-watchlist.js";
 
-/** A parsed history observation retains only the timestamp, command and recorded exit outcome used by mining. */
+/** A history observation carries the original cwd for relative invocation paths. */
 interface HistoryEntry {
   ts: string | null;
+  cwd: string | null;
   command: string;
   exitCode: number | null;
 }
@@ -39,8 +43,9 @@ interface Cluster {
   firstTs: string | null;
   lastTs: string | null;
   stages: number;
+  /** Whether at least one occurrence matched a discovery pattern. */
   watched: boolean;
-  coveredBy: string[];
+  replacedBy: string[];
 }
 
 /** Redact obvious secret material before anything is emitted. Belt-and-
@@ -110,44 +115,53 @@ function parseHistory(historyPath: string): HistoryEntry[] {
     const command = parsed["command"];
     if (typeof command !== "string" || !command.trim()) continue;
     const ts = typeof parsed["ts"] === "string" ? parsed["ts"] : null;
+    const cwd = typeof parsed["cwd"] === "string" && isAbsolute(parsed["cwd"]) ? parsed["cwd"] : null;
     const exitCode = typeof parsed["exitCode"] === "number" ? parsed["exitCode"] : null;
-    entries.push({ ts, command, exitCode });
+    entries.push({ ts, cwd, command, exitCode });
   }
   return entries;
 }
 
-/** Collect coverage expressions from both scopes, reading a shared registry only once. */
-function approvedTools(): { name: string; covers: RegExp[] }[] {
-  const root = _projectRoot();
-  const home = _resolveHome();
+/** Approved artifacts still qualify for the invocation exemption without a replacement declaration. */
+interface ApprovedTool {
+  name: string;
+  identity: unknown;
+  root: string;
+  path: string;
+  prefixes: readonly _ReplacementPrefix[] | null;
+}
+
+/** Collect approved artifacts with the project-first name resolution used at invocation. */
+function approvedTools(root: string, home: string | null): ApprovedTool[] {
   const projectRegPath = _registryPathFor(root);
   const userRegPath = home ? _userRegistryPath(home) : null;
   const conflated = userRegPath !== null && _sameFile(projectRegPath, userRegPath);
   const homeProject = home !== null && _sameFile(root, home);
-  const registries = [
-    ...(conflated ? [] : [_readRegistry(projectRegPath)?.tools.filter((tool) => !homeProject || !_isLegacyUserRegistryPath(tool?.path)) ?? []]),
-    ...(userRegPath ? [_readRegistry(userRegPath)?.tools.filter((tool) => _normalizeUserRegistryPath(tool?.path)) ?? []] : []),
-  ];
-  const tools: { name: string; covers: RegExp[] }[] = [];
+  const registries: { kind: "project" | "user"; regPath: string; root: string }[] = [];
+  if (!conflated) registries.push({ kind: "project", regPath: projectRegPath, root });
+  if (userRegPath) registries.push({ kind: "user", regPath: userRegPath, root: dirname(userRegPath) });
+  const tools: ApprovedTool[] = [];
+  const projectNames = new Set<unknown>();
   for (const registry of registries) {
-    for (const tool of registry) {
-      if (tool?.status !== "approved") continue;
-      const covers = (Array.isArray(tool.covers) ? tool.covers : [])
-        .map((p) => (typeof p === "string" ? _toRegExp(p) : null))
-        .filter((r): r is RegExp => r !== null);
-      tools.push({ name: typeof tool.name === "string" ? tool.name : "(unnamed)", covers });
+    for (const tool of _readRegistry(registry.regPath)?.tools ?? []) {
+      if (!tool) continue;
+      const path = _hookRegistryPath(tool.path, registry.kind, homeProject);
+      const identity = _registeredToolName(tool);
+      if (path === null || (registry.kind === "user" && projectNames.has(identity))) continue;
+      if (registry.kind === "project") projectNames.add(identity);
+      if (tool.status !== "approved") continue;
+      tools.push({ name: typeof identity === "string" ? identity : "(unnamed)", identity, root: registry.root, path, prefixes: _readReplaces(tool.replaces) });
     }
   }
   return tools;
 }
 
-/** Bound relay output to the most recurrent command shapes rather than exposing an unbounded history dump. */
+/** Limit the supplementary cluster table independently of the list of forge candidates. */
 const TOP_CLUSTERS = 20;
 
-/** Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics. @internal*/
+/** Render recurrence, approved replacements and watchlist candidates as facts for authoring review. @internal */
 export function _runAnalyze(): number {
   const root = _projectRoot();
-  const home = _resolveHome();
   const projectStateDir = join(root, ".claude", "toolfab");
   const historyPath = join(projectStateDir, "history.jsonl");
 
@@ -166,24 +180,28 @@ export function _runAnalyze(): number {
     return 0;
   }
 
-  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
+  const home = _resolveHome();
   const projectConfigPath = join(projectStateDir, "config.json");
-  const userConfigPath = userStateDir ? join(userStateDir, "config.json") : null;
-  const watchlist = _effectiveWatchlistPatterns(
-    userConfigPath && !_sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null,
+  const userConfigPath = home ? join(_userStateDir(home, process.env, process.platform), "config.json") : null;
+  const watchlist = _miningWatchlist(
+    userConfigPath && !_sameFile(userConfigPath, projectConfigPath) ? userConfigPath : null,
     projectConfigPath,
-  )
-    .map((p) => _toRegExp(p, "m"))
-    .filter((r): r is RegExp => r !== null);
-  const tools = approvedTools();
+  );
+  const targets = approvedTools(root, home);
+  const tools = targets.filter(({ prefixes }) => prefixes !== null);
 
   const clusters = new Map<string, Cluster>();
+  let replacedTotal = 0;
   let watchedTotal = 0;
   for (const entry of entries) {
     const signature = _redactSecrets(_normalizeCommand(entry.command));
-    const watched = watchlist.some((re) => _safeTest(re, entry.command));
+    const watched = watchlist.some((pattern) => pattern.test(entry.command));
     if (watched) watchedTotal++;
-    const coveredBy = tools.filter((t) => t.covers.some((re) => _safeTest(re, entry.command))).map((t) => t.name);
+    const invocations = tools.length > 0
+      ? _replacementArgv(entry.command, (argv) => _invokesApprovedTool(argv, targets, entry.cwd ?? root))
+      : [];
+    const replacedBy = tools.filter(({ prefixes }) => _matchReplacement(prefixes, invocations)).map(({ name }) => name);
+    if (replacedBy.length) replacedTotal++;
     const stages = entry.command.split(/\|\||&&|[|;&\n]/).length;
     const existing = clusters.get(signature);
     if (existing) {
@@ -191,8 +209,8 @@ export function _runAnalyze(): number {
       if (entry.exitCode !== null && entry.exitCode !== 0) existing.failures++;
       if (entry.ts && (!existing.lastTs || entry.ts > existing.lastTs)) existing.lastTs = entry.ts;
       if (entry.ts && (!existing.firstTs || entry.ts < existing.firstTs)) existing.firstTs = entry.ts;
-      existing.watched = existing.watched || watched;
-      for (const name of coveredBy) if (!existing.coveredBy.includes(name)) existing.coveredBy.push(name);
+      existing.watched ||= watched;
+      for (const name of replacedBy) if (!existing.replacedBy.includes(name)) existing.replacedBy.push(name);
     } else {
       clusters.set(signature, {
         signature,
@@ -202,42 +220,40 @@ export function _runAnalyze(): number {
         lastTs: entry.ts,
         stages,
         watched,
-        coveredBy,
+        replacedBy,
       });
     }
   }
 
-  // Candidates worth surfacing: repeated, watched, or long pipelines.
+  // Watchlist matches can warrant attention even at low frequency.
   // Deterministic order: count desc, then signature asc.
-  const interesting = [...clusters.values()]
-    .filter((c) => c.count >= 3 || c.watched || c.stages >= 3)
-    .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0))
+  const ranked = [...clusters.values()]
+    .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0));
+  const candidates = ranked.filter((c) => c.watched && c.replacedBy.length === 0);
+  const interesting = ranked.filter((c) => c.count >= 3 || c.watched || c.replacedBy.length > 0 || c.stages >= 3)
     .slice(0, TOP_CLUSTERS);
-
-  const uncoveredWatched = interesting.filter((c) => c.watched && c.coveredBy.length === 0);
-
   const lines: string[] = [
     `# Toolfab usage analysis`,
     ``,
     `Deterministic facts mined from \`.claude/toolfab/history.jsonl\` — ` +
       `${String(entries.length)} logged command(s), ${String(clusters.size)} distinct shape(s), ` +
-      `${String(watchedTotal)} watched invocation(s). Examples below are normalized and ` +
+      `${String(watchedTotal)} watched invocation(s), ${String(replacedTotal)} invocation(s) with an approved replacement. Examples below are normalized and ` +
       `secret-redacted; the raw log is local, gitignored, and sensitive — do not copy it elsewhere.`,
     ``,
-    `## Command clusters (top ${String(Math.min(TOP_CLUSTERS, interesting.length))}: repeated ≥3×, watched, or ≥3 pipeline stages)`,
+    `## Command clusters (top ${String(interesting.length)}: repeated ≥3×, watched, replaced, or ≥3 pipeline stages)`,
     ``,
   ];
 
   if (interesting.length === 0) {
-    lines.push(`Nothing repeated, watched, or pipeline-heavy yet — not enough signal to propose tools.`, ``);
+    lines.push(`No repeated, watched, replaced, or pipeline-heavy commands yet.`, ``);
   } else {
-    lines.push(`| count | fails | watched | covered by | stages | normalized command |`);
+    lines.push(`| count | fails | watched | replaced by | stages | normalized command |`);
     lines.push(`|---|---|---|---|---|---|`);
     for (const c of interesting) {
       const sig = c.signature.length > 120 ? c.signature.slice(0, 117) + "…" : c.signature;
       lines.push(
         `| ${String(c.count)} | ${String(c.failures)} | ${c.watched ? "yes" : "no"} | ` +
-          `${c.coveredBy.length ? c.coveredBy.map((n) => `\`${n}\``).join(", ") : "—"} | ` +
+          `${c.replacedBy.length ? c.replacedBy.map((n) => `\`${n}\``).join(", ") : "—"} | ` +
           `${String(c.stages)} | \`${sig.replace(/\|/g, "\\|").replace(/`/g, "'")}\` |`,
       );
     }
@@ -245,17 +261,13 @@ export function _runAnalyze(): number {
   }
 
   lines.push(`## Watched but uncovered`, ``);
-  if (uncoveredWatched.length === 0) {
-    lines.push(`Every watched cluster above is already covered by an approved tool (or nothing watched recurred).`, ``);
+  if (candidates.length === 0) {
+    lines.push(`No watched clusters lack an approved replacement.`, ``);
   } else {
-    lines.push(
-      `${String(uncoveredWatched.length)} cluster(s) match the effective watchlist but no approved tool's ` +
-        `\`covers\` pattern — the primary candidates for forging:`,
-      ``,
-    );
-    for (const c of uncoveredWatched) {
+    lines.push(`These watched clusters have no approved replacement and are candidates for forging.`, ``);
+    for (const c of candidates) {
       const sig = c.signature.length > 120 ? c.signature.slice(0, 117) + "…" : c.signature;
-      lines.push(`- ${String(c.count)}× \`${sig.replace(/`/g, "'")}\``);
+      lines.push(`- ${String(c.count)}× \`${sig.replace(/\x60/g, "'")}\``);
     }
     lines.push(``);
   }

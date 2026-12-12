@@ -115,8 +115,8 @@ describe("standalone hard namespace break", () => {
   });
 });
 
-/** Documents that describe the extracted plugin rather than the target product. */
-const inheritedDocs = ["README.md", "docs/concept.md", "docs/architecture.md"];
+/** Architecture references marked as inherited so readers can distinguish them from the target product. */
+const inheritedDocs = ["docs/concept.md", "docs/architecture.md"];
 
 /** Check inline local Markdown links; directories are valid targets unless an anchor is supplied. */
 function brokenLinks(source: string, markdown: string): string[] {
@@ -138,7 +138,7 @@ function brokenLinks(source: string, markdown: string): string[] {
   return broken;
 }
 
-describe("inherited plugin documentation", () => {
+describe("plugin documentation", () => {
   it("detects a missing relative destination and anchor", () => {
     const { project } = fixture();
     const source = join(project, "example.md");
@@ -146,18 +146,33 @@ describe("inherited plugin documentation", () => {
     expect(brokenLinks(source, "[missing](missing.md) [anchor](#absent) [present](#present)"))
       .toEqual(["missing.md", "#absent"]);
   });
-  it.each(inheritedDocs)("labels and links %s", (name) => {
+  it.each(["README.md", ...inheritedDocs])("links %s to the current product references", (name) => {
     const path = join(plugin, name);
     expect(existsSync(path), name).toBe(true);
     if (!existsSync(path)) { return; }
     const content = readFileSync(path, "utf8");
     expect(brokenLinks(path, content)).toEqual([]);
-    expect(content).toMatch(/inherited.behavior/i);
-    for (const text of ["product-principles.md", "integration-guide.md", "AGENTS.md#ecosystem-map", "invocation hooks", "watchlist", "covers", "staged/live", "attest-it", "extraction debt"]) {
+    for (const text of ["product-principles.md", "integration-guide.md", "AGENTS.md#ecosystem-map"]) {
       expect(content.toLowerCase()).toContain(text.toLowerCase());
     }
     expect(content).not.toMatch(/(?<!product-)principles\.md/i);
     expect(withoutMigrationGuideLink(content).toLowerCase()).not.toContain(oldName);
+  });
+  it.each(inheritedDocs)("marks %s as inherited behavior", (name) => {
+    const content = readFileSync(join(plugin, name), "utf8").toLowerCase();
+    expect(content).toMatch(/inherited.behavior/);
+    for (const text of ["invocation hooks", "replacement prefixes", "staged/live", "attest-it", "extraction debt"]) {
+      expect(content).toContain(text);
+    }
+  });
+  it("describes the local lifecycle users get from the plugin", () => {
+    const readme = readFileSync(join(plugin, "README.md"), "utf8").replace(/\s+/g, " ");
+    expect(readme).toMatch(/review a staged script and its replacement prefixes/i);
+    expect(readme).toMatch(/approval promotes the script.*?SHA-256 pin.*?prefixes/i);
+    expect(readme).toMatch(/hook denies matching shell commands and directs agents to the approved tool/i);
+    expect(readme).toMatch(/revocation withdraws the grant and retires the entry/i);
+    expect(readme).toMatch(/attest-it admission seal/i);
+    expect(readme).not.toMatch(/extraction debt/i);
   });
   it.each([
     ["project", "Purpose-built project scripts live", "Under `<user-state-dir>/`", false],

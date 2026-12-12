@@ -31,7 +31,7 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
    `<user-state-dir>/registry.json` (user). Find the entry whose (live)
    `path` matches `$ARGUMENTS`. The CLI refuses to run against a path with no
    registry entry, or against an entry with no `staged` field — it never
-   invents `name`/`purpose`/`args`/`scope`/`covers`/`staged` on your behalf.
+   invents `name`/`purpose`/`args`/`scope`/`replaces`/`staged` on your behalf.
    If no entry or no staged draft exists, stop: the draft must be authored
    under the staging namespace first (see
    `skills/toolfab/references/authoring-checklist.md`).

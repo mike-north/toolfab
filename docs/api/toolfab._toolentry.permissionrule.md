@@ -4,6 +4,8 @@
 
 ## \_ToolEntry.permissionRule property
 
+The exact execution grant recorded at approval.
+
 **Signature:**
 
 ```typescript
