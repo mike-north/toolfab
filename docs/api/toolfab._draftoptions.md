@@ -56,25 +56,6 @@ _(Optional)_
 </td></tr>
 <tr><td>
 
-[covers?](./toolfab._draftoptions.covers.md)
-
-
-</td><td>
-
-
-</td><td>
-
-string\[\] \| undefined
-
-
-</td><td>
-
-_(Optional)_
-
-
-</td></tr>
-<tr><td>
-
 [name](./toolfab._draftoptions.name.md)
 
 
@@ -180,25 +161,6 @@ boolean
 
 
 </td><td>
-
-
-</td></tr>
-<tr><td>
-
-[watch?](./toolfab._draftoptions.watch.md)
-
-
-</td><td>
-
-
-</td><td>
-
-string\[\] \| undefined
-
-
-</td><td>
-
-_(Optional)_ Patterns added to the scope's active watchlist.
 
 
 </td></tr>

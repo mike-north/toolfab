@@ -13,10 +13,10 @@ it("keeps verification path fields unchanged and reports migration on stderr", (
   const sha = writeLive(proj, "report", "#!/bin/bash\necho ok\n");
   writeProjectRegistry(proj, [{ name: "report", path, status: "approved", approvedSha256: sha, covers: ["git status"] }]);
   const result = runCli(["verify", path], { proj, home });
-  expect(result.status).toBe(0);
+  expect(result.status).toBe(1);
   expect(result.stdout).toBe(`OK       report\t${path}\n`);
   expect(result.stdout.trimEnd().split("\t")[1]).toBe(path);
-  expect(result.stderr).toMatch(/warning.*report.*covers.*replaces/i);
+  expect(result.stderr).toMatch(/Error: report:.*covers.*replaces/i);
 });
 
 it("does not report migration for an empty covers list", () => {
@@ -25,7 +25,7 @@ it("does not report migration for an empty covers list", () => {
   const path = "scripts/agent-tools/report";
   const sha = writeLive(proj, "report", "#!/bin/bash\necho ok\n");
   writeProjectRegistry(proj, [{ name: "report", path, status: "approved", approvedSha256: sha, covers: [] }]);
-  const verify = runCli(["verify"], { proj, home });
+  const verify = runCli(["verify", path], { proj, home });
   const check = runCli(["check", "git status"], { proj, home });
   expect(verify.status).toBe(0);
   expect(check.status).toBe(0);
@@ -34,37 +34,38 @@ it("does not report migration for an empty covers list", () => {
   expect(check.stdout).not.toMatch(/covers.*replaces/i);
 });
 
-it("stages optional prefixes alongside covers and publishes them on approval", () => {
+it("stages replacement prefixes and publishes them on approval", () => {
   const proj = newProj();
   const home = newHome();
   const options = { proj, home };
-  const draft = runCli(["draft", "report", "--covers", "gh pr list", "--watch", "gh pr list", "--replaces", "gh pr list"], options);
+  const draft = runCli(["draft", "report", "--replaces", "gh pr list"], options);
   expect(draft.status, draft.stderr).toBe(0);
   const registry = join(proj, ".claude/toolfab/registry.json");
   const before: unknown = JSON.parse(readFileSync(registry, "utf8"));
-  expect(before).toMatchObject({ tools: [{ covers: ["gh pr list"], staged: { replaces: ["gh pr list"] } }] });
+  expect(before).toMatchObject({ tools: [{ staged: { replaces: ["gh pr list"] } }] });
   const preview = runCli(["check", "gh pr list"], options);
   expect(preview.stdout).toContain("gh pr list");
-  expect(preview.stdout).toMatch(/pending.*replaces|replaces.*pending/i);
+  expect(preview.stdout).toMatch(/will redirect.*once approved/i);
   const approved = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], options);
   expect(approved.status, approved.stderr).toBe(0);
   const after: unknown = JSON.parse(readFileSync(registry, "utf8"));
-  expect(after).toMatchObject({ tools: [{ covers: ["gh pr list"], replaces: ["gh pr list"], status: "approved" }] });
+  expect(after).toMatchObject({ tools: [{ replaces: ["gh pr list"], status: "approved" }] });
 });
 
-it("reports legacy covers as a warning while retaining the redirect and successful verification", () => {
+it("fails check and verification for legacy covers while preserving the approved executable", () => {
   const proj = newProj();
   const home = newHome();
   const sha = writeLive(proj, "report", "#!/bin/bash\necho ok\n");
-  writeProjectRegistry(proj, [{ name: "report", path: "scripts/agent-tools/report", status: "approved", approvedSha256: sha, covers: ["gh pr list"] }]);
+  writeProjectRegistry(proj, [{ name: "report", path: "scripts/agent-tools/report", status: "approved", approvedSha256: sha, interpreter: "bash", covers: ["gh pr list"] }]);
   writeFileSync(join(proj, ".claude/toolfab/config.json"), JSON.stringify({ watchlist: { add: ["gh pr list"] } }));
   const check = runCli(["check", "gh pr list"], { proj, home });
-  expect(check.status).toBe(0);
-  expect(check.stdout).toMatch(/warning.*covers.*replaces/i);
-  expect(check.stdout).toContain("would redirect");
+  expect(check.status).toBe(1);
+  expect(check.stdout).toMatch(/covers.*ignored.*replaces/i);
+  expect(check.stdout).not.toContain("would redirect");
+  expect(runCli(["run", "report"], { proj, home }).stdout).toBe("ok\n");
   const verify = runCli(["verify"], { proj, home });
-  expect(verify.status).toBe(0);
-  expect(verify.stderr).toMatch(/covers.*replaces/i);
+  expect(verify.status).toBe(1);
+  expect(verify.stderr).toMatch(/Error: report:.*covers.*replaces/i);
 });
 
 it("rejects invalid prefixes without writing a draft", () => {
@@ -74,25 +75,27 @@ it("rejects invalid prefixes without writing a draft", () => {
   expect(result.stderr).toContain("--replaces");
 });
 
-it("keeps a revised declaration pending until approval and preserves active covers", () => {
+it("keeps a revised declaration pending until approval and leaves legacy covers inactive", () => {
   const proj = newProj();
   const home = newHome();
   const opts = { proj, home };
   const live = "scripts/use-only-toolfab-to-run/report";
   for (const args of [
-    ["draft", "report", "--covers", "git status", "--watch", "git status", "--replaces", "git status"],
+    ["draft", "report", "--replaces", "git status"],
     ["approve", live],
-    ["draft", "report", "--replaces", "git branch"],
   ]) {
     const result = runCli(args, opts);
     expect(result.status, result.stderr).toBe(0);
   }
   const path = join(proj, ".claude/toolfab/registry.json");
+  const registered = readFileSync(path, "utf8");
+  writeFileSync(path, registered.replace('"status": "approved"', '"status": "approved", "covers": ["git status"]'));
+  expect(runCli(["draft", "report", "--replaces", "git branch"], opts).status).toBe(0);
   const before: unknown = JSON.parse(readFileSync(path, "utf8"));
   expect(before).toMatchObject({ tools: [{ replaces: ["git status"], staged: { replaces: ["git branch"] } }] });
   const check = runCli(["check", "git status"], opts);
   expect(check.stdout).toContain("would redirect");
-  expect(check.stdout).toContain("git branch");
+  expect(runCli(["check", "git branch"], opts).stdout).toContain("will redirect");
   const preview = runCli(["approve", live, "--dry-run"], opts);
   expect(preview.status, preview.stderr).toBe(0);
   expect(preview.stdout).toContain("git branch");
@@ -100,7 +103,7 @@ it("keeps a revised declaration pending until approval and preserves active cove
   expect(approved.status, approved.stderr).toBe(0);
   const after: unknown = JSON.parse(readFileSync(path, "utf8"));
   expect(after).toMatchObject({ tools: [{ replaces: ["git branch"], covers: ["git status"] }] });
-  expect(runCli(["check", "git status"], opts).stdout).toContain("would redirect");
+  expect(runCli(["check", "git status"], opts).stdout).not.toContain("would redirect");
 });
 
 it.each([{ replaces: [] }, { replaces: [""] }, { replaces: ["git\nstatus"] }, { replaces: [42] }])("refuses an invalid recorded declaration $replaces at approval", ({ replaces }) => {
@@ -114,7 +117,7 @@ it.each([{ replaces: [] }, { replaces: [""] }, { replaces: ["git\nstatus"] }, { 
   expect(result.stderr).toMatch(/replaces.*non-empty/i);
 });
 
-it("keeps a migration warning while a declaration is only staged", () => {
+it("keeps a migration failure while a declaration is only staged", () => {
   const proj = newProj();
   const home = newHome();
   const sha = writeLive(proj, "report", "#!/bin/bash\necho ok\n");
@@ -122,8 +125,8 @@ it("keeps a migration warning while a declaration is only staged", () => {
   const drafted = runCli(["draft", "report", "--replaces", "git status"], { proj, home });
   expect(drafted.status, drafted.stderr).toBe(0);
   const verify = runCli(["verify"], { proj, home });
-  expect(verify.status).toBe(0);
-  expect(verify.stderr).toMatch(/covers.*replaces/i);
+  expect(verify.status).toBe(1);
+  expect(verify.stderr).toMatch(/Error: report:.*covers.*replaces/i);
 });
 
 it.each(["project", "user", "older grant"] as const)("retains the approved name after editing metadata (%s)", (scope) => {
@@ -154,11 +157,11 @@ it.each([true, false])("reserves names within each registry (personal first: %s)
   const opts = { proj, home };
   const first = personalFirst ? ["--user"] : [];
   const other = personalFirst ? [] : ["--user"];
-  expect(runCli(["draft", "report", ...first], opts).status).toBe(0);
+  expect(runCli(["draft", "report", ...first, "--replaces", "git status"], opts).status).toBe(0);
   const firstLive = personalFirst ? "report" : "scripts/use-only-toolfab-to-run/report";
   const approved = runCli(["approve", firstLive, ...first], opts);
   expect(approved.status, approved.stderr).toBe(0);
-  const second = runCli(["draft", "report", ...other], opts);
+  const second = runCli(["draft", "report", ...other, "--replaces", "git status"], opts);
   expect(second.status, second.stderr).toBe(0);
   const secondLive = personalFirst ? "scripts/use-only-toolfab-to-run/report" : "report";
   const preview = runCli(["approve", secondLive, ...other, "--dry-run"], opts);

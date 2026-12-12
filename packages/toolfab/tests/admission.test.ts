@@ -103,23 +103,24 @@ maybeDescribe("attest-it admission gate", () => {
     expect(existsSync(join(proj, "scripts", "agent-tools", "foo.sh"))).toBe(false);
   });
 
-  it("AC2: editing the registry entry's covers after sealing voids admission", () => {
+  it("AC2: editing the registry entry's replaces after sealing voids admission", () => {
     const proj = newProj();
     writeStaged(proj, "foo.sh", DRAFT);
-    writeProjectRegistry(proj, [newDraftTool("foo.sh")]);
+    writeProjectRegistry(proj, [{ ...newDraftTool("foo.sh"), replaces: ["gh pr view"] }]);
     gitCommitAll(proj);
     const fixture = writeAdmissionFixture(proj);
     gitCommitAll(proj, "admission config");
     sealAdmission(proj, fixture);
 
-    writeProjectRegistry(proj, [{ ...newDraftTool("foo.sh"), covers: ["a\\s+much\\s+wider\\s+pattern.*"] }]);
-    gitCommitAll(proj, "widen covers after seal");
+    writeProjectRegistry(proj, [{ ...newDraftTool("foo.sh"), replaces: ["gh pr"] }]);
+    gitCommitAll(proj, "widen replacements after seal");
 
     const r = runCli(["approve", "scripts/agent-tools/foo.sh"], {
       proj,
       env: { TOOLFAB_ATTEST_IT_POLL_MS: "10", TOOLFAB_ATTEST_IT_POLL_ATTEMPTS: "1" },
     });
     expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/FINGERPRINT_MISMATCH/);
     expect(existsSync(join(proj, "scripts", "agent-tools", "foo.sh"))).toBe(false);
   });
 

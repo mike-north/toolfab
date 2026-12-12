@@ -1,7 +1,7 @@
 /**
  * `toolfab verify` checks live pins and identifies legacy approvals with
  * missing replacements. It reports one line per registry tool and fails
- * when a live file is missing or drifted. Migration notices are advisory.
+ * when a live file is missing, drifted, or still needs migration.
  */
 import { existsSync } from "node:fs";
 import { _sha256OfFile } from "../lib/fsutil.js";
@@ -117,9 +117,9 @@ export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): nu
   for (const tool of tools) {
     const line = _verifyTool(tool, scope);
     const migration = _replacementMigrationProblem(tool, userScope);
-    if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
+    if (migration || line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
     process.stdout.write(`${STATUS_PAD[line.status]}${line.name}\t${line.path}\n`);
-    if (migration) process.stderr.write(`Warning: ${line.name}: ${migration}\n`);
+    if (migration) process.stderr.write(`Error: ${line.name}: ${migration}\n`);
   }
 
   return anyBad ? 1 : 0;

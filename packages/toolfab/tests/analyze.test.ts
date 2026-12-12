@@ -4,17 +4,16 @@
  * rubric judgment). History contents are sensitive: raw commands must never be
  * reproduced — only normalized, secret-redacted shapes.
  */
-import { copyFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CLI, cleanupTmpDirs, makeTmpDir, newHome, newProj, runCli, writeLive, writeProjectRegistry } from "./helpers.js";
+import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegistry } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
 
-/** Deterministic history line (fixed timestamps — never Date.now()). */
-function historyLine(command: string, exitCode = 0, ts = "2024-01-15T10:30:00Z"): string {
-  return JSON.stringify({ ts, cwd: "/proj", command, exitCode });
+/** Deterministic history line with a working directory for resolving the recorded invocation. */
+function historyLine(command: string, exitCode = 0, cwd = "/proj"): string {
+  return JSON.stringify({ ts: "2024-01-15T10:30:00Z", cwd, command, exitCode });
 }
 
 function writeHistory(proj: string, lines: string[]): void {
@@ -22,29 +21,6 @@ function writeHistory(proj: string, lines: string[]): void {
 }
 
 describe("toolfab analyze", () => {
-  it("lists up to 20 uncovered watched candidates independently of the top clusters", () => {
-    const proj = newProj();
-    const commands = Array.from({ length: 26 }, (_, index) => `kubectl get pods --namespace service-${String.fromCharCode(97 + index)}`);
-    const frequent = commands[25] ?? "";
-    writeHistory(proj, [...commands].reverse().concat(frequent).map((command) => historyLine(command)));
-    const result = runCli(["analyze"], { proj, home: newHome() });
-    expect(result.status, result.stderr).toBe(0);
-    const candidates = result.stdout.split("## Watched but uncovered")[1] ?? "";
-    const items = candidates.split("\n").filter((line) => line.startsWith("- "));
-    expect(items).toEqual([`- 2× \`${frequent}\``, ...commands.slice(0, 19).map((command) => `- 1× \`${command}\``)]);
-  });
-
-  it("keeps uncovered candidates visible when covered clusters fill the top table", () => {
-    const proj = newProj();
-    writeProjectRegistry(proj, [{ name: "show-ref", path: "scripts/agent-tools/show-ref", status: "approved", covers: ["git show"] }]);
-    const commands = Array.from({ length: 20 }, (_, index) => `git show branch-${String.fromCharCode(97 + index)}`);
-    writeHistory(proj, [...commands, ...commands, ...commands, "gh api rate_limit"].map((command) => historyLine(command)));
-    const result = runCli(["analyze"], { proj, home: newHome() });
-    expect(result.status, result.stderr).toBe(0);
-    const [table, candidates] = result.stdout.split("## Watched but uncovered");
-    expect(table).not.toContain("gh api rate_limit");
-    expect(candidates ?? "").toContain("`gh api rate_limit`");
-  });
   it("reports not-enough-signal when the log is missing", () => {
     const r = runCli(["analyze"], { proj: newProj(), home: newHome() });
     expect(r.status).toBe(0);
@@ -73,16 +49,7 @@ describe("toolfab analyze", () => {
     expect(r.stdout).not.toContain("101"); // volatile args masked
   });
 
-  it("marks watched commands and lists watched-but-uncovered candidates", () => {
-    const proj = newProj();
-    // `gh api` is on the shipped watchlist (watchlist-defaults.json).
-    writeHistory(proj, [historyLine("gh api repos/o/r/pulls/1/comments")]);
-    const r = runCli(["analyze"], { proj, home: newHome() });
-    expect(r.stdout).toContain("| yes |");
-    expect(r.stdout).toContain("primary candidates for forging");
-  });
-
-  it("credits an approved tool whose covers pattern matches", () => {
+  it("credits an approved tool whose replacement prefix matches", () => {
     const proj = newProj();
     const sha = writeLive(proj, "gh-pr-comments", "#!/bin/bash\necho c\n");
     writeProjectRegistry(proj, [
@@ -91,12 +58,119 @@ describe("toolfab analyze", () => {
         path: "scripts/agent-tools/gh-pr-comments",
         status: "approved",
         approvedSha256: sha,
-        covers: ["gh\\s+api\\b.*comments"],
+        replaces: ["gh api repos/*/pulls/*/comments"],
       },
     ]);
     writeHistory(proj, [historyLine("gh api repos/o/r/pulls/1/comments")]);
     const r = runCli(["analyze"], { proj, home: newHome() });
     expect(r.stdout).toContain("`gh-pr-comments`");
+    const candidates = r.stdout.split("## Watched but uncovered")[1] ?? "";
+    expect(candidates).toContain("No watched clusters");
+    expect(candidates).not.toContain("pulls/");
+  });
+
+  it("credits a runtime argument against an embedded wildcard and still checks literal paths", () => {
+    const proj = newProj();
+    writeProjectRegistry(proj, [{
+      name: "stage-source", path: "scripts/agent-tools/stage-source", status: "approved", replaces: ["git add src/*.ts"],
+    }]);
+    writeHistory(proj, [
+      historyLine("git add src/*.ts"), historyLine("git add src/one.ts"), historyLine("git add docs/one.ts"),
+      historyLine("git add docs/*.ts"), historyLine("git add src/*.tsx"),
+    ]);
+    const result = runCli(["analyze"], { proj, home: newHome() });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("2 invocation(s) with an approved replacement");
+    expect(result.stdout).toContain("`git add src/*.ts`");
+    expect(result.stdout).not.toContain("`git add docs/one.ts`");
+    expect(result.stdout).not.toContain("`git add docs/*.ts`");
+    expect(result.stdout).not.toContain("`git add src/*.tsx`");
+  });
+
+  it("excludes approved scripts and CLI calls using the recorded working directory", () => {
+    const proj = newProj();
+    const sha = writeLive(proj, "report", "#!/bin/bash\nprintf 'report\\n'\n");
+    const legacySha = writeLive(proj, "legacy", "#!/bin/bash\nprintf 'legacy\\n'\n");
+    writeProjectRegistry(proj, [
+      {
+        name: "report", path: "scripts/agent-tools/report", status: "approved", approvedSha256: sha,
+        replaces: ["scripts/*", "./*", "toolfab run report"],
+      },
+      { name: "legacy", path: "scripts/agent-tools/legacy", status: "approved", approvedSha256: legacySha },
+    ]);
+    writeHistory(proj, [
+      historyLine("scripts/agent-tools/report", 0, proj),
+      historyLine("env ./report", 0, join(proj, "scripts", "agent-tools")),
+      historyLine("scripts/agent-tools/legacy", 0, proj),
+      historyLine("toolfab run report", 0, proj),
+      historyLine("scripts/ordinary/report", 0, proj),
+    ]);
+    const result = runCli(["analyze"], { proj, home: newHome() });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("1 invocation(s) with an approved replacement");
+    expect(result.stdout).toContain("`scripts/ordinary/report`");
+    expect(result.stdout).not.toContain("`env ./report`");
+  });
+
+  it("reports a single watched GitHub CLI API call without a replacement as a forge candidate", () => {
+    const proj = newProj();
+    writeHistory(proj, [historyLine("gh api user")]);
+
+    const r = runCli(["analyze"], { proj, home: newHome() });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/## Watched but uncovered[\s\S]*`gh api user`/);
+  });
+
+  it("reports uncovered candidates even when replaced shapes fill the top-20 table", () => {
+    const proj = newProj();
+    writeProjectRegistry(proj, [{
+      name: "show-ref", path: "scripts/agent-tools/show-ref", status: "approved", replaces: ["git show"],
+    }]);
+    const commands = Array.from({ length: 20 }, (_, index) => `git show branch-${String.fromCharCode(97 + index)}`);
+    writeHistory(proj, [...commands, ...commands, "gh api rate_limit"].map((command) => historyLine(command)));
+
+    const r = runCli(["analyze"], { proj, home: newHome() });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("Command clusters (top 20");
+    const [table, candidates] = r.stdout.split("## Watched but uncovered");
+    expect(table).not.toContain("gh api rate_limit");
+    expect(candidates ?? "").toContain("`gh api rate_limit`");
+  });
+
+  it("reports at most 20 uncovered candidates in frequency and signature order", () => {
+    const proj = newProj();
+    const commands = Array.from({ length: 26 }, (_, index) => `kubectl get pods --namespace service-${String.fromCharCode(97 + index)}`);
+    const frequent = "kubectl get pods --namespace service-z";
+    const reverseOrder = [...commands].reverse();
+    writeHistory(proj, [...reverseOrder, frequent].map((command) => historyLine(command)));
+
+    const r = runCli(["analyze"], { proj, home: newHome() });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("27 watched invocation(s)");
+    const candidates = r.stdout.split("## Watched but uncovered")[1] ?? "";
+    const items = candidates.split("\n").filter((line) => line.startsWith("- "));
+    expect(items).toEqual([`- 2× \`${frequent}\``, ...commands.slice(0, 19).map((command) => `- 1× \`${command}\``)]);
+  });
+
+  it("honors user and project watchlist layers for mining", () => {
+    const proj = newProj();
+    const home = newHome();
+    const configDir = join(home, ".config", "toolfab");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(join(configDir, "config.json"), JSON.stringify({
+      watchlist: { add: ["^git status$", "^git log$"] },
+    }));
+    writeFileSync(join(proj, ".claude", "toolfab", "config.json"), JSON.stringify({
+      watchlist: { remove: ["^git status$"], add: ["^git diff$"] },
+    }));
+    writeHistory(proj, ["git status", "git log", "git diff"].map((command) => historyLine(command)));
+
+    const r = runCli(["analyze"], { proj, home });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toContain("`git status`");
+    const candidates = r.stdout.split("## Watched but uncovered")[1] ?? "";
+    expect(candidates).toContain("`git diff`");
+    expect(candidates).toContain("`git log`");
   });
 
   it("never reproduces secrets from the log (sensitive contents)", () => {
@@ -123,31 +197,6 @@ describe("toolfab analyze", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain("wJalrXUtnFEMI");
     expect(r.stdout).toContain("AWS_SECRET_ACCESS_KEY=<redacted>");
-  });
-
-  it("classifies against the bundled shipped defaults when no plugin dir is reachable (npm install had an empty watchlist)", () => {
-    // Copy the bundle out of the repo entirely and run it with
-    // CLAUDE_PLUGIN_ROOT unset — the argv-relative plugin lookup fails, so
-    // only the build-time-bundled defaults can classify `gh api` as watched.
-    const bindir = makeTmpDir("toolfab-npm-sim-");
-    const bin = join(bindir, "toolfab.mjs");
-    copyFileSync(CLI, bin);
-    const proj = newProj();
-    writeHistory(proj, [historyLine("gh api repos/o/r/pulls/1/comments")]);
-    const home = newHome();
-    const env: Record<string, string | undefined> = {
-      ...process.env,
-      CLAUDE_PROJECT_DIR: proj,
-      HOME: home,
-      USERPROFILE: home,
-      XDG_CONFIG_HOME: "",
-      APPDATA: "",
-    };
-    delete env["CLAUDE_PLUGIN_ROOT"];
-    const r = spawnSync(process.execPath, [bin, "analyze"], { env, encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("| yes |");
-    expect(r.stdout).toContain("primary candidates for forging");
   });
 
   it("output is deterministic across runs (byte-identical)", () => {

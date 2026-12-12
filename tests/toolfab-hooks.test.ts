@@ -1,6 +1,4 @@
 import { record as recordJson, registry as registryJson } from './json.js';
-import { _isArray } from '../packages/toolfab/src/lib/validation.js';
-import assert from 'node:assert/strict';
 import { _required } from '../packages/toolfab/src/lib/validation.js';
 /**
  * Regression tests for the toolfab PreToolUse/PostToolUse hooks:
@@ -35,7 +33,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -223,10 +220,12 @@ function writeRegistry(sha: string, status: string): void {
         purpose: "Read emoji reactions on a PR's review comments",
         args: "<pr-number>",
         scope: "repo (read-only)",
-        covers: [
-          "gh(_\\w+)?\\s+api\\b.*comments",
-          "gh(_\\w+)?\\s+api\\b.*reactions",
-          "gh(_\\w+)?\\s+graphql\\b.*orgs",
+        replaces: [
+          "gh api repos/*/pulls/*/comments",
+          "gh api repos/*/*/reactions",
+          "gh graphql -f query=orgs",
+          "gh_dotcom api repos/*/pulls/*/comments",
+          "gh_dotcom graphql -f query=orgs",
         ],
         status,
         approvedSha256: sha,
@@ -250,7 +249,7 @@ function writeUserRegistry(sha: string, status: string): void {
         purpose: "User-level test tool",
         args: "",
         scope: "repo (read-only)",
-        covers: ["gh\\s+api\\b.*orgs"],
+        replaces: ["gh api repos/*/orgs"],
         status,
         approvedSha256: sha,
         permissionRule: `Bash(${UTOOL}:*)`,
@@ -260,20 +259,8 @@ function writeUserRegistry(sha: string, status: string): void {
   writeFileSync(join(USERHOME, ".config", "toolfab", "registry.json"), JSON.stringify(registry));
 }
 
-/** Append a `covers` pattern to a registry's first tool entry. */
-function addCover(registryPath: string, pattern: string): void {
-  const data = registryJson(readFileSync(registryPath, "utf8"));
-  const tool = _required(data.tools[0]);
-  const covers = tool['covers'];
-  assert.ok(_isArray(covers));
-  covers.push(pattern);
-  writeFileSync(registryPath, JSON.stringify(data));
-}
-
 const registryPath = () => join(PROJ, ".claude", "toolfab", "registry.json");
 const userRegistryPath = () => join(USERHOME, ".config", "toolfab", "registry.json");
-const configPath = () => join(PROJ, ".claude", "toolfab", "config.json");
-const userConfigPath = () => join(USERHOME, ".config", "toolfab", "config.json");
 const historyPath = () => join(PROJ, ".claude", "toolfab", "history.jsonl");
 
 function rmIfExists(path: string): void {
@@ -305,7 +292,7 @@ describe("PreToolUse: redirect", () => {
     writeRegistry(SHA, "approved");
   });
 
-  it("watched+covered redirects to tool", () => {
+  it("matching prefix redirects to tool", () => {
     expectDeny(pre("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
   });
 
@@ -319,98 +306,22 @@ describe("PreToolUse: redirect", () => {
     );
   });
 
-  it("watched but uncovered passes through", () => {
+  it("with no matching prefix passes through", () => {
     expectAllow(pre("gh api repos/o/r/issues"));
   });
 
-  it("non-watched command passes through", () => {
+  it("unrelated command passes through", () => {
     expectAllow(pre("ls -la"));
   });
 });
 
-// --- covers object migration (#142 / registration-emission.md) -------------
-// docs/toolfab/registration-emission.md §"The registration record": `covers`
-// migrates from bare RegExp strings to `{pattern, matcherVersion}` objects; a
-// bare string is read as `{pattern: <string>, matcherVersion: "1.0.0"}` (the
-// extraction baseline). Prove bare-string (covered by the describe block
-// above), object-form, and a mixed-form array all redirect identically for
-// the same watched command.
-describe("covers object migration (#142)", () => {
-  function writeRegistryWithCovers(covers: unknown[]): void {
-    const registry = {
-      version: 1,
-      tools: [
-        {
-          name: TOOL_NAME,
-          path: "scripts/agent-tools/gh-pr-reactions",
-          purpose: "Read emoji reactions on a PR's review comments",
-          args: "<pr-number>",
-          scope: "repo (read-only)",
-          covers,
-          status: "approved",
-          approvedSha256: SHA,
-          permissionRule: "Bash(scripts/agent-tools/gh-pr-reactions:*)",
-        },
-      ],
-    };
-    writeFileSync(registryPath(), JSON.stringify(registry));
-  }
-
-  afterAll(() => {
-    // Restore the shared bare-string fixture other describe blocks rely on.
-    writeRegistry(SHA, "approved");
-  });
-
-  it("object-form covers ({pattern,matcherVersion}) redirects identically to bare-string", () => {
-    writeRegistryWithCovers([{ pattern: "gh(_\\w+)?\\s+api\\b.*comments", matcherVersion: "1.0.0" }]);
-    expectDeny(pre("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
-  });
-
-  it("object-form covers: watched but uncovered still passes through", () => {
-    writeRegistryWithCovers([{ pattern: "gh(_\\w+)?\\s+api\\b.*comments", matcherVersion: "1.0.0" }]);
-    expectAllow(pre("gh api repos/o/r/issues"));
-  });
-
-  it("mixed-form covers array matches on its bare-string entry", () => {
-    writeRegistryWithCovers([
-      "gh(_\\w+)?\\s+api\\b.*comments",
-      { pattern: "gh(_\\w+)?\\s+api\\b.*reactions", matcherVersion: "2.0.0" },
-    ]);
-    expectDeny(pre("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
-  });
-
-  it("mixed-form covers array matches on its object-form entry", () => {
-    writeRegistryWithCovers([
-      "gh(_\\w+)?\\s+api\\b.*comments",
-      { pattern: "gh(_\\w+)?\\s+api\\b.*reactions", matcherVersion: "2.0.0" },
-    ]);
-    expectDeny(pre("gh api repos/o/r/reactions"), "gh-pr-reactions");
-  });
-
-  it("mixed-form covers array: watched but uncovered still passes through", () => {
-    writeRegistryWithCovers([
-      "gh(_\\w+)?\\s+api\\b.*comments",
-      { pattern: "gh(_\\w+)?\\s+api\\b.*reactions", matcherVersion: "2.0.0" },
-    ]);
-    expectAllow(pre("gh api repos/o/r/issues"));
-  });
-
-  it("malformed covers entry (non-string pattern) doesn't block a valid sibling entry from matching", () => {
-    writeRegistryWithCovers([{ pattern: 123 }, "gh(_\\w+)?\\s+api\\b.*comments"]);
-    expectDeny(pre("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
-  });
-});
-
-// --- wrapper binaries (e.g. gh_dotcom) must be caught by the watchlist too -
-// gh_dotcom (a common wrapper that pins gh to github.com) sails straight
-// through the un-fixed `gh\s+api\b` / `gh\s+graphql\b` watchlist patterns,
-// silently defeating the redirect -- issue #36 bug 2.
-describe("wrapper binaries must be caught by the watchlist too (issue #36 bug 2)", () => {
+// Wrapper binaries can be listed explicitly alongside bare command names.
+describe("explicit replacement prefixes for wrapper binaries", () => {
   it("gh_dotcom api wrapper form redirects same as bare gh api", () => {
     expectDeny(pre("gh_dotcom api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
   });
 
-  it("gh_dotcom api wrapper form, watched but uncovered, passes through", () => {
+  it("gh_dotcom api wrapper form, with no matching prefix, passes through", () => {
     expectAllow(pre("gh_dotcom api repos/o/r/issues"));
   });
 
@@ -425,11 +336,11 @@ describe("wrapper binaries must be caught by the watchlist too (issue #36 bug 2)
 
 // --- Cursor legacy direct-wiring: same logic, different tool name + deny shape
 describe("Cursor legacy pre-shim direct-wiring compatibility", () => {
-  it("legacy pre-shim cursor watched+covered redirects with {permission:deny}", () => {
+  it("legacy pre-shim cursor matching prefix redirects with {permission:deny}", () => {
     expectDenyCursor(preCursor("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
   });
 
-  it("legacy pre-shim cursor watched but uncovered passes through", () => {
+  it("legacy pre-shim cursor with no matching prefix passes through", () => {
     expectAllow(preCursor("gh api repos/o/r/issues"));
   });
 
@@ -533,7 +444,7 @@ describe("name != basename", () => {
             purpose: "x",
             args: "",
             scope: "x",
-            covers: [],
+
             status: "draft",
             approvedSha256: "",
             permissionRule: "Bash(scripts/agent-tools/gh-pr-reactions:*)",
@@ -547,7 +458,7 @@ describe("name != basename", () => {
 });
 
 describe("multi-line commands", () => {
-  it("multi-line watched command still redirects (line-2 gh api)", () => {
+  it("multi-line matching command still redirects (line-2 gh api)", () => {
     expectDeny(preMultiline("echo hi\ngh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
   });
 });
@@ -571,7 +482,7 @@ describe("user scope: ~/.config/toolfab", () => {
     writeUserRegistry(USHA, "approved");
   });
 
-  it("user-level approved tool redirects a watched command with NO project registry", () => {
+  it("user-level approved tool redirects a matching command with NO project registry", () => {
     expectDeny(pre("gh api repos/o/r/orgs"), "gh-user-tool");
   });
 
@@ -643,7 +554,7 @@ describe("session rooted at home", () => {
     const retired = join(home, ".claude", "toolfab");
     mkdirSync(retired, { recursive: true });
     writeFileSync(join(retired, "registry.json"), JSON.stringify({ tools: [
-      { name: "retired", path: "tools/retired", status: "approved", covers: ["gh api"] },
+      { name: "retired", path: "tools/retired", status: "approved", replaces: ["gh api"] },
     ] }));
     expectAllow(pre("gh api repos/o/r/orgs", { home, projectDir: home, cwd: home }));
   });
@@ -652,7 +563,7 @@ describe("session rooted at home", () => {
     expectAllow(preHomeroot(UTOOL));
   });
 
-  it("covered watched command is denied, naming the ABSOLUTE tool path (not the bare relative path)", () => {
+  it("matching command is denied, naming the ABSOLUTE tool path (not the bare relative path)", () => {
     const out = preHomeroot("gh api repos/o/r/orgs");
     expectDeny(out, "gh-user-tool");
     expect(out).toContain(`Run \`${UTOOL}`);
@@ -682,7 +593,7 @@ describe("project shadows a same-named user tool", () => {
             purpose: "Project tool shadowing a user tool of the same name",
             args: "",
             scope: "repo (read-only)",
-            covers: ["gh\\s+api\\b.*orgs"],
+            replaces: ["gh api repos/*/orgs"],
             status: "approved",
             approvedSha256: PSHA,
             permissionRule: "Bash(scripts/agent-tools/gh-user-tool:*)",
@@ -706,7 +617,7 @@ describe("project shadows a same-named user tool", () => {
   });
 });
 
-describe("escape hatch and config overrides", () => {
+describe("escape hatch", () => {
   beforeAll(() => {
     // clean up user scope before the remaining (project-only) test cases
     rmIfExists(userRegistryPath());
@@ -718,107 +629,6 @@ describe("escape hatch and config overrides", () => {
     expectAllow(pre("gh api repos/o/r/pulls/1/comments", { extraEnv: { CLAUDE_TOOLFAB_HOOK: "off" } }));
   });
 
-  it("config-added watch pattern redirects when covered, and config-removed default no longer redirects", () => {
-    writeFileSync(
-      configPath(),
-      JSON.stringify({
-        watchlist: {
-          add: ["terraform\\s+(apply|destroy)"],
-          remove: ["(^|[|&;( ])gh(_\\w+)?\\s+api\\b"],
-        },
-      }),
-    );
-    addCover(registryPath(), "terraform\\s+apply");
-
-    expectDeny(pre("terraform apply -auto-approve"), "gh-pr-reactions");
-    expectAllow(pre("gh api repos/o/r/pulls/1/comments"));
-
-    rmIfExists(configPath());
-    writeRegistry(SHA, "approved");
-  });
-});
-
-// --- user-global watchlist layer (issue #68) ------------------------------
-// ~/.claude/toolfab/config.json now participates in effectiveWatchlist(),
-// layered broad->specific: shipped defaults -> user config -> project config.
-describe("user-global watchlist layer (issue #68)", () => {
-  beforeAll(() => {
-    rmIfExists(configPath());
-    rmIfExists(userConfigPath());
-  });
-
-  // 1. user-add-in-bare-project: a project with NO config.json still honors
-  //    a user-scope watchlist.add -- this is the case that regresses without
-  //    the fix (the pre-fix hook never reads ~/.claude/toolfab/config.json
-  //    at all, so the command would pass straight through).
-  it("user-add-in-bare-project: user-scope watchlist.add redirects with no project config", () => {
-    writeFileSync(userConfigPath(), JSON.stringify({ watchlist: { add: ["zzuseraddwatch"] } }));
-    addCover(registryPath(), "zzuseraddwatch");
-    expectDeny(pre("echo zzuseraddwatch"), "gh-pr-reactions");
-    rmIfExists(userConfigPath());
-  });
-
-  // 2. merge-precedence: user adds A, project adds B and removes A.
-  //    Effective watchlist must contain B, not A, and still carry an
-  //    untouched default.
-  it("merge-precedence: project add/remove wins over user config, defaults still apply", () => {
-    writeFileSync(userConfigPath(), JSON.stringify({ watchlist: { add: ["zzmergeA"] } }));
-    writeFileSync(
-      configPath(),
-      JSON.stringify({ watchlist: { add: ["zzmergeB"], remove: ["zzmergeA"] } }),
-    );
-    addCover(registryPath(), "zzmergeA");
-    addCover(registryPath(), "zzmergeB");
-
-    expectDeny(pre("echo zzmergeB"), "gh-pr-reactions"); // project's add (B) redirects
-    expectAllow(pre("echo zzmergeA")); // project's remove drops the user's add (A)
-    expectDeny(pre("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions"); // untouched default still watched
-
-    rmIfExists(userConfigPath());
-    rmIfExists(configPath());
-    writeRegistry(SHA, "approved");
-  });
-
-  // 3. user-remove-drops-default: a user-scope remove drops a shipped
-  //    default globally (no project config re-adding it).
-  it("user-remove-drops-default: user-scope remove drops a shipped default globally", () => {
-    writeFileSync(
-      userConfigPath(),
-      JSON.stringify({ watchlist: { remove: ["(^|[|&;( ])gh(_\\w+)?\\s+api\\b"] } }),
-    );
-    expectAllow(pre("gh api repos/o/r/pulls/1/comments"));
-    expectDeny(pre("gh graphql -f query=orgs"), "gh-pr-reactions"); // untouched default unaffected
-    rmIfExists(userConfigPath());
-  });
-
-  // 4. no-user-config-noop: with no user config present, behavior is
-  //    identical to today (defaults +/- project config only).
-  it("no-user-config-noop: behavior unchanged with no user config present", () => {
-    writeFileSync(
-      configPath(),
-      JSON.stringify({ watchlist: { add: ["zznoopadd"], remove: ["(^|[|&;( ])kubectl\\s+"] } }),
-    );
-    addCover(registryPath(), "zznoopadd");
-    expectDeny(pre("echo zznoopadd"), "gh-pr-reactions");
-    expectAllow(pre("kubectl get pods"));
-    expectDeny(pre("gh api repos/o/r/pulls/1/comments"), "gh-pr-reactions");
-    rmIfExists(configPath());
-    writeRegistry(SHA, "approved");
-  });
-
-  it("uses the watchlist when the project and user config paths share a file", () => {
-    writeUserRegistry(USHA, "approved");
-    writeFileSync(userConfigPath(), JSON.stringify({ watchlist: { add: ["zzhomeadd"] } }));
-    addCover(userRegistryPath(), "zzhomeadd");
-    symlinkSync(userConfigPath(), configPath());
-    try {
-      expectDeny(pre("echo zzhomeadd"), "gh-user-tool");
-    } finally {
-      rmIfExists(configPath());
-      rmIfExists(userConfigPath());
-      rmIfExists(userRegistryPath());
-    }
-  });
 });
 
 // --- PostToolUse: logging + rotation ----------------------------------------
@@ -877,7 +687,6 @@ describe.skipIf(!HAS_JQ)("PostToolUse: logging + rotation", () => {
 describe("staged/live split", () => {
   beforeAll(() => {
     rmIfExists(registryPath());
-    rmIfExists(configPath());
     mkdirSync(join(PROJ, ".claude", "toolfab", "staging"), { recursive: true });
   });
 
@@ -937,7 +746,7 @@ describe("staged/live split", () => {
               purpose: "x",
               args: "",
               scope: "x",
-              covers: [],
+
               status: "approved",
               approvedSha256: LIVE_SHA,
               permissionRule: "Bash(scripts/agent-tools/protected-tool:*)",
@@ -1031,7 +840,7 @@ describe("staged/live split", () => {
                 purpose: "x",
                 args: "",
                 scope: "x",
-                covers: [],
+
                 status: "approved",
                 approvedSha256: HOTPATH_SHA,
                 permissionRule: "Bash(scripts/agent-tools/hotpath-tool:*)",
@@ -1053,7 +862,6 @@ describe("staged/live split", () => {
 describe("write-denial (layer 2): toolfab-write-gate.sh", () => {
   beforeAll(() => {
     rmIfExists(registryPath());
-    rmIfExists(configPath());
     mkdirSync(join(PROJ, "scripts", "agent-tools"), { recursive: true });
     mkdirSync(join(PROJ, ".claude", "toolfab", "staging"), { recursive: true });
     mkdirSync(join(USERHOME, ".config", "toolfab", "use-only-toolfab-to-run"), { recursive: true });

@@ -11,7 +11,7 @@ function parseRecord(text) {
 }
 function parseInput(text) {
   const record = parseRecord(text);
-  return { tool_name: record["tool_name"], hook_event_name: record["hook_event_name"], cwd: record["cwd"], ...isRecord(record["tool_input"]) ? { tool_input: record["tool_input"] } : {} };
+  return { tool_name: record["tool_name"], hook_event_name: record["hook_event_name"], cwd: record["cwd"], turn_id: record["turn_id"], ...isRecord(record["tool_input"]) ? { tool_input: record["tool_input"] } : {} };
 }
 
 // plugins/toolfab/src/user-state-dir.ts

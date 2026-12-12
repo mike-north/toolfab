@@ -4,7 +4,7 @@
 
 ## \_needsInvocationPathQuoting() function
 
-Only advertise path spellings that can stand as a single literal shell word. The inherited invocation matcher does not resolve shell quoting or expansion. This predicate examines a path value, independent of any command text.
+Only advertise path spellings that can stand as a single literal shell word. The host permission rule uses the same unquoted spelling. This predicate examines a path value, independent of any command text.
 
 **Signature:**
 

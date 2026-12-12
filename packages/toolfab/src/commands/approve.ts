@@ -324,6 +324,10 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
   }
   const rule = _runRuleFor(toolName);
   const declaration = _pendingReplaces(entry, staged);
+  if (declaration === undefined && entry.status !== "approved") {
+    process.stderr.write('Error: first approval requires a non-empty "replaces" list. Add a prefix with toolfab draft --replaces before approving. Nothing written.\n');
+    return 1;
+  }
   const replacements = _readReplaces(declaration);
   if (declaration !== undefined && replacements === null) {
     process.stderr.write('Error: "replaces" must be a non-empty list of one-line command prefixes. Nothing written.\n');

@@ -78,45 +78,23 @@ Discover the optional BSD filesystem flag utility; other platforms keep the docu
 </td></tr>
 <tr><td>
 
-[\_defaultWatchlistPath()](./toolfab._defaultwatchlistpath.md)
-
-
-</td><td>
-
-Locate the shipped watchlist defaults. The CLI bundle lives at `<plugin>/scripts/toolfab`<!-- -->, so the defaults sit at `../skills/toolfab/references/watchlist-defaults.json` relative to the executable; CLAUDE\_PLUGIN\_ROOT (set by the host when commands run) wins when present.
-
-
-</td></tr>
-<tr><td>
-
-[\_effectiveWatchlist(userConfigPath, projectConfigPath)](./toolfab._effectivewatchlist.md)
-
-
-</td><td>
-
-The effective watchlist with each pattern's source, defaults ± user ± project config. Defaults resolution: the plugin's on-disk watchlist-defaults.json when one is reachable (CLAUDE\_PLUGIN\_ROOT, or relative to the executable inside the plugin), falling back to the copy bundled at build time — so a bare npm install still classifies against the real shipped defaults.
-
-
-</td></tr>
-<tr><td>
-
-[\_effectiveWatchlistPatterns(userConfigPath, projectConfigPath)](./toolfab._effectivewatchlistpatterns.md)
-
-
-</td><td>
-
-The effective watchlist pattern strings, defaults ± user ± project config.
-
-
-</td></tr>
-<tr><td>
-
 [\_errorMessage(value)](./toolfab._errormessage.md)
 
 
 </td><td>
 
 Unknown thrown values remain printable without pretending every exception is an Error.
+
+
+</td></tr>
+<tr><td>
+
+[\_executableRealpath(executable, cwd)](./toolfab._executablerealpath.md)
+
+
+</td><td>
+
+Resolve a literal executable at the hook's working directory. For a bare name, use the first executable file on the host's PATH, following aliases to their real paths. Relative and empty PATH entries are relative to cwd.
 
 
 </td></tr>
@@ -149,7 +127,7 @@ Where a lifecycle command finds the entry for a tool path it has already normali
 
 </td><td>
 
-Distinguish a root-level path from a registered name in lifecycle commands.
+Mark a project-root artifact as a path so it cannot be read as a tool name or option.
 
 
 </td></tr>
@@ -160,7 +138,7 @@ Distinguish a root-level path from a registered name in lifecycle commands.
 
 </td><td>
 
-Format one path argument for a POSIX shell, preserving literal single quotes. This is for arguments only; a quoted executable path still cannot be pin-checked.
+Format one path argument for a POSIX shell, preserving literal single quotes.
 
 
 </td></tr>
@@ -172,6 +150,28 @@ Format one path argument for a POSIX shell, preserving literal single quotes. Th
 </td><td>
 
 Keep a grant used by another approval writing this settings file. Consult current registries at the time of the decision. An unreadable registry sharing those settings cannot establish that its grants are unused.
+
+
+</td></tr>
+<tr><td>
+
+[\_hookRegistryPath(path, kind, homeProject)](./toolfab._hookregistrypath.md)
+
+
+</td><td>
+
+Return the registry path used by the invocation hook, or null when the entry cannot participate in replacement. Name lookup separately retains malformed records so lifecycle commands can refuse their use.
+
+
+</td></tr>
+<tr><td>
+
+[\_invokesApprovedTool(argv, tools, cwd, inspectFile)](./toolfab._invokesapprovedtool.md)
+
+
+</td><td>
+
+Approved invocations are governed by the tool's pin and the host's normal permissions. Exempt the resolved CLI invocation or file itself, without exempting an unrelated script with the same basename. Hooks can inspect the identified file before deciding how to handle its invocation.
 
 
 </td></tr>
@@ -298,12 +298,34 @@ Load the signer pin (and confirm the gate/suite are still present), fail-closed 
 </td></tr>
 <tr><td>
 
+[\_matchReplacement(prefixes, invocations)](./toolfab._matchreplacement.md)
+
+
+</td><td>
+
+Find the first declared prefix satisfied by a represented invocation.
+
+
+</td></tr>
+<tr><td>
+
 [\_metadataText(value)](./toolfab._metadatatext.md)
 
 
 </td><td>
 
 Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+
+
+</td></tr>
+<tr><td>
+
+[\_miningWatchlist(userConfigPath, projectConfigPath)](./toolfab._miningwatchlist.md)
+
+
+</td><td>
+
+Compile discovery hints in broad-to-specific order. Invalid patterns contribute no match.
 
 
 </td></tr>
@@ -325,7 +347,7 @@ Report a name owned by any eligible entry other than the one being drafted or ap
 
 </td><td>
 
-Only advertise path spellings that can stand as a single literal shell word. The inherited invocation matcher does not resolve shell quoting or expansion. This predicate examines a path value, independent of any command text.
+Only advertise path spellings that can stand as a single literal shell word. The host permission rule uses the same unquoted spelling. This predicate examines a path value, independent of any command text.
 
 
 </td></tr>
@@ -419,6 +441,17 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
+[\_optionSpelling(word)](./toolfab._optionspelling.md)
+
+
+</td><td>
+
+Preserve a fixed option spelling when the operand contains runtime text. The marker is operand data and cannot complete a cluster of short flags.
+
+
+</td></tr>
+<tr><td>
+
 [\_pendingReplaces(entry, staged)](./toolfab._pendingreplaces.md)
 
 
@@ -436,6 +469,17 @@ A staged list overrides the previous declaration; revisions may inherit it and o
 </td><td>
 
 Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
+
+
+</td></tr>
+<tr><td>
+
+[\_projectRuntimeWord(word, facts)](./toolfab._projectruntimeword.md)
+
+
+</td><td>
+
+Recover the literal text in a runtime word without evaluating its expansions.
 
 
 </td></tr>
@@ -562,12 +606,23 @@ Render a lint result as deterministic, relay-friendly text.
 </td></tr>
 <tr><td>
 
+[\_replacementArgv(command, exclude)](./toolfab._replacementargv.md)
+
+
+</td><td>
+
+Project executed argv prefixes while keeping pinned invocations exempt.
+
+
+</td></tr>
+<tr><td>
+
 [\_replacementMigrationProblem(tool, userScope)](./toolfab._replacementmigrationproblem.md)
 
 
 </td><td>
 
-Check the published declaration so a pending revision cannot make a migration appear complete. Covers remains active in the current hook.
+Legacy covers never produces a redirect. Check the published declaration so a pending revision cannot make a migration appear complete.
 
 
 </td></tr>
@@ -633,7 +688,7 @@ Prefer the approved name when revoke resolves it to this entry, otherwise spell 
 
 </td><td>
 
-Render recurrence and coverage hints using the extracted heuristics; never approve tools or add new analysis semantics.
+Render recurrence, approved replacements and watchlist candidates as facts for tool authoring.
 
 
 </td></tr>
@@ -749,17 +804,6 @@ Check live pins and legacy replacement declarations in the selected registry.
 </td></tr>
 <tr><td>
 
-[\_safeTest(re, s)](./toolfab._safetest.md)
-
-
-</td><td>
-
-A missing or unusable inherited matcher never produces a positive match.
-
-
-</td></tr>
-<tr><td>
-
 [\_sameFile(a, b)](./toolfab._samefile.md)
 
 
@@ -832,17 +876,6 @@ Toolfab's own signer-fingerprint pin (canon §Trust boundaries item 2). Delibera
 </td><td>
 
 Serialize registry/settings records consistently for atomic replacement and reviewable diffs.
-
-
-</td></tr>
-<tr><td>
-
-[\_toRegExp(pattern, flags)](./toolfab._toregexp.md)
-
-
-</td><td>
-
-Malformed user patterns contribute no match rather than breaking the caller's hook or report.
 
 
 </td></tr>
@@ -1077,7 +1110,7 @@ The tool list is required; unrelated metadata survives lifecycle writes.
 
 </td><td>
 
-A declaration retains its original text and the words it describes.
+A declared spelling and the argv positions it constrains.
 
 
 </td></tr>
@@ -1100,6 +1133,17 @@ Retirement options distinguish a read-only preview and the user/project registry
 </td><td>
 
 Options for one run; `projectDir` is an explicit --project given before the name.
+
+
+</td></tr>
+<tr><td>
+
+[\_RuntimeWord](./toolfab._runtimeword.md)
+
+
+</td><td>
+
+A decoded literal before, between, or after the runtime parts of a word.
 
 
 </td></tr>
@@ -1155,17 +1199,6 @@ What a script's first line says about how it must be run.
 </td><td>
 
 A local human signer identity pins a slug and Ed25519 public key for inherited admission verification.
-
-
-</td></tr>
-<tr><td>
-
-[\_SourcedPattern](./toolfab._sourcedpattern.md)
-
-
-</td><td>
-
-One effective watchlist pattern with the layer that contributed it.
 
 
 </td></tr>
@@ -1247,6 +1280,17 @@ The inherited gate identity couples setup, verification and human-facing admissi
 </td><td>
 
 The inherited suite name selects the admission checks scaffolded for attest-it.
+
+
+</td></tr>
+<tr><td>
+
+[\_DOWNLOAD\_WATCH\_PATTERNS](./toolfab._download_watch_patterns.md)
+
+
+</td><td>
+
+Mining uses the same defaults and preserves their exact config keys.
 
 
 </td></tr>
@@ -1355,6 +1399,17 @@ The verbs that accept an explicit approved name or a live path in one scope.
 </td></tr>
 <tr><td>
 
+[\_ReplacementArgv](./toolfab._replacementargv.md)
+
+
+</td><td>
+
+A literal word carries its decoded value. A runtime word occupies one position even when the shell could expand it to several fields. Null means the analyzer supplied no usable observation for the word.
+
+
+</td></tr>
+<tr><td>
+
 [\_ScopeResolution](./toolfab._scoperesolution.md)
 
 
@@ -1394,17 +1449,6 @@ Settings failures remain distinguishable from an empty settings object so mutati
 </td><td>
 
 Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts.
-
-
-</td></tr>
-<tr><td>
-
-[\_WatchlistSource](./toolfab._watchlistsource.md)
-
-
-</td><td>
-
-Where an effective watchlist pattern came from, so a report can say which file to edit.
 
 
 </td></tr>

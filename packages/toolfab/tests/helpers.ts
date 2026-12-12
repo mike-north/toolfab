@@ -121,12 +121,13 @@ export function writeUserRegistry(home: string, tools: RegistryToolInit[]): void
   writeFileSync(join(home, ".config", "toolfab", "registry.json"), registryJson(tools));
 }
 
-/** A brand-new project tool: draft status, only "staged" populated. */
+/** An unapproved project tool with a staged executable and a replacement declaration. */
 export function newDraftTool(name: string, note = "initial draft"): RegistryToolInit {
   return {
     name,
     path: `scripts/agent-tools/${name}`,
     status: "draft",
+    replaces: [`printf ${name}`],
     staged: { path: `.claude/toolfab/staging/${name}`, sha256: "advisory-only-not-trusted", note, since: SINCE },
   };
 }
@@ -173,7 +174,8 @@ export interface CliResult {
 export interface RunCliOptions {
   proj?: string;
   home?: string;
-  env?: Record<string, string>;
+  /** An undefined value removes an inherited variable from the child environment. */
+  env?: Record<string, string | undefined>;
   /** Working directory of the spawned CLI; defaults to the test process's own. */
   cwd?: string;
   /** Bytes for the spawned CLI's stdin. */
@@ -379,8 +381,10 @@ function registryJson(tools: RegistryToolInit[]): string {
           purpose: t.purpose ?? "Do a narrow thing",
           args: t.args ?? "<foo>",
           scope: t.scope ?? "repo (read-only)",
-          covers: t.covers ?? ["some\\s+pattern"],
+          ...(t.covers !== undefined ? { covers: t.covers } : {}),
+          ...(t.replaces !== undefined ? { replaces: t.replaces } : {}),
           status: t.status,
+          ...(t.approvedName !== undefined ? { approvedName: t.approvedName } : {}),
           approvedSha256: t.approvedSha256 ?? "",
           permissionRule: t.permissionRule ?? "",
           ...(t.interpreter !== undefined ? { interpreter: t.interpreter } : {}),

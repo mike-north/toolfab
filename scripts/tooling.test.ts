@@ -373,7 +373,7 @@ await test('internal source analysis records real modules without a package impo
     assert.equal(initial.status, 0, initial.stdout + initial.stderr);
     const reportPath = join(root, 'packages/toolfab/api-report/toolfab.api.md');
     const report = await readFile(reportPath, 'utf8');
-    const missingSymbols = ['_runApprove', '_runList', '_lintGate', '_unifiedLineDiff', '_readRegistry', '_required', '_defaultWatchlistPath', '_extractTeamPublicKey', '_normalizeCommand', '_normalizePath', '_normalizeStagedProjectPath', '_normalizeUserPath', '_normalizeUserScopedPath', '_normalizeUserStagedPath', '_redactSecrets', '_settingsPathFor', '_userSettingsPath'].filter(symbol => !report.includes(symbol));
+    const missingSymbols = ['_runApprove', '_runList', '_lintGate', '_unifiedLineDiff', '_readRegistry', '_required', '_readReplaces', '_extractTeamPublicKey', '_normalizeCommand', '_normalizePath', '_normalizeStagedProjectPath', '_normalizeUserPath', '_normalizeUserScopedPath', '_normalizeUserStagedPath', '_redactSecrets', '_settingsPathFor', '_userSettingsPath'].filter(symbol => !report.includes(symbol));
     assert.deepEqual(missingSymbols, [], 'all original internal helper signatures must be reviewable');
     for (const symbol of ['_LintFinding', '_SealCheckOk', '_SealCheckFail', '_AttestItSeal']) assert.match(report, new RegExp(`interface ${symbol} \x7b`), symbol);
     const manifest: unknown = JSON.parse(await readFile(join(root, 'packages/toolfab/package.json'), 'utf8'));

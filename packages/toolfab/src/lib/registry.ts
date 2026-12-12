@@ -28,7 +28,7 @@ export interface _ToolEntry {
   scope?: unknown;
   /** Last published prefixes, retained as history after revocation. */
   replaces?: unknown;
-  /** Existing redirect expressions remain active until the hook adopts replacement prefixes. */
+  /** Legacy expressions identify approvals that still need a replacement declaration. */
   covers?: unknown;
   status?: unknown;
   /** The fixed identity of the approved tool, independent of mutable registry edits. */
