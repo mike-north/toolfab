@@ -75,6 +75,8 @@ Usage:
   toolfab approve <path> --dry-run      Preview the promotion — read the review surface; no writes
   toolfab approve <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
+  toolfab approve --name <approved-name> [--user] [--dry-run]
+                                          Select an approved entry by its fixed name
   toolfab approve --setup               One-time: scaffold the attest-it admission gate
                                           (project scope only — see below)
 
@@ -97,13 +99,15 @@ What to do:
 What the commit run does (deterministic, idempotent):
   - places the staged bytes at the live path (atomic write + rename)
   - sets the live file to mode 0555 (+ BSD immutable flag where available)
-  - recomputes sha256 from the placed bytes and pins it in the registry
-  - adds exactly one Bash(...) rule to the scope's settings.json allowlist
+  - recomputes sha256 from the placed bytes and ensures the execution grant
+  - publishes the pin, name and optional replacement prefixes in the registry
   - clears the entry's "staged" field and removes the staging file
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
+If a bare argument selects different entries by name and path, use --name
+or prefix the path with ./ to select one.
 
 Fail-closed: any validation failure before placement writes nothing. If
 interrupted mid-apply, live is refused-closed (its pin won't match) until you
@@ -122,10 +126,12 @@ Usage:
   toolfab revoke <path> --dry-run       Preview the revoke — no writes
   toolfab revoke <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
+  toolfab revoke --name <name> [--user] [--dry-run]
+                                          Select an entry by its registered name
 
 What the commit run does (deterministic, idempotent, in this order — the
 capability is always removed before the artifact):
-  1. removes the tool's Bash(...) rule from the scope's settings.json
+  1. removes the tool's Bash(...) rule unless another approved entry uses it
   2. marks the registry entry status: "retired" (this is also the
      de-registration — steering only honors "approved" entries)
   3. clears the BSD immutable flag where available and removes the live file
@@ -136,6 +142,8 @@ hash, the rule it held) stays auditable.
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
+If a bare argument selects different entries by name and path, use --name
+or prefix the path with ./ to select one.
 
 Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
@@ -147,6 +155,7 @@ const VERIFY_HELP = `toolfab verify — read-only integrity check of LIVE pins
 
 Usage:
   toolfab verify [--user] [<path>]
+  toolfab verify --name <approved-name> [--user]
 
 Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
@@ -156,6 +165,7 @@ Prints one line per registry tool, prefixed with its status:
   retired  revoked via \`toolfab revoke\` — no live file, no grant
 
 Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
+An approved entry with covers but no replaces is reported as a warning.
 `;
 
 /** Proposal help explains the bounded syntax stopgap and its assessment boundary. */
@@ -183,6 +193,7 @@ const DRAFT_HELP = `toolfab draft — scaffold a staged draft and its registry e
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
                 [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--replaces "<prefix>"]...
                 [--note "<text>"]
 
 Creates the registry if it is missing and adds or updates the draft entry.
@@ -202,6 +213,8 @@ test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
 --watch "<regex>" to add a pattern to watchlist.add in the scope's
 config.json (.claude/toolfab/config.json, or <user-state-dir>/config.json
 with --user). See toolfab --help for the user state location.
+--replaces records one or more command prefixes with the staged draft. They
+are published on approval; the current hook continues to use covers.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs \`toolfab approve\`.
@@ -288,10 +301,11 @@ no tool of that name.
 
 /** Parse draft's flags; a string result is the usage error to print. */
 function parseDraftArgs(rest: string[]): _DraftOptions | string {
-  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
+  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--replaces", "--note"]);
   const values: Record<string, string> = {};
   const covers: string[] = [];
   const watch: string[] = [];
+  const replaces: string[] = [];
   const names: string[] = [];
   let userScope = false;
   for (let i = 0; i < rest.length; i++) {
@@ -304,6 +318,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
       i++;
       if (arg === "--covers") covers.push(value);
       else if (arg === "--watch") watch.push(value);
+      else if (arg === "--replaces") replaces.push(value);
       else values[arg] = value;
     } else if (arg.startsWith("--")) {
       return `unknown option "${arg}".`;
@@ -321,6 +336,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     note: values["--note"],
     covers: covers.length > 0 ? covers : undefined,
     watch: watch.length > 0 ? watch : undefined,
+    replaces: replaces.length > 0 ? replaces : undefined,
   };
 }
 
@@ -404,12 +420,13 @@ function main(): void {
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
-      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
+      const nameOnly = rest.includes("--name");
+      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run" && a !== "--name");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + APPROVE_HELP);
         process.exit(1);
       }
-      process.exit(_runApprove({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
+      process.exit(_runApprove({ rawPath: pathArgs[0], nameOnly, commit: !dryRun, userScope }));
       break;
     }
     case "revoke": {
@@ -419,12 +436,13 @@ function main(): void {
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
-      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
+      const nameOnly = rest.includes("--name");
+      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run" && a !== "--name");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + REVOKE_HELP);
         process.exit(1);
       }
-      process.exit(_runRevoke({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
+      process.exit(_runRevoke({ rawPath: pathArgs[0], nameOnly, commit: !dryRun, userScope }));
       break;
     }
     case "verify": {
@@ -433,12 +451,13 @@ function main(): void {
         process.exit(0);
       }
       const userScope = rest.includes("--user");
-      const pathArgs = rest.filter((a) => a !== "--user");
-      if (pathArgs.length > 1) {
+      const nameOnly = rest.includes("--name");
+      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--name");
+      if (pathArgs.length > 1 || (nameOnly && !pathArgs[0])) {
         process.stderr.write("Error: verify takes at most one <path> argument.\n\n" + VERIFY_HELP);
         process.exit(1);
       }
-      process.exit(_runVerify({ rawPath: pathArgs[0], userScope }));
+      process.exit(_runVerify({ rawPath: pathArgs[0], nameOnly, userScope }));
       break;
     }
     case "lint": {

@@ -85,6 +85,23 @@ function _unsupportedInvocationPathNote(userScope) {
   return `Toolfab can't check this location in a command yet. ${instruction}`;
 }
 
+// packages/toolfab/src/lib/run-rule.ts
+var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+function _runRuleFor(name) {
+  return `Bash(toolfab run ${name}:*)`;
+}
+function recordedApprovalName(tool) {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  if (typeof tool.permissionRule === "string") {
+    const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+  }
+  return null;
+}
+function _registeredToolName(tool) {
+  return tool.status === "approved" ? recordedApprovalName(tool) ?? tool.name : tool.name;
+}
+
 // plugins/toolfab/src/toolfab-check.ts
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -156,8 +173,9 @@ function main() {
   );
   if (invoked) {
     if (hostUsesRunRule && hasRunRule(invoked)) {
+      const name = _registeredToolName(invoked);
       deny(
-        `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}${typeof invoked.args === "string" && invoked.args ? " " + invoked.args : ""}\`, on its own, not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.`,
+        `\`${metadataText(name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(name)}${typeof invoked.args === "string" && invoked.args ? " " + invoked.args : ""}\`, on its own, not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.`,
         isCursor
       );
       return;
@@ -182,20 +200,21 @@ function main() {
     });
     if (!hit) continue;
     const path = displayPath(tool);
+    const name = _registeredToolName(tool);
     const userScope = tool._scope === "user";
     const needsQuoting = _needsInvocationPathQuoting(path);
-    const byName = hostUsesRunRule && (hasRunRule(tool) || userScope && needsQuoting && validToolName(tool.name));
+    const byName = hostUsesRunRule && (hasRunRule(tool) || userScope && needsQuoting && validToolName(name));
     if (!byName && needsQuoting) {
       deny(
-        `The approved tool \`${metadataText(tool.name)}\` covers this command \u2014 ${metadataText(tool.purpose || "see the registry")}. ` + _unsupportedInvocationPathNote(userScope),
+        `The approved tool \`${metadataText(name)}\` covers this command \u2014 ${metadataText(tool.purpose || "see the registry")}. ` + _unsupportedInvocationPathNote(userScope),
         isCursor
       );
       return;
     }
-    const runnable = byName ? `toolfab run ${String(tool.name)}` : path;
+    const runnable = byName ? `toolfab run ${String(name)}` : path;
     const call = `${runnable}${typeof tool.args === "string" && tool.args ? " " + tool.args : ""}`;
     deny(
-      `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved \`${metadataText(tool.name)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
+      `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved \`${metadataText(name)}\` tool) instead of a one-off command \u2014 ${metadataText(tool.purpose || "see the registry")}. It exists precisely so this narrow operation is allowlisted while the broad command stays gated. If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
       isCursor
     );
     return;
@@ -205,7 +224,8 @@ function validToolName(name) {
   return typeof name === "string" && /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name);
 }
 function hasRunRule(tool) {
-  return validToolName(tool.name) && tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`;
+  const name = _registeredToolName(tool);
+  return validToolName(name) && tool.permissionRule === `Bash(toolfab run ${name}:*)`;
 }
 var TOOLFAB_TOKEN = /^(?:\S*\/)?toolfab(?:\.mjs)?$/;
 function shellWords(command) {

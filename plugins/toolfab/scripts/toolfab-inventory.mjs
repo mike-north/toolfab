@@ -74,6 +74,23 @@ function isUserToolPath(rawPath) {
   return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
+// packages/toolfab/src/lib/run-rule.ts
+var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+function _runRuleFor(name) {
+  return `Bash(toolfab run ${name}:*)`;
+}
+function recordedApprovalName(tool) {
+  if (typeof tool.approvedName === "string" && _TOOL_NAME.test(tool.approvedName)) return tool.approvedName;
+  if (typeof tool.permissionRule === "string") {
+    const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+  }
+  return null;
+}
+function _registeredToolName(tool) {
+  return tool.status === "approved" ? recordedApprovalName(tool) ?? tool.name : tool.name;
+}
+
 // plugins/toolfab/src/inherited-inventory.ts
 function readInventoryScope(stateDir, userScope = false) {
   const path = join2(stateDir, "registry.json");
@@ -86,7 +103,9 @@ function readInventoryScope(stateDir, userScope = false) {
       if (!isRecord(value) || typeof value["name"] !== "string" || typeof value["path"] !== "string" || typeof value["status"] !== "string") throw new Error("invalid entry");
       const toolPath = value["path"];
       if (userScope && !isUserToolPath(toolPath)) continue;
-      entries.push({ name: value["name"], path: userScope ? toolPath.trim() : toolPath, status: value["status"], purpose: typeof value["purpose"] === "string" ? value["purpose"] : "", args: typeof value["args"] === "string" ? value["args"] : "", permissionRule: typeof value["permissionRule"] === "string" ? value["permissionRule"] : "" });
+      const identity = _registeredToolName({ name: value["name"], status: value["status"], approvedName: value["approvedName"], permissionRule: value["permissionRule"] });
+      const name = typeof identity === "string" ? identity : value["name"];
+      entries.push({ name, path: userScope ? toolPath.trim() : toolPath, status: value["status"], purpose: typeof value["purpose"] === "string" ? value["purpose"] : "", args: typeof value["args"] === "string" ? value["args"] : "", permissionRule: typeof value["permissionRule"] === "string" ? value["permissionRule"] : "" });
     }
     return { entries, warning: false, path };
   } catch (error) {

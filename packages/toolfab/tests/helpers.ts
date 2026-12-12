@@ -99,10 +99,12 @@ export interface RegistryToolInit {
   name: string;
   path: string;
   status: string;
+  approvedName?: string;
   approvedSha256?: string;
   permissionRule?: string;
-  staged?: { path: string; sha256?: string; note?: string; since?: string } | undefined;
+  staged?: { path: string; sha256?: string; note?: string; since?: string; replaces?: unknown } | undefined;
   covers?: string[];
+  replaces?: unknown;
   purpose?: string;
   args?: string;
   scope?: string;

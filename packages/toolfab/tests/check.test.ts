@@ -48,6 +48,43 @@ function watchInProject(proj: string, patterns: string[]): void {
 }
 
 describe("toolfab check", () => {
+  it("keeps covers and the watchlist authoritative when a tool declares replaces", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, ["^git status$", "^git branch$"]);
+    writeProjectRegistry(proj, [{
+      name: "report", path: "scripts/agent-tools/report", status: "approved",
+      covers: ["^git status$"], replaces: ["git branch"],
+    }]);
+    expect(hookRedirect("git status", proj, home)).not.toBeNull();
+    expect(checkRedirect("git status", proj, home)).not.toBeNull();
+    expect(hookRedirect("git branch", proj, home)).toBeNull();
+    expect(checkRedirect("git branch", proj, home)).toBeNull();
+  });
+
+  it("uses the approved name in redirect guidance after an editable name changes", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeProjectRegistry(proj, [{
+      name: "edited", approvedName: "report", path: "scripts/agent-tools/report", status: "approved",
+      covers: [PR_LIST], permissionRule: "Bash(toolfab run report:*)",
+    }]);
+    expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run report <foo>");
+    expect(checkRedirect("gh pr list", proj, home)).toBe("toolfab run report <foo>");
+  });
+
+  it("reports migration for a personal approval hidden by a project entry", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [{ name: "report", path: "scripts/agent-tools/report", status: "draft" }]);
+    writeUserRegistry(home, [{ name: "report", path: "use-only-toolfab-to-run/report", status: "approved", covers: [PR_LIST] }]);
+    const result = runCli(["check", "gh pr list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/warning: report \(user\):.*covers.*replaces/i);
+    expect(result.stdout).not.toContain("user, approved");
+  });
+
   it("prints one legacy notice and discovers valid home project entries only", () => {
     const home = newHome();
     watchInProject(home, [PR_LIST]);

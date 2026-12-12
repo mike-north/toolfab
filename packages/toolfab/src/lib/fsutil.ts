@@ -6,12 +6,17 @@ import { _errorMessage } from './validation.js';
  * docs/toolfab/staged-live-split.md §Write denial).
  */
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
+  statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
@@ -37,6 +42,32 @@ export function _sha256OfFile(absPath: string): string {
  * @internal
  */
 export function _atomicWrite(path: string, content: string | Buffer): void {
+  atomicWrite(path, content);
+}
+
+/**
+ * Write through settings links and retain the target's permission bits. A
+ * null snapshot restores absence when approval created a regular file.
+ * @internal
+ */
+export function _writeSettings(path: string, content: string | Buffer | null): void {
+  const existing = lstatSync(path, { throwIfNoEntry: false });
+  if (content === null) {
+    if (existing === undefined) return;
+    if (!existing.isFile()) throw new Error("settings no longer name the regular file created by approval");
+    unlinkSync(path);
+    return;
+  }
+  if (existing === undefined) {
+    atomicWrite(path, content);
+    return;
+  }
+  const target = realpathSync(path);
+  atomicWrite(target, content, statSync(target).mode & 0o7777);
+}
+
+/** Set any inherited mode on the private temporary file before publication. */
+function atomicWrite(path: string, content: string | Buffer, mode?: number): void {
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true });
   const tmpDir = mkdtempSync(join(dir, ".toolfab-approve-"));
@@ -44,6 +75,7 @@ export function _atomicWrite(path: string, content: string | Buffer): void {
   try {
     if (Buffer.isBuffer(content)) writeFileSync(tmpFile, content);
     else writeFileSync(tmpFile, content, "utf8");
+    if (mode !== undefined) chmodSync(tmpFile, mode);
     renameSync(tmpFile, path);
   } finally {
     try {

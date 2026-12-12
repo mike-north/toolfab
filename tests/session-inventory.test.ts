@@ -65,6 +65,13 @@ describe('SessionStart registry inventory', () => {
     const cursor = spawnSync(process.execPath, [executable, '--cursor'], { input: JSON.stringify({ hook_event_name: 'sessionStart', cwd: project }), encoding: 'utf8', env: inventoryEnv(project, home) });
     expect(cursor.stdout).toContain('run: tools/fresh --help');
   });
+  it('uses the fixed approved name when an entry name has been edited', () => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [{ ...entry('edited'), approvedName: 'report', permissionRule: 'Bash(toolfab run report:*)' }] }));
+    const result = run(project, home);
+    expect(result.stdout).toContain('report [project]');
+    expect(result.stdout).toContain('run: toolfab run report --help');
+  });
   it('preserves usable entries when optional display metadata is malformed', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [{ ...entry('usable'), args: 42 }] })); const result = run(project, home); expect(result.stdout).toContain('usable'); expect(result.stdout).not.toMatch(/warning/i); });
   it('accepts inherited null slots silently', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [null] })); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
   it('preserves the registry filename in a long warning path', () => { const { project, home } = fixture(); const deep = join(project, ...Array.from({ length: 8 }, () => 'a'.repeat(80))); mkdirSync(deep, { recursive: true }); registry(deep, '{'); const result = run(deep, home); expect(result.stdout).toContain('registry.json'); expect(result.stdout).toContain('project'); });

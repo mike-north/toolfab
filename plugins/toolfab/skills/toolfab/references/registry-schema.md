@@ -151,7 +151,9 @@ Field reference:
 | `args` | Human-readable argument summary (e.g. `<pr-number>`), shown in the suggested call. |
 | `scope` | What the tool is bounded to (repo/org/read-only). Documentation for the reviewer. |
 | `covers` | Array of matcher-contract entries tested against the raw Bash command. Each entry is either an object `{pattern, matcherVersion}` (`pattern` a JavaScript RegExp string; `matcherVersion` syntactic semver) or, for back-compat, a bare RegExp string — read as `{pattern: <string>, matcherVersion: "1.0.0"}` (the extraction baseline). Only `.pattern` is tested against the command today; see [`registration-emission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/registration-emission.md) for the object shape and the bare-string migration rule. If a **watched** command matches any of an **approved** tool's `covers`, the hook denies it and points here. |
+| `replaces` (optional) | A non-empty array of one-line command prefixes. `toolfab draft --replaces` records the proposed list in `staged.replaces`; approval publishes it on the entry. The hook continues to use `covers` and the watchlist. |
 | `status` | `draft` (registered, not yet approved), `approved`, or `retired` (revoked via `toolfab revoke <path>` — see "Revoke: demotion/retirement" above and the design doc's Rollout/Demotion notes). Only `approved` tools redirect; invoking a `draft`/`retired`/unapproved tool is denied. |
+| `approvedName` | The name fixed at approval. Revoke the entry before changing its name. |
 | `approvedSha256` | sha256 of the **live** script's bytes, recomputed from the bytes actually placed at promotion time (never trusted from `staged.sha256`) and pinned by `/toolfab:approve`. The hook denies execution if the on-disk live file no longer matches. |
 | `interpreter` | `bash` or `node`: what `toolfab run` hands the verified bytes to. Pinned by approve from the reviewed shebang (a script without one is `bash`); `toolfab run` refuses an approved entry without it, or one whose shebang names a different interpreter. |
 | `permissionRule` | The exact allowlist rule added to the scope's `settings.json` at promotion — see the shared-contract table for the exact form per scope. |
@@ -161,7 +163,8 @@ Field reference:
 hand as a `draft` entry before running `/toolfab:approve`; `staged` is
 authored by hand too (the agent writes the draft file into staging and points
 `staged.path` at it). The deterministic promotion tool only ever pins
-`status`, `approvedSha256`, and `permissionRule`, and clears `staged` — it
+`status`, `approvedName`, `approvedSha256`, `permissionRule`, and any pending
+`replaces`, and clears `staged` — it
 refuses to run against a path with no existing registry entry, or against an
 entry with no `staged` draft to promote, rather than inventing the rest.
 

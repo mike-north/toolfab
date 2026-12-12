@@ -1,0 +1,237 @@
+/** Lifecycle identity, shared grants, and publication failure recovery. */
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { _readRegistry } from "../src/lib/registry.js";
+import { cleanupTmpDirs, newHome, newProj, runCli } from "./helpers.js";
+
+afterAll(cleanupTmpDirs);
+const TOOL = "pr-details";
+const LIVE = `scripts/use-only-toolfab-to-run/${TOOL}`;
+
+describe("registry lifecycle", () => {
+  it.each([false, true])("revokes a renamed personal tool at a custom path by its approved name (retry: %s)", (retry) => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const state = join(home, ".config/toolfab");
+    const registryPath = join(state, "registry.json");
+    const settings = join(home, ".claude/settings.json");
+    const live = "use-only-toolfab-to-run/custom-report";
+    const draft = runCli(["draft", "report", "--user", "--replaces", "git status"], opts);
+    expect(draft.status, draft.stderr).toBe(0);
+    writeFileSync(registryPath, readFileSync(registryPath, "utf8").replace('toolfab-to-run/report"', 'toolfab-to-run/custom-report"'));
+    const approved = runCli(["approve", live, "--user"], opts);
+    expect(approved.status, approved.stderr).toBe(0);
+    writeFileSync(registryPath, readFileSync(registryPath, "utf8").replace('"name": "report"', '"name": "edited"'));
+    const preview = runCli(["revoke", "report", "--user", "--dry-run"], opts);
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain(join(state, live));
+    expect(preview.stdout).toContain("Bash(toolfab run report:*)");
+    if (retry) {
+      const interrupted = runCli(["revoke", "report", "--user"], { ...opts, env: { TOOLFAB_REVOKE_KILL_AFTER: "revoke-registry" } });
+      expect(interrupted.status, interrupted.stderr).toBe(9);
+      expect(existsSync(join(state, live))).toBe(true);
+    }
+    const revoked = runCli(["revoke", "report", "--user"], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(_readRegistry(registryPath)?.tools[0]?.status).toBe("retired");
+    expect(existsSync(join(state, live))).toBe(false);
+    expect(readFileSync(settings, "utf8")).not.toContain("Bash(toolfab run report:*)");
+  });
+  it.each([false, true])("prints rename recovery for the intended root-level script (ambiguous identity: %s)", (ambiguous) => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const regPath = join(proj, ".claude/toolfab/registry.json");
+    const settings = join(proj, ".claude/settings.json");
+    const other = "scripts/use-only-toolfab-to-run/root-script";
+    const drafted = runCli(["draft", "report", "--replaces", "git status"], opts);
+    expect(drafted.status, drafted.stderr).toBe(0);
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace('"path": "scripts/use-only-toolfab-to-run/report"', '"path": "root-script"'));
+    for (const args of [
+      ["approve", "./root-script"],
+      ["draft", "root-script", "--replaces", "git branch"],
+      ["approve", other],
+    ]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    const edited = readFileSync(regPath, "utf8").replace('"name": "report"', '"name": "edited"');
+    writeFileSync(regPath, ambiguous ? edited.replace('"approvedName": "root-script"', '"approvedName": "report"') : edited);
+
+    const refusal = runCli(["approve", "./root-script", "--dry-run"], opts);
+    const advice = /\x60toolfab revoke ([^\x60]+)\x60/.exec(refusal.stderr)?.[1];
+    expect(refusal.status).toBe(1);
+    expect.soft(advice).toBe(ambiguous ? "./root-script" : "report");
+    expect(advice).toBeDefined();
+    const revoked = runCli(["revoke", advice ?? ""], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect.soft(existsSync(join(proj, "root-script"))).toBe(false);
+    expect.soft(existsSync(join(proj, other))).toBe(true);
+    expect.soft(readFileSync(settings, "utf8")).toContain("Bash(toolfab run root-script:*)");
+    expect.soft(readFileSync(settings, "utf8")).not.toContain("Bash(toolfab run report:*)");
+  });
+
+  it.each(["approve", "revoke"] as const)("keeps the personal grant when operating on a retired home-project tool with %s", (operation) => {
+    const home = newHome();
+    const opts = { proj: home, home };
+    const projectLive = "scripts/use-only-toolfab-to-run/report";
+    const personalLive = "use-only-toolfab-to-run/report";
+    const regPath = join(home, ".claude/toolfab/registry.json");
+    const settings = join(home, ".claude/settings.json");
+    const reportGrant = "Bash(toolfab run report:*)";
+    for (const args of [["draft", "report", "--replaces", "git status"], ["approve", projectLive]]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace('"name": "report"', '"name": "renamed"'));
+    const refusal = runCli(["approve", projectLive], opts);
+    const advice = /\x60toolfab (revoke [^\x60]+)\x60/.exec(refusal.stderr)?.[1];
+    expect(advice).toBeDefined();
+    for (const args of [
+      (advice ?? "").split(" "),
+      ["draft", "report", "--user", "--replaces", "git branch"],
+      ["approve", personalLive, "--user"],
+    ]) {
+      const result = runCli(args, opts);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    expect(readFileSync(settings, "utf8")).toContain(reportGrant);
+    if (operation === "approve") {
+      const revision = runCli(["draft", "renamed", "--replaces", "git status"], opts);
+      expect(revision.status, revision.stderr).toBe(0);
+    }
+    const preview = runCli([operation, projectLive, "--dry-run"], opts);
+    expect(preview.status, preview.stderr).toBe(0);
+    expect.soft(preview.stdout).not.toContain(`Previous rule to remove: ${reportGrant}`);
+    expect.soft(preview.stdout).not.toContain("yes (would be removed)");
+    const applied = runCli([operation, projectLive], opts);
+    expect(applied.status, applied.stderr).toBe(0);
+    expect.soft(readFileSync(settings, "utf8")).toContain(reportGrant);
+    if (operation === "approve") {
+      expect.soft(readFileSync(settings, "utf8")).toContain("Bash(toolfab run renamed:*)");
+      expect.soft(applied.stdout).toContain(`Kept the previous rule ${reportGrant} because another approved tool uses it.`);
+      expect.soft(applied.stdout).not.toContain("Removed the previous rule");
+    }
+    expect.soft(runCli(["run", "report", "--help"], opts).stderr).toContain("usage: report");
+  });
+  it("refuses draft and approve after an approved name is edited and revokes the recorded grant", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const original = "shared-name";
+    const renamed = "first-tool";
+    const live = `scripts/use-only-toolfab-to-run/${original}`;
+    const regPath = join(proj, ".claude/toolfab/registry.json");
+    const settings = join(proj, ".claude/settings.json");
+    expect(runCli(["draft", original, "--replaces", "git status"], opts).status).toBe(0);
+    expect(runCli(["approve", live], opts).status).toBe(0);
+    expect(runCli(["draft", original, "--replaces", "git branch"], opts).status).toBe(0);
+    writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"name": "${original}"`, `"name": "${renamed}"`));
+    const paths = [regPath, settings, join(proj, live)];
+    const unchanged = paths.map((path) => readFileSync(path, "utf8"));
+    for (const args of [["approve", live, "--dry-run"], ["approve", live]]) {
+      const approved = runCli(args, opts);
+      expect.soft(approved.status, approved.stdout).toBe(1);
+      expect.soft(approved.stderr).toMatch(/revoke.*shared-name.*re-draft/i);
+    }
+    const drafted = runCli(["draft", original, "--replaces", "git log"], opts);
+    expect.soft(drafted.status, drafted.stdout).toBe(1);
+    expect.soft(drafted.stderr).toContain(renamed);
+    expect.soft(drafted.stderr).toContain(original);
+    expect(paths.map((path) => readFileSync(path, "utf8"))).toEqual(unchanged);
+    expect(_readRegistry(regPath)?.tools[0]).toMatchObject({ approvedName: original });
+
+    const revoked = runCli(["revoke", live], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(join(proj, live))).toBe(false);
+    expect(readFileSync(settings, "utf8")).not.toContain(original);
+  });
+  it("refuses an ambiguous approved name and accepts an explicit personal path", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const state = join(home, ".config/toolfab");
+    const registryPath = join(state, "registry.json");
+    const liveDir = "use-only-toolfab-to-run";
+    mkdirSync(join(state, liveDir), { recursive: true });
+    const entries = ["first", "second"].map((name) => ({
+      name, approvedName: "report", status: "approved", path: `${liveDir}/${name}`,
+    }));
+    const original = JSON.stringify({ version: 1, tools: entries });
+    writeFileSync(registryPath, original);
+    for (const entry of entries) {
+      writeFileSync(join(state, entry.path), "#!/bin/bash\nexit 0\n");
+    }
+    const ambiguous = runCli(["revoke", "report", "--user"], opts);
+    expect.soft(ambiguous.status).toBe(1);
+    expect.soft(ambiguous.stderr).toContain('more than one user registry entry is named "report"');
+    expect.soft(readFileSync(registryPath, "utf8")).toBe(original);
+    for (const entry of entries) {
+      expect.soft(existsSync(join(state, entry.path))).toBe(true);
+    }
+
+    const firstPath = `${liveDir}/first`;
+    const explicit = runCli(["revoke", firstPath, "--user"], opts);
+    expect(explicit.status, explicit.stderr).toBe(0);
+    expect.soft(existsSync(join(state, firstPath))).toBe(false);
+    expect.soft(existsSync(join(state, liveDir, "second"))).toBe(true);
+  });
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+    "removes settings created by an approval that fails to publish the registry", () => {
+      const proj = newProj();
+      const opts = { proj, home: newHome() };
+      const registryDir = join(proj, ".claude", "toolfab");
+      const settings = join(proj, ".claude", "settings.json");
+      const drafted = runCli(["draft", TOOL, "--replaces", "git status"], opts);
+      expect(drafted.status, drafted.stderr).toBe(0);
+      expect(existsSync(settings)).toBe(false);
+
+      chmodSync(registryDir, 0o555);
+      try {
+        const failed = runCli(["approve", LIVE], opts);
+        expect(failed.status, failed.stdout).toBe(1);
+        expect(failed.stderr).toMatch(/could not publish the approval .*EACCES/);
+        expect(existsSync(settings)).toBe(false);
+      } finally {
+        chmodSync(registryDir, 0o755);
+      }
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32").each(["0600 file", "symlink"])(
+    "preserves settings as a %s after registry publication fails", (kind) => {
+      const proj = newProj();
+      const home = newHome();
+      const opts = { proj, home };
+      const settings = join(proj, ".claude", "settings.json");
+      const target = kind === "symlink" ? join(proj, ".claude", "actual-settings.json") : settings;
+      const registryDir = join(proj, ".claude", "toolfab");
+      const before = '{ "permissions": { "allow": ["Bash(git log:*)"] } }\n';
+      writeFileSync(target, before, { mode: 0o600 });
+      if (kind === "symlink") symlinkSync("actual-settings.json", settings);
+      const drafted = runCli(["draft", TOOL, "--replaces", "git status"], opts);
+      expect(drafted.status, drafted.stderr).toBe(0);
+
+      chmodSync(registryDir, 0o555);
+      try {
+        const failed = runCli(["approve", LIVE], opts);
+        expect(failed.status, failed.stdout).toBe(1);
+        expect(failed.stderr).toMatch(/could not publish the approval .*EACCES/);
+        expect.soft(readFileSync(settings, "utf8")).toBe(before);
+        expect.soft(readFileSync(target, "utf8")).toBe(before);
+        expect.soft(statSync(settings).mode & 0o777).toBe(0o600);
+        if (kind === "symlink") expect(readlinkSync(settings)).toBe("actual-settings.json");
+      } finally {
+        chmodSync(registryDir, 0o755);
+      }
+      const retried = runCli(["approve", LIVE], opts);
+      expect(retried.status, retried.stderr).toBe(0);
+      expect(readFileSync(target, "utf8")).toContain(`Bash(toolfab run ${TOOL}:*)`);
+      expect(statSync(settings).mode & 0o777).toBe(0o600);
+      if (kind === "symlink") expect(readlinkSync(settings)).toBe("actual-settings.json");
+    },
+  );
+
+});

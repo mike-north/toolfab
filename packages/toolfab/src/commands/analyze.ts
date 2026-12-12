@@ -209,12 +209,11 @@ export function _runAnalyze(): number {
 
   // Candidates worth surfacing: repeated, watched, or long pipelines.
   // Deterministic order: count desc, then signature asc.
-  const interesting = [...clusters.values()]
-    .filter((c) => c.count >= 3 || c.watched || c.stages >= 3)
-    .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0))
-    .slice(0, TOP_CLUSTERS);
-
-  const uncoveredWatched = interesting.filter((c) => c.watched && c.coveredBy.length === 0);
+  const ranked = [...clusters.values()]
+    .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0));
+  const interesting = ranked.filter((c) => c.count >= 3 || c.watched || c.stages >= 3).slice(0, TOP_CLUSTERS);
+  // Candidates have their own limit so covered clusters cannot hide them.
+  const uncoveredWatched = ranked.filter((c) => c.watched && c.coveredBy.length === 0).slice(0, TOP_CLUSTERS);
 
   const lines: string[] = [
     `# Toolfab usage analysis`,

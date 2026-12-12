@@ -8,11 +8,13 @@
  * tool → redirect; otherwise the normal permission flow) so an author can
  * test a covers pattern before asking for approval. It is read-only.
  */
-import { _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
+import { _registeredToolName, _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
-import { _isPlainObject, _metadataText, _readJsonOrNull, type _ToolEntry } from "../lib/registry.js";
+import { _isPlainObject, _metadataText, _pendingReplaces, _readJsonOrNull, _readStagedDraft, type _ToolEntry } from "../lib/registry.js";
+import { _replacementMigrationProblem } from "../lib/replacement-migration.js";
+import { _readReplaces } from "../lib/replaces.js";
 import { _isLegacyUserRegistryPath, _legacyUserStateDir, _normalizeUserRegistryPath, _projectRoot, _registryPathFor, _resolveHome, _sameFile, _USER_LIVE_DIR, _userStateDir } from "../lib/scope.js";
 import { _effectiveWatchlist, _safeTest, _toRegExp } from "../lib/watchlist.js";
 
@@ -93,6 +95,7 @@ export function _runCheck(command: string): number {
 
   const hits: CoverHit[] = [];
   const invalid: string[] = [];
+  const pending: string[] = [];
   const projectNames = new Set<unknown>();
   for (const s of scopes) {
     if (!existsSync(s.regPath)) continue;
@@ -123,10 +126,20 @@ export function _runCheck(command: string): number {
           );
           continue;
         }
-        if (projectNames.has(tool.name)) continue;
       } else {
         if (homeProject && _isLegacyUserRegistryPath(tool.path)) continue;
         projectNames.add(tool.name);
+      }
+      const migration = _replacementMigrationProblem(tool, s.userScope);
+      if (migration) invalid.push(`${_metadataText(tool.name)} (${s.label}): ${migration}`);
+      // A hidden approval still needs migration even though it cannot redirect here.
+      if (s.label === "user" && projectNames.has(tool.name)) continue;
+      const staged = _readStagedDraft(tool.staged);
+      if (staged) {
+        const declaration = _pendingReplaces(tool, staged);
+        const prefixes = _readReplaces(declaration);
+        if (prefixes) pending.push(`${_metadataText(tool.name)} (${s.label}): ${prefixes.map(({ text }) => `\`${text}\``).join(", ")}`);
+        else if (declaration !== undefined) invalid.push(`${_metadataText(tool.name)}: replaces must be a non-empty list of one-line prefixes.`);
       }
       const covers: unknown[] = Array.isArray(tool.covers) ? tool.covers : [];
       for (const entry of covers) {
@@ -173,6 +186,10 @@ export function _runCheck(command: string): number {
     }
   }
   for (const note of invalid) lines.push(`Warning: ${note}`);
+  if (pending.length) {
+    lines.push("Pending replaces (recorded for approval; the hook currently uses covers):");
+    for (const declaration of pending) lines.push(`  - ${declaration}`);
+  }
   lines.push("");
 
   const approved = hits.find((h) => h.status === "approved");
@@ -214,7 +231,8 @@ function callFor(tool: _ToolEntry, userToolsDir: string | null): string | null {
     !process.env["CURSOR_PROJECT_DIR"] &&
     !process.env["CURSOR_PLUGIN_ROOT"];
   const needsQuoting = _needsInvocationPathQuoting(path);
-  const name = typeof tool.name === "string" && _TOOL_NAME.test(tool.name) ? tool.name : null;
+  const identity = _registeredToolName(tool);
+  const name = typeof identity === "string" && _TOOL_NAME.test(identity) ? identity : null;
   const byName = hostUsesRunRule && name !== null && (
     tool.permissionRule === _runRuleFor(name) || (userToolsDir !== null && needsQuoting)
   );
