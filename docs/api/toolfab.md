@@ -111,6 +111,17 @@ Extract `team.<slug>.publicKey` from the config.yaml text with a narrow, line-or
 </td></tr>
 <tr><td>
 
+[\_findProjectRoot(start)](./toolfab._findprojectroot.md)
+
+
+</td><td>
+
+Find the nearest enclosing project, retaining the starting directory outside a project.
+
+
+</td></tr>
+<tr><td>
+
 [\_findToolEntry(tools, path)](./toolfab._findtoolentry.md)
 
 
@@ -468,7 +479,7 @@ A staged list overrides the previous declaration; revisions may inherit it and o
 
 </td><td>
 
-Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
+Resolve a host project binding or discover the nearest enclosing project.
 
 
 </td></tr>
@@ -606,7 +617,7 @@ Render a lint result as deterministic, relay-friendly text.
 </td></tr>
 <tr><td>
 
-[\_replacementArgv(command, exclude)](./toolfab._replacementargv.md)
+[\_replacementArgv(command, exclude, cwd)](./toolfab._replacementargv.md)
 
 
 </td><td>

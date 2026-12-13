@@ -2,7 +2,8 @@
  * Registry replacement declarations are word prefixes. Shell interpretation is
  * delegated to sh-ast and sh-analysis; only the declaration has its own grammar.
  */
-import { basename, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, delimiter, isAbsolute, resolve } from "node:path";
 
 import { DEFAULT_TRANSPARENT_WRAPPERS, enumerateCommands, resolveArgv0, type CommandSite, type WrapperSpec } from "sh-analysis";
 import { ParseError, Pipe, PipeAll, parseSync, walk, type Node } from "sh-ast";
@@ -57,7 +58,7 @@ export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
 export function _invokesApprovedTool<Tool extends { path: string; root: string }>(
   argv: readonly (string | null)[],
   tools: readonly Tool[],
-  cwd: string,
+  cwd: string | null,
   inspectFile?: (tool: Tool) => void,
 ): boolean {
   const [executable, verb, name] = argv;
@@ -66,12 +67,17 @@ export function _invokesApprovedTool<Tool extends { path: string; root: string }
   if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" &&
     _TOOL_NAME.test(name)) return true;
   if (tools.length === 0) return false;
-  const absolute = _executableRealpath(executable, cwd);
+  // An unknown directory can make any relative spelling (including a PATH
+  // alias) resolve to a pinned file. Do not redirect on an uncertain identity.
+  if (cwd === null && !isAbsolute(executable) && (executable.includes("/") ||
+    (process.env["PATH"] ?? "").split(delimiter).some((part) => !isAbsolute(part)))) return true;
+  const directory = cwd ?? "/";
+  const absolute = _executableRealpath(executable, directory);
   const tool = tools.find((candidate) => {
     const path = resolve(candidate.root, candidate.path);
     return absolute === null
-      ? executable.includes("/") && resolve(cwd, executable) === path
-      : absolute === _executableRealpath(path, cwd);
+      ? executable.includes("/") && resolve(directory, executable) === path
+      : absolute === _executableRealpath(path, directory);
   });
   if (tool === undefined) return false;
   inspectFile?.(tool);
@@ -318,25 +324,35 @@ function simpleLoopbackDownload([file, ...args]: _ReplacementArgv): boolean {
   const urls = args.filter((arg) => typeof arg !== "string" || !switches.test(arg));
   const url = urls[0];
   return urls.length === 1 && typeof url === "string" &&
-    /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1)(?::[0-9]+)?(?:[/?#][^\s]*)?$/.test(url);
+    /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:[/?#][^\s]*)?$/.test(url);
 }
 
 /** Project executed argv prefixes while keeping pinned invocations exempt. @internal */
-export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[] {
+export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[], directory: string | null) => boolean, cwd = process.cwd()): readonly _ReplacementArgv[] {
   try {
     const root = parseSync(command);
     const { commands } = enumerateCommands(root, { dialect: "bash" });
     const timed = timingPrefixes(root);
+    // Nested shell scopes and dynamic operands prevent a reliable directory
+    // identity; a simple literal cd can be resolved using the filesystem.
+    let directory: string | null = cwd;
     return reachableSites(root, commands).flatMap((site) => {
       const words = site.argv.map((word, index) => word.static
         ? word.text
         : _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
       const { chain, chainIndices, effective } = resolveWrapperChain(site, words);
+      if (site.argv0.static && site.argv0.text === "cd") {
+        const target = words[1];
+        if (directory !== null && words.length === 2 && typeof target === "string" &&
+          !target.startsWith("-") && site.context.every((frame) => frame.kind === "and" || frame.kind === "or")) {
+          try { directory = realpathSync.native(resolve(directory, target)); } catch { directory = null; }
+        } else directory = null;
+      }
       const start = chainIndices.at(-1);
       if (start !== undefined && effective.static) {
         const terminal = words.slice(start);
         const literal = terminal.map((word) => typeof word === "string" ? word : null);
-        if (exclude?.(literal) || simpleLoopbackDownload(terminal)) return [];
+        if (exclude?.(literal, directory) || simpleLoopbackDownload(terminal)) return [];
       }
       const invocations = chainIndices.flatMap((offset, index) => isCommandWord(chain[index]) ? [words.slice(offset)] : []);
       return [...invocations, ...(timed.get(site.node) ?? []).map((prefix) => [...prefix, ...words])];

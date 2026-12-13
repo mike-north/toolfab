@@ -112,6 +112,9 @@ export function _executableRealpath(executable: string, cwd: string): string | n
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
 
 // @internal
+export function _findProjectRoot(start: string): string;
+
+// @internal
 export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: string): {
     index: number;
     ambiguous: boolean;
@@ -136,7 +139,7 @@ export type _Interpreter = "bash" | "node";
 export function _invokesApprovedTool<Tool extends {
     path: string;
     root: string;
-}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
+}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string | null, inspectFile?: (tool: Tool) => void): boolean;
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
@@ -313,7 +316,7 @@ export function _renderLintReport(result: _LintResult): string;
 export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
 
 // @internal
-export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
+export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[], directory: string | null) => boolean, cwd?: string): readonly _ReplacementArgv[];
 
 // @internal
 export function _replacementMigrationProblem(tool: _ToolEntry | null, userScope: boolean): string | null;

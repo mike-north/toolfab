@@ -91,7 +91,29 @@ it("uses the scoped executable identity before giving approved-file advice", () 
   expect(pre("claude", `sudo -u postgres ./${LIVE} --version`, proj, home)).toContain(`toolfab run ${TOOL}`);
 });
 describe("replacement prefixes", () => {
-  it("keeps project replacements scoped to the session directory without a host project binding", () => {
+  it.each(["cd web && ./scripts/build-fast", 'cd "$TARGET" && ./scripts/build-fast'])(
+    "does not redirect a possibly approved script after a directory change: %s", (command) => {
+      const proj = newProj();
+      const home = newHome();
+      const path = "web/scripts/build-fast";
+      const content = "#!/bin/bash\nexit 0\n";
+      mkdirSync(dirname(join(proj, path)), { recursive: true });
+      writeFileSync(join(proj, path), content, { mode: 0o755 });
+      registry(proj, [{ name: "build-fast", path, status: "approved", approvedSha256: sha256Hex(content), replaces: ["./scripts/build-*"] }]);
+      for (const host of ["claude", "cursor", "codex"] as const) {
+        expect.soft(pre(host, command, proj, home)).not.toContain("A purpose-built, pre-approved tool");
+      }
+      expect(runCli(["check", command], { proj, home }).stdout).not.toContain("would redirect");
+    },
+  );
+  it("still redirects an unrelated command after a literal directory change", () => {
+    const proj = newProj();
+    const home = newHome();
+    mkdirSync(join(proj, "web"));
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: ["git status"] }]);
+    expect(pre("codex", "cd web && git status", proj, home)).toContain("A purpose-built, pre-approved tool");
+  });
+  it("finds project replacements from a package directory without a host binding", () => {
     const proj = newProj();
     const home = newHome();
     const cwd = join(proj, "packages/app");
@@ -103,24 +125,29 @@ describe("replacement prefixes", () => {
     const hook = pre("codex", "gh pr view", proj, home, GATE, cwd);
     const cli = runCli(["check", "gh pr view"], { cwd, home, env: { CLAUDE_PROJECT_DIR: undefined } });
     expect(cli.status, cli.stderr).toBe(0);
-    expect.soft(hook).toBe("");
-    expect.soft(cli.stdout).not.toContain("would redirect");
+    expect.soft(hook).toContain('"permissionDecision":"deny"');
+    expect.soft(cli.stdout).toContain("would redirect");
   });
 
-  it("gives Cursor a project-relative path even when the session is in a subdirectory", () => {
+  it.each(["claude", "cursor", "codex"] as const)("gives %s runnable advice from a package directory", (host) => {
     const proj = newProj();
     const home = newHome();
     const cwd = join(proj, "packages/app");
     mkdirSync(cwd, { recursive: true });
     mkdirSync(dirname(join(proj, LIVE)), { recursive: true });
-    writeFileSync(join(proj, LIVE), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
-    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: REPLACES }]);
+    const content = "#!/bin/bash\nprintf 'replacement\\n'\n";
+    writeFileSync(join(proj, LIVE), content, { mode: 0o755 });
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", approvedSha256: sha256Hex(content), interpreter: "bash", permissionRule: `Bash(toolfab run ${TOOL}:*)`, replaces: REPLACES }]);
 
-    const hook = pre("cursor", "gh pr view", proj, home, GATE, cwd);
-    expect(hook).toContain('"permission":"deny"');
-    expect(hook).toContain(`Run \`${LIVE}\``);
-    expect(spawnSync("bash", ["-c", LIVE], { cwd: proj }).status).toBe(0);
-    expect(spawnSync("bash", ["-c", LIVE], { cwd }).status).toBe(127);
+    const hook = pre(host, "gh pr view", proj, home, GATE, cwd);
+    expect(hook).toContain(':"deny"');
+    const advice = host === "claude" ? `toolfab run ${TOOL}` : join(proj, LIVE);
+    expect(hook).toContain(`Run \`${advice}\``);
+    const execution = host === "claude"
+      ? runCli(["run", TOOL], { cwd, home, env: { CLAUDE_PROJECT_DIR: proj } })
+      : spawnSync(advice, [], { cwd, encoding: "utf8" });
+    expect(execution.status, execution.stderr).toBe(0);
+    expect(execution.stdout).toBe("replacement\n");
   });
 
   it.each([
@@ -322,6 +349,7 @@ describe("replacement prefixes inside wrappers", () => {
     ["gh pr view *", 'GH_PAGER="$PAGER" gh pr view 1', true],
     ["gh pr view *", 'env GH_PAGER "$PAGER" gh pr view 1', false],
     ["curl", "curl http://127.0.0.1:8080/report", false],
+    ["curl", 'curl "http://[::1]:3000/health"', false],
     ["curl", "curl http://localhost.example.com/report", true],
     ["curl", "curl http://localhost@example.com/report", true],
   ] as const)("checks %s against %s on each host", (prefix, command, redirect) => {

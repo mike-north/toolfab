@@ -4,7 +4,7 @@
 
 ## \_projectRoot() function
 
-Resolve the inherited host/project root precedence; an empty host override falls back to the current directory.
+Resolve a host project binding or discover the nearest enclosing project.
 
 **Signature:**
 

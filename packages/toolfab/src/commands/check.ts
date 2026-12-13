@@ -5,7 +5,7 @@
  */
 import { _registeredToolName, _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
 import { _isPlainObject, _metadataText, _pendingReplaces, _readJsonOrNull, _readStagedDraft, type _ToolEntry } from "../lib/registry.js";
 import { _replacementMigrationProblem } from "../lib/replacement-migration.js";
@@ -155,7 +155,9 @@ export function _runCheck(command: string): number {
 
   const targets = registrations.filter(({ status }) => status === "approved");
   const cwd = process.cwd();
-  const invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd));
+  const fromRoot = relative(root, cwd);
+  const nestedRoot = fromRoot && fromRoot !== ".." && !fromRoot.startsWith("../") && !isAbsolute(fromRoot) ? root : null;
+  const invocations = _replacementArgv(command, (argv, directory) => _invokesApprovedTool(argv, targets, directory), cwd);
   const hits: ReplacementHit[] = [];
   for (const { tool, identity, scopeLabel, status, ready, pending } of registrations) {
     for (const [prefixes, state] of [[ready, status], [pending, "pending revision"]] as const) {
@@ -166,7 +168,7 @@ export function _runCheck(command: string): number {
         purpose: _metadataText(tool.purpose || "see the registry"),
         scopeLabel,
         status: state,
-        call: callFor(tool, identity, scopeLabel === "user" ? userStateDir : null, state === "draft" || state === "pending revision"),
+        call: callFor(tool, identity, scopeLabel === "user" ? userStateDir : null, state === "draft" || state === "pending revision", nestedRoot),
         prefix: match.text,
       });
     }
@@ -216,9 +218,9 @@ export function _runCheck(command: string): number {
  * and a run rule applies or the user path needs quoting. A pending match
  * previews the run rule that approval will grant.
  */
-function callFor(tool: _ToolEntry, identity: unknown, userToolsDir: string | null, pendingApproval: boolean): string | null {
+function callFor(tool: _ToolEntry, identity: unknown, userToolsDir: string | null, pendingApproval: boolean, nestedRoot: string | null): string | null {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const path = userToolsDir ? join(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
+  const path = userToolsDir ? join(userToolsDir, raw.trim()) : nestedRoot ? resolve(nestedRoot, raw) : hookProjectDisplayPath(raw);
   // CODEX_HOME selects a config directory. The hook identifies a Codex
   // invocation by its event payload, so this variable does not override a Claude session binding.
   const hostUsesRunRule =

@@ -220,8 +220,8 @@ var require_constants = __commonJS({
       /**
        * Create GLOB_CHARS
        */
-      globChars(win322) {
-        return win322 === true ? WINDOWS_CHARS : POSIX_CHARS;
+      globChars(win323) {
+        return win323 === true ? WINDOWS_CHARS : POSIX_CHARS;
       }
     };
   }
@@ -1151,9 +1151,9 @@ var require_parse = __commonJS({
                 const idx = prev.value.lastIndexOf("[");
                 const pre = prev.value.slice(0, idx);
                 const rest2 = prev.value.slice(idx + 2);
-                const posix2 = POSIX_REGEX_SOURCE[rest2];
-                if (posix2) {
-                  prev.value = pre + posix2;
+                const posix3 = POSIX_REGEX_SOURCE[rest2];
+                if (posix3) {
+                  prev.value = pre + posix3;
                   state.backtrack = true;
                   advance();
                   if (!bos.output && tokens.indexOf(prev) === 1) {
@@ -1670,7 +1670,7 @@ var require_picomatch = __commonJS({
         throw new TypeError("Expected pattern to be a non-empty string");
       }
       const opts = options || {};
-      const posix2 = opts.windows;
+      const posix3 = opts.windows;
       const regex = isState ? picomatch2.compileRe(glob, options) : picomatch2.makeRe(glob, options, false, true);
       const state = regex.state;
       delete regex.state;
@@ -1680,8 +1680,8 @@ var require_picomatch = __commonJS({
         isIgnored = picomatch2(opts.ignore, ignoreOpts, returnState);
       }
       const matcher = (input, returnObject = false) => {
-        const { isMatch, match, output } = picomatch2.test(input, regex, options, { glob, posix: posix2 });
-        const result = { glob, state, regex, posix: posix2, input, output, match, isMatch };
+        const { isMatch, match, output } = picomatch2.test(input, regex, options, { glob, posix: posix3 });
+        const result = { glob, state, regex, posix: posix3, input, output, match, isMatch };
         if (typeof opts.onResult === "function") {
           opts.onResult(result);
         }
@@ -1706,7 +1706,7 @@ var require_picomatch = __commonJS({
       }
       return matcher;
     };
-    picomatch2.test = (input, regex, options, { glob, posix: posix2 } = {}) => {
+    picomatch2.test = (input, regex, options, { glob, posix: posix3 } = {}) => {
       if (typeof input !== "string") {
         throw new TypeError("Expected input to be a string");
       }
@@ -1714,7 +1714,7 @@ var require_picomatch = __commonJS({
         return { isMatch: false, output: "" };
       }
       const opts = options || {};
-      const format = opts.format || (posix2 ? utils.toPosixSlashes : null);
+      const format = opts.format || (posix3 ? utils.toPosixSlashes : null);
       let match = input === glob;
       let output = match && format ? format(input) : input;
       if (match === false) {
@@ -1723,16 +1723,16 @@ var require_picomatch = __commonJS({
       }
       if (match === false || opts.capture === true) {
         if (opts.matchBase === true || opts.basename === true) {
-          match = picomatch2.matchBase(input, regex, options, posix2);
+          match = picomatch2.matchBase(input, regex, options, posix3);
         } else {
           match = regex.exec(output);
         }
       }
       return { isMatch: Boolean(match), match, output };
     };
-    picomatch2.matchBase = (input, glob, options, posix2 = options && options.windows) => {
+    picomatch2.matchBase = (input, glob, options, posix3 = options && options.windows) => {
       const regex = glob instanceof RegExp ? glob : picomatch2.makeRe(glob, options);
-      return regex.test(utils.basename(input, { windows: posix2 }));
+      return regex.test(utils.basename(input, { windows: posix3 }));
     };
     picomatch2.isMatch = (str, patterns, options) => picomatch2(patterns, options)(str);
     picomatch2.parse = (pattern, options) => {
@@ -1910,6 +1910,8 @@ function _unsupportedInvocationPathNote(userScope) {
 import { readFileSync } from "node:fs";
 
 // packages/toolfab/src/lib/scope.ts
+import { existsSync, statSync as statSync3 } from "node:fs";
+import { dirname, join as join2, posix as posix2, resolve as resolve2, win32 as win322 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
 var _USER_LIVE_DIR = "use-only-toolfab-to-run";
 function _normalizePath(rawPath) {
@@ -1929,6 +1931,13 @@ function _normalizePath(rawPath) {
 function _normalizeUserRegistryPath(rawPath) {
   const path2 = _normalizePath(rawPath);
   return path2?.startsWith(_USER_LIVE_DIR + "/") ? path2 : null;
+}
+function _findProjectRoot(start) {
+  const initial = resolve2(start);
+  for (let directory = initial; ; directory = dirname(directory)) {
+    if (existsSync(join2(directory, ".git")) || existsSync(join2(directory, ".claude", "toolfab", "registry.json"))) return directory;
+    if (dirname(directory) === directory) return initial;
+  }
 }
 function _isLegacyUserRegistryPath(path2) {
   return typeof path2 === "string" && path2.trim().replace(/^\.\//, "").startsWith("tools/");
@@ -1973,7 +1982,8 @@ function _findToolEntry(tools, path2) {
 }
 
 // packages/toolfab/src/lib/replaces.ts
-import { basename, resolve as resolve2 } from "node:path";
+import { realpathSync as realpathSync2 } from "node:fs";
+import { basename, delimiter as delimiter2, isAbsolute as isAbsolute3, resolve as resolve3 } from "node:path";
 
 // node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
 var SYNTAX_SCHEMA = {
@@ -4290,8 +4300,8 @@ import { fileURLToPath } from "node:url";
           console.warn("exit code:", code);
         }
       };
-      this._exitPromise = new Promise((resolve4) => {
-        this._resolveExitPromise = resolve4;
+      this._exitPromise = new Promise((resolve5) => {
+        this._resolveExitPromise = resolve5;
       });
       this._pendingEvent = null;
       this._scheduledTimeouts = /* @__PURE__ */ new Map();
@@ -6097,11 +6107,11 @@ function observeRegularBraceGroups(word) {
   let retainedGroup = false;
   let recognizedList = false;
   for (const part of word.Parts ?? []) {
-    const delimiter2 = retainedBrace(part);
-    if (delimiter2 === "{") {
+    const delimiter3 = retainedBrace(part);
+    if (delimiter3 === "{") {
       retainedDepth++;
       retainedGroup = true;
-    } else if (delimiter2 === "}") {
+    } else if (delimiter3 === "}") {
       if (retainedDepth === 0)
         return "unbounded";
       retainedDepth--;
@@ -6122,10 +6132,10 @@ function observeMkshBraceGroups(word) {
   let retainedList = false;
   let expands = false;
   for (const part of word.Parts ?? []) {
-    const delimiter2 = retainedBrace(part);
-    if (delimiter2 === "{")
+    const delimiter3 = retainedBrace(part);
+    if (delimiter3 === "{")
       retainedDepth++;
-    if (delimiter2 === "}" && retainedDepth > 0)
+    if (delimiter3 === "}" && retainedDepth > 0)
       retainedDepth--;
     if (part?.Type !== "BraceExp")
       continue;
@@ -8395,10 +8405,12 @@ function _invokesApprovedTool(argv, tools, cwd, inspectFile) {
   const leaf = basename(executable);
   if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && _TOOL_NAME.test(name)) return true;
   if (tools.length === 0) return false;
-  const absolute = _executableRealpath(executable, cwd);
+  if (cwd === null && !isAbsolute3(executable) && (executable.includes("/") || (process.env["PATH"] ?? "").split(delimiter2).some((part) => !isAbsolute3(part)))) return true;
+  const directory = cwd ?? "/";
+  const absolute = _executableRealpath(executable, directory);
   const tool = tools.find((candidate) => {
-    const path2 = resolve2(candidate.root, candidate.path);
-    return absolute === null ? executable.includes("/") && resolve2(cwd, executable) === path2 : absolute === _executableRealpath(path2, cwd);
+    const path2 = resolve3(candidate.root, candidate.path);
+    return absolute === null ? executable.includes("/") && resolve3(directory, executable) === path2 : absolute === _executableRealpath(path2, directory);
   });
   if (tool === void 0) return false;
   inspectFile?.(tool);
@@ -8586,21 +8598,32 @@ function simpleLoopbackDownload([file, ...args]) {
   const switches = executable === "curl" ? /^-[fsSLIiv46qN]+$/ : /^(?:-[qv46]+|-nv)$/;
   const urls = args.filter((arg) => typeof arg !== "string" || !switches.test(arg));
   const url = urls[0];
-  return urls.length === 1 && typeof url === "string" && /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1)(?::[0-9]+)?(?:[/?#][^\s]*)?$/.test(url);
+  return urls.length === 1 && typeof url === "string" && /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:[/?#][^\s]*)?$/.test(url);
 }
-function _replacementArgv(command, exclude) {
+function _replacementArgv(command, exclude, cwd = process.cwd()) {
   try {
     const root = parseSync(command);
     const { commands } = enumerateCommands(root, { dialect: "bash" });
     const timed = timingPrefixes(root);
+    let directory = cwd;
     return reachableSites(root, commands).flatMap((site) => {
       const words = site.argv.map((word, index) => word.static ? word.text : _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
       const { chain, chainIndices, effective } = resolveWrapperChain(site, words);
+      if (site.argv0.static && site.argv0.text === "cd") {
+        const target = words[1];
+        if (directory !== null && words.length === 2 && typeof target === "string" && !target.startsWith("-") && site.context.every((frame) => frame.kind === "and" || frame.kind === "or")) {
+          try {
+            directory = realpathSync2.native(resolve3(directory, target));
+          } catch {
+            directory = null;
+          }
+        } else directory = null;
+      }
       const start = chainIndices.at(-1);
       if (start !== void 0 && effective.static) {
         const terminal = words.slice(start);
         const literal3 = terminal.map((word) => typeof word === "string" ? word : null);
-        if (exclude?.(literal3) || simpleLoopbackDownload(terminal)) return [];
+        if (exclude?.(literal3, directory) || simpleLoopbackDownload(terminal)) return [];
       }
       const invocations = chainIndices.flatMap((offset, index) => isCommandWord(chain[index]) ? [words.slice(offset)] : []);
       return [...invocations, ...(timed.get(site.node) ?? []).map((prefix) => [...prefix, ...words])];
@@ -8645,7 +8668,7 @@ function _matchReplacement(prefixes, invocations) {
 // plugins/toolfab/src/toolfab-check.ts
 import { readFileSync as readFileSync2 } from "node:fs";
 import { createHash } from "node:crypto";
-import { join as join2, isAbsolute as isAbsolute3, basename as basename2, resolve as resolve3, sep as sep3 } from "node:path";
+import { join as join3, isAbsolute as isAbsolute4, basename as basename2, resolve as resolve4, sep as sep3 } from "node:path";
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
   let input;
@@ -8685,9 +8708,9 @@ function main() {
     return;
   }
   const userToolsDir = home ? userStateDir(home, process.env, process.platform) : null;
-  const userRegistryPath = userToolsDir ? join2(userToolsDir, "registry.json") : null;
-  const projectStateDir = join2(root, ".claude", "toolfab");
-  const projectRegistryPath = join2(projectStateDir, "registry.json");
+  const userRegistryPath = userToolsDir ? join3(userToolsDir, "registry.json") : null;
+  const projectStateDir = join3(root, ".claude", "toolfab");
+  const projectRegistryPath = join3(projectStateDir, "registry.json");
   const homeProject = home !== null && sameFile(root, home);
   const projectIsUserRegistry = userRegistryPath !== null && sameFile(projectRegistryPath, userRegistryPath);
   const registry = projectIsUserRegistry ? null : readJson(projectRegistryPath);
@@ -8733,12 +8756,12 @@ function main() {
   const integrityDenials = [];
   let invocations;
   try {
-    invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool }) => {
+    invocations = _replacementArgv(command, (argv, directory) => _invokesApprovedTool(argv, targets, directory, ({ tool }) => {
       if (inspected.has(tool)) return;
       inspected.add(tool);
       const blocked2 = directDenial(tool);
       if (blocked2) integrityDenials.push(blocked2);
-    }));
+    }), cwd);
   } catch {
     process.once("unhandledRejection", () => {
     });
@@ -8751,7 +8774,7 @@ function main() {
   }
   for (const { tool, prefixes } of approved) {
     if (!_matchReplacement(prefixes, invocations)) continue;
-    const path2 = displayPath(tool);
+    const path2 = cwd !== root && tool._scope === "project" ? resolve4(root, tool.path) : displayPath(tool);
     const userScope = tool._scope === "user";
     const needsQuoting = _needsInvocationPathQuoting(path2);
     const byName = hostUsesRunRule && (hasRunRule(tool) || userScope && needsQuoting && validToolName(tool.identity));
@@ -8847,7 +8870,7 @@ function runsToolfabRunAlone(command) {
   return true;
 }
 function displayPath(tool) {
-  if (tool._scope === "user" && tool._root) return join2(tool._root, tool.path);
+  if (tool._scope === "user" && tool._root) return join3(tool._root, tool.path);
   return projectRulePath(tool.path);
 }
 function projectRulePath(path2) {
@@ -8857,20 +8880,20 @@ function projectRulePath(path2) {
 }
 function invokesLegacyUserTool(command, cwd, home) {
   const state = legacyUserStateDir(home);
-  const directory = join2(state, "tools");
+  const directory = join3(state, "tools");
   const spellings = userStateSpellings(state, home, "tools");
   return commandSegments(command).some((segment) => {
     const word = firstExecutable(segment);
     if (!word) return false;
     if (spellings.some((path2) => word.startsWith(path2 + "/") || word.startsWith(path2 + sep3))) return true;
     if (!word.includes("/") && !word.includes(sep3)) return false;
-    return resolve3(cwd, word).startsWith(directory + sep3);
+    return resolve4(cwd, word).startsWith(directory + sep3);
   });
 }
 function matchesTool(exec, tool, cwd, pathHit) {
-  const file = resolve3(tool._root, tool.path);
+  const file = resolve4(tool._root, tool.path);
   if (pathHit !== null) return pathHit === _executableRealpath(file, cwd);
-  if (exec.includes("/") || exec.includes(sep3)) return resolve3(cwd, exec) === file;
+  if (exec.includes("/") || exec.includes(sep3)) return resolve4(cwd, exec) === file;
   return exec === basename2(tool.path) || exec === tool.identity;
 }
 function commandSegments(command) {
@@ -8962,7 +8985,7 @@ function hashDenial(tool, registryPath) {
   if (tool.status !== "approved") {
     return `\`${metadataText(tool.identity)}\` is registered but not yet approved. ` + recovery((approve) => `Have the user proofread it, then run \`${approve}\` before using it.`);
   }
-  const abs = isAbsolute3(tool.path) ? tool.path : join2(tool._root, tool.path);
+  const abs = isAbsolute4(tool.path) ? tool.path : join3(tool._root, tool.path);
   let contents;
   try {
     contents = readFileSync2(abs);
@@ -8976,7 +8999,9 @@ function hashDenial(tool, registryPath) {
   return null;
 }
 function projectRoot(input) {
-  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || (typeof input.cwd === "string" ? input.cwd : "") || process.cwd();
+  return _findProjectRoot(
+    process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || typeof input.cwd === "string" && input.cwd || process.cwd()
+  );
 }
 function readJson(path2) {
   try {

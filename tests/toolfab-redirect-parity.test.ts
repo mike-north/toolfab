@@ -158,6 +158,9 @@ const addedWrapperRows: CorpusRow[] = [
 
 /** Keep the corpus explicit about lexical matches the shell facts intentionally refine. */
 const corpus: CorpusRow[] = [
+  ...["find src -name '*.ts' -print0 | xargs -0 prettier --write", "find src -name '*.ts' -exec prettier --write {} +"].map((command) => ({
+    id: command, command, prefix: "prettier --write", pendingDifference: { name: "Batch launcher targets", current: "allow" as const },
+  })),
   ...wrapperCorpus(),
   ...addedWrapperRows.map((row) => ({ ...row, pendingDifference: wrapperPending })),
   ...downloadRows,

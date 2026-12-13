@@ -7,9 +7,9 @@
  * Project artifacts belong to a repository. User artifacts share one state
  * directory across host installations, while grants remain in host settings.
  */
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix, resolve, win32 } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 
 /** Conservative safe character set for a project-relative path. Anything
  * outside this set (whitespace, `(`, `)`, `:`, shell metacharacters, …) is
@@ -114,9 +114,18 @@ export function _normalizeStagedProjectPath(rawPath: unknown): string | null {
   return normalized;
 }
 
-/** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal*/
+/** Find the nearest enclosing project, retaining the starting directory outside a project. @internal */
+export function _findProjectRoot(start: string): string {
+  const initial = resolve(start);
+  for (let directory = initial; ; directory = dirname(directory)) {
+    if (existsSync(join(directory, ".git")) || existsSync(join(directory, ".claude", "toolfab", "registry.json"))) return directory;
+    if (dirname(directory) === directory) return initial;
+  }
+}
+
+/** Resolve a host project binding or discover the nearest enclosing project. @internal*/
 export function _projectRoot(): string {
-  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
+  return _findProjectRoot(process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd());
 }
 
 /**

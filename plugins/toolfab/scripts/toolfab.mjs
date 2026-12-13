@@ -1817,13 +1817,13 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync as chmodSync2, existsSync as existsSync7, readFileSync as readFileSync5, statSync as statSync5, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync as chmodSync2, existsSync as existsSync8, readFileSync as readFileSync5, statSync as statSync5, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 // src/lib/fsutil.ts
 import {
   chmodSync,
-  existsSync,
+  existsSync as existsSync2,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -1837,15 +1837,15 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { dirname, join as join2 } from "node:path";
+import { dirname as dirname2, join as join2 } from "node:path";
 
 // src/lib/registry.ts
 import { readFileSync } from "node:fs";
 
 // src/lib/scope.ts
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix, resolve, win32 } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
 var _USER_LIVE_DIR = "use-only-toolfab-to-run";
 function _userStateDir(home, env, platform) {
@@ -1900,8 +1900,15 @@ function _normalizeStagedProjectPath(rawPath) {
   if (segments[0] !== ".claude" || segments[1] !== "toolfab" || segments[2] !== "staging") return null;
   return normalized;
 }
+function _findProjectRoot(start) {
+  const initial = resolve(start);
+  for (let directory = initial; ; directory = dirname(directory)) {
+    if (existsSync(join(directory, ".git")) || existsSync(join(directory, ".claude", "toolfab", "registry.json"))) return directory;
+    if (dirname(directory) === directory) return initial;
+  }
+}
 function _projectRoot() {
-  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
+  return _findProjectRoot(process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd());
 }
 function _resolveHome() {
   try {
@@ -2085,7 +2092,7 @@ function _writeSettings(path2, content) {
   atomicWrite(target, content, statSync2(target).mode & 4095);
 }
 function atomicWrite(path2, content, mode) {
-  const dir = dirname(path2);
+  const dir = dirname2(path2);
   mkdirSync(dir, { recursive: true });
   const tmpDir = mkdtempSync(join2(dir, ".toolfab-approve-"));
   const tmpFile = join2(tmpDir, "tmp");
@@ -2105,7 +2112,7 @@ function _toJsonFile(obj) {
   return JSON.stringify(obj, null, 2) + "\n";
 }
 function _readSettingsStrict(path2) {
-  if (!existsSync(path2)) return { ok: true, value: {} };
+  if (!existsSync2(path2)) return { ok: true, value: {} };
   let raw;
   try {
     raw = readFileSync2(path2, "utf8");
@@ -2254,13 +2261,13 @@ function _unsupportedInvocationPathNote(userScope) {
 }
 
 // src/lib/grant-ownership.ts
-import { existsSync as existsSync2, realpathSync as realpathSync3 } from "node:fs";
-import { basename, dirname as dirname2, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync3, realpathSync as realpathSync3 } from "node:fs";
+import { basename, dirname as dirname3, resolve as resolve2 } from "node:path";
 function settingsProject(settings) {
   try {
     const target = realpathSync3(settings);
-    const directory = dirname2(target);
-    return basename(target) === "settings.json" && basename(directory) === ".claude" ? dirname2(directory) : null;
+    const directory = dirname3(target);
+    return basename(target) === "settings.json" && basename(directory) === ".claude" ? dirname3(directory) : null;
   } catch {
     return null;
   }
@@ -2286,14 +2293,14 @@ function approvalGrant(tool, writer) {
     return path3 === null ? null : `Bash(${path3}:*)`;
   }
   const path2 = _normalizeUserRegistryPath(tool.path);
-  return path2 === null ? null : `Bash(${resolve2(dirname2(writer.registry), path2)}:*)`;
+  return path2 === null ? null : `Bash(${resolve2(dirname3(writer.registry), path2)}:*)`;
 }
 function _hasOtherGrantOwner(scope, path2, rule) {
   const seen = [];
   for (const writer of grantWriters(scope)) {
     if (!_sameFile(writer.settings, scope.settingsFile) || seen.some((registry) => _sameFile(registry, writer.registry))) continue;
     seen.push(writer.registry);
-    if (!existsSync2(writer.registry)) continue;
+    if (!existsSync3(writer.registry)) continue;
     const current = _readRegistry(writer.registry);
     if (current === null) return true;
     const selected = _sameFile(writer.registry, scope.regPath) ? _findToolEntry(current.tools, path2).index : -1;
@@ -2305,7 +2312,7 @@ function _hasOtherGrantOwner(scope, path2, rule) {
 }
 
 // src/lib/lifecycle-target.ts
-import { existsSync as existsSync3, statSync as statSync4 } from "node:fs";
+import { existsSync as existsSync4, statSync as statSync4 } from "node:fs";
 
 // src/lib/run-rule.ts
 var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
@@ -2341,7 +2348,7 @@ By path: \`toolfab ${verb} ${_formatPathArgument(`./${path2}`)}${user}${preview}
 }
 function hasOrphanTarget(scope, path2) {
   const live = scope.scriptAbs(path2);
-  if (existsSync3(live)) {
+  if (existsSync4(live)) {
     try {
       return statSync4(live).isFile();
     } catch {
@@ -2372,7 +2379,7 @@ function _resolveLifecycleTarget(scope, tools, verb, argument, requestedPath, na
     matches = eligible.filter((tool) => {
       if (!_wasRetiredAs(tool, name)) return false;
       const path2 = scope.normalizeRegistered(tool.path);
-      return path2 !== null && existsSync3(scope.scriptAbs(path2));
+      return path2 !== null && existsSync4(scope.scriptAbs(path2));
     });
   }
   const named2 = matches[0];
@@ -2426,7 +2433,7 @@ function _nameReservationError(scope, registry, index, name) {
 }
 
 // src/commands/lint.ts
-import { existsSync as existsSync4, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync5, readFileSync as readFileSync3 } from "node:fs";
 import { spawnSync as spawnSync2 } from "node:child_process";
 
 // src/lib/interpreter.ts
@@ -2590,7 +2597,7 @@ function skippedNote(skipped) {
   return names.length ? ` (${names.join(", ")} not run)` : "";
 }
 function _runLint({ file }) {
-  if (!existsSync4(file)) {
+  if (!existsSync5(file)) {
     process.stderr.write(`Error: ${file} does not exist.
 `);
     return 1;
@@ -2618,7 +2625,7 @@ Not checked yet: ${String(result.pending.length)} planned rules, coming with too
 }
 
 // src/commands/revoke.ts
-import { existsSync as existsSync5, unlinkSync as unlinkSync2 } from "node:fs";
+import { existsSync as existsSync6, unlinkSync as unlinkSync2 } from "node:fs";
 function killAfter(step2) {
   if (process.env["TOOLFAB_REVOKE_KILL_AFTER"] === step2) {
     process.stderr.write(`[toolfab-revoke test fault injection] killed after step "${step2}"
@@ -2653,7 +2660,7 @@ function _runRevoke({ rawPath, nameOnly, commit, userScope }) {
   }
   const regPath = scope.regPath;
   let registry = null;
-  if (existsSync5(regPath)) {
+  if (existsSync6(regPath)) {
     registry = _readRegistry(regPath);
     if (!registry) {
       process.stderr.write(
@@ -2673,7 +2680,7 @@ function _runRevoke({ rawPath, nameOnly, commit, userScope }) {
   const identity = entry && _registeredToolName(entry);
   const noRegistryEntryNote = registry ? `No registry entry found for "${path2}"` : `No registry found at ${regPath}`;
   const liveAbs = scope.scriptAbs(path2);
-  const liveExistsNow = existsSync5(liveAbs);
+  const liveExistsNow = existsSync6(liveAbs);
   const rule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path2, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
@@ -2789,7 +2796,8 @@ Rule currently granted: ${granted}`;
 }
 
 // src/lib/replaces.ts
-import { basename as basename2, resolve as resolve3 } from "node:path";
+import { realpathSync as realpathSync4 } from "node:fs";
+import { basename as basename2, delimiter as delimiter2, isAbsolute as isAbsolute2, resolve as resolve3 } from "node:path";
 
 // ../../node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
 var SYNTAX_SCHEMA = {
@@ -5106,8 +5114,8 @@ import { fileURLToPath } from "node:url";
           console.warn("exit code:", code);
         }
       };
-      this._exitPromise = new Promise((resolve5) => {
-        this._resolveExitPromise = resolve5;
+      this._exitPromise = new Promise((resolve6) => {
+        this._resolveExitPromise = resolve6;
       });
       this._pendingEvent = null;
       this._scheduledTimeouts = /* @__PURE__ */ new Map();
@@ -6913,11 +6921,11 @@ function observeRegularBraceGroups(word) {
   let retainedGroup = false;
   let recognizedList = false;
   for (const part of word.Parts ?? []) {
-    const delimiter2 = retainedBrace(part);
-    if (delimiter2 === "{") {
+    const delimiter3 = retainedBrace(part);
+    if (delimiter3 === "{") {
       retainedDepth++;
       retainedGroup = true;
-    } else if (delimiter2 === "}") {
+    } else if (delimiter3 === "}") {
       if (retainedDepth === 0)
         return "unbounded";
       retainedDepth--;
@@ -6938,10 +6946,10 @@ function observeMkshBraceGroups(word) {
   let retainedList = false;
   let expands = false;
   for (const part of word.Parts ?? []) {
-    const delimiter2 = retainedBrace(part);
-    if (delimiter2 === "{")
+    const delimiter3 = retainedBrace(part);
+    if (delimiter3 === "{")
       retainedDepth++;
-    if (delimiter2 === "}" && retainedDepth > 0)
+    if (delimiter3 === "}" && retainedDepth > 0)
       retainedDepth--;
     if (part?.Type !== "BraceExp")
       continue;
@@ -9194,10 +9202,12 @@ function _invokesApprovedTool(argv, tools, cwd, inspectFile) {
   const leaf = basename2(executable);
   if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && _TOOL_NAME.test(name)) return true;
   if (tools.length === 0) return false;
-  const absolute = _executableRealpath(executable, cwd);
+  if (cwd === null && !isAbsolute2(executable) && (executable.includes("/") || (process.env["PATH"] ?? "").split(delimiter2).some((part) => !isAbsolute2(part)))) return true;
+  const directory = cwd ?? "/";
+  const absolute = _executableRealpath(executable, directory);
   const tool = tools.find((candidate) => {
     const path2 = resolve3(candidate.root, candidate.path);
-    return absolute === null ? executable.includes("/") && resolve3(cwd, executable) === path2 : absolute === _executableRealpath(path2, cwd);
+    return absolute === null ? executable.includes("/") && resolve3(directory, executable) === path2 : absolute === _executableRealpath(path2, directory);
   });
   if (tool === void 0) return false;
   inspectFile?.(tool);
@@ -9385,21 +9395,32 @@ function simpleLoopbackDownload([file, ...args]) {
   const switches = executable === "curl" ? /^-[fsSLIiv46qN]+$/ : /^(?:-[qv46]+|-nv)$/;
   const urls = args.filter((arg) => typeof arg !== "string" || !switches.test(arg));
   const url = urls[0];
-  return urls.length === 1 && typeof url === "string" && /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1)(?::[0-9]+)?(?:[/?#][^\s]*)?$/.test(url);
+  return urls.length === 1 && typeof url === "string" && /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:[/?#][^\s]*)?$/.test(url);
 }
-function _replacementArgv(command, exclude) {
+function _replacementArgv(command, exclude, cwd = process.cwd()) {
   try {
     const root = parseSync(command);
     const { commands } = enumerateCommands(root, { dialect: "bash" });
     const timed = timingPrefixes(root);
+    let directory = cwd;
     return reachableSites(root, commands).flatMap((site) => {
       const words = site.argv.map((word, index) => word.static ? word.text : _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
       const { chain, chainIndices, effective } = resolveWrapperChain(site, words);
+      if (site.argv0.static && site.argv0.text === "cd") {
+        const target = words[1];
+        if (directory !== null && words.length === 2 && typeof target === "string" && !target.startsWith("-") && site.context.every((frame) => frame.kind === "and" || frame.kind === "or")) {
+          try {
+            directory = realpathSync4.native(resolve3(directory, target));
+          } catch {
+            directory = null;
+          }
+        } else directory = null;
+      }
       const start = chainIndices.at(-1);
       if (start !== void 0 && effective.static) {
         const terminal = words.slice(start);
         const literal3 = terminal.map((word) => typeof word === "string" ? word : null);
-        if (exclude?.(literal3) || simpleLoopbackDownload(terminal)) return [];
+        if (exclude?.(literal3, directory) || simpleLoopbackDownload(terminal)) return [];
       }
       const invocations = chainIndices.flatMap((offset, index) => isCommandWord(chain[index]) ? [words.slice(offset)] : []);
       return [...invocations, ...(timed.get(site.node) ?? []).map((prefix) => [...prefix, ...words])];
@@ -9442,8 +9463,8 @@ function _matchReplacement(prefixes, invocations) {
 }
 
 // src/lib/attestation.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
-import { dirname as dirname3, join as join3 } from "node:path";
+import { existsSync as existsSync7, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname as dirname4, join as join3 } from "node:path";
 import { spawnSync as spawnSync3 } from "node:child_process";
 var _ADMISSION_GATE_ID = "toolfab-admission";
 var _ADMISSION_SUITE_NAME = "toolfab-admission";
@@ -9455,7 +9476,7 @@ function _signerPinPath(root) {
 }
 function _readSignerPin(root) {
   const path2 = _signerPinPath(root);
-  if (!existsSync6(path2)) return null;
+  if (!existsSync7(path2)) return null;
   try {
     const parsed = JSON.parse(readFileSync4(path2, "utf8"));
     if (_isRecord(parsed) && typeof parsed["slug"] === "string" && typeof parsed["publicKey"] === "string" && typeof parsed["pinnedAt"] === "string") {
@@ -9468,7 +9489,7 @@ function _readSignerPin(root) {
 }
 function _writeSignerPin(root, pin) {
   const path2 = _signerPinPath(root);
-  mkdirSync2(dirname3(path2), { recursive: true });
+  mkdirSync2(dirname4(path2), { recursive: true });
   writeFileSync2(path2, JSON.stringify(pin, null, 2) + "\n", "utf8");
 }
 function _extractTeamPublicKey(yamlText, slug) {
@@ -9493,8 +9514,8 @@ function _extractTeamPublicKey(yamlText, slug) {
 }
 function _isAdmissionConfigured(root) {
   const configPath = _attestItConfigPath(root);
-  if (!existsSync6(configPath)) return false;
-  if (!existsSync6(_signerPinPath(root))) return false;
+  if (!existsSync7(configPath)) return false;
+  if (!existsSync7(_signerPinPath(root))) return false;
   let text;
   try {
     text = readFileSync4(configPath, "utf8");
@@ -9656,7 +9677,7 @@ function restoreLive(path2, placed, previous) {
 }
 function restoreGrant(path2, before, written, added, removed) {
   if (before?.equals(Buffer.from(written))) return;
-  if (!existsSync7(path2)) return;
+  if (!existsSync8(path2)) return;
   if (readFileSync5(path2, "utf8") === written) {
     _writeSettings(path2, before);
     return;
@@ -9679,7 +9700,7 @@ function migrateProtection(registry, scope) {
     const normalized = scope.normalizeRegistered(tool.path);
     if (!normalized) continue;
     const abs = scope.scriptAbs(normalized);
-    if (!existsSync7(abs)) continue;
+    if (!existsSync8(abs)) continue;
     let mode;
     try {
       mode = statSync5(abs).mode & 511;
@@ -9713,7 +9734,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
     return 1;
   }
   const regPath = scope.regPath;
-  if (!existsSync7(regPath)) {
+  if (!existsSync8(regPath)) {
     process.stderr.write(
       `Error: no registry found at ${regPath}. Create a draft entry first \u2014 see skills/toolfab/references/registry-schema.md. Nothing written.
 `
@@ -9766,7 +9787,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
     return 1;
   }
   const stagedAbs = scope.stagedAbs(stagedRelPath);
-  if (!existsSync7(stagedAbs)) {
+  if (!existsSync8(stagedAbs)) {
     process.stderr.write(`Error: staged draft not found at ${stagedAbs}. Nothing written.
 `);
     return 1;
@@ -9797,7 +9818,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
     return 1;
   }
   const liveAbs = scope.scriptAbs(path2);
-  const isRevision = existsSync7(liveAbs);
+  const isRevision = existsSync8(liveAbs);
   let liveTextBefore = "";
   if (isRevision) {
     try {
@@ -9830,7 +9851,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
     return 1;
   }
   const settingsFile = scope.settingsFile;
-  const settingsExists = existsSync7(settingsFile);
+  const settingsExists = existsSync8(settingsFile);
   const rawSettings = settingsExists ? readRegistrylike(settingsFile) : {};
   const existingSettings = _isRecord(rawSettings) ? rawSettings : null;
   const settingsMalformed = settingsExists && existingSettings === null;
@@ -9995,7 +10016,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const freshSettings = _readSettingsStrict(settingsFile);
     if (!freshSettings.ok) throw new Error(freshSettings.reason);
     const { value: settingsBefore } = freshSettings;
-    const settingsBeforeBytes = existsSync7(settingsFile) ? readFileSync5(settingsFile) : null;
+    const settingsBeforeBytes = existsSync8(settingsFile) ? readFileSync5(settingsFile) : null;
     const permissions = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
     const allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
     const previousGrant = previousRule !== null && allowBefore.includes(previousRule) ? previousRule : null;
@@ -10055,7 +10076,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const migrationNotes = migrateProtection(registry, scope);
   let stagingRemoved = false;
   try {
-    if (existsSync7(stagedAbs)) unlinkSync3(stagedAbs);
+    if (existsSync8(stagedAbs)) unlinkSync3(stagedAbs);
     stagingRemoved = true;
   } catch (err) {
     process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${_errorMessage(err)}
@@ -10086,8 +10107,8 @@ function readRegistrylike(path2) {
 }
 
 // src/commands/approve-setup.ts
-import { existsSync as existsSync8, mkdirSync as mkdirSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname4 } from "node:path";
+import { existsSync as existsSync9, mkdirSync as mkdirSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
+import { dirname as dirname5 } from "node:path";
 function defaultConfigYaml() {
   return `version: 1
 settings:
@@ -10185,8 +10206,8 @@ async function _runApproveSetup({ root }) {
     return 1;
   }
   const configPath = _attestItConfigPath(root);
-  mkdirSync3(dirname4(configPath), { recursive: true });
-  let yamlText = existsSync8(configPath) ? readFileSync6(configPath, "utf8") : defaultConfigYaml();
+  mkdirSync3(dirname5(configPath), { recursive: true });
+  let yamlText = existsSync9(configPath) ? readFileSync6(configPath, "utf8") : defaultConfigYaml();
   const notes = [];
   if (!yamlSectionHasEntry(yamlText, "team", identity.name)) {
     yamlText = upsertYamlBlock(
@@ -10268,7 +10289,7 @@ async function _runApproveSetup({ root }) {
 }
 
 // src/commands/verify.ts
-import { existsSync as existsSync9 } from "node:fs";
+import { existsSync as existsSync10 } from "node:fs";
 
 // src/lib/replacement-migration.ts
 function _replacementMigrationProblem(tool, userScope) {
@@ -10294,7 +10315,7 @@ function _verifyTool(tool, scope) {
     return { status: "MISSING", name, path: _metadataText(rawToolPath) };
   }
   const abs = scope.scriptAbs(path2);
-  if (!existsSync9(abs)) {
+  if (!existsSync10(abs)) {
     return { status: "MISSING", name, path: path2 };
   }
   let sha;
@@ -10320,7 +10341,7 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
   }
   const scope = resolution.scope;
   const regPath = scope.regPath;
-  if (!existsSync9(regPath)) {
+  if (!existsSync10(regPath)) {
     process.stderr.write(`Error: no registry found at ${regPath}.
 `);
     return 1;
@@ -10365,10 +10386,10 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
 }
 
 // src/commands/list.ts
-import { existsSync as existsSync10 } from "node:fs";
+import { existsSync as existsSync11 } from "node:fs";
 function buildScopeReport(label, scope) {
   const regPath = scope.regPath;
-  if (!existsSync10(regPath)) {
+  if (!existsSync11(regPath)) {
     return { label, regPath, parseError: false, absent: true, tools: [], drafts: [] };
   }
   const registry = _readRegistry(regPath);
@@ -10389,7 +10410,7 @@ function buildScopeReport(label, scope) {
     const stagedRel = scope.normalizeStaged(staged.path);
     const stagedAbs = stagedRel ? scope.stagedAbs(stagedRel) : null;
     let state;
-    if (!stagedAbs || !existsSync10(stagedAbs)) {
+    if (!stagedAbs || !existsSync11(stagedAbs)) {
       state = "staged-missing";
     } else if (entry.status !== "approved") {
       state = "new";
@@ -10519,8 +10540,8 @@ function _runList() {
 }
 
 // src/commands/analyze.ts
-import { existsSync as existsSync11, readFileSync as readFileSync7 } from "node:fs";
-import { dirname as dirname5, isAbsolute as isAbsolute2, join as join4 } from "node:path";
+import { existsSync as existsSync12, readFileSync as readFileSync7 } from "node:fs";
+import { dirname as dirname6, isAbsolute as isAbsolute3, join as join4 } from "node:path";
 
 // src/lib/watch-defaults.ts
 var LOCAL_DESTINATION = /localhost|127\.0\.0\.1/;
@@ -10601,7 +10622,7 @@ function parseHistory(historyPath) {
     const command = parsed["command"];
     if (typeof command !== "string" || !command.trim()) continue;
     const ts = typeof parsed["ts"] === "string" ? parsed["ts"] : null;
-    const cwd = typeof parsed["cwd"] === "string" && isAbsolute2(parsed["cwd"]) ? parsed["cwd"] : null;
+    const cwd = typeof parsed["cwd"] === "string" && isAbsolute3(parsed["cwd"]) ? parsed["cwd"] : null;
     const exitCode = typeof parsed["exitCode"] === "number" ? parsed["exitCode"] : null;
     entries.push({ ts, cwd, command, exitCode });
   }
@@ -10614,7 +10635,7 @@ function approvedTools(root, home) {
   const homeProject = home !== null && _sameFile(root, home);
   const registries = [];
   if (!conflated) registries.push({ kind: "project", regPath: projectRegPath, root });
-  if (userRegPath) registries.push({ kind: "user", regPath: userRegPath, root: dirname5(userRegPath) });
+  if (userRegPath) registries.push({ kind: "user", regPath: userRegPath, root: dirname6(userRegPath) });
   const tools = [];
   const projectNames = /* @__PURE__ */ new Set();
   for (const registry of registries) {
@@ -10635,7 +10656,7 @@ function _runAnalyze() {
   const root = _projectRoot();
   const projectStateDir = join4(root, ".claude", "toolfab");
   const historyPath = join4(projectStateDir, "history.jsonl");
-  if (!existsSync11(historyPath)) {
+  if (!existsSync12(historyPath)) {
     process.stdout.write(
       `# Toolfab usage analysis
 
@@ -10671,7 +10692,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
     const watched = watchlist.some((pattern) => pattern.test(entry.command));
     if (watched) watchedTotal++;
     const cwd = entry.cwd ?? root;
-    const invocations = tools.length > 0 ? _replacementArgv(entry.command, (argv) => _invokesApprovedTool(argv, targets, cwd)) : [];
+    const invocations = tools.length > 0 ? _replacementArgv(entry.command, (argv, directory) => _invokesApprovedTool(argv, targets, directory), cwd) : [];
     const replacedBy = tools.filter(({ prefixes }) => _matchReplacement(prefixes, invocations)).map(({ name }) => name);
     if (replacedBy.length) replacedTotal++;
     const stages = entry.command.split(/\|\||&&|[|;&\n]/).length;
@@ -10742,8 +10763,8 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync12, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename3, dirname as dirname6, join as join5, relative } from "node:path";
+import { existsSync as existsSync13, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync5, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename as basename3, dirname as dirname7, join as join5, relative } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -10822,7 +10843,7 @@ function _runDraft(opts) {
   const stagedPath = scope.kind === "user" ? `staging/${name}` : `.claude/toolfab/staging/${name}`;
   const stagedAbs = scope.stagedAbs(stagedPath);
   let registry;
-  if (existsSync12(scope.regPath)) {
+  if (existsSync13(scope.regPath)) {
     const parsed = _readRegistry(scope.regPath);
     if (!parsed) {
       process.stderr.write(
@@ -10912,20 +10933,20 @@ function _runDraft(opts) {
     }
   }
   let scriptNote;
-  if (existsSync12(stagedAbs) || lstatExists(stagedAbs)) {
+  if (existsSync13(stagedAbs) || lstatExists(stagedAbs)) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
-    mkdirSync4(dirname6(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join5(realpathSync4(dirname6(scope.stateDir)), basename3(scope.stateDir)) : join5(realpathSync4(scope.root), relative(scope.root, scope.stateDir));
+    mkdirSync4(dirname7(stagedAbs), { recursive: true });
+    const expectedState = scope.kind === "user" ? join5(realpathSync5(dirname7(scope.stateDir)), basename3(scope.stateDir)) : join5(realpathSync5(scope.root), relative(scope.root, scope.stateDir));
     const expectedStaging = join5(expectedState, "staging");
-    if (realpathSync4(dirname6(stagedAbs)) !== expectedStaging) {
+    if (realpathSync5(dirname7(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
-        `Error: ${dirname6(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
+        `Error: ${dirname7(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
 `
       );
       return 1;
     }
-    const startFrom = isRevision && existsSync12(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose, opts.args);
+    const startFrom = isRevision && existsSync13(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose, opts.args);
     writeFileSync5(stagedAbs, startFrom, { flag: "wx", mode: 420 });
     scriptNote = isRevision ? `copied the live script to ${stagedPath} so you can edit it` : `wrote a skeleton script to ${stagedPath}`;
   }
@@ -10947,8 +10968,8 @@ Next:
 }
 
 // src/commands/check.ts
-import { existsSync as existsSync13 } from "node:fs";
-import { join as join6 } from "node:path";
+import { existsSync as existsSync14 } from "node:fs";
+import { isAbsolute as isAbsolute4, join as join6, relative as relative2, resolve as resolve4 } from "node:path";
 function hookRegistryEntries(regPath) {
   const parsed = _readJsonOrNull(regPath);
   if (!_isPlainObject(parsed)) return null;
@@ -10965,7 +10986,7 @@ function _runCheck(command) {
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const legacyStateDir = home ? _legacyUserStateDir(home) : null;
-  if (legacyStateDir && userStateDir && existsSync13(join6(legacyStateDir, "registry.json"))) {
+  if (legacyStateDir && userStateDir && existsSync14(join6(legacyStateDir, "registry.json"))) {
     process.stderr.write(
       `Toolfab now reads user state from ${userStateDir}. Files left in ~/.claude/toolfab act as the home directory's project files. Move personal files out of that directory, then re-draft and approve personal tools with --user.
 `
@@ -10984,7 +11005,7 @@ function _runCheck(command) {
   const migrations = [];
   const projectNames = /* @__PURE__ */ new Set();
   for (const s of scopes) {
-    if (!existsSync13(s.regPath)) continue;
+    if (!existsSync14(s.regPath)) continue;
     const entries = hookRegistryEntries(s.regPath);
     if (!entries) {
       invalid.push(`${s.regPath} does not parse or has no "tools" list, so the hook ignores every tool in it.`);
@@ -11047,7 +11068,9 @@ function _runCheck(command) {
   }
   const targets = registrations.filter(({ status }) => status === "approved");
   const cwd = process.cwd();
-  const invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd));
+  const fromRoot = relative2(root, cwd);
+  const nestedRoot = fromRoot && fromRoot !== ".." && !fromRoot.startsWith("../") && !isAbsolute4(fromRoot) ? root : null;
+  const invocations = _replacementArgv(command, (argv, directory) => _invokesApprovedTool(argv, targets, directory), cwd);
   const hits = [];
   for (const { tool, identity, scopeLabel, status, ready, pending } of registrations) {
     for (const [prefixes, state] of [[ready, status], [pending, "pending revision"]]) {
@@ -11058,7 +11081,7 @@ function _runCheck(command) {
         purpose: _metadataText(tool.purpose || "see the registry"),
         scopeLabel,
         status: state,
-        call: callFor(tool, identity, scopeLabel === "user" ? userStateDir : null, state === "draft" || state === "pending revision"),
+        call: callFor(tool, identity, scopeLabel === "user" ? userStateDir : null, state === "draft" || state === "pending revision", nestedRoot),
         prefix: match.text
       });
     }
@@ -11094,9 +11117,9 @@ function _runCheck(command) {
   process.stdout.write(lines.join("\n") + "\n");
   return migrations.length > 0 ? 1 : 0;
 }
-function callFor(tool, identity, userToolsDir, pendingApproval) {
+function callFor(tool, identity, userToolsDir, pendingApproval, nestedRoot) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const path2 = userToolsDir ? join6(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
+  const path2 = userToolsDir ? join6(userToolsDir, raw.trim()) : nestedRoot ? resolve4(nestedRoot, raw) : hookProjectDisplayPath(raw);
   const hostUsesRunRule = !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"];
   const needsQuoting = _needsInvocationPathQuoting(path2);
   const name = typeof identity === "string" && _TOOL_NAME.test(identity) ? identity : null;
@@ -11110,7 +11133,7 @@ function callFor(tool, identity, userToolsDir, pendingApproval) {
 // src/commands/run.ts
 import {
   appendFileSync,
-  existsSync as existsSync14,
+  existsSync as existsSync15,
   lstatSync as lstatSync3,
   mkdirSync as mkdirSync5,
   mkdtempSync as mkdtempSync2,
@@ -11122,7 +11145,7 @@ import {
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute as isAbsolute3, join as join7, resolve as resolve4 } from "node:path";
+import { isAbsolute as isAbsolute5, join as join7, resolve as resolve5 } from "node:path";
 import { constants as constants2 } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
@@ -11130,7 +11153,7 @@ var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PR
 function _sessionProjectDir() {
   for (const key of PROJECT_VARIABLES) {
     const dir = process.env[key];
-    if (dir && isAbsolute3(dir)) return resolve4(dir);
+    if (dir && isAbsolute5(dir)) return resolve5(dir);
   }
   return null;
 }
@@ -11146,7 +11169,7 @@ function select(name, projectDir, home, userStateDir) {
     const regPath = _registryPathFor(projectDir);
     const stateDir = join7(projectDir, ".claude", "toolfab");
     const isUserRegistry = _sameFile(regPath, userRegPath);
-    if (!isUserRegistry && existsSync14(regPath)) {
+    if (!isUserRegistry && existsSync15(regPath)) {
       const registry = _readRegistry(regPath);
       if (!registry) {
         return {
@@ -11171,7 +11194,7 @@ function select(name, projectDir, home, userStateDir) {
       }
     }
   }
-  if (existsSync14(userRegPath)) {
+  if (existsSync15(userRegPath)) {
     const registry = _readRegistry(userRegPath);
     if (!registry) {
       return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.
@@ -11201,8 +11224,8 @@ function logRun(stateDir, line) {
     mkdirSync5(stateDir, { recursive: true });
     const gitignore = join7(stateDir, ".gitignore");
     const log = join7(stateDir, "runs.jsonl");
-    if ([gitignore, log].some((path2) => existsSync14(path2) && lstatSync3(path2).isSymbolicLink())) return;
-    const ignored = existsSync14(gitignore) ? readFileSync9(gitignore, "utf8") : "";
+    if ([gitignore, log].some((path2) => existsSync15(path2) && lstatSync3(path2).isSymbolicLink())) return;
+    const ignored = existsSync15(gitignore) ? readFileSync9(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync6(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
 `);
@@ -11264,7 +11287,7 @@ function privateCopy(bytes, name, userStateDir) {
     const root = join7(userStateDir, "run");
     mkdirSync5(root, { recursive: true, mode: 448 });
     const pkg = join7(root, "package.json");
-    if (!existsSync14(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
+    if (!existsSync15(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
       const tmp = mkdtempSync2(join7(root, "p-"));
       writeFileSync6(join7(tmp, "package.json"), "{}\n");
       renameSync2(join7(tmp, "package.json"), pkg);
@@ -11338,7 +11361,7 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_REFUSED;
   }
   const userStateDir = _userStateDir(home, process.env, process.platform);
-  const project = projectDir ? resolve4(projectDir) : sessionProject;
+  const project = projectDir ? resolve5(projectDir) : sessionProject;
   const selection = select(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {

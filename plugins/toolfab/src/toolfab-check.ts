@@ -34,7 +34,7 @@ import { _executableRealpath, _formatLifecyclePathArgument, _needsInvocationPath
 import { _findToolEntry, _readRegistry } from '../../../packages/toolfab/src/lib/registry.ts';
 import { _invokesApprovedTool, _matchReplacement, _readReplaces, _replacementArgv } from '../../../packages/toolfab/src/lib/replaces.ts';
 import { _registeredToolName, _runRuleFor, _TOOL_NAME } from '../../../packages/toolfab/src/lib/run-rule.ts';
-import { _hookRegistryPath, _normalizePath, _normalizeUserRegistryPath } from '../../../packages/toolfab/src/lib/scope.ts';
+import { _findProjectRoot, _hookRegistryPath, _normalizePath, _normalizeUserRegistryPath } from '../../../packages/toolfab/src/lib/scope.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -210,12 +210,12 @@ function main() {
   const integrityDenials: string[] = [];
   let invocations: ReturnType<typeof _replacementArgv>;
   try {
-    invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool }) => {
+    invocations = _replacementArgv(command, (argv, directory) => _invokesApprovedTool(argv, targets, directory, ({ tool }) => {
       if (inspected.has(tool)) return;
       inspected.add(tool);
       const blocked = directDenial(tool);
       if (blocked) integrityDenials.push(blocked);
-    }));
+    }), cwd);
   } catch {
     // An incompatible parser can also reject its startup promise. Keep the
     // hook fail-open so a parser error cannot become a host denial.
@@ -233,7 +233,7 @@ function main() {
     if (!_matchReplacement(prefixes, invocations)) continue;
     // User tools can fall back to a known CLI name where the host provides it.
     // A replacement still applies when its path cannot be offered.
-    const path = displayPath(tool);
+    const path = cwd !== root && tool._scope === 'project' ? resolve(root, tool.path) : displayPath(tool);
     const userScope = tool._scope === 'user';
     const needsQuoting = _needsInvocationPathQuoting(path);
     const byName = hostUsesRunRule && (hasRunRule(tool) || (userScope && needsQuoting && validToolName(tool.identity)));
@@ -608,11 +608,10 @@ function hashDenial(tool: ScopedTool, registryPath: string | null) {
 
 /** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. */
 function projectRoot(input: HookInput) {
-  return (
+  return _findProjectRoot(
     process.env['CLAUDE_PROJECT_DIR'] ||
     process.env['CURSOR_PROJECT_DIR'] ||
-    (typeof input.cwd === 'string' ? input.cwd : '') ||
-    process.cwd()
+    (typeof input.cwd === 'string' && input.cwd) || process.cwd()
   );
 }
 
