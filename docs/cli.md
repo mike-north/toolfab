@@ -127,7 +127,8 @@ Prints one line per registry tool, prefixed with its status:
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
   draft    not yet approved
-  retired  revoked via `toolfab revoke` — no live file, no grant
+  retired  revoked via `toolfab revoke` — no live file
+           grant remains while another approved entry uses it
 
 Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
 An approved entry with covers but no replaces is reported as a warning.

@@ -552,7 +552,15 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
     const added = allowKept.includes(rule) ? null : rule;
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
-    _writeSettings(settingsFile, settingsWritten);
+    if (added !== null || removed !== null) {
+      _writeSettings(settingsFile, settingsWritten);
+      rollback.push({
+        path: settingsFile,
+        undo() {
+          restoreGrant(settingsFile, settingsBeforeBytes, settingsWritten, added, removed);
+        },
+      });
+    }
     grantNotes = [added === null
       ? `Rule already present in ${settingsFile} (no-op).`
       : `Added rule to ${settingsFile} permissions.allow.`];
@@ -561,12 +569,6 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
     } else if (previousGrant !== null) {
       grantNotes.push(`Kept the previous rule ${previousGrant} because another approved tool uses it.`);
     }
-    rollback.push({
-      path: settingsFile,
-      undo() {
-        restoreGrant(settingsFile, settingsBeforeBytes, settingsWritten, added, removed);
-      },
-    });
     killAfter("rule");
 
     // Commit the pin and replacement list together. If a peer edited the

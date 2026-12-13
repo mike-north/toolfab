@@ -4,7 +4,7 @@
  * covers match it, and whether it is redirected. Read-only.
  */
 import { spawnSync } from "node:child_process";
-import { linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -67,6 +67,9 @@ describe("toolfab check", () => {
       name: "report", path: "scripts/agent-tools/report", status: "approved",
       covers: ["^git status$"], replaces: ["git branch"],
     }]);
+    const registryText = readFileSync(join(proj, ".claude/toolfab/registry.json"), "utf8");
+    const registry: unknown = JSON.parse(registryText);
+    expect(registry).toMatchObject({ tools: [{ replaces: ["git branch"] }] });
     expect(hookRedirect("git status", proj, home)).not.toBeNull();
     expect(checkRedirect("git status", proj, home)).not.toBeNull();
     expect(hookRedirect("git branch", proj, home)).toBeNull();

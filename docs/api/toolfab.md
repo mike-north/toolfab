@@ -952,7 +952,7 @@ A historical name can locate a retired artifact for re-drafting without reservin
 
 </td><td>
 
-Write through settings links and retain the target's permission bits. A null snapshot restores absence when approval created a regular file.
+Write through settings links and retain the target's permission bits. A null snapshot restores absence when approval created a settings target.
 
 
 </td></tr>

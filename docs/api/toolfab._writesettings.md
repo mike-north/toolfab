@@ -4,7 +4,7 @@
 
 ## \_writeSettings() function
 
-Write through settings links and retain the target's permission bits. A null snapshot restores absence when approval created a regular file.
+Write through settings links and retain the target's permission bits. A null snapshot restores absence when approval created a settings target.
 
 **Signature:**
 

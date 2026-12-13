@@ -27,6 +27,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync as readFileSync2,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -36,7 +37,7 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { dirname, join as join2 } from "node:path";
+import { basename, dirname, isAbsolute, join as join2 } from "node:path";
 
 // src/lib/registry.ts
 import { readFileSync } from "node:fs";
@@ -267,16 +268,35 @@ function _writeSettings(path, content) {
   const existing = lstatSync(path, { throwIfNoEntry: false });
   if (content === null) {
     if (existing === void 0) return;
-    if (!existing.isFile()) throw new Error("settings no longer name the regular file created by approval");
-    unlinkSync(path);
+    const target2 = existing.isSymbolicLink() ? settingsTarget(path) : path;
+    const targetStat2 = lstatSync(target2, { throwIfNoEntry: false });
+    if (targetStat2 === void 0) return;
+    if (!targetStat2.isFile()) throw new Error("settings no longer name the regular file created by approval");
+    unlinkSync(target2);
     return;
   }
   if (existing === void 0) {
     atomicWrite(path, content);
     return;
   }
-  const target = realpathSync(path);
-  atomicWrite(target, content, statSync2(target).mode & 4095);
+  const target = existing.isSymbolicLink() ? settingsTarget(path) : realpathSync(path);
+  mkdirSync(dirname(target), { recursive: true });
+  const destination = join2(realpathSync(dirname(target)), basename(target));
+  const targetStat = lstatSync(destination, { throwIfNoEntry: false });
+  atomicWrite(destination, content, targetStat === void 0 ? void 0 : statSync2(destination).mode & 4095);
+}
+function settingsTarget(path) {
+  let target = path;
+  const seen = /* @__PURE__ */ new Set();
+  while (seen.size < 40) {
+    if (seen.has(target)) throw new Error("settings symlink loop");
+    seen.add(target);
+    const entry = lstatSync(target, { throwIfNoEntry: false });
+    if (!entry?.isSymbolicLink()) return target;
+    const link = readlinkSync(target);
+    target = isAbsolute(link) ? link : `${dirname(target)}/${link}`;
+  }
+  throw new Error("too many settings symlinks");
 }
 function atomicWrite(path, content, mode) {
   const dir = dirname(path);
@@ -422,12 +442,12 @@ function _unsupportedInvocationPathNote(userScope) {
 
 // src/lib/grant-ownership.ts
 import { existsSync as existsSync2, realpathSync as realpathSync2 } from "node:fs";
-import { basename, dirname as dirname2, resolve as resolve2 } from "node:path";
+import { basename as basename2, dirname as dirname2, resolve as resolve2 } from "node:path";
 function settingsProject(settings) {
   try {
     const target = realpathSync2(settings);
     const directory = dirname2(target);
-    return basename(target) === "settings.json" && basename(directory) === ".claude" ? dirname2(directory) : null;
+    return basename2(target) === "settings.json" && basename2(directory) === ".claude" ? dirname2(directory) : null;
   } catch {
     return null;
   }
@@ -1527,19 +1547,21 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const added = allowKept.includes(rule) ? null : rule;
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
-    _writeSettings(settingsFile, settingsWritten);
+    if (added !== null || removed !== null) {
+      _writeSettings(settingsFile, settingsWritten);
+      rollback.push({
+        path: settingsFile,
+        undo() {
+          restoreGrant(settingsFile, settingsBeforeBytes, settingsWritten, added, removed);
+        }
+      });
+    }
     grantNotes = [added === null ? `Rule already present in ${settingsFile} (no-op).` : `Added rule to ${settingsFile} permissions.allow.`];
     if (removed !== null) {
       grantNotes.push(`Removed the previous rule ${removed}.`);
     } else if (previousGrant !== null) {
       grantNotes.push(`Kept the previous rule ${previousGrant} because another approved tool uses it.`);
     }
-    rollback.push({
-      path: settingsFile,
-      undo() {
-        restoreGrant(settingsFile, settingsBeforeBytes, settingsWritten, added, removed);
-      }
-    });
     killAfter2("rule");
     action = `publish the approval in ${regPath}`;
     maybeCorruptRegistryForTest(regPath);
@@ -2327,7 +2349,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 
 // src/commands/draft.ts
 import { existsSync as existsSync12, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename2, dirname as dirname6, join as join6, relative } from "node:path";
+import { basename as basename3, dirname as dirname6, join as join6, relative } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -2535,7 +2557,7 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname6(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join6(realpathSync4(dirname6(scope.stateDir)), basename2(scope.stateDir)) : join6(realpathSync4(scope.root), relative(scope.root, scope.stateDir));
+    const expectedState = scope.kind === "user" ? join6(realpathSync4(dirname6(scope.stateDir)), basename3(scope.stateDir)) : join6(realpathSync4(scope.root), relative(scope.root, scope.stateDir));
     const expectedStaging = join6(expectedState, "staging");
     if (realpathSync4(dirname6(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
@@ -2746,7 +2768,7 @@ import {
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute, join as join8, resolve as resolve3 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join8, resolve as resolve3 } from "node:path";
 import { constants } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
@@ -2754,7 +2776,7 @@ var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PR
 function _sessionProjectDir() {
   for (const key of PROJECT_VARIABLES) {
     const dir = process.env[key];
-    if (dir && isAbsolute(dir)) return resolve3(dir);
+    if (dir && isAbsolute2(dir)) return resolve3(dir);
   }
   return null;
 }
@@ -3148,7 +3170,8 @@ Prints one line per registry tool, prefixed with its status:
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
   draft    not yet approved
-  retired  revoked via \`toolfab revoke\` \u2014 no live file, no grant
+  retired  revoked via \`toolfab revoke\` \u2014 no live file
+           grant remains while another approved entry uses it
 
 Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
 An approved entry with covers but no replaces is reported as a warning.

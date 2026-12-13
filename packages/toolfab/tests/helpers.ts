@@ -380,6 +380,7 @@ function registryJson(tools: RegistryToolInit[]): string {
           args: t.args ?? "<foo>",
           scope: t.scope ?? "repo (read-only)",
           covers: t.covers ?? ["some\\s+pattern"],
+          ...(t.replaces !== undefined ? { replaces: t.replaces } : {}),
           status: t.status,
           approvedSha256: t.approvedSha256 ?? "",
           permissionRule: t.permissionRule ?? "",
