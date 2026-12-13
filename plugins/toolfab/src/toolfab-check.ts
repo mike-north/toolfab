@@ -168,18 +168,6 @@ function main() {
   const tools = [...projectTools.map((t) => ({ ...t, _scope: 'project', _root: root })), ...userTools];
   if (tools.length === 0) return;
 
-  // Keep the integrity guard for inherited interpreter and wrapper forms.
-  // Resolve paths from the shell's working directory before matching them
-  // to registry entries. Only an unresolved bare name uses the legacy fallback.
-  const spellings = commandSegments(command).flatMap((segment) => {
-    const spelling = firstExecutable(segment);
-    if (!spelling) return [];
-    return [home ? spelling.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : spelling];
-  });
-  const executables = [...new Set(spellings)].map((exec) => ({ exec, pathHit: _executableRealpath(exec, cwd) }));
-  const invoked = tools.find((tool) =>
-    executables.some(({ exec, pathHit }) => matchesTool(exec, tool, cwd, pathHit))
-  );
   const directDenial = (tool: ScopedTool) => {
     // A run-rule approval delegates interpreter selection and pin checks to
     // the CLI where session setup provides it. Path-based hosts check the pin here.
@@ -190,45 +178,61 @@ function main() {
     }
     return hashDenial(tool, tool._scope === 'user' ? userRegistryPath : projectRegistryPath);
   };
-  const denial = invoked ? directDenial(invoked) : null;
-  if (denial) {
-    deny(denial, isCursor);
-    return;
-  }
-
   const approved = tools.flatMap((tool) => {
     if (tool.status !== 'approved') return [];
     const prefixes = _readReplaces(tool.replaces);
     return prefixes === null ? [] : [{ tool, prefixes }];
   });
-  if (approved.length === 0) return;
 
-  // Use the same parsed command positions for pin checks and replacement.
-  // Each invocation in a compound command gets its own exemption.
+  // Resolve the executed file before considering any replacement for its spelling.
   const targets = tools.map((tool) => ({ path: tool.path, root: tool._root, tool }));
-  const inspected = new Set(invoked ? [invoked] : []);
+  const inspected = new Set<ScopedTool>();
   const integrityDenials: string[] = [];
-  let invocations: ReturnType<typeof _replacementArgv>;
+  const inspect = (tool: ScopedTool) => {
+    if (inspected.has(tool)) return;
+    inspected.add(tool);
+    const denial = directDenial(tool);
+    if (denial) integrityDenials.push(denial);
+  };
+  let invocations: ReturnType<typeof _replacementArgv> = null;
   try {
-    invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd, ({ tool }) => {
-      if (inspected.has(tool)) return;
-      inspected.add(tool);
-      const blocked = directDenial(tool);
-      if (blocked) integrityDenials.push(blocked);
-    }));
-  } catch {
-    // An incompatible parser can also reject its startup promise. Keep the
-    // hook fail-open so a parser error cannot become a host denial.
-    process.once('unhandledRejection', () => {
-      // The synchronous failure has already ended this invocation check.
+    invocations = _replacementArgv(command, cwd, (argv, interpreter) => {
+      const resolved = _invokesApprovedTool(argv, targets, cwd, ({ tool }) => { inspect(tool); }, interpreter);
+      const file = argv[0];
+      // Preserve the integrity check for an unresolved shell command name.
+      // A script operand has its own lookup order and cannot use this fallback.
+      if (!resolved && interpreter === undefined && file && !file.includes('/') && _executableRealpath(file, cwd) === null) {
+        const target = tools.find((tool) => matchesTool(file, tool, cwd, null));
+        if (target) inspect(target);
+      }
+      return resolved;
     });
+  } catch {
+    // A parser startup failure can also reject its startup promise.
+    process.once('unhandledRejection', () => {
+      // The synchronous failure has already ended parsed matching.
+    });
+  }
+
+  // Preserve inherited hash-pin handling for home spellings and standalone
+  // time options that the Bash timing keyword cannot represent. When shell
+  // parsing fails entirely, the inherited scan still checks familiar paths.
+  for (const segment of commandSegments(command)) {
+    const file = firstExecutable(segment);
+    if (!file) continue;
+    const homeRelative = /^(?:~|\$HOME)\//.test(file);
+    if (invocations !== null && !homeRelative && !/^\s*time\s+-(?:[aofhlvq]|-)/.test(segment)) continue;
+    const spelling = home && homeRelative ? file.replace(/^(?:~|\$HOME)\//, () => `${home}/`) : file;
+    const path = _executableRealpath(spelling, cwd);
+    const target = tools.find((tool) => matchesTool(spelling, tool, cwd, path));
+    if (target) inspect(target);
+  }
+  const integrityDenial = integrityDenials[0];
+  if (integrityDenial !== undefined) {
+    deny(integrityDenial, isCursor);
     return;
   }
-  const blocked = integrityDenials[0];
-  if (blocked) {
-    deny(blocked, isCursor);
-    return;
-  }
+  if (invocations === null) return;
   for (const { tool, prefixes } of approved) {
     if (!_matchReplacement(prefixes, invocations)) continue;
     // User tools can fall back to a known CLI name where the host provides it.

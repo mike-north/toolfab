@@ -2213,12 +2213,11 @@ function _unifiedLineDiff(oldText, newText) {
 
 // src/lib/invocation-path.ts
 import { accessSync, constants, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
-import { delimiter, isAbsolute, sep } from "node:path";
+import { basename, delimiter, isAbsolute, sep } from "node:path";
 function pathFrom(cwd, path2) {
   return isAbsolute(path2) ? path2 : `${cwd}${sep}${path2}`;
 }
-function pathCandidates(name, cwd) {
-  const path2 = process.env["PATH"];
+function pathCandidates(name, cwd, path2 = process.env["PATH"]) {
   return path2 === void 0 ? [] : path2.split(delimiter).map((directory) => pathFrom(cwd, directory ? `${directory}${sep}${name}` : name));
 }
 function _executableRealpath(executable, cwd) {
@@ -2233,6 +2232,26 @@ function _executableRealpath(executable, cwd) {
     try {
       if (!statSync3(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
+      return realpathSync2.native(candidate);
+    } catch {
+    }
+  }
+  return null;
+}
+function _scriptRealpath(script, cwd, interpreter, sourcePath) {
+  const local = pathFrom(cwd, script);
+  const leaf = basename(interpreter);
+  let candidates = [local];
+  if (!script.includes("/")) {
+    if (leaf === "bash" || leaf === "sh") candidates = [local, ...pathCandidates(script, cwd)];
+    if (interpreter === "source" || interpreter === ".") {
+      candidates = sourcePath === void 0 ? [...pathCandidates(script, cwd), local] : sourcePath === null ? [] : pathCandidates(script, cwd, sourcePath);
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      if (!statSync3(candidate).isFile()) continue;
+      accessSync(candidate, constants.R_OK);
       return realpathSync2.native(candidate);
     } catch {
     }
@@ -2255,12 +2274,12 @@ function _unsupportedInvocationPathNote(userScope) {
 
 // src/lib/grant-ownership.ts
 import { existsSync as existsSync2, realpathSync as realpathSync3 } from "node:fs";
-import { basename, dirname as dirname2, resolve as resolve2 } from "node:path";
+import { basename as basename2, dirname as dirname2, resolve as resolve2 } from "node:path";
 function settingsProject(settings) {
   try {
     const target = realpathSync3(settings);
     const directory = dirname2(target);
-    return basename(target) === "settings.json" && basename(directory) === ".claude" ? dirname2(directory) : null;
+    return basename2(target) === "settings.json" && basename2(directory) === ".claude" ? dirname2(directory) : null;
   } catch {
     return null;
   }
@@ -2789,7 +2808,7 @@ Rule currently granted: ${granted}`;
 }
 
 // src/lib/replaces.ts
-import { basename as basename2, resolve as resolve3 } from "node:path";
+import { basename as basename3, relative, resolve as resolve3 } from "node:path";
 
 // ../../node_modules/.pnpm/sh-ast@0.13.0/node_modules/sh-ast/generated/syntax-schema.js
 var SYNTAX_SCHEMA = {
@@ -8072,14 +8091,14 @@ function describeWord(word, options) {
   const knownSuffix = resolution.static ? resolution.text : edges && !observation.truncatesWord && !observation.zshParameter && !observation.mkshEquals ? fragment.suffix : "";
   const slash = knownSuffix.lastIndexOf("/");
   const component = resolution.static || slash !== -1 ? knownSuffix.slice(slash + 1) : "";
-  const basename4 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
+  const basename5 = fields.min === 1 && fields.max === 1 && component !== "" ? { known: true, text: component } : { known: false };
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => features.has(reason)),
     fields,
     knownPrefix,
     knownSuffix,
-    basename: basename4,
+    basename: basename5,
     quoted
   };
 }
@@ -8162,14 +8181,14 @@ function combineDeclarationFacts(ordinary, declaration) {
     max: ordinary.fields.max === null || declaration.fields.max === null ? null : Math.max(ordinary.fields.max, declaration.fields.max)
   };
   const atMostOne = fields.max !== null && fields.max <= 1;
-  const basename4 = ordinary.basename;
+  const basename5 = ordinary.basename;
   return {
     resolution,
     features: resolution.static ? [] : FEATURE_ORDER.filter((reason) => reason === resolution.reason || ordinary.features.includes(reason) || declaration.features.includes(reason)),
     fields,
     knownPrefix: atMostOne ? sharedEdge(ordinary.knownPrefix, declaration.knownPrefix) : "",
     knownSuffix: atMostOne ? sharedEdge(ordinary.knownSuffix, declaration.knownSuffix, true) : "",
-    basename: atMostOne && fields.min === 1 && basename4.known && declaration.basename.known && basename4.text === declaration.basename.text ? basename4 : { known: false },
+    basename: atMostOne && fields.min === 1 && basename5.known && declaration.basename.known && basename5.text === declaration.basename.text ? basename5 : { known: false },
     quoted: ordinary.quoted || declaration.quoted
   };
 }
@@ -9170,13 +9189,933 @@ function _projectRuntimeWord(word, facts) {
   return text.includes(RUNTIME) ? { fragments: text.split(RUNTIME) } : null;
 }
 
-// src/lib/replaces.ts
-var WRAPPERS = [
-  ...DEFAULT_TRANSPARENT_WRAPPERS.filter(({ names }) => names.some((name) => name === "env" || name === "command" || name === "nice" || name === "nohup")),
-  { names: ["builtin"], shellBuiltin: true },
-  { names: ["time"], noArgFlags: ["-p"] },
-  { names: ["sudo"], argFlags: ["-u"] }
+// src/lib/batch-launchers.ts
+var XARGS_REQUIRED = /* @__PURE__ */ new Set([
+  "-a",
+  "-d",
+  "-E",
+  "-I",
+  "-J",
+  "-L",
+  "-n",
+  "-P",
+  "-R",
+  "-s",
+  "-S",
+  "--arg-file",
+  "--delimiter",
+  "--max-args",
+  "--max-chars",
+  "--max-procs",
+  "--process-slot-var"
+]);
+var XARGS_OPTIONAL = /* @__PURE__ */ new Set(["-e", "-i", "-l", "--eof", "--replace", "--max-lines"]);
+var XARGS_FLAGS = /* @__PURE__ */ new Set([
+  "-0",
+  "-o",
+  "-p",
+  "-r",
+  "-t",
+  "-x",
+  "--null",
+  "--open-tty",
+  "--interactive",
+  "--no-run-if-empty",
+  "--verbose",
+  "--exit",
+  "--show-limits"
+]);
+function xargsInvocation(words) {
+  let input;
+  let start = 1;
+  for (; start < words.length; start++) {
+    const word = words[start];
+    const spelling = _optionSpelling(word);
+    if (spelling === "--") {
+      start++;
+      break;
+    }
+    if (!spelling?.startsWith("-") || spelling === "-") break;
+    const long = spelling.startsWith("--");
+    const equals = long ? spelling.indexOf("=") : -1;
+    const options = long ? [equals === -1 ? spelling : spelling.slice(0, equals)] : Array.from(spelling.slice(1), (letter) => `-${letter}`);
+    for (const [offset, option] of options.entries()) {
+      const attached = long ? equals !== -1 : offset < options.length - 1;
+      if (XARGS_FLAGS.has(option)) {
+        if (long && attached) return [];
+        continue;
+      }
+      const required = XARGS_REQUIRED.has(option);
+      if (!required && !XARGS_OPTIONAL.has(option)) return [];
+      const value = attached ? typeof word === "string" ? word.slice(long ? equals + 1 : offset + 2) : null : required ? words[++start] : option === "-i" || option === "--replace" ? "{}" : void 0;
+      if (required && value === void 0) return [];
+      if (option === "-I" || option === "-i" || option === "--replace" || option === "-J") {
+        input = typeof value === "string" && value.length > 0 ? { marker: value, wholeWord: option === "-J" } : void 0;
+      }
+      if (input && !input.wholeWord && (option === "-L" || option === "-l" || option === "--max-lines" || (option === "-n" || option === "--max-args") && value !== "1")) input = void 0;
+      break;
+    }
+  }
+  if (words[start] == null) return [];
+  const replacement = input && words.findIndex((word, index) => index > start && typeof word === "string" && (input.wholeWord ? word === input.marker : word.includes(input.marker)));
+  return [{ start, end: replacement === void 0 || replacement < 0 ? words.length : replacement }];
+}
+var FIND_TEST_OPERANDS = /* @__PURE__ */ new Set([
+  "-amin",
+  "-anewer",
+  "-atime",
+  "-Bmin",
+  "-Bnewer",
+  "-Btime",
+  "-cmin",
+  "-cnewer",
+  "-ctime",
+  "-context",
+  "-files0-from",
+  "-flags",
+  "-fls",
+  "-fprint",
+  "-fprint0",
+  "-fstype",
+  "-gid",
+  "-group",
+  "-ilname",
+  "-iname",
+  "-inum",
+  "-ipath",
+  "-iregex",
+  "-iwholename",
+  "-level",
+  "-links",
+  "-lname",
+  "-maxdepth",
+  "-mindepth",
+  "-mmin",
+  "-mtime",
+  "-name",
+  "-newer",
+  "-path",
+  "-perm",
+  "-printf",
+  "-regex",
+  "-regextype",
+  "-samefile",
+  "-size",
+  "-type",
+  "-uid",
+  "-used",
+  "-user",
+  "-wholename",
+  "-xattrname",
+  "-xtype"
+]);
+var FIND_STANDALONE_TERMS = /* @__PURE__ */ new Set([
+  "!",
+  "(",
+  ")",
+  ",",
+  "-a",
+  "-and",
+  "-o",
+  "-or",
+  "-not",
+  "-acl",
+  "-daystart",
+  "-delete",
+  "-empty",
+  "-executable",
+  "-false",
+  "-follow",
+  "-ignore_readdir_race",
+  "-ls",
+  "-mount",
+  "-noignore_readdir_race",
+  "-nogroup",
+  "-noleaf",
+  "-nouser",
+  "-nowarn",
+  "-print",
+  "-print0",
+  "-prune",
+  "-quit",
+  "-readable",
+  "-true",
+  "-warn",
+  "-writable",
+  "-xattr",
+  "-xdev"
+]);
+var FIND_EXEC_ACTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+var FIND_GLOBAL_FLAGS = /* @__PURE__ */ new Set(["-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x", "--"]);
+function findExpressionStart(words) {
+  let index = 1;
+  for (; index < words.length; index++) {
+    const word = words[index];
+    if (word === "-D" || word === "-f") {
+      if (words[index + 1] == null || word === "-D" && words[index + 1] === "help") return words.length;
+      index++;
+    } else if (word === "-O" || typeof word === "string" && /^-O[0-3]$/.test(word)) {
+      if (word === "-O") index++;
+    } else if (!FIND_GLOBAL_FLAGS.has(typeof word === "string" ? word : "")) {
+      break;
+    }
+    if (word === "--") {
+      index++;
+      break;
+    }
+  }
+  return index;
+}
+function findInvocations(words) {
+  const children = [];
+  let inExpression = false;
+  let groups = 0;
+  for (let index = findExpressionStart(words); index < words.length; index++) {
+    const word = words[index];
+    if (!inExpression && !(typeof word === "string" && (word.startsWith("-") || word === "(" || word === "!"))) continue;
+    inExpression = true;
+    if (typeof word !== "string") return [];
+    if (word === "(") groups++;
+    if (word === ")" && --groups < 0) return [];
+    if (FIND_STANDALONE_TERMS.has(word)) continue;
+    if (word === "-depth") {
+      const depth = words[index + 1];
+      if (typeof depth === "string" && /^[+-]?\d+$/.test(depth)) index++;
+      continue;
+    }
+    if (FIND_TEST_OPERANDS.has(word) || /^-newer[aBcm][aBcmt]$/.test(word)) {
+      if (++index >= words.length) return [];
+      continue;
+    }
+    if (word === "-fprintf") {
+      index += 2;
+      if (index >= words.length) return [];
+      continue;
+    }
+    if (!FIND_EXEC_ACTIONS.has(word)) return [];
+    const start = index + 1;
+    const exec = word === "-exec" || word === "-execdir";
+    let placeholder = -1;
+    let repeated = false;
+    for (index = start; index < words.length; index++) {
+      const argument = words[index];
+      if (argument === ";" || exec && argument === "+" && words[index - 1] === "{}") break;
+      if (typeof argument === "string" && argument.includes("{}")) {
+        repeated ||= placeholder !== -1;
+        if (placeholder === -1) placeholder = index;
+      }
+    }
+    if (index === start || index >= words.length) return [];
+    if (words[index] === "+" && (placeholder !== index - 1 || repeated)) return [];
+    const end2 = placeholder < 0 ? index : placeholder;
+    if (exec && end2 > start) children.push({ start, end: end2, ...word === "-execdir" ? { usesMatchedDirectory: true } : {} });
+  }
+  return groups === 0 ? children : [];
+}
+function _batchInvocations(name, words) {
+  if (name === "xargs" || name === "gxargs") return xargsInvocation(words);
+  if (name === "find" || name === "gfind") return findInvocations(words);
+  return [];
+}
+
+// src/lib/node-script-options.ts
+var _NODE_NON_SCRIPT_MODE = /^(?:-[ep]|-[chv]$|--(?:eval|print|run|check|help|version|v8-options|completion-bash|prof-process|build-sea|experimental-sea-config)(?:=|$))/;
+var _NODE_SCRIPT_OPTION_OPERANDS = /* @__PURE__ */ new Set([
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--env-file",
+  "-C",
+  "--conditions",
+  "--allow-fs-read",
+  "--allow-fs-write",
+  "--bench-isolation",
+  "--bench-name-pattern",
+  "--bench-reporter",
+  "--bench-reporter-destination",
+  "--bench-samples",
+  "--bench-warmup",
+  "--build-snapshot-config",
+  "--cpu-prof-dir",
+  "--cpu-prof-interval",
+  "--cpu-prof-name",
+  "--debug-port",
+  "--inspect-port",
+  "--inspect-publish-uid",
+  "--diagnostic-dir",
+  "--disable-proto",
+  "--disable-warning",
+  "--dns-result-order",
+  "--env-file-if-exists",
+  "--experimental-config-file",
+  "--experimental-default-type",
+  "--experimental-loader",
+  "--experimental-package-map",
+  "--experimental-test-isolation",
+  "--experimental-test-tag-filter",
+  "--heap-prof-dir",
+  "--heap-prof-interval",
+  "--heap-prof-name",
+  "--heapsnapshot-near-heap-limit",
+  "--heapsnapshot-signal",
+  "--icu-data-dir",
+  "--input-type",
+  "--localstorage-file",
+  "--max-http-header-size",
+  "--max-old-space-size",
+  "--max-old-space-size-percentage",
+  "--max-semi-space-size",
+  "--network-family-autoselection-attempt-timeout",
+  "--openssl-config",
+  "--process-timeout",
+  "--redirect-warnings",
+  "--report-dir",
+  "--report-directory",
+  "--report-filename",
+  "--report-signal",
+  "--secure-heap",
+  "--secure-heap-min",
+  "--snapshot-blob",
+  "--stack-trace-limit",
+  "--test-concurrency",
+  "--test-coverage-branches",
+  "--test-coverage-exclude",
+  "--test-coverage-functions",
+  "--test-coverage-include",
+  "--test-coverage-lines",
+  "--test-global-setup",
+  "--test-isolation",
+  "--test-name-pattern",
+  "--test-random-seed",
+  "--test-reporter",
+  "--test-reporter-destination",
+  "--test-rerun-failures",
+  "--test-shard",
+  "--test-skip-pattern",
+  "--test-timeout",
+  "--title",
+  "--tls-cipher-list",
+  "--tls-keylog",
+  "--trace-event-categories",
+  "--trace-event-file-pattern",
+  "--trace-require-module",
+  "--unhandled-rejections",
+  "--use-largepages",
+  "--v8-pool-size",
+  "--vfs-load",
+  "--watch-kill-signal",
+  "--watch-path"
+]);
+
+// src/lib/package-runners.ts
+var HELP = ["-h", "--help"];
+var PNPM_INFO = [...HELP, "-v", "--version"];
+var PNPM = {
+  required: [
+    "-C",
+    "--dir",
+    "--store-dir",
+    "--state-dir",
+    "--env-file",
+    "--npmrc-auth-file",
+    "--userconfig",
+    "--workspace-packages",
+    "--registry",
+    "--http-proxy",
+    "--https-proxy",
+    "--no-proxy",
+    "--reporter",
+    "--loglevel",
+    "-F",
+    "--filter",
+    "--filter-prod",
+    "--workspace-concurrency",
+    "--test-pattern",
+    "--changed-files-ignore-pattern"
+  ],
+  flags: [
+    "-r",
+    "--recursive",
+    "-w",
+    "--workspace-root",
+    "-c",
+    "--shell-mode",
+    "-y",
+    "--yes",
+    "-s",
+    "--silent",
+    "--color",
+    "--no-color",
+    "--ignore-workspace",
+    "--no-progress",
+    "--stream",
+    "--aggregate-output",
+    "--use-stderr",
+    "--fail-if-no-match",
+    "--no-fail-if-no-match",
+    "--include-workspace-root",
+    "--no-include-workspace-root",
+    "--sort",
+    "--no-sort",
+    "--reverse",
+    "--parallel"
+  ],
+  attached: /^--(?:color|config\.[^=]+)=/,
+  stops: PNPM_INFO,
+  shortClusters: true
+};
+var PNPM_DLX = {
+  ...PNPM,
+  required: [...PNPM.required ?? [], "--package", "--allow-build", "--cpu", "--os", "--libc"]
+};
+var YARN_EXEC = { stops: HELP };
+var YARN_DLX = {
+  required: ["-p", "--package"],
+  flags: ["-q", "--quiet", "--no-quiet"],
+  attached: /^--quiet=(?:true|false)$/,
+  stops: HELP
+};
+var BUN_X = {
+  required: [
+    "-p",
+    "--package",
+    "--cwd",
+    "--env-file",
+    "--minimum-release-age",
+    "--min-release-age",
+    "--registry",
+    "--reg",
+    "--config.registry",
+    "--ca",
+    "--cafile"
+  ],
+  flags: [
+    "-b",
+    "--bun",
+    "--no-install",
+    "--no",
+    "--no-yes",
+    "--yes",
+    "--yes=false",
+    "-n",
+    "--offline",
+    "--use-system-ca",
+    "--use-openssl-ca",
+    "--use-bundled-ca",
+    "--trust",
+    "--ignore-scripts",
+    "--ignore-scripts=true",
+    "--ignore-scripts=false",
+    "--verbose",
+    "--silent",
+    "-v",
+    "--version",
+    "--revision"
+  ],
+  stops: HELP,
+  skipSeparators: true
+};
+var NPM_VALUES = /* @__PURE__ */ new Set([
+  "_auth",
+  "access",
+  "allow-directory",
+  "allow-file",
+  "allow-git",
+  "allow-remote",
+  "allow-scripts",
+  "also",
+  "audit-level",
+  "auth-type",
+  "before",
+  "ca",
+  "cache",
+  "cache-max",
+  "cache-min",
+  "cafile",
+  "call",
+  "cert",
+  "cidr",
+  "cpu",
+  "depth",
+  "diff",
+  "diff-dst-prefix",
+  "diff-src-prefix",
+  "diff-unified",
+  "editor",
+  "expect-result-count",
+  "expires",
+  "fetch-retries",
+  "fetch-retry-factor",
+  "fetch-retry-maxtimeout",
+  "fetch-retry-mintimeout",
+  "fetch-timeout",
+  "git",
+  "globalconfig",
+  "heading",
+  "https-proxy",
+  "include",
+  "init-author-email",
+  "init-author-name",
+  "init-author-url",
+  "init-license",
+  "init-module",
+  "init-type",
+  "init-version",
+  "init.author.email",
+  "init.author.name",
+  "init.author.url",
+  "init.license",
+  "init.module",
+  "init.version",
+  "install-strategy",
+  "key",
+  "libc",
+  "local-address",
+  "location",
+  "lockfile-version",
+  "loglevel",
+  "logs-dir",
+  "logs-max",
+  "maxsockets",
+  "message",
+  "min-release-age",
+  "min-release-age-exclude",
+  "name",
+  "node-gyp",
+  "node-options",
+  "noproxy",
+  "omit",
+  "only",
+  "orgs",
+  "orgs-permission",
+  "os",
+  "otp",
+  "pack-destination",
+  "package",
+  "packages",
+  "packages-and-scopes-permission",
+  "password",
+  "prefix",
+  "preid",
+  "provenance-file",
+  "proxy",
+  "registry",
+  "replace-registry-host",
+  "save-prefix",
+  "sbom-format",
+  "sbom-type",
+  "scope",
+  "scopes",
+  "script-shell",
+  "searchexclude",
+  "searchlimit",
+  "searchopts",
+  "searchstaleness",
+  "shell",
+  "tag",
+  "tag-version-prefix",
+  "token-description",
+  "umask",
+  "user-agent",
+  "userconfig",
+  "viewer",
+  "which",
+  "workspace"
+]);
+var NPM_BOOLEANS = /* @__PURE__ */ new Set([
+  "all",
+  "allow-same-version",
+  "allow-scripts-pending",
+  "allow-scripts-pin",
+  "audit",
+  "bin-links",
+  "browser",
+  "bypass-2fa",
+  "color",
+  "commit-hooks",
+  "dangerously-allow-all-scripts",
+  "description",
+  "dev",
+  "diff-ignore-all-space",
+  "diff-name-only",
+  "diff-no-prefix",
+  "diff-text",
+  "dry-run",
+  "engine-strict",
+  "expect-results",
+  "force",
+  "foreground-scripts",
+  "format-package-lock",
+  "fund",
+  "git-tag-version",
+  "global",
+  "global-style",
+  "if-present",
+  "ignore-scripts",
+  "include-attestations",
+  "include-staged",
+  "include-workspace-root",
+  "init-private",
+  "install-links",
+  "json",
+  "legacy-bundling",
+  "legacy-peer-deps",
+  "link",
+  "long",
+  "offline",
+  "omit-lockfile-registry-resolved",
+  "optional",
+  "package-lock",
+  "package-lock-only",
+  "packages-all",
+  "parseable",
+  "prefer-dedupe",
+  "prefer-offline",
+  "prefer-online",
+  "production",
+  "progress",
+  "provenance",
+  "read-only",
+  "rebuild-bundle",
+  "save",
+  "save-bundle",
+  "save-dev",
+  "save-exact",
+  "save-optional",
+  "save-peer",
+  "save-prod",
+  "shrinkwrap",
+  "sign-git-commit",
+  "sign-git-tag",
+  "strict-allow-scripts",
+  "strict-peer-deps",
+  "strict-ssl",
+  "timing",
+  "unicode",
+  "update-notifier",
+  "usage",
+  "version",
+  "versions",
+  "workspaces",
+  "workspaces-update",
+  "yes"
+]);
+var NPM_ALIASES = /* @__PURE__ */ new Map([
+  ["enjoy-by", ["before"]],
+  ["d", ["loglevel", "info"]],
+  ["dd", ["loglevel", "verbose"]],
+  ["ddd", ["loglevel", "silly"]],
+  ["quiet", ["loglevel", "warn"]],
+  ["q", ["loglevel", "warn"]],
+  ["s", ["loglevel", "silent"]],
+  ["silent", ["loglevel", "silent"]],
+  ["verbose", ["loglevel", "verbose"]],
+  ["desc", ["description"]],
+  ["help", ["usage"]],
+  ["local", ["no-global"]],
+  ["n", ["no-yes"]],
+  ["no", ["no-yes"]],
+  ["porcelain", ["parseable"]],
+  ["readonly", ["read-only"]],
+  ["reg", ["registry"]],
+  ["iwr", ["include-workspace-root"]],
+  ["ws", ["workspaces"]],
+  ["a", ["all"]],
+  ["c", ["call"]],
+  ["f", ["force"]],
+  ["g", ["global"]],
+  ["L", ["location"]],
+  ["l", ["long"]],
+  ["m", ["message"]],
+  ["p", ["parseable"]],
+  ["C", ["prefix"]],
+  ["S", ["save"]],
+  ["B", ["save-bundle"]],
+  ["D", ["save-dev"]],
+  ["E", ["save-exact"]],
+  ["O", ["save-optional"]],
+  ["P", ["save-prod"]],
+  ["?", ["usage"]],
+  ["H", ["usage"]],
+  ["h", ["usage"]],
+  ["v", ["version"]],
+  ["w", ["workspace"]],
+  ["y", ["yes"]]
+]);
+var NPM_NAMES = [...NPM_VALUES, ...NPM_BOOLEANS];
+var NPM_INFO = /* @__PURE__ */ new Set(["usage", "version", "versions"]);
+var PACKAGE_OPTION = /* @__PURE__ */ new Set(["--package", "-p"]);
+function runnerOption(word) {
+  if (typeof word === "string") return word.startsWith("-") && word !== "-" ? word : null;
+  const prefix = word?.fragments[0] ?? "";
+  return prefix.startsWith("-") ? _optionSpelling(word) ?? prefix : null;
+}
+function shortOptions(word, grammar) {
+  if (!grammar.shortClusters || !/^-[^-][^=]+$/.test(word)) return [word];
+  const options = [];
+  for (let index = 1; index < word.length; index++) {
+    const key = `-${word[index] ?? ""}`;
+    if (grammar.required?.includes(key)) {
+      const attached = word.slice(index + 1);
+      options.push(attached ? `${key}=${attached}` : key);
+      break;
+    }
+    options.push(key);
+  }
+  return options;
+}
+function prefixOperands(words, start, grammar) {
+  let explicitPackage = false;
+  for (let index = start; index < words.length; index++) {
+    const word = words[index];
+    if (word == null || word === "") return null;
+    const option = runnerOption(word);
+    if (option === null) return { first: index, explicitPackage };
+    if (option === "--") {
+      if (grammar.skipSeparators) continue;
+      return { first: index + 1, explicitPackage };
+    }
+    let following = 0;
+    for (const token of shortOptions(option, grammar)) {
+      const [name = ""] = token.split("=", 1);
+      if (grammar.stops.includes(name)) return null;
+      if (grammar.attached?.test(token) || grammar.flags?.includes(token)) {
+        if (grammar.skipSeparators && token === "--yes" && words[index + 1] === "false") following = 1;
+        continue;
+      }
+      if (!grammar.required?.includes(name)) return null;
+      explicitPackage ||= PACKAGE_OPTION.has(name);
+      if (token === name) following = 1;
+    }
+    index += following;
+    if (words[index] == null) return null;
+  }
+  return null;
+}
+function registryBin(word) {
+  if (typeof word === "string") {
+    return /^(?:@[a-z\d._-]+\/)?([a-z\d][a-z\d._-]*)(?:@[^\r\n]+)?$/i.exec(word)?.[1];
+  }
+  return /^(?:@[a-z\d._-]+\/)?([a-z\d][a-z\d._-]*)@/i.exec(word?.fragments[0] ?? "")?.[1];
+}
+function project(words, indices, packageSpec) {
+  const first = indices[0];
+  if (first === void 0 || words[first] == null || words[first] === "") return null;
+  const packageBin = packageSpec ? registryBin(words[first]) : void 0;
+  return packageBin === void 0 || packageBin === words[first] ? { indices } : { indices, packageBin };
+}
+function projectTail(words, start, grammar, mode) {
+  const operands = prefixOperands(words, start, grammar);
+  if (!operands) return null;
+  const indices = words.slice(operands.first).map((_word, index) => operands.first + index);
+  return project(words, indices, mode === "descriptor" || mode === "package" && !operands.explicitPackage);
+}
+function projectPnpm(words) {
+  const outer = prefixOperands(words, 1, PNPM);
+  if (!outer) return null;
+  switch (words[outer.first]) {
+    case "exec":
+      return projectTail(words, outer.first + 1, PNPM, "command");
+    case "dlx":
+      return projectTail(words, outer.first + 1, PNPM_DLX, "package");
+    default:
+      return null;
+  }
+}
+function projectYarn(words) {
+  const option = runnerOption(words[1]);
+  const subcommand = option === "--cwd" ? 3 : option?.startsWith("--cwd=") ? 2 : 1;
+  switch (words[subcommand]) {
+    case "exec":
+      return projectTail(words, subcommand + 1, YARN_EXEC, "command");
+    case "dlx":
+      return projectTail(words, subcommand + 1, YARN_DLX, "descriptor");
+    default:
+      return null;
+  }
+}
+function projectBun(words) {
+  const selector = words[1] === "--" ? 2 : 1;
+  return words[selector] === "x" ? projectTail(words, selector + 1, BUN_X, "package") : null;
+}
+function npmOptionNames(name, npx) {
+  if (npx && name === "p") return [["package"]];
+  if (npx && name === "shell") return [["script-shell"]];
+  if (npx && name === "no-install") return [["yes", "false"]];
+  const alias = NPM_ALIASES.get(name);
+  if (alias) return [alias];
+  if (NPM_VALUES.has(name) || NPM_BOOLEANS.has(name) || name.startsWith("no-")) return [[name]];
+  const shorts = Array.from(name, (letter) => NPM_ALIASES.get(letter));
+  if (shorts.length > 1 && shorts.every((part) => part !== void 0)) return shorts;
+  const matches = NPM_NAMES.filter((option) => option.startsWith(name));
+  return [[matches.length === 1 ? matches[0] ?? name : name]];
+}
+function npmOperands(words, npx) {
+  const indices = [];
+  const controls = /* @__PURE__ */ new Map();
+  let explicitPackage = false;
+  for (let index = 1; index < words.length; index++) {
+    const word = words[index];
+    const option = runnerOption(word);
+    if (option !== null && /^--+$/.test(option)) {
+      for (let tail = index + 1; tail < words.length; tail++) indices.push(tail);
+      break;
+    }
+    if (option === null) {
+      indices.push(index);
+      if (!npx) continue;
+      for (let tail = index + 1; tail < words.length; tail++) indices.push(tail);
+      break;
+    }
+    const spelling = option.replace(/^-+/, "");
+    const equals = spelling.indexOf("=");
+    const key = equals === -1 ? spelling : spelling.slice(0, equals);
+    const attached = equals === -1 ? void 0 : spelling.slice(equals + 1);
+    const names = npmOptionNames(key, npx);
+    for (const [position2, [fullName = "", preset]] of names.entries()) {
+      let name = fullName;
+      let negated = false;
+      while (name.startsWith("no-")) {
+        negated = !negated;
+        name = name.slice(3);
+      }
+      let value = preset ?? (position2 === names.length - 1 ? attached : void 0);
+      const next = words[index + 1];
+      if (NPM_VALUES.has(name) && !negated) {
+        if (value === void 0 && next != null && next !== "--") value = words[++index];
+        if (name === "call") controls.set(name, value !== "");
+        if (name === "package" && value !== "") explicitPackage = true;
+      } else {
+        if (value === void 0 && (next === "true" || next === "false" || name === "color" && next === "always" || name === "browser" && next != null && runnerOption(next) === null)) value = words[++index];
+        if (NPM_INFO.has(name)) controls.set(name, negated ? value === "false" : value !== "false");
+      }
+    }
+  }
+  if ([...controls.values()].some(Boolean)) return null;
+  return { explicitPackage, indices };
+}
+function projectNpm(words, npx) {
+  const operands = npmOperands(words, npx);
+  if (!operands) return null;
+  if (npx) return project(words, operands.indices, !operands.explicitPackage);
+  const selector = words[operands.indices[0] ?? -1];
+  if (selector !== "exec" && selector !== "x") return null;
+  return project(words, operands.indices.slice(1), !operands.explicitPackage);
+}
+var _PACKAGE_RUNNERS = [
+  { names: ["pnpm"], project: projectPnpm },
+  { names: ["npm"], project: (words) => projectNpm(words, false) },
+  { names: ["npx"], project: (words) => projectNpm(words, true) },
+  { names: ["yarn"], project: projectYarn },
+  { names: ["bun"], project: projectBun },
+  { names: ["bunx"], project: (words) => projectTail(words, 1, BUN_X, "package") }
 ];
+
+// src/lib/replaces.ts
+var HOMEBREW_GNU_WRAPPERS = /* @__PURE__ */ new Set(["env", "nice", "nohup", "timeout"]);
+var GNU_INFORMATION_FLAGS = ["--help", "--version"];
+var ENV_SIGNAL_FLAGS = ["--block-signal", "--default-signal", "--ignore-signal"];
+var BSD_TIME_FLAGS = ["-h", "-l"];
+var SUDO_WRAPPER = {
+  names: ["sudo"],
+  assignmentOperands: "sudo",
+  argFlags: [
+    "-a",
+    "-C",
+    "-c",
+    "-D",
+    "-g",
+    "-h",
+    "-p",
+    "-R",
+    "-r",
+    "-T",
+    "-t",
+    "-U",
+    "-u",
+    "--auth-type",
+    "--close-from",
+    "--login-class",
+    "--chdir",
+    "--group",
+    "--host",
+    "--prompt",
+    "--chroot",
+    "--role",
+    "--command-timeout",
+    "--type",
+    "--other-user",
+    "--user"
+  ],
+  noArgFlags: [
+    "-A",
+    "-B",
+    "-b",
+    "-E",
+    "-H",
+    "-i",
+    "-k",
+    "-N",
+    "-n",
+    "-P",
+    "-S",
+    "-s",
+    "--askpass",
+    "--bell",
+    "--background",
+    "--preserve-env",
+    "--set-home",
+    "--login",
+    "--reset-timestamp",
+    "--no-update",
+    "--non-interactive",
+    "--preserve-groups",
+    "--stdin",
+    "--shell"
+  ],
+  noArgFlagPattern: /^--preserve-env=/,
+  stopsChainFlags: ["-e", "-K", "-l", "-V", "-v", "--edit", "--help", "--remove-timestamp", "--list", "--version", "--validate"]
+};
+var BASH_TRANSPARENT_WRAPPERS = [
+  ...DEFAULT_TRANSPARENT_WRAPPERS.flatMap((wrapper) => {
+    const { names, argFlags = [], noArgFlags = [] } = wrapper;
+    const aliases = names.filter((name) => HOMEBREW_GNU_WRAPPERS.has(name)).map((name) => `g${name}`);
+    const withAliases = aliases.length ? { ...wrapper, names: [...names, ...aliases] } : wrapper;
+    if (names.includes("sudo")) return [SUDO_WRAPPER];
+    if (names.includes("env")) {
+      return [{
+        ...withAliases,
+        argFlags: [...argFlags, "-P", "-a", "--argv0"],
+        noArgFlags: [...noArgFlags.filter((flag) => flag !== "-0" && flag !== "--null"), ...ENV_SIGNAL_FLAGS, "--list-signal-handling"],
+        noArgFlagPattern: /^--(?:block|default|ignore)-signal=/,
+        stopsChainFlags: [...GNU_INFORMATION_FLAGS, "-0", "--null"]
+      }];
+    }
+    if (names.includes("time")) {
+      const gnu = {
+        ...wrapper,
+        noArgFlags: [...noArgFlags, "-a", "-v", "--append", "-q", "--quiet"],
+        stopsChainFlags: ["-V", ...GNU_INFORMATION_FLAGS]
+      };
+      return [
+        { ...gnu, names: ["gtime"] },
+        { ...gnu, noArgFlags: [...gnu.noArgFlags, ...BSD_TIME_FLAGS] }
+      ];
+    }
+    return [aliases.length ? { ...withAliases, stopsChainFlags: GNU_INFORMATION_FLAGS } : withAliases];
+  }),
+  {
+    names: ["stdbuf", "gstdbuf"],
+    argFlags: ["-i", "--input", "-o", "--output", "-e", "--error"],
+    stopsChainFlags: GNU_INFORMATION_FLAGS
+  },
+  // Bash's builtin invokes its operand directly and has no executable-path alias.
+  { names: ["builtin"], shellBuiltin: true },
+  ..._PACKAGE_RUNNERS
+];
+var DIRECT_WRAPPERS = BASH_TRANSPARENT_WRAPPERS.filter(({ project: project2 }) => project2 === void 0);
+var SCRIPT_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "ksh", "ksh93", "dash", "node"]);
 function _readReplaces(value) {
   if (!Array.isArray(value) || value.length === 0) return null;
   const prefixes = [];
@@ -9188,16 +10127,18 @@ function _readReplaces(value) {
   }
   return prefixes;
 }
-function _invokesApprovedTool(argv, tools, cwd, inspectFile) {
+function _invokesApprovedTool(argv, tools, cwd, inspectFile, interpreter) {
   const [executable, verb, name] = argv;
   if (!executable) return false;
-  const leaf = basename2(executable);
+  const leaf = basename3(executable);
   if ((leaf === "toolfab" || leaf === "toolfab.mjs") && verb === "run" && typeof name === "string" && _TOOL_NAME.test(name)) return true;
   if (tools.length === 0) return false;
-  const absolute = _executableRealpath(executable, cwd);
+  const absolute = interpreter === void 0 ? _executableRealpath(executable, cwd) : _scriptRealpath(executable, cwd, interpreter);
   const tool = tools.find((candidate) => {
     const path2 = resolve3(candidate.root, candidate.path);
-    return absolute === null ? executable.includes("/") && resolve3(cwd, executable) === path2 : absolute === _executableRealpath(path2, cwd);
+    if (absolute === null) return executable.includes("/") && resolve3(cwd, executable) === path2;
+    const registered = interpreter === void 0 ? _executableRealpath(path2, cwd) : _scriptRealpath(path2, cwd, interpreter);
+    return absolute === registered;
   });
   if (tool === void 0) return false;
   inspectFile?.(tool);
@@ -9346,32 +10287,170 @@ function timingPrefixes(root) {
   });
   return prefixes;
 }
-function resolveWrapperChain(site, words) {
-  for (; ; ) {
-    const resolution = resolveArgv0(site, { transparentWrappers: WRAPPERS });
-    const { chain, chainIndices, effective } = resolution;
-    const index = chainIndices.at(-1);
-    const wrapper = chain.at(-2);
-    const facts = site.argvFacts;
-    if (effective.static || index === void 0 || !wrapper?.static || !facts) return resolution;
-    const word = words[index];
-    if (!word || typeof word === "string") return resolution;
-    const env = wrapper.text === "env" || wrapper.text.startsWith("/") && basename2(wrapper.text) === "env";
-    const assignment = env ? /^[^=]+=/.exec(word.fragments[0] ?? "")?.[0] : void 0;
-    const operand = _optionSpelling(word) ?? assignment;
-    if (operand == null) return resolution;
-    const standIn = { static: true, text: operand };
-    const trial = {
-      ...site,
-      argv: site.argv.map((value, position2) => position2 === index ? standIn : value),
-      argvFacts: facts.map((value, position2) => position2 === index ? { ...value, resolution: standIn } : value)
-    };
-    const observed = resolveArgv0(trial, { transparentWrappers: WRAPPERS });
-    if (!observed.chainIndices.includes(index)) {
-      site = trial;
+function sourceOperands(words) {
+  let sourcePath;
+  let first = 1;
+  for (; first < words.length; first++) {
+    const argument = words[first];
+    const spelling = _optionSpelling(argument);
+    if (spelling === "--") {
+      first++;
+      break;
+    }
+    if (spelling === "-p") {
+      const operand = words[++first];
+      if (operand == null) return void 0;
+      sourcePath = typeof operand === "string" ? operand : null;
       continue;
     }
-    return isCommandWord(observed.effective) ? resolution : observed;
+    if (spelling?.startsWith("-p") && spelling.length > 2) {
+      sourcePath = typeof argument === "string" ? argument.slice(2) : null;
+      continue;
+    }
+    if (spelling?.startsWith("-") && spelling !== "-") return void 0;
+    break;
+  }
+  if (words[first] == null) return void 0;
+  return { first, independent: false, ...sourcePath === void 0 ? {} : { sourcePath } };
+}
+function scriptOperands(words, interpreter) {
+  if (interpreter === "source" || interpreter === ".") return sourceOperands(words);
+  const leaf = basename3(interpreter);
+  if (!SCRIPT_INTERPRETERS.has(leaf)) return void 0;
+  const shell = DEFAULT_EMBEDDED_COMMAND_INTERPRETERS.find((entry) => entry.names.includes(leaf));
+  let scanningShellOptions = true;
+  let debugging = false;
+  let testRunner = false;
+  let noexec = false;
+  const operand = (first) => !noexec && words[first] != null && words[first] !== "-" ? { first, independent: testRunner } : void 0;
+  for (let index = 1; index < words.length; index++) {
+    const argument = words[index];
+    if (!scanningShellOptions) return operand(index);
+    if (argument && typeof argument !== "string") {
+      const prefix = argument.fragments[0] ?? "";
+      if (!prefix.startsWith("-") && (!shell || !prefix.startsWith("+"))) return operand(index);
+    }
+    const word = _optionSpelling(argument);
+    if (!word || word === "-") return void 0;
+    if (leaf === "node") {
+      if (word === "inspect" && !debugging && !testRunner) {
+        debugging = true;
+        continue;
+      }
+      if (debugging && (word === "-p" || /^[^:]+:\d+$/.test(word) || /^--probe(?:=|$)/.test(word))) return void 0;
+      if (!debugging && (word === "--test" || word === "--no-test")) testRunner = word === "--test";
+    }
+    if (word === "--") {
+      if (leaf === "node" && !debugging && !testRunner && words[index + 1] === "inspect") {
+        debugging = true;
+        index++;
+        continue;
+      }
+      return operand(index + 1);
+    }
+    if (shell && (word.startsWith("-") || word.startsWith("+"))) {
+      if (word === "--help" || word === "--version") return void 0;
+      if (leaf === "bash" && (word === "--dump-strings" || word === "--dump-po-strings")) return void 0;
+      if (leaf === "zsh") {
+        if (word === "--noexec" || word === "--no-exec") noexec = true;
+        if (word === "--exec") noexec = false;
+      }
+      if (shell.optionTerminatorWords?.includes(word)) {
+        scanningShellOptions = false;
+        continue;
+      }
+      if (shell.operandLongOptions?.includes(word)) {
+        if (words[++index] == null) return void 0;
+        continue;
+      }
+      if (shell.noOperandLongOptions?.includes(word) || word.startsWith("--")) continue;
+      const letters = word.slice(1).split("");
+      const enabled = word.startsWith("-");
+      for (const [position2, letter] of letters.entries()) {
+        if (letter === "c" && (enabled || shell.plusCSelectsCommand === true)) return void 0;
+        if (enabled && (letter === "s" || leaf === "bash" && letter === "D")) return void 0;
+        if (letter === "n") noexec = enabled;
+        if (shell.optionTerminatorLetters?.includes(letter)) scanningShellOptions = false;
+        if (!shell.operandOptions.includes(letter)) continue;
+        if (shell.operandAttachment === "rest-of-cluster" && position2 + 1 < letters.length) {
+          if (letter === "o" && word.slice(position2 + 2) === "noexec") noexec = enabled;
+          break;
+        }
+        const next = _optionSpelling(words[index + 1]);
+        if (shell.optionalOperandOptions?.includes(letter) && next && /^[+-]/.test(next)) continue;
+        if (words[++index] == null) return void 0;
+        if (letter === "o" && next === "noexec") noexec = enabled;
+      }
+      continue;
+    }
+    if (leaf === "node" && _NODE_NON_SCRIPT_MODE.test(word)) return void 0;
+    if (!word.startsWith("-")) return operand(index);
+    if (leaf === "node" && _NODE_SCRIPT_OPTION_OPERANDS.has(word)) {
+      if (words[++index] == null) return void 0;
+    }
+  }
+  return void 0;
+}
+function selectArgv(site, keep) {
+  return {
+    ...site,
+    node: { ...site.node, Args: (site.node.Args ?? []).filter(keep) },
+    argv: site.argv.filter(keep),
+    ...site.argvFacts ? { argvFacts: site.argvFacts.filter(keep) } : {}
+  };
+}
+function resolveWrapperChain(site, words, wrappers) {
+  let remaining = site;
+  let originalIndices = site.argv.map((_word, index) => index);
+  for (; ; ) {
+    const resolution = resolveArgv0(remaining, { transparentWrappers: wrappers });
+    const { chain, chainIndices, effective } = resolution;
+    const flagIndex = chainIndices.at(-1);
+    const wrapper = chain.at(-2);
+    if (effective.static || !wrapper?.static || flagIndex === void 0) {
+      return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
+    }
+    const wrapperName = basename3(wrapper.text);
+    const spec = wrappers.find(({ names, shellBuiltin }) => names.includes(wrapper.text) || shellBuiltin !== true && wrapper.text.startsWith("/") && names.includes(wrapperName));
+    if (spec?.assignmentOperands === "env" && effective.reason === "embedded-command") {
+      const flag = remaining.argv[flagIndex];
+      const operand = remaining.argv[flagIndex + 1];
+      const separate = flag?.static && (flag.text === "-S" || flag.text === "--split-string") && operand?.static && operand.text === "";
+      const attached = flag?.static && flag.text === "--split-string=";
+      if (separate || attached) {
+        const end2 = flagIndex + (separate ? 2 : 1);
+        const keep = (_value, index) => index < flagIndex || index >= end2;
+        originalIndices = originalIndices.filter(keep);
+        remaining = selectArgv(remaining, keep);
+        continue;
+      }
+    }
+    const original = originalIndices[flagIndex];
+    const word = original === void 0 ? null : words[original];
+    const argvFacts = remaining.argvFacts;
+    if (word && typeof word !== "string" && spec && argvFacts) {
+      const assignment = spec.assignmentOperands === void 0 ? void 0 : /^[A-Za-z_][A-Za-z0-9_]*=/.exec(word.fragments[0] ?? "")?.[0];
+      const prefix = word.fragments[0] ?? "";
+      const positional = (spec.positionalOperandsBeforeCommand ?? 0) > 0 ? prefix.startsWith("-") ? `${prefix}\uE000` : "0" : null;
+      const operand = _optionSpelling(word) ?? assignment ?? positional;
+      if (operand !== null) {
+        const standIn = { static: true, text: operand };
+        const trial = {
+          ...remaining,
+          argv: remaining.argv.map((value, index) => index === flagIndex ? standIn : value),
+          argvFacts: argvFacts.map((facts, index) => index === flagIndex ? { ...facts, resolution: standIn } : facts)
+        };
+        const observed = resolveArgv0(trial, { transparentWrappers: wrappers });
+        if (!observed.chainIndices.includes(flagIndex)) {
+          remaining = trial;
+          continue;
+        }
+        if (observed.chainIndices.at(-1) === flagIndex && !isCommandWord(observed.effective)) {
+          return { ...observed, chainIndices: observed.chainIndices.map((index) => originalIndices[index] ?? index) };
+        }
+      }
+    }
+    return { ...resolution, chainIndices: chainIndices.map((index) => originalIndices[index] ?? index) };
   }
 }
 function isCommandWord(word) {
@@ -9380,32 +10459,112 @@ function isCommandWord(word) {
 }
 function simpleLoopbackDownload([file, ...args]) {
   if (typeof file !== "string") return false;
-  const executable = basename2(file);
+  const executable = basename3(file);
   if (executable !== "curl" && executable !== "wget") return false;
   const switches = executable === "curl" ? /^-[fsSLIiv46qN]+$/ : /^(?:-[qv46]+|-nv)$/;
   const urls = args.filter((arg) => typeof arg !== "string" || !switches.test(arg));
   const url = urls[0];
   return urls.length === 1 && typeof url === "string" && /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1)(?::[0-9]+)?(?:[/?#][^\s]*)?$/.test(url);
 }
-function _replacementArgv(command, exclude) {
+function runnerSite(site, keep, packageBin) {
+  const selected = selectArgv(site, keep);
+  if (packageBin === void 0) return selected;
+  const argv0 = { static: true, text: packageBin };
+  return {
+    ...selected,
+    argv0,
+    argv: selected.argv.map((word, index) => index === 0 ? argv0 : word),
+    ...selected.argvFacts ? {
+      argvFacts: selected.argvFacts.map((facts, index) => index === 0 ? { ...facts, resolution: argv0 } : facts)
+    } : {}
+  };
+}
+function resolveInvocationChain(site, words) {
+  const invocations = [];
+  for (; ; ) {
+    const { chain, chainIndices, effective } = resolveWrapperChain(site, words, DIRECT_WRAPPERS);
+    for (const [position2, start2] of chainIndices.entries()) {
+      if (!isCommandWord(chain[position2])) continue;
+      const previous = chain[position2 - 1];
+      const previousStart = chainIndices[position2 - 1];
+      if (previous?.static && previousStart !== void 0 && /^(?:g)?stdbuf$/.test(basename3(previous.text)) && words.slice(previousStart + 1, start2).every((word) => word === "--")) {
+        return { invocations, terminal: { argv: words.slice(previousStart), site, start: previousStart } };
+      }
+      invocations.push(words.slice(start2));
+    }
+    const start = chainIndices.at(-1);
+    if (start === void 0 || !effective.static) return { invocations };
+    const terminal = words.slice(start);
+    const name = effective.text.startsWith("/") ? basename3(effective.text) : effective.text;
+    const wrapper = BASH_TRANSPARENT_WRAPPERS.find(({ names, project: project2 }) => project2 && names.includes(name));
+    const projected = wrapper?.project?.(terminal);
+    if (!projected) return { invocations, terminal: { argv: terminal, site, start } };
+    const retained = new Set(projected.indices.map((index) => start + index));
+    const keep = (_word, index) => retained.has(index);
+    site = runnerSite(site, keep, projected.packageBin);
+    const forwarded = words.filter(keep);
+    if (projected.packageBin !== void 0) forwarded[0] = projected.packageBin;
+    words = forwarded;
+  }
+}
+function literalArgv(words) {
+  return words.map((word) => typeof word === "string" ? word : null);
+}
+function fileInvocations(argv, interpreter, cwd, sourcePath, exclude) {
+  const [operand, ...tail] = argv;
+  if (operand == null) return [];
+  const lookupCwd = cwd ?? (typeof operand === "string" && operand.startsWith("/") ? "/" : null);
+  const scriptPath = typeof operand === "string" && lookupCwd !== null ? _scriptRealpath(operand, lookupCwd, interpreter, sourcePath) : null;
+  const fallback = sourcePath !== void 0 && typeof operand === "string" && !operand.includes("/") ? null : operand;
+  if (exclude?.(literalArgv([scriptPath ?? fallback, ...tail]), interpreter)) return [];
+  if (!scriptPath || cwd === null) return [argv];
+  const local = relative(_executableRealpath(resolve3(cwd), cwd) ?? cwd, scriptPath);
+  const spellings = /* @__PURE__ */ new Set([scriptPath, local]);
+  if (!local.startsWith("../")) spellings.add(`./${local}`);
+  if (typeof operand === "string") spellings.delete(operand);
+  return [argv, ...[...spellings].map((word) => [word, ...tail])];
+}
+function invocationPrefixes(site, words, cwd, exclude, batched = false) {
+  const { invocations, terminal } = resolveInvocationChain(site, words);
+  const executable = terminal?.argv[0];
+  if (!terminal || typeof executable !== "string") return invocations;
+  const { argv } = terminal;
+  const operands = scriptOperands(argv, executable);
+  if (operands) {
+    const files = argv.slice(operands.first);
+    const requests = operands.independent ? files.map((file) => [file]) : [files];
+    const scripts = requests.flatMap((file) => fileInvocations(file, executable, cwd, operands.sourcePath, exclude));
+    return scripts.length ? [...invocations, ...scripts] : null;
+  }
+  if (exclude?.(literalArgv(argv)) || !batched && simpleLoopbackDownload(argv)) return null;
+  const name = executable.startsWith("/") ? basename3(executable) : executable;
+  for (const { start, end: end2, usesMatchedDirectory } of _batchInvocations(name, argv)) {
+    const keep = (_word, index) => index >= terminal.start + start && index < terminal.start + end2;
+    const childExclusion = usesMatchedDirectory && exclude ? (literal3, interpreter) => literal3[0]?.startsWith("/") === true && exclude(literal3, interpreter) : exclude;
+    const child = invocationPrefixes(
+      selectArgv(terminal.site, keep),
+      argv.slice(start, end2),
+      usesMatchedDirectory ? null : cwd,
+      childExclusion,
+      true
+    );
+    if (child) invocations.push(...child);
+  }
+  return invocations;
+}
+function _replacementArgv(command, cwd, exclude) {
   try {
+    const dialect = "bash";
     const root = parseSync(command);
-    const { commands } = enumerateCommands(root, { dialect: "bash" });
+    const { commands } = enumerateCommands(root, { dialect });
     const timed = timingPrefixes(root);
     return reachableSites(root, commands).flatMap((site) => {
       const words = site.argv.map((word, index) => word.static ? word.text : _projectRuntimeWord(site.node.Args?.[index], site.argvFacts?.[index]));
-      const { chain, chainIndices, effective } = resolveWrapperChain(site, words);
-      const start = chainIndices.at(-1);
-      if (start !== void 0 && effective.static) {
-        const terminal = words.slice(start);
-        const literal3 = terminal.map((word) => typeof word === "string" ? word : null);
-        if (exclude?.(literal3) || simpleLoopbackDownload(terminal)) return [];
-      }
-      const invocations = chainIndices.flatMap((offset, index) => isCommandWord(chain[index]) ? [words.slice(offset)] : []);
-      return [...invocations, ...(timed.get(site.node) ?? []).map((prefix) => [...prefix, ...words])];
+      const invocations = invocationPrefixes(site, words, cwd, exclude);
+      return invocations === null ? [] : [...invocations, ...(timed.get(site.node) ?? []).map((prefix) => [...prefix, ...words])];
     });
   } catch (error) {
-    if (error instanceof ParseError) return [];
+    if (error instanceof ParseError) return null;
     throw error;
   }
 }
@@ -10671,7 +11830,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
     const watched = watchlist.some((pattern) => pattern.test(entry.command));
     if (watched) watchedTotal++;
     const cwd = entry.cwd ?? root;
-    const invocations = tools.length > 0 ? _replacementArgv(entry.command, (argv) => _invokesApprovedTool(argv, targets, cwd)) : [];
+    const invocations = tools.length > 0 ? _replacementArgv(entry.command, cwd, (argv, interpreter) => _invokesApprovedTool(argv, targets, cwd, void 0, interpreter)) ?? [] : [];
     const replacedBy = tools.filter(({ prefixes }) => _matchReplacement(prefixes, invocations)).map(({ name }) => name);
     if (replacedBy.length) replacedTotal++;
     const stages = entry.command.split(/\|\||&&|[|;&\n]/).length;
@@ -10743,7 +11902,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 
 // src/commands/draft.ts
 import { existsSync as existsSync12, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename3, dirname as dirname6, join as join5, relative } from "node:path";
+import { basename as basename4, dirname as dirname6, join as join5, relative as relative2 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -10916,7 +12075,7 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname6(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join5(realpathSync4(dirname6(scope.stateDir)), basename3(scope.stateDir)) : join5(realpathSync4(scope.root), relative(scope.root, scope.stateDir));
+    const expectedState = scope.kind === "user" ? join5(realpathSync4(dirname6(scope.stateDir)), basename4(scope.stateDir)) : join5(realpathSync4(scope.root), relative2(scope.root, scope.stateDir));
     const expectedStaging = join5(expectedState, "staging");
     if (realpathSync4(dirname6(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
@@ -11047,7 +12206,7 @@ function _runCheck(command) {
   }
   const targets = registrations.filter(({ status }) => status === "approved");
   const cwd = process.cwd();
-  const invocations = _replacementArgv(command, (argv) => _invokesApprovedTool(argv, targets, cwd));
+  const invocations = _replacementArgv(command, cwd, (argv, interpreter) => _invokesApprovedTool(argv, targets, cwd, void 0, interpreter)) ?? [];
   const hits = [];
   for (const { tool, identity, scopeLabel, status, ready, pending } of registrations) {
     for (const [prefixes, state] of [[ready, status], [pending, "pending revision"]]) {
@@ -11338,8 +12497,8 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_REFUSED;
   }
   const userStateDir = _userStateDir(home, process.env, process.platform);
-  const project = projectDir ? resolve4(projectDir) : sessionProject;
-  const selection = select(name, project, home, userStateDir);
+  const project2 = projectDir ? resolve4(projectDir) : sessionProject;
+  const selection = select(name, project2, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
     process.stderr.write(selection.error);
@@ -11402,7 +12561,7 @@ function _nodeVersionWarning(version) {
 
 // src/main.ts
 var VERSION = true ? "0.2.0" : "0.0.0";
-var HELP = `toolfab ${VERSION} \u2014 purpose-built-tool lifecycle for the toolfab plugin
+var HELP2 = `toolfab ${VERSION} \u2014 purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
@@ -11730,7 +12889,7 @@ function main() {
   }
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
   if (!verb || wantsHelp && !/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)) {
-    process.stdout.write(HELP);
+    process.stdout.write(HELP2);
     process.exit(verb ? 0 : 1);
   }
   switch (verb) {
@@ -11861,7 +13020,7 @@ function main() {
     default: {
       process.stderr.write(`Error: unknown verb "${verb}".
 
-` + HELP);
+` + HELP2);
       process.exit(1);
     }
   }

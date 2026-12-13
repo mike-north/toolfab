@@ -199,7 +199,8 @@ export function _runAnalyze(): number {
     if (watched) watchedTotal++;
     const cwd = entry.cwd ?? root;
     const invocations = tools.length > 0
-      ? _replacementArgv(entry.command, (argv) => _invokesApprovedTool(argv, targets, cwd))
+      ? _replacementArgv(entry.command, cwd, (argv, interpreter) =>
+        _invokesApprovedTool(argv, targets, cwd, undefined, interpreter)) ?? []
       : [];
     const replacedBy = tools.filter(({ prefixes }) => _matchReplacement(prefixes, invocations)).map(({ name }) => name);
     if (replacedBy.length) replacedTotal++;

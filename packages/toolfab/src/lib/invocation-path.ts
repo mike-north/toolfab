@@ -1,6 +1,6 @@
 /** The CLI and installed hooks share path guidance for commands shown to the user. */
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, sep } from "node:path";
+import { basename, delimiter, isAbsolute, sep } from "node:path";
 
 /** The filesystem resolves `..` after following preceding symlinks in a path. */
 function pathFrom(cwd: string, path: string): string {
@@ -8,8 +8,7 @@ function pathFrom(cwd: string, path: string): string {
 }
 
 /** Relative entries in PATH use the same starting directory as the invocation. */
-function pathCandidates(name: string, cwd: string): string[] {
-  const path = process.env["PATH"];
+function pathCandidates(name: string, cwd: string, path = process.env["PATH"]): string[] {
   return path === undefined ? [] : path.split(delimiter).map((directory) => pathFrom(cwd, directory ? `${directory}${sep}${name}` : name));
 }
 
@@ -30,6 +29,34 @@ export function _executableRealpath(executable: string, cwd: string): string | n
       return realpathSync.native(candidate);
     } catch {
       // Missing and non-executable entries do not stop shell PATH search.
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve a script as readable data. Bash and sh check the working directory
+ * before PATH for a bare filename. The source builtins search PATH first.
+ * @internal
+ */
+export function _scriptRealpath(script: string, cwd: string, interpreter: string, sourcePath?: string | null): string | null {
+  const local = pathFrom(cwd, script);
+  const leaf = basename(interpreter);
+  let candidates = [local];
+  if (!script.includes("/")) {
+    if (leaf === "bash" || leaf === "sh") candidates = [local, ...pathCandidates(script, cwd)];
+    if (interpreter === "source" || interpreter === ".") {
+      candidates = sourcePath === undefined ? [...pathCandidates(script, cwd), local]
+        : sourcePath === null ? [] : pathCandidates(script, cwd, sourcePath);
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.R_OK);
+      return realpathSync.native(candidate);
+    } catch {
+      // Missing or unreadable candidates supply no file identity.
     }
   }
   return null;

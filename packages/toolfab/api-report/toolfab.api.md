@@ -64,6 +64,18 @@ export interface _AttestItSeal {
 }
 
 // @internal
+export interface _BatchInvocation {
+    // (undocumented)
+    readonly end: number;
+    // (undocumented)
+    readonly start: number;
+    readonly usesMatchedDirectory?: true;
+}
+
+// @internal
+export function _batchInvocations(name: string, words: _ReplacementArgv): readonly _BatchInvocation[];
+
+// @internal
 export function _checkCleanTree(root: string): {
     ok: true;
 } | {
@@ -133,10 +145,13 @@ export function _hookRegistryPath(path: unknown, kind: "project" | "user", homeP
 export type _Interpreter = "bash" | "node";
 
 // @internal
+export type _InvocationExemption = (argv: readonly (string | null)[], interpreter?: string) => boolean;
+
+// @internal
 export function _invokesApprovedTool<Tool extends {
     path: string;
     root: string;
-}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
+}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void, interpreter?: string): boolean;
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
@@ -227,6 +242,12 @@ export function _nameReservationError(scope: _Scope, registry: _Registry, index:
 export function _needsInvocationPathQuoting(path: string): boolean;
 
 // @internal
+export const _NODE_NON_SCRIPT_MODE: RegExp;
+
+// @internal
+export const _NODE_SCRIPT_OPTION_OPERANDS: ReadonlySet<string>;
+
+// @internal
 export function _nodeVersionWarning(version: string): string | null;
 
 // @internal
@@ -252,6 +273,15 @@ export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 
 // @internal
 export function _optionSpelling(word: string | _RuntimeWord | null | undefined): string | null;
+
+// @internal
+export const _PACKAGE_RUNNERS: readonly _PackageRunnerSpec[];
+
+// @internal
+export interface _PackageRunnerSpec {
+    readonly names: readonly string[];
+    readonly project: (words: readonly (string | _RuntimeWord | null)[]) => _RunnerArgv | null;
+}
 
 // @internal
 export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;
@@ -313,7 +343,7 @@ export function _renderLintReport(result: _LintResult): string;
 export type _ReplacementArgv = readonly (string | _RuntimeWord | null)[];
 
 // @internal
-export function _replacementArgv(command: string, exclude?: (terminal: readonly (string | null)[]) => boolean): readonly _ReplacementArgv[];
+export function _replacementArgv(command: string, cwd: string, exclude?: _InvocationExemption): readonly _ReplacementArgv[] | null;
 
 // @internal
 export function _replacementMigrationProblem(tool: _ToolEntry | null, userScope: boolean): string | null;
@@ -373,6 +403,12 @@ export function _runLint(input: _LintOptions): number;
 
 // @internal
 export function _runList(): number;
+
+// @internal
+export interface _RunnerArgv {
+    readonly indices: readonly number[];
+    readonly packageBin?: string;
+}
 
 // @internal
 export interface _RunOptions {
@@ -442,6 +478,9 @@ export type _ScopeResolution = {
     ok: false;
     error: string;
 };
+
+// @internal
+export function _scriptRealpath(script: string, cwd: string, interpreter: string, sourcePath?: string | null): string | null;
 
 // @internal
 export interface _SealCheckFail {

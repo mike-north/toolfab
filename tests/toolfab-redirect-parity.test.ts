@@ -77,8 +77,7 @@ function decision(output: string): Decision {
   return output.includes("A purpose-built, pre-approved tool") ? "redirect" : "integrity-denial";
 }
 
-/** Preserve legacy decisions for wrapper options and file operands awaiting projection. */
-const wrapperPending = { name: "Wrapper grammar and interpreter file operands", current: "allow" } as const;
+/** Download options need their own operand grammar to identify URLs. */
 const downloadPending = { name: "Download option operands and URL selectors", current: "redirect" } as const;
 
 /** Compare the original wrapper and option matrix. */
@@ -103,13 +102,14 @@ function wrapperCorpus(): CorpusRow[] {
   const simple = [
     ...["env", "command", "exec", "sudo", "nohup", "time", "command time -l", "env time -l"].map((wrapper) => [wrapper, "git --version"] as const),
     ...["bash", "sh", "source", ".", "node"].map((wrapper) => [`${wrapper} --`, wrapper === "node" ? "./status.mjs detail" : "./status.sh detail"] as const),
-  ].map(([wrapper, prefix]) => ({ id: `wrapper ${wrapper}`, command: `${wrapper} ${prefix}`, prefix, ...(["env", "command", "sudo", "nohup", "time"].includes(wrapper) ? {} : { pendingDifference: wrapperPending }) }));
+  ].map(([wrapper, prefix]) => ({ id: `wrapper ${wrapper}`, command: `${wrapper} ${prefix}`, prefix }));
   const operands = Object.entries(options).flatMap(([wrapper, flags]) => flags.map(([flag, operand]) => {
     const prefix = wrapper === "node" ? "./status.mjs detail" : "git --version";
-    const supported = (wrapper === "sudo" && flag === "-u") ||
-      (wrapper === "env" && ["-u", "-C", "--unset", "--chdir"].includes(flag));
-    return { id: `operand ${wrapper} ${flag}`, command: `${wrapper} ${flag} ${operand} ${prefix}`, prefix,
-      ...(supported ? {} : { pendingDifference: wrapperPending }) };
+    if (wrapper === "env" && flag.endsWith("-signal")) {
+      return { id: `operand ${wrapper} ${flag}`, command: `${wrapper} ${flag} ${operand} ${prefix}`, prefix,
+        argvPrefixDifference: { name: "GNU env accepts optional signal lists only after an equals sign", current: "allow" } } as const;
+    }
+    return { id: `operand ${wrapper} ${flag}`, command: `${wrapper} ${flag} ${operand} ${prefix}`, prefix };
   }));
   const code = ["-e", "--eval", "-p", "--print"].map((flag): CorpusRow => ({
     id: `Node inline code ${flag}`, command: `node ${flag} '0' ./status.mjs detail`, prefix: "./status.mjs detail",
@@ -159,7 +159,15 @@ const addedWrapperRows: CorpusRow[] = [
 /** Keep the corpus explicit about lexical matches the shell facts intentionally refine. */
 const corpus: CorpusRow[] = [
   ...wrapperCorpus(),
-  ...addedWrapperRows.map((row) => ({ ...row, pendingDifference: wrapperPending })),
+  ...addedWrapperRows,
+  ...["find src -print0 | xargs -0 prettier --write", "find src -exec prettier --write {} +",
+    String.raw`find src -execdir prettier --write {} \;`].map((command) => ({
+    id: command, command, prefix: "prettier --write",
+  })),
+  ...["xargs -0 echo prettier --write", "find src -exec echo prettier --write {} +"].map((command): CorpusRow => ({
+    id: command, command, prefix: "prettier --write",
+    argvPrefixDifference: { name: "Launcher arguments are outside the selected command prefix", current: "allow" },
+  })),
   ...downloadRows,
   { id: "curl basic flags", command: "curl -fsS http://localhost/health", prefix: "curl", watch: "defaults", legacy: "allow" },
   { id: "curl URL selector", command: "curl --url=http://localhost/report", prefix: "curl", watch: "defaults", legacy: "allow", pendingDifference: downloadPending },
@@ -174,7 +182,7 @@ const corpus: CorpusRow[] = [
     id: command, command, prefix: "git status", legacy: "allow",
     argvPrefixDifference: { name: "Redirections are outside argv", current: "redirect" },
   })),
-  { id: "quoted source operand", command: 'source "./status.sh" detail', prefix: "./status.sh detail", legacy: "allow", pendingDifference: wrapperPending,
+  { id: "quoted source operand", command: 'source "./status.sh" detail', prefix: "./status.sh detail", legacy: "allow",
     argvPrefixDifference: { name: "Shell quote removal resolves an argv word", current: "redirect" } },
   ...["curl https://example.com/; curl http://localhost:8080/", "curl https://example.com/ # localhost is down"].map((command): CorpusRow => ({
     id: command, command, prefix: "curl", watch: "defaults", legacy: "allow",
@@ -197,23 +205,21 @@ const corpus: CorpusRow[] = [
   { id: "time keyword before a pipeline", command: "time git status | cat", prefix: "time git status" },
   { id: "time keyword does not decorate later pipeline stages", command: "time printf x | git status", prefix: "time git status", legacy: "allow" },
   { id: "explicit time git log", command: "time git log", prefix: "time git log" },
-  { id: "BSD time status", command: "command time -l git status", prefix: "git status", pendingDifference: wrapperPending },
+  { id: "BSD time status", command: "command time -l git status", prefix: "git status" },
   ...["builtin", "command builtin", "builtin --"].map((wrapper) => ({
     id: wrapper, command: `${wrapper} printf report`, prefix: "printf report",
   })),
   ...["", "/bin/bash", "bash -O extglob", "bash +x", "bash --rcfile ./profile", "bash -x --",
     "bash", "sh", "sh -x", "source", "source --", ".", ". --", "env -i bash -x --"].map((wrapper) => ({
     id: `shell script ${wrapper || "direct"}`, command: `${wrapper ? `${wrapper} ` : ""}./status.sh detail`, prefix: "./status.sh detail",
-    ...(wrapper ? { pendingDifference: wrapperPending } : {}),
   })),
   ...["", "node", "node --require=./preload.cjs"].map((wrapper) => ({
     id: `Node script ${wrapper || "direct"}`, command: `${wrapper ? `${wrapper} ` : ""}./status.mjs detail`, prefix: "./status.mjs detail",
-    ...(wrapper ? { pendingDifference: wrapperPending } : {}),
   })),
   ...["bash", "sh", "source", "."].map((wrapper) => ({
-    id: `legacy script path through ${wrapper}`, command: `${wrapper} scripts/legacy.sh`, prefix: "scripts/legacy.sh", pendingDifference: wrapperPending,
+    id: `legacy script path through ${wrapper}`, command: `${wrapper} scripts/legacy.sh`, prefix: "scripts/legacy.sh",
   })),
-  { id: "legacy Node script path", command: "node scripts/legacy.mjs", prefix: "scripts/legacy.mjs", pendingDifference: wrapperPending },
+  { id: "legacy Node script path", command: "node scripts/legacy.mjs", prefix: "scripts/legacy.mjs" },
   { id: "literal wildcard argument", command: "gh api repos/acme/widgets/pulls/42/comments", prefix: "gh api repos/*/pulls/*/comments", watch: "defaults" },
   { id: "parameter in wildcard argument", command: "gh api repos/acme/widgets/pulls/$PR/comments", prefix: "gh api repos/*/pulls/*/comments", watch: "defaults" },
   { id: "parameter pair in wildcard argument", command: "gh api repos/$OWNER/$REPO/pulls", prefix: "gh api repos/*/pulls", watch: "defaults" },

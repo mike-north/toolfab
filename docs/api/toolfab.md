@@ -54,6 +54,17 @@ Admission configuration belongs to the selected project rather than a global mut
 </td></tr>
 <tr><td>
 
+[\_batchInvocations(name, words)](./toolfab._batchinvocations.md)
+
+
+</td><td>
+
+Only explicit child commands contribute fixed prefixes. Input-dependent words stay outside them.
+
+
+</td></tr>
+<tr><td>
+
 [\_checkCleanTree(root)](./toolfab._checkcleantree.md)
 
 
@@ -166,7 +177,7 @@ Return the registry path used by the invocation hook, or null when the entry can
 </td></tr>
 <tr><td>
 
-[\_invokesApprovedTool(argv, tools, cwd, inspectFile)](./toolfab._invokesapprovedtool.md)
+[\_invokesApprovedTool(argv, tools, cwd, inspectFile, interpreter)](./toolfab._invokesapprovedtool.md)
 
 
 </td><td>
@@ -606,12 +617,12 @@ Render a lint result as deterministic, relay-friendly text.
 </td></tr>
 <tr><td>
 
-[\_replacementArgv(command, exclude)](./toolfab._replacementargv.md)
+[\_replacementArgv(command, cwd, exclude)](./toolfab._replacementargv.md)
 
 
 </td><td>
 
-Project executed argv prefixes while keeping pinned invocations exempt.
+Project wrapper prefixes and explicit interpreter operands while keeping approved invocations exempt.
 
 
 </td></tr>
@@ -810,6 +821,17 @@ Check live pins and legacy replacement declarations in the selected registry.
 </td><td>
 
 Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
+
+
+</td></tr>
+<tr><td>
+
+[\_scriptRealpath(script, cwd, interpreter, sourcePath)](./toolfab._scriptrealpath.md)
+
+
+</td><td>
+
+Resolve a script as readable data. Bash and sh check the working directory before PATH for a bare filename. The source builtins search PATH first.
 
 
 </td></tr>
@@ -1050,6 +1072,17 @@ Signed admission evidence binds a gate fingerprint to the signer and its recorde
 </td></tr>
 <tr><td>
 
+[\_BatchInvocation](./toolfab._batchinvocation.md)
+
+
+</td><td>
+
+A fixed argv range ends before arguments synthesized by the launcher.
+
+
+</td></tr>
+<tr><td>
+
 [\_DraftOptions](./toolfab._draftoptions.md)
 
 
@@ -1094,6 +1127,17 @@ Stopgap checks distinguish submission-blocking deterministic errors from advisor
 </td></tr>
 <tr><td>
 
+[\_PackageRunnerSpec](./toolfab._packagerunnerspec.md)
+
+
+</td><td>
+
+A wrapper-table entry has an argv projection when its grammar differs from a simple utility wrapper.
+
+
+</td></tr>
+<tr><td>
+
 [\_Registry](./toolfab._registry.md)
 
 
@@ -1122,6 +1166,17 @@ A declared spelling and the argv positions it constrains.
 </td><td>
 
 Retirement options distinguish a read-only preview and the user/project registry being retired.
+
+
+</td></tr>
+<tr><td>
+
+[\_RunnerArgv](./toolfab._runnerargv.md)
+
+
+</td><td>
+
+A runner replaces its own words with the original positions it passes to the selected executable.
 
 
 </td></tr>
@@ -1307,6 +1362,39 @@ The oldest supported version as \[major, minor\], matching package.json `engines
 </td></tr>
 <tr><td>
 
+[\_NODE\_NON\_SCRIPT\_MODE](./toolfab._node_non_script_mode.md)
+
+
+</td><td>
+
+These modes take code, a package command, or other input in place of a script entrypoint. Informational and syntax-check modes do not run the file.
+
+
+</td></tr>
+<tr><td>
+
+[\_NODE\_SCRIPT\_OPTION\_OPERANDS](./toolfab._node_script_option_operands.md)
+
+
+</td><td>
+
+Required separate operands from the documented Node.js CLI and its aliases. Options with optional attached values, such as --inspect and --config-file, do not consume the following word. V8's documented numeric flags are included where they support a separate value.
+
+
+</td></tr>
+<tr><td>
+
+[\_PACKAGE\_RUNNERS](./toolfab._package_runners.md)
+
+
+</td><td>
+
+Package launchers share the wrapper table but supply their own downstream argv rules.
+
+
+</td></tr>
+<tr><td>
+
 [\_TOOL\_NAME](./toolfab._tool_name.md)
 
 
@@ -1372,6 +1460,17 @@ Best-effort filesystem protection reports failure without claiming the platform 
 </td><td>
 
 Interpreters `toolfab run` knows how to hand exact bytes to.
+
+
+</td></tr>
+<tr><td>
+
+[\_InvocationExemption](./toolfab._invocationexemption.md)
+
+
+</td><td>
+
+Test a literal executable or interpreter operand against a scoped tool.
 
 
 </td></tr>

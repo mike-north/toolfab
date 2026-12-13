@@ -12,7 +12,7 @@ Approved invocations are governed by the tool's pin and the host's normal permis
 export declare function _invokesApprovedTool<Tool extends {
     path: string;
     root: string;
-}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void): boolean;
+}>(argv: readonly (string | null)[], tools: readonly Tool[], cwd: string, inspectFile?: (tool: Tool) => void, interpreter?: string): boolean;
 ```
 
 ## Parameters
@@ -83,6 +83,22 @@ inspectFile
 </td><td>
 
 (tool: Tool) =&gt; void
+
+
+</td><td>
+
+_(Optional)_
+
+
+</td></tr>
+<tr><td>
+
+interpreter
+
+
+</td><td>
+
+string
 
 
 </td><td>
