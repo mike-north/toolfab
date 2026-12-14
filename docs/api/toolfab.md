@@ -177,6 +177,17 @@ Keep a grant used by another approval writing this settings file. Consult curren
 </td></tr>
 <tr><td>
 
+[\_hasSettingsBackups(path)](./toolfab._hassettingsbackups.md)
+
+
+</td><td>
+
+Detect whether recovery may need to mutate this settings directory.
+
+
+</td></tr>
+<tr><td>
+
 [\_isAdmissionConfigured(root)](./toolfab._isadmissionconfigured.md)
 
 
@@ -953,6 +964,17 @@ Compute one tool's live-pin verification status. Never throws.
 </td><td>
 
 A historical name can locate a retired artifact for re-drafting without reserving that name.
+
+
+</td></tr>
+<tr><td>
+
+[\_withSettingsLock(settings, action)](./toolfab._withsettingslock.md)
+
+
+</td><td>
+
+Hold the settings lock across reads, mutations, and rollback.
 
 
 </td></tr>

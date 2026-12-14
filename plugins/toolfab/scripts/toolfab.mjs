@@ -2668,43 +2668,44 @@ function _runCheck(command) {
         continue;
       }
       const tool = entry;
+      const identity = _registeredToolName(tool);
       if (typeof tool.path !== "string") {
-        invalid.push(`${_metadataText(tool.name)}: path is not a string, so the hook ignores this tool.`);
+        invalid.push(`${_metadataText(identity)}: path is not a string, so the hook ignores this tool.`);
         continue;
       }
       if (s.label === "user") {
         if (!_normalizeUserRegistryPath(tool.path)) {
           invalid.push(
-            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, so the hook ignores this tool.`
+            `${_metadataText(identity)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, so the hook ignores this tool.`
           );
           continue;
         }
       } else {
         if (homeProject && _isLegacyUserRegistryPath(tool.path)) continue;
-        projectNames.add(tool.name);
+        projectNames.add(identity);
       }
       const migration = _replacementMigrationProblem(tool, s.userScope);
-      if (migration) migrations.push(`${_metadataText(tool.name)} (${s.label}): ${migration}`);
+      if (migration) migrations.push(`${_metadataText(identity)} (${s.label}): ${migration}`);
       const staged = _readStagedDraft(tool.staged);
       if (staged) {
         const declaration = _pendingReplaces(tool, staged);
         const prefixes = _readReplaces(declaration);
-        if (prefixes) pending.push(`${_metadataText(tool.name)} (${s.label}): ${prefixes.map(({ text }) => `\`${text}\``).join(", ")}`);
-        else if (declaration !== void 0) invalid.push(`${_metadataText(tool.name)}: replaces must be a non-empty list of one-line prefixes.`);
+        if (prefixes) pending.push(`${_metadataText(identity)} (${s.label}): ${prefixes.map(({ text }) => `\`${text}\``).join(", ")}`);
+        else if (declaration !== void 0) invalid.push(`${_metadataText(identity)}: replaces must be a non-empty list of one-line prefixes.`);
       }
-      if (s.label === "user" && projectNames.has(tool.name)) continue;
+      if (s.label === "user" && projectNames.has(identity)) continue;
       const covers = Array.isArray(tool.covers) ? tool.covers : [];
       for (const entry2 of covers) {
         const pattern = coverPattern(entry2);
         if (pattern === null) continue;
         const re = _toRegExp(pattern);
         if (!re) {
-          invalid.push(`${_metadataText(tool.name)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
+          invalid.push(`${_metadataText(identity)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
           continue;
         }
         if (!_safeTest(re, command)) continue;
         hits.push({
-          name: _metadataText(tool.name),
+          name: _metadataText(identity),
           purpose: _metadataText(tool.purpose || "see the registry"),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",
@@ -3073,6 +3074,11 @@ function containsSettings(current, original) {
   }
   return isDeepStrictEqual2(current, original);
 }
+function _hasSettingsBackups(path) {
+  const parent = dirname8(path);
+  if (!existsSync14(parent)) return false;
+  return readdirSync2(parent, { withFileTypes: true }).some((entry) => entry.isDirectory() && /^\.toolfab-settings-(?:p[1-9][0-9]*-)?[a-zA-Z0-9]{6}$/.test(entry.name));
+}
 function _recoverSettingsBackups(path) {
   const parent = dirname8(path);
   if (!existsSync14(parent)) return null;
@@ -3117,6 +3123,113 @@ function _recoverSettingsBackups(path) {
     return null;
   } catch (error) {
     return `Could not recover settings in ${parent}: ${_errorMessage(error)}`;
+  }
+}
+
+// src/lib/settings-lock.ts
+import { randomUUID } from "node:crypto";
+import { closeSync, lstatSync as lstatSync6, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { dirname as dirname9, join as join11 } from "node:path";
+var WAIT_MS = 3e3;
+var POLL_MS = 50;
+function stalePid(pid) {
+  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ESRCH";
+  }
+}
+function removeStaleLock(lock) {
+  const dir = dirname9(lock);
+  const claimName = `.toolfab.lock.claim-${String(process.pid)}-${randomUUID()}`;
+  const claim = join11(dir, claimName);
+  const fd = openSync(claim, "wx", 384);
+  closeSync(fd);
+  try {
+    for (const name of readdirSync3(dir)) {
+      if (name === claimName) continue;
+      const match = /^\.toolfab\.lock\.claim-([1-9][0-9]*)-([0-9a-f-]{36})$/.exec(name);
+      if (!match) continue;
+      if (!stalePid(Number(match[1]))) return false;
+      try {
+        unlinkSync3(join11(dir, name));
+      } catch {
+      }
+    }
+    const before = lstatSync6(lock);
+    if (!before.isFile()) return false;
+    const record = JSON.parse(readFileSync11(lock, "utf8"));
+    const after = lstatSync6(lock);
+    if (before.dev !== after.dev || before.ino !== after.ino || !_isRecord(record) || !stalePid(record["pid"])) return false;
+    unlinkSync3(lock);
+    return true;
+  } finally {
+    unlinkSync3(claim);
+  }
+}
+function _withSettingsLock(settings, action) {
+  const dir = dirname9(settings);
+  const lock = join11(dir, ".toolfab.lock");
+  try {
+    mkdirSync6(dir, { recursive: true });
+  } catch (error) {
+    process.stderr.write(`Error: could not create lock ${lock}: ${_errorMessage(error)}
+`);
+    return 1;
+  }
+  const deadline = Date.now() + WAIT_MS;
+  for (; ; ) {
+    let fd;
+    try {
+      fd = openSync(lock, "wx", 384);
+    } catch (error) {
+      if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") {
+        process.stderr.write(`Error: could not acquire lock ${lock}: ${_errorMessage(error)}
+`);
+        return 1;
+      }
+      try {
+        const before = lstatSync6(lock);
+        if (before.isFile()) {
+          const record = JSON.parse(readFileSync11(lock, "utf8"));
+          const after = lstatSync6(lock);
+          if (before.dev === after.dev && before.ino === after.ino && _isRecord(record) && stalePid(record["pid"])) {
+            if (removeStaleLock(lock)) continue;
+          }
+        }
+      } catch {
+      }
+      if (Date.now() >= deadline) {
+        process.stderr.write(`Error: timed out waiting for lock ${lock}.
+`);
+        return 1;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, POLL_MS);
+      continue;
+    }
+    try {
+      writeFileSync7(fd, JSON.stringify({ pid: process.pid }));
+      closeSync(fd);
+    } catch (error) {
+      try {
+        closeSync(fd);
+      } catch {
+      }
+      try {
+        unlinkSync3(lock);
+      } catch {
+      }
+      process.stderr.write(`Error: could not record lock ${lock}: ${_errorMessage(error)}
+`);
+      return 1;
+    }
+    try {
+      return action();
+    } finally {
+      unlinkSync3(lock);
+    }
   }
 }
 
@@ -3192,6 +3305,8 @@ What to do:
   1. Run with --dry-run and READ the review surface \u2014 for a revision it is a
      diff against current live; for a new tool it is the full script text.
      What you review is exactly what is placed, byte for byte.
+     Pending settings recovery is reported but not performed in a dry run;
+     the preview may not reflect the saved settings.
   2. If you approve of the script AND of granting the printed Bash(...) rule,
      re-run without --dry-run.
 
@@ -3424,6 +3539,22 @@ function parseDraftArgs(rest) {
     replaces: replaces.length > 0 ? replaces : void 0
   };
 }
+function recoverSettings(path) {
+  const problem = _recoverSettingsBackups(path);
+  if (problem === null) return 0;
+  process.stderr.write(`Error: ${problem}
+`);
+  return 1;
+}
+function mutateScope(userScope, action) {
+  const resolution = _resolveScope(userScope);
+  if (!resolution.ok) {
+    process.stderr.write(resolution.error);
+    return 1;
+  }
+  const settings = resolution.scope.settingsFile;
+  return _withSettingsLock(settings, () => recoverSettings(settings) === 0 ? action() : 1);
+}
 function main() {
   const argv = process.argv.slice(2);
   const versionWarning = _nodeVersionWarning(process.versions.node);
@@ -3439,12 +3570,20 @@ function main() {
     const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve4(rest[1]) : _projectRoot();
     const home = _resolveHome();
     const paths = /* @__PURE__ */ new Set([_settingsPathFor(project), ...home ? [_userSettingsPath(home)] : []]);
-    for (const path of paths) {
-      const problem = _recoverSettingsBackups(path);
-      if (problem !== null) {
-        process.stderr.write(`Error: ${problem}
+    const dryRun = (verb === "approve" || verb === "revoke") && rest.includes("--dry-run");
+    const mutation = verb === "draft" || (verb === "approve" || verb === "revoke") && !dryRun && !rest.includes("--setup");
+    if (!mutation) {
+      for (const path of paths) {
+        try {
+          if (!_hasSettingsBackups(path)) continue;
+          if (dryRun) process.stderr.write(`Warning: settings recovery is pending for ${path}; this preview may not reflect those settings.
 `);
-        process.exit(1);
+          else if (_withSettingsLock(path, () => recoverSettings(path)) !== 0) process.exit(1);
+        } catch (error) {
+          process.stderr.write(`Error: could not inspect settings recovery for ${path}: ${_errorMessage(error)}
+`);
+          process.exit(1);
+        }
       }
     }
   }
@@ -3512,7 +3651,8 @@ function main() {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + APPROVE_HELP);
         process.exit(1);
       }
-      process.exit(_runApprove({ rawPath: pathArgs[0], nameOnly, commit: !dryRun, userScope }));
+      const rawPath = pathArgs[0];
+      process.exit(dryRun ? _runApprove({ rawPath, nameOnly, commit: false, userScope }) : mutateScope(userScope, () => _runApprove({ rawPath, nameOnly, commit: true, userScope })));
       break;
     }
     case "revoke": {
@@ -3528,7 +3668,8 @@ function main() {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + REVOKE_HELP);
         process.exit(1);
       }
-      process.exit(_runRevoke({ rawPath: pathArgs[0], nameOnly, commit: !dryRun, userScope }));
+      const rawPath = pathArgs[0];
+      process.exit(dryRun ? _runRevoke({ rawPath, nameOnly, commit: false, userScope }) : mutateScope(userScope, () => _runRevoke({ rawPath, nameOnly, commit: true, userScope })));
       break;
     }
     case "verify": {
@@ -3570,7 +3711,7 @@ function main() {
 ` + DRAFT_HELP);
         process.exit(1);
       }
-      process.exit(_runDraft(parsed));
+      process.exit(mutateScope(parsed.userScope, () => _runDraft(parsed)));
       break;
     }
     case "check": {

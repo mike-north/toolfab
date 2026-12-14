@@ -130,6 +130,9 @@ export function _formatPathArgument(path: string): string;
 export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean;
 
 // @internal
+export function _hasSettingsBackups(path: string): boolean;
+
+// @internal
 export type _Interpreter = "bash" | "node";
 
 // @internal
@@ -597,6 +600,9 @@ export function _wasRetiredAs(tool: {
 
 // @internal
 export type _WatchlistSource = "shipped default" | "user config" | "project config";
+
+// @internal
+export function _withSettingsLock(settings: string, action: () => number): number;
 
 // @internal
 export function _writeSignerPin(root: string, pin: _SignerPin): void;

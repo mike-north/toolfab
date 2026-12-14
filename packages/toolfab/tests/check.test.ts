@@ -87,6 +87,12 @@ describe("toolfab check", () => {
     expect(readFileSync(join(proj, ".claude/toolfab/registry.json"), "utf8")).toContain('"approvedName": "report"');
     expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run report <foo>");
     expect(checkRedirect("gh pr list", proj, home)).toBe("toolfab run report <foo>");
+    const result = runCli(["check", "gh pr list"], { proj, home });
+    expect(result.stdout).toContain("approved report tool");
+    expect(result.stdout).toContain("report (project, approved)");
+    expect(result.stdout).not.toContain("edited (project, approved)");
+    expect(result.stderr).not.toContain("edited");
+    expect(result.stderr).toContain("report (project)");
   });
 
   it("reports migration for a personal approval hidden by a project entry", () => {

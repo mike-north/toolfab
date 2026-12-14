@@ -24,8 +24,9 @@ import { _runDraft, type _DraftOptions } from "./commands/draft.js";
 import { _runCheck } from "./commands/check.js";
 import { _runTool } from "./commands/run.js";
 import { resolve } from "node:path";
-import { _projectRoot, _resolveHome, _settingsPathFor, _userSettingsPath } from "./lib/scope.js";
-import { _recoverSettingsBackups } from "./lib/settings-recovery.js";
+import { _projectRoot, _resolveHome, _resolveScope, _settingsPathFor, _userSettingsPath } from "./lib/scope.js";
+import { _hasSettingsBackups, _recoverSettingsBackups } from "./lib/settings-recovery.js";
+import { _withSettingsLock } from "./lib/settings-lock.js";
 import { _nodeVersionWarning } from "./lib/node-version.js";
 
 /** Injected at build time from the plugin manifest (never hand-typed — see
@@ -95,6 +96,8 @@ What to do:
   1. Run with --dry-run and READ the review surface — for a revision it is a
      diff against current live; for a new tool it is the full script text.
      What you review is exactly what is placed, byte for byte.
+     Pending settings recovery is reported but not performed in a dry run;
+     the preview may not reflect the saved settings.
   2. If you approve of the script AND of granting the printed Bash(...) rule,
      re-run without --dry-run.
 
@@ -346,6 +349,22 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
   };
 }
 
+/** Recover settings while their lock is held, reporting conflicts without changing the registry. */
+function recoverSettings(path: string): number {
+  const problem = _recoverSettingsBackups(path);
+  if (problem === null) return 0;
+  process.stderr.write(`Error: ${problem}\n`);
+  return 1;
+}
+
+/** Resolve and lock the scope before reading its registry or changing its grants. */
+function mutateScope(userScope: boolean, action: () => number): number {
+  const resolution = _resolveScope(userScope);
+  if (!resolution.ok) { process.stderr.write(resolution.error); return 1; }
+  const settings = resolution.scope.settingsFile;
+  return _withSettingsLock(settings, () => recoverSettings(settings) === 0 ? action() : 1);
+}
+
 /** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
 function main(): void {
   const argv = process.argv.slice(2);
@@ -361,17 +380,25 @@ function main(): void {
   const verb = argv[0];
   const rest = argv.slice(1);
 
-  // Recover settings left aside by an older interrupted approval before a
-  // command can interpret the missing or partially replaced settings entry.
+  // Recovery changes settings, so it takes the same lock as lifecycle writes.
+  // Mutation commands recover their own scope under the lock they keep for
+  // the transaction; previews only report that recovery is pending.
   if (verb && !argv.includes("--help") && !argv.includes("-h")) {
     const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve(rest[1]) : _projectRoot();
     const home = _resolveHome();
     const paths = new Set([_settingsPathFor(project), ...(home ? [_userSettingsPath(home)] : [])]);
-    for (const path of paths) {
-      const problem = _recoverSettingsBackups(path);
-      if (problem !== null) {
-        process.stderr.write(`Error: ${problem}\n`);
-        process.exit(1);
+    const dryRun = (verb === "approve" || verb === "revoke") && rest.includes("--dry-run");
+    const mutation = verb === "draft" || ((verb === "approve" || verb === "revoke") && !dryRun && !rest.includes("--setup"));
+    if (!mutation) {
+      for (const path of paths) {
+        try {
+          if (!_hasSettingsBackups(path)) continue;
+          if (dryRun) process.stderr.write(`Warning: settings recovery is pending for ${path}; this preview may not reflect those settings.\n`);
+          else if (_withSettingsLock(path, () => recoverSettings(path)) !== 0) process.exit(1);
+        } catch (error) {
+          process.stderr.write(`Error: could not inspect settings recovery for ${path}: ${_errorMessage(error)}\n`);
+          process.exit(1);
+        }
       }
     }
   }
@@ -447,7 +474,9 @@ function main(): void {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + APPROVE_HELP);
         process.exit(1);
       }
-      process.exit(_runApprove({ rawPath: pathArgs[0], nameOnly, commit: !dryRun, userScope }));
+      const rawPath = pathArgs[0];
+      process.exit(dryRun ? _runApprove({ rawPath, nameOnly, commit: false, userScope })
+        : mutateScope(userScope, () => _runApprove({ rawPath, nameOnly, commit: true, userScope })));
       break;
     }
     case "revoke": {
@@ -463,7 +492,9 @@ function main(): void {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + REVOKE_HELP);
         process.exit(1);
       }
-      process.exit(_runRevoke({ rawPath: pathArgs[0], nameOnly, commit: !dryRun, userScope }));
+      const rawPath = pathArgs[0];
+      process.exit(dryRun ? _runRevoke({ rawPath, nameOnly, commit: false, userScope })
+        : mutateScope(userScope, () => _runRevoke({ rawPath, nameOnly, commit: true, userScope })));
       break;
     }
     case "verify": {
@@ -503,7 +534,7 @@ function main(): void {
         process.stderr.write(`Error: ${parsed}\n\n` + DRAFT_HELP);
         process.exit(1);
       }
-      process.exit(_runDraft(parsed));
+      process.exit(mutateScope(parsed.userScope, () => _runDraft(parsed)));
       break;
     }
     case "check": {

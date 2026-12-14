@@ -10,6 +10,20 @@ const TOOL = "pr-details";
 const LIVE = `scripts/use-only-toolfab-to-run/${TOOL}`;
 
 describe("registry lifecycle", () => {
+  it("reports pending settings recovery without changing files during approval preview", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    const settings = join(proj, ".claude/settings.json");
+    const dir = join(proj, ".claude/.toolfab-settings-ABC123");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "original"), '{"env":{"PROJECT":"daily"}}\n');
+    const result = runCli(["approve", "scripts/use-only-toolfab-to-run/report", "--dry-run"], opts);
+    expect(result.status, result.stderr).toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/settings.*recover/i);
+    expect(existsSync(settings)).toBe(false);
+    expect(readFileSync(join(dir, "original"), "utf8")).toBe('{"env":{"PROJECT":"daily"}}\n');
+  });
   it("preserves settings after interruption at the settings rename", () => {
     const proj = newProj();
     const opts = { proj, home: newHome() };

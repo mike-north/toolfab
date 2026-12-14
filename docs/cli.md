@@ -62,6 +62,8 @@ What to do:
   1. Run with --dry-run and READ the review surface — for a revision it is a
      diff against current live; for a new tool it is the full script text.
      What you review is exactly what is placed, byte for byte.
+     Pending settings recovery is reported but not performed in a dry run;
+     the preview may not reflect the saved settings.
   2. If you approve of the script AND of granting the printed Bash(...) rule,
      re-run without --dry-run.
 

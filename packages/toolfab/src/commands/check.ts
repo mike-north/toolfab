@@ -113,8 +113,9 @@ export function _runCheck(command: string): number {
         continue;
       }
       const tool: _ToolEntry = entry;
+      const identity = _registeredToolName(tool);
       if (typeof tool.path !== "string") {
-        invalid.push(`${_metadataText(tool.name)}: path is not a string, so the hook ignores this tool.`);
+        invalid.push(`${_metadataText(identity)}: path is not a string, so the hook ignores this tool.`);
         continue;
       }
       if (s.label === "user") {
@@ -122,38 +123,38 @@ export function _runCheck(command: string): number {
         // that a project tool of the same name shadows.
         if (!_normalizeUserRegistryPath(tool.path)) {
           invalid.push(
-            `${_metadataText(tool.name)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, ` +
+            `${_metadataText(identity)}: personal tool path "${_metadataText(tool.path)}" is not ${_USER_LIVE_DIR}/<name>, ` +
               `so the hook ignores this tool.`,
           );
           continue;
         }
       } else {
         if (homeProject && _isLegacyUserRegistryPath(tool.path)) continue;
-        projectNames.add(tool.name);
+        projectNames.add(identity);
       }
       const migration = _replacementMigrationProblem(tool, s.userScope);
-      if (migration) migrations.push(`${_metadataText(tool.name)} (${s.label}): ${migration}`);
+      if (migration) migrations.push(`${_metadataText(identity)} (${s.label}): ${migration}`);
       const staged = _readStagedDraft(tool.staged);
       if (staged) {
         const declaration = _pendingReplaces(tool, staged);
         const prefixes = _readReplaces(declaration);
-        if (prefixes) pending.push(`${_metadataText(tool.name)} (${s.label}): ${prefixes.map(({ text }) => `\`${text}\``).join(", ")}`);
-        else if (declaration !== undefined) invalid.push(`${_metadataText(tool.name)}: replaces must be a non-empty list of one-line prefixes.`);
+        if (prefixes) pending.push(`${_metadataText(identity)} (${s.label}): ${prefixes.map(({ text }) => `\`${text}\``).join(", ")}`);
+        else if (declaration !== undefined) invalid.push(`${_metadataText(identity)}: replaces must be a non-empty list of one-line prefixes.`);
       }
       // Shadowing affects redirect selection, not declarations awaiting approval.
-      if (s.label === "user" && projectNames.has(tool.name)) continue;
+      if (s.label === "user" && projectNames.has(identity)) continue;
       const covers: unknown[] = Array.isArray(tool.covers) ? tool.covers : [];
       for (const entry of covers) {
         const pattern = coverPattern(entry);
         if (pattern === null) continue;
         const re = _toRegExp(pattern);
         if (!re) {
-          invalid.push(`${_metadataText(tool.name)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
+          invalid.push(`${_metadataText(identity)}: covers "${pattern}" is not a valid regular expression, so it never matches.`);
           continue;
         }
         if (!_safeTest(re, command)) continue;
         hits.push({
-          name: _metadataText(tool.name),
+          name: _metadataText(identity),
           purpose: _metadataText(tool.purpose || "see the registry"),
           scopeLabel: s.label,
           status: typeof tool.status === "string" ? tool.status : "unknown",

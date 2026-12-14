@@ -19,6 +19,14 @@ function containsSettings(current: unknown, original: unknown): boolean {
   return isDeepStrictEqual(current, original);
 }
 
+/** Detect whether recovery may need to mutate this settings directory. @internal */
+export function _hasSettingsBackups(path: string): boolean {
+  const parent = dirname(path);
+  if (!existsSync(parent)) return false;
+  return readdirSync(parent, { withFileTypes: true }).some((entry) =>
+    entry.isDirectory() && /^\.toolfab-settings-(?:p[1-9][0-9]*-)?[a-zA-Z0-9]{6}$/.test(entry.name));
+}
+
 /** Recover old settings backups without overwriting later edits or removing unrepresented contents. @internal */
 export function _recoverSettingsBackups(path: string): string | null {
   const parent = dirname(path);
