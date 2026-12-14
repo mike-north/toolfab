@@ -36,7 +36,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -56,7 +55,6 @@ import {
   _resolveHome,
   _sameFile,
   _userStateDir,
-  type _Scope,
 } from "../lib/scope.js";
 import { _errorMessage } from "../lib/validation.js";
 import { _registeredToolName, _TOOL_NAME as TOOL_NAME } from "../lib/run-rule.js";
@@ -102,24 +100,8 @@ function hostNamesProject(): boolean {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 
-/** Select the project argument only when it addresses the displayed registry. @internal */
-export function _exampleProject(root: string): string | null | undefined {
-  const hostProject = hostNamesProject();
-  const selected = hostProject ? _sessionProjectDir() : resolve(root);
-  if (selected === null) return undefined;
-  const displayedRegistry = _registryPathFor(root);
-  const runRegistry = _registryPathFor(selected);
-  try {
-    if (realpathSync(displayedRegistry) !== realpathSync(runRegistry)) return undefined;
-  } catch {
-    // Identical constructed paths also agree when the registry does not exist.
-    if (resolve(displayedRegistry) !== resolve(runRegistry)) return undefined;
-  }
-  return hostProject ? null : selected;
-}
-
-/** The tool run selected, with the file its scope resolves it to. */
-interface Selected {
+/** The tool run selected, with the file its scope resolves it to. @internal */
+export interface _SelectedRunTool {
   entry: _ToolEntry;
   scope: "project" | "user";
   abs: string;
@@ -127,16 +109,16 @@ interface Selected {
   stateDir: string;
 }
 
-/** A selection is a tool to check, or a refusal to print. */
-type Selection = { ok: true; tool: Selected } | { ok: false; error: string; notFound: boolean };
+/** A selection is a tool to check, or a refusal to print. @internal */
+export type _RunSelection = { ok: true; tool: _SelectedRunTool } | { ok: false; error: string; notFound: boolean };
 
 /** Find entries by their effective registry name, keeping duplicates visible to the caller. */
 function named(tools: readonly (_ToolEntry | null)[], name: string): _ToolEntry[] {
   return tools.filter((t): t is _ToolEntry => t !== null && _registeredToolName(t) === name);
 }
 
-/** Pick the tool: a project entry of that name shadows any user entry, whatever its status. */
-function select(name: string, projectDir: string | null, home: string, userStateDir: string): Selection {
+/** Pick the tool: a project entry of that name shadows any user entry, whatever its status. @internal */
+export function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string): _RunSelection {
   const userRegPath = join(userStateDir, "registry.json");
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
@@ -232,7 +214,7 @@ type Checked =
   | { ok: false; error: string; sha256: string | null };
 
 /** Check status, pin and interpreter against the bytes read once from disk. */
-function check(tool: Selected, name: string): Checked {
+function check(tool: _SelectedRunTool, name: string): Checked {
   const { entry } = tool;
   if (entry.status !== "approved") {
     return { ok: false, sha256: null, error: `Error: "${name}" is ${_metadataText(entry.status ?? "unknown")}, not approved, so it cannot run.\n` };
@@ -274,13 +256,9 @@ function check(tool: Selected, name: string): Checked {
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
 
-/** Explain why a registered tool cannot be started. @internal */
-export function _runRefusal(entry: _ToolEntry, scope: _Scope): string | null {
-  const path = scope.normalizeRegistered(entry.path);
-  if (!path) return "invalid registered path";
-  const name = _registeredToolName(entry);
-  if (typeof name !== "string" || !TOOL_NAME.test(name)) return "invalid tool name";
-  const result = check({ entry, scope: scope.kind, abs: scope.scriptAbs(path), stateDir: scope.stateDir }, name);
+/** Explain why a selected tool cannot be started. @internal */
+export function _runRefusal(tool: _SelectedRunTool, name: string): string | null {
+  const result = check(tool, name);
   return result.ok ? null : result.error.trim();
 }
 
@@ -390,7 +368,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
   }
   const userStateDir = _userStateDir(home, process.env, process.platform);
   const project = projectDir ? resolve(projectDir) : sessionProject;
-  const selection = select(name, project, home, userStateDir);
+  const selection = _selectRunTool(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
     process.stderr.write(selection.error);

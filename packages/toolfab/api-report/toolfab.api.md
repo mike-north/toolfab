@@ -124,9 +124,6 @@ export function _effectiveWatchlistPatterns(userConfigPath: string | null, proje
 export function _errorMessage(value: unknown): string;
 
 // @internal
-export function _exampleProject(root: string): string | null | undefined;
-
-// @internal
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
 
 // @internal
@@ -397,13 +394,23 @@ export interface _RunOptions {
 }
 
 // @internal
-export function _runRefusal(entry: _ToolEntry, scope: _Scope): string | null;
+export function _runRefusal(tool: _SelectedRunTool, name: string): string | null;
 
 // @internal
 export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
 export function _runRuleFor(name: string): string;
+
+// @internal
+export type _RunSelection = {
+    ok: true;
+    tool: _SelectedRunTool;
+} | {
+    ok: false;
+    error: string;
+    notFound: boolean;
+};
 
 // @internal
 export function _runShow(name: string, json: boolean): number;
@@ -485,10 +492,6 @@ export interface _ScopeReport {
         purpose: string;
         usage: string;
         run: string | null;
-        invocation: string | null;
-        pathUnprintable: boolean;
-        projectMismatch: boolean;
-        refusal: string | null;
         shadowed: boolean;
         duplicate: boolean;
         malformed: boolean;
@@ -526,6 +529,20 @@ export interface _SealCheckOk {
 
 // @internal
 export type _SealCheckResult = _SealCheckOk | _SealCheckFail;
+
+// @internal
+export interface _SelectedRunTool {
+    // (undocumented)
+    abs: string;
+    // (undocumented)
+    entry: _ToolEntry;
+    // (undocumented)
+    scope: "project" | "user";
+    stateDir: string;
+}
+
+// @internal
+export function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string): _RunSelection;
 
 // @internal
 export function _sessionProjectDir(): string | null;

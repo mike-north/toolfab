@@ -1943,7 +1943,6 @@ import {
   mkdtempSync as mkdtempSync3,
   readdirSync,
   readFileSync as readFileSync7,
-  realpathSync as realpathSync2,
   renameSync as renameSync3,
   rmSync as rmSync3,
   statSync as statSync4,
@@ -1965,23 +1964,10 @@ function _sessionProjectDir() {
 function hostNamesProject() {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
-function _exampleProject(root) {
-  const hostProject = hostNamesProject();
-  const selected = hostProject ? _sessionProjectDir() : resolve3(root);
-  if (selected === null) return void 0;
-  const displayedRegistry = _registryPathFor(root);
-  const runRegistry = _registryPathFor(selected);
-  try {
-    if (realpathSync2(displayedRegistry) !== realpathSync2(runRegistry)) return void 0;
-  } catch {
-    if (resolve3(displayedRegistry) !== resolve3(runRegistry)) return void 0;
-  }
-  return hostProject ? null : selected;
-}
 function named(tools, name) {
   return tools.filter((t) => t !== null && _registeredToolName(t) === name);
 }
-function select(name, projectDir, home, userStateDir) {
+function _selectRunTool(name, projectDir, home, userStateDir) {
   const userRegPath = join5(userStateDir, "registry.json");
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
@@ -2098,12 +2084,8 @@ function check(tool, name) {
   const program = entry.interpreter === "node" ? process.execPath : shebang.program;
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
-function _runRefusal(entry, scope) {
-  const path = scope.normalizeRegistered(entry.path);
-  if (!path) return "invalid registered path";
-  const name = _registeredToolName(entry);
-  if (typeof name !== "string" || !_TOOL_NAME.test(name)) return "invalid tool name";
-  const result = check({ entry, scope: scope.kind, abs: scope.scriptAbs(path), stateDir: scope.stateDir }, name);
+function _runRefusal(tool, name) {
+  const result = check(tool, name);
   return result.ok ? null : result.error.trim();
 }
 var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
@@ -2188,7 +2170,7 @@ async function _runTool({ name, args, projectDir }) {
   }
   const userStateDir = _userStateDir(home, process.env, process.platform);
   const project = projectDir ? resolve3(projectDir) : sessionProject;
-  const selection = select(name, project, home, userStateDir);
+  const selection = _selectRunTool(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
     process.stderr.write(selection.error);
@@ -2344,7 +2326,7 @@ function displayPath(path) {
 function optionalText(value) {
   return typeof value === "string" ? value : "";
 }
-function buildScopeReport(label, scope, budget, runProject) {
+function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   try {
     lstatSync4(regPath);
@@ -2362,7 +2344,6 @@ function buildScopeReport(label, scope, budget, runProject) {
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = _verifyTool(entry, scope);
     const identity = _registeredToolName(entry);
-    const refusal = _runRefusal(entry, scope);
     return {
       entry,
       identity,
@@ -2374,10 +2355,6 @@ function buildScopeReport(label, scope, budget, runProject) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      invocation: runProject === void 0 ? null : runLine(identity, runProject),
-      projectMismatch: runProject === void 0,
-      pathUnprintable: runProject !== null && runProject !== void 0 && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
-      refusal,
       run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
       shadowed: false,
       duplicate: false,
@@ -2411,10 +2388,9 @@ function buildScopeReport(label, scope, budget, runProject) {
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
-function runLine(identity, project) {
-  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity) || project !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(project.replaceAll("\n", ""))) return null;
-  const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
-  return _suggestToolfabCommand(`run${projectArg} ${identity}`);
+function runLine(identity, _project) {
+  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
+  return _suggestToolfabCommand(`run ${identity}`);
 }
 function renderScope(report) {
   const lines = [];
@@ -2450,8 +2426,7 @@ function renderScope(report) {
   const commandsBelow = [];
   for (const t of report.tools) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
-    const shown = inventoryTool(report, t);
-    const command = shown.run ?? "";
+    const command = t.run ?? "";
     const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
     const commandCell = command ? needsFence ? "see below" : `\`${command}\`` : "";
@@ -2461,7 +2436,6 @@ function renderScope(report) {
     );
   }
   lines.push("");
-  if (report.tools.some((tool) => tool.pathUnprintable)) lines.push("Project path cannot be shown as a command in tool details.", "");
   for (const { name, command } of commandsBelow) {
     lines.push(`Run ${mdEscape(name)}:`, "", _fencedCommand(command), "");
   }
@@ -2509,13 +2483,12 @@ function _collectList(root = _projectRoot()) {
   const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
-  const runProject = _exampleProject(root);
   if (!conflated) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, runProject));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, runProject));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
   for (const report of reports) {
     const counts = /* @__PURE__ */ new Map();
     for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);
@@ -2540,96 +2513,75 @@ function _collectList(root = _projectRoot()) {
   const extraInventory = conflated ? inspectDirectories("project", root, join6(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
 }
-function inventoryTool(report, t) {
-  const canonical = typeof t.identity === "string" ? _suggestToolfabCommand(`run ${t.identity}`) : null;
-  const stored = t.entry.example;
-  const valid = typeof t.identity === "string" && _validExample(t.identity, stored);
-  const example = !t.refusal && t.run && t.invocation && canonical && valid && !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch ? t.invocation + stored.slice(canonical.length) : void 0;
-  const noExample = stored === void 0 || stored === null || stored === "";
-  const exampleIssue = [
-    t.pathUnprintable ? "Project path cannot be shown as a command." : "",
-    t.projectMismatch ? "The selected project differs from the project used by run; no command can be shown." : "",
-    noExample ? "No example is recorded; arguments may be required." : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required."
-  ].filter(Boolean).join(" ");
-  return {
-    name: t.name,
-    scope: report.label.toLowerCase(),
-    path: t.path,
-    status: t.status,
-    integrity: t.integrity,
-    purpose: t.purpose,
-    usage: t.usage,
-    ...example ? { example } : {},
-    ...exampleIssue ? { exampleIssue } : {},
-    toolScope: optionalText(t.entry.scope),
-    run: t.run,
-    shadowed: t.shadowed,
-    duplicate: t.duplicate,
-    malformed: t.malformed,
-    identityUncertain: t.identityUncertain,
-    malformedMatch: t.malformedMatch
-  };
-}
 function _runShow(name, json) {
-  const { reports } = _collectList();
-  const matches = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
-  if (matches.length === 0) {
-    if (reports.some((r) => r.parseError || r.tools.some((t) => t.identityUncertain))) {
-      process.stderr.write(`Error: registry identity is uncertain; inspect:
-
-${_fencedCommand(_suggestToolfabCommand("list"))}
-`);
-      return 1;
-    }
-    process.stderr.write(`Error: no tool named "${name}". See:
-
-${_fencedCommand(_suggestToolfabCommand("list"))}
+  if (!_TOOL_NAME.test(name)) {
+    process.stderr.write(`Error: "${name}" is not a tool name.
 `);
     return 127;
   }
-  const match = matches[0];
-  if (!match || matches.length !== 1 || match.t.duplicate || match.t.malformed || match.t.identityUncertain || match.t.malformedMatch) {
-    process.stderr.write(`Error: tool identity is ambiguous or malformed; inspect:
+  const home = _resolveHome();
+  if (!home) {
+    process.stderr.write("Error: could not resolve the home directory.\n");
+    return 1;
+  }
+  const project = _sessionProjectDir();
+  const selection = _selectRunTool(name, project, home, _userStateDir(home, process.env, process.platform));
+  if (!selection.ok) {
+    process.stderr.write(`${selection.error}
+See:
 
 ${_fencedCommand(_suggestToolfabCommand("list"))}
 `);
+    return selection.notFound ? 127 : 1;
+  }
+  const selected = selection.tool;
+  const scope = _resolveScope(selected.scope === "user", project ?? void 0);
+  if (!scope.ok) {
+    process.stderr.write(scope.error);
     return 1;
   }
-  const inventory = inventoryTool(match.report, match.t);
-  const tool = { ...inventory, run: inventory.example ?? null };
+  const entry = selected.entry;
+  const refusal = _runRefusal(selected, name);
+  const valid = _validExample(name, entry.example);
+  const example = !refusal && valid && typeof entry.example === "string" ? entry.example : void 0;
+  const noExample = entry.example === void 0 || entry.example === null || entry.example === "";
+  const exampleIssue = noExample ? "No example is recorded; arguments may be required." : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required.";
+  const inventory = _collectList().reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
+  const listed = inventory.length === 1 ? inventory[0] : void 0;
+  const selectionDiffers = listed !== void 0 && (listed.report.label.toLowerCase() !== selected.scope || JSON.stringify(listed.t.entry) !== JSON.stringify(entry));
+  const tool = {
+    name,
+    scope: selected.scope,
+    path: _metadataText(entry.path ?? ""),
+    status: _metadataText(entry.status ?? ""),
+    integrity: _verifyTool(entry, scope.scope).status,
+    purpose: optionalText(entry.purpose),
+    usage: optionalText(entry.args),
+    ...example ? { example } : {},
+    ...exampleIssue ? { exampleIssue } : {},
+    toolScope: optionalText(entry.scope),
+    run: example ?? null,
+    shadowed: false,
+    duplicate: false,
+    malformed: false,
+    identityUncertain: false,
+    malformedMatch: false,
+    ...selectionDiffers ? { selectionDiffers: true } : {}
+  };
   if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
   else {
     const rows = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity]];
     process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")} |`).join("\n") + "\n\n");
-    const renderCommand = (label, value) => {
-      if (!value) {
-        process.stdout.write(`${label}: (absent)
+    if (selectionDiffers) process.stdout.write("Run selects a different tool than list shows.\n\n");
+    if (refusal) process.stdout.write(`Not runnable: ${refusal}
+`);
+    if (exampleIssue) process.stdout.write(`${exampleIssue}
+`);
+    if (example) process.stdout.write(`example:
+
+${_fencedCommand(example)}
 
 `);
-        return;
-      }
-      if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value.replaceAll("\n", ""))) {
-        process.stdout.write(`${label}: (contains control characters)
-
-`);
-        return;
-      }
-      process.stdout.write(`${label}:
-
-${_fencedCommand(value)}
-
-`);
-    };
-    if (match.t.pathUnprintable || match.t.projectMismatch) process.stdout.write(`${tool.exampleIssue ?? "No command can be shown."}
-`);
-    else if (match.t.refusal) {
-      process.stdout.write(`Not runnable: ${match.t.refusal}
-`);
-      if (tool.exampleIssue) process.stdout.write(`${tool.exampleIssue}
-`);
-    } else if (tool.exampleIssue) process.stdout.write(`${tool.exampleIssue}
-`);
-    else renderCommand("example", tool.example);
   }
   return 0;
 }
@@ -2641,10 +2593,22 @@ function _runList(json = false) {
       scope: report.label.toLowerCase(),
       malformed: report.malformed,
       registry: { path: report.regPath, status: report.parseError ? "error" : report.absent ? "absent" : "present" },
-      tools: report.tools.map((t) => {
-        const { example: _example, exampleIssue, ...inventory } = inventoryTool(report, t);
-        return t.pathUnprintable ? { ...inventory, exampleIssue } : inventory;
-      }),
+      tools: report.tools.map((t) => ({
+        name: t.name,
+        scope: report.label.toLowerCase(),
+        path: t.path,
+        status: t.status,
+        integrity: t.integrity,
+        purpose: t.purpose,
+        usage: t.usage,
+        toolScope: optionalText(t.entry.scope),
+        run: t.run,
+        shadowed: t.shadowed,
+        duplicate: t.duplicate,
+        malformed: t.malformed,
+        identityUncertain: t.identityUncertain,
+        malformedMatch: t.malformedMatch
+      })),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files,
       uninspected: report.inventory.uninspected,
@@ -2702,7 +2666,7 @@ import { existsSync as existsSync11, readFileSync as readFileSync8 } from "node:
 import { join as join8 } from "node:path";
 
 // src/lib/watchlist.ts
-import { realpathSync as realpathSync3 } from "node:fs";
+import { realpathSync as realpathSync2 } from "node:fs";
 import { dirname as dirname6, join as join7 } from "node:path";
 function bundledDefaults() {
   try {
@@ -2755,7 +2719,7 @@ function _defaultWatchlistPath() {
   const argv1 = process.argv[1];
   if (!argv1) return null;
   try {
-    return join7(dirname6(realpathSync3(argv1)), "..", ...rel);
+    return join7(dirname6(realpathSync2(argv1)), "..", ...rel);
   } catch {
     return join7(dirname6(argv1), "..", ...rel);
   }
@@ -2983,7 +2947,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { basename as basename2, dirname as dirname7, join as join9, relative as relative2, resolve as resolve5 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
@@ -3200,9 +3164,9 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync5(dirname7(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join9(realpathSync4(dirname7(scope.stateDir)), basename2(scope.stateDir)) : join9(realpathSync4(scope.root), relative2(scope.root, scope.stateDir));
+    const expectedState = scope.kind === "user" ? join9(realpathSync3(dirname7(scope.stateDir)), basename2(scope.stateDir)) : join9(realpathSync3(scope.root), relative2(scope.root, scope.stateDir));
     const expectedStaging = join9(expectedState, "staging");
-    if (realpathSync4(dirname7(stagedAbs)) !== expectedStaging) {
+    if (realpathSync3(dirname7(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
         `Error: ${dirname7(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
 `
@@ -3491,7 +3455,7 @@ function _recoverSettingsBackups(path) {
 
 // src/lib/settings-lock.ts
 import { createHash as createHash2, randomUUID } from "node:crypto";
-import { closeSync, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync5, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { closeSync, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { userInfo } from "node:os";
 import { basename as basename3, dirname as dirname9, join as join12 } from "node:path";
 var WAIT_MS = 3e3;
@@ -3501,7 +3465,7 @@ function canonicalSettingsEntry(settings) {
   const missing = [];
   for (; ; ) {
     try {
-      return join12(realpathSync5.native(parent), ...missing, basename3(settings));
+      return join12(realpathSync4.native(parent), ...missing, basename3(settings));
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
       const next = dirname9(parent);

@@ -1,15 +1,12 @@
 #!/usr/bin/env node
 
 // plugins/toolfab/src/toolfab-inventory.ts
-import { readFileSync as readFileSync4 } from "node:fs";
-import { join as join5 } from "node:path";
+import { readFileSync as readFileSync3 } from "node:fs";
+import { join as join4 } from "node:path";
 
 // packages/toolfab/src/lib/invocation-path.ts
 function _needsInvocationPathQuoting(path) {
   return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
-}
-function _formatPathArgument(path) {
-  return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
 }
 function _unsupportedInvocationPathNote(userScope) {
   const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
@@ -17,8 +14,8 @@ function _unsupportedInvocationPathNote(userScope) {
 }
 
 // packages/toolfab/src/commands/list.ts
-import { existsSync as existsSync4, lstatSync as lstatSync2, opendirSync, statSync as statSync3 } from "node:fs";
-import { join as join3, relative, resolve as resolve3 } from "node:path";
+import { existsSync as existsSync3, lstatSync, opendirSync, statSync as statSync2 } from "node:fs";
+import { join as join2, relative, resolve as resolve2 } from "node:path";
 
 // packages/toolfab/src/lib/run-rule.ts
 import { posix as posix2 } from "node:path";
@@ -246,11 +243,6 @@ function _metadataText(value) {
 // packages/toolfab/src/commands/verify.ts
 import { existsSync as existsSync2 } from "node:fs";
 
-// packages/toolfab/src/lib/validation.ts
-function _errorMessage(value) {
-  return value instanceof Error ? value.message : String(value);
-}
-
 // packages/toolfab/src/lib/fsutil.ts
 import {
   existsSync,
@@ -303,113 +295,6 @@ function _verifyTool(tool, scope) {
 }
 
 // packages/toolfab/src/commands/run.ts
-import {
-  appendFileSync,
-  existsSync as existsSync3,
-  lstatSync,
-  mkdirSync as mkdirSync2,
-  mkdtempSync as mkdtempSync2,
-  readdirSync,
-  readFileSync as readFileSync3,
-  realpathSync,
-  renameSync as renameSync2,
-  rmSync as rmSync2,
-  statSync as statSync2,
-  writeFileSync as writeFileSync2
-} from "node:fs";
-import { isAbsolute, join as join2, resolve as resolve2 } from "node:path";
-
-// packages/toolfab/src/lib/interpreter.ts
-function _readShebang(text) {
-  const firstLine = (text.split("\n", 1)[0] ?? "").replace(/\r$/, "");
-  if (firstLine.startsWith("\uFEFF")) return { interpreter: null, missingShebang: false, firstLine, program: null };
-  if (!firstLine.startsWith("#!")) return { interpreter: "bash", missingShebang: true, firstLine, program: "bash" };
-  const direct = /^#![ \t]*(\/(?:[^\s/]+\/)*(bash|node))[ \t]*$/.exec(firstLine);
-  const env = /^#![ \t]*\/usr\/bin\/env[ \t]+(bash|node)[ \t]*$/.exec(firstLine);
-  const name = direct?.[2] ?? env?.[1];
-  const interpreter = name === "bash" || name === "node" ? name : null;
-  const program = direct?.[1] ?? env?.[1] ?? null;
-  return { interpreter, missingShebang: false, firstLine, program: interpreter ? program : null };
-}
-function _isInterpreter(value) {
-  return value === "bash" || value === "node";
-}
-
-// packages/toolfab/src/commands/run.ts
-var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
-function _sessionProjectDir() {
-  for (const key of PROJECT_VARIABLES) {
-    const dir = process.env[key];
-    if (dir && isAbsolute(dir)) return resolve2(dir);
-  }
-  return null;
-}
-function hostNamesProject() {
-  return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
-}
-function _exampleProject(root) {
-  const hostProject = hostNamesProject();
-  const selected = hostProject ? _sessionProjectDir() : resolve2(root);
-  if (selected === null) return void 0;
-  const displayedRegistry = _registryPathFor(root);
-  const runRegistry = _registryPathFor(selected);
-  try {
-    if (realpathSync(displayedRegistry) !== realpathSync(runRegistry)) return void 0;
-  } catch {
-    if (resolve2(displayedRegistry) !== resolve2(runRegistry)) return void 0;
-  }
-  return hostProject ? null : selected;
-}
-function check(tool, name) {
-  const { entry } = tool;
-  if (entry.status !== "approved") {
-    return { ok: false, sha256: null, error: `Error: "${name}" is ${_metadataText(entry.status ?? "unknown")}, not approved, so it cannot run.
-` };
-  }
-  let bytes;
-  try {
-    bytes = readFileSync3(tool.abs);
-  } catch (err) {
-    return { ok: false, sha256: null, error: `Error: could not read "${name}" at ${tool.abs}: ${_errorMessage(err)}.
-` };
-  }
-  const sha256 = _sha256OfBytes(bytes);
-  if (sha256 !== entry.approvedSha256) {
-    return {
-      ok: false,
-      sha256,
-      error: `Error: "${name}" (${tool.abs}) has changed since it was approved (sha256 mismatch), so it does not run. Re-review it and approve it again.
-`
-    };
-  }
-  if (!_isInterpreter(entry.interpreter)) {
-    return {
-      ok: false,
-      sha256,
-      error: `Error: "${name}" has no pinned interpreter in its registry entry. Approve it again so approve pins the interpreter from its shebang.
-`
-    };
-  }
-  const shebang = _readShebang(bytes.toString("utf8"));
-  if (shebang.interpreter !== entry.interpreter || !shebang.program) {
-    return {
-      ok: false,
-      sha256,
-      error: `Error: "${name}" names the interpreter "${entry.interpreter}" in the registry, but its reviewed first line says otherwise ("${shebang.firstLine}"). Approve it again.
-`
-    };
-  }
-  const program = entry.interpreter === "node" ? process.execPath : shebang.program;
-  return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
-}
-function _runRefusal(entry, scope) {
-  const path = scope.normalizeRegistered(entry.path);
-  if (!path) return "invalid registered path";
-  const name = _registeredToolName(entry);
-  if (typeof name !== "string" || !_TOOL_NAME.test(name)) return "invalid tool name";
-  const result = check({ entry, scope: scope.kind, abs: scope.scriptAbs(path), stateDir: scope.stateDir }, name);
-  return result.ok ? null : result.error.trim();
-}
 var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
 
 // packages/toolfab/src/commands/list.ts
@@ -419,11 +304,11 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
-    if (live) claimed.add(resolve3(scope.scriptAbs(live)));
+    if (live) claimed.add(resolve2(scope.scriptAbs(live)));
     const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
-    if (stagedPath) claimed.add(resolve3(scope.stagedAbs(stagedPath)));
+    if (stagedPath) claimed.add(resolve2(scope.stagedAbs(stagedPath)));
   }
-  const directories = kind === "project" ? [join3(root, "scripts", _USER_LIVE_DIR), join3(root, "scripts", "agent-tools"), join3(stateDir, "staging")] : [join3(stateDir, _USER_LIVE_DIR), join3(stateDir, "staging")];
+  const directories = kind === "project" ? [join2(root, "scripts", _USER_LIVE_DIR), join2(root, "scripts", "agent-tools"), join2(stateDir, "staging")] : [join2(stateDir, _USER_LIVE_DIR), join2(stateDir, "staging")];
   const inventory = { files: [], uninspected: [] };
   const display = (path) => kind === "project" ? relative(root, path) : path;
   const failure = (path, error) => {
@@ -434,11 +319,11 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   for (const { path, top } of queue) {
     let info;
     try {
-      info = statSync3(path);
+      info = statSync2(path);
     } catch (error) {
       if (top && error instanceof Error && "code" in error && error.code === "ENOENT") {
         try {
-          lstatSync2(path);
+          lstatSync(path);
         } catch (linkError) {
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
@@ -449,7 +334,7 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
     if (!info.isDirectory()) {
       if (top) {
         inventory.uninspected.push({ path: display(path), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(resolve3(path))) {
+      } else if (info.isFile() && !claimed.has(resolve2(path))) {
         inventory.files.push(display(path));
       } else if (!info.isFile()) {
         inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
@@ -480,7 +365,7 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
         if (!entry) break;
         budget.examined++;
         queue.push({
-          path: join3(path, entry.name),
+          path: join2(path, entry.name),
           top: false
         });
       }
@@ -503,10 +388,10 @@ function displayPath(path) {
 function optionalText(value) {
   return typeof value === "string" ? value : "";
 }
-function buildScopeReport(label, scope, budget, runProject) {
+function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   try {
-    lstatSync2(regPath);
+    lstatSync(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -521,7 +406,6 @@ function buildScopeReport(label, scope, budget, runProject) {
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = _verifyTool(entry, scope);
     const identity = _registeredToolName(entry);
-    const refusal = _runRefusal(entry, scope);
     return {
       entry,
       identity,
@@ -533,10 +417,6 @@ function buildScopeReport(label, scope, budget, runProject) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      invocation: runProject === void 0 ? null : runLine(identity, runProject),
-      projectMismatch: runProject === void 0,
-      pathUnprintable: runProject !== null && runProject !== void 0 && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
-      refusal,
       run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
       shadowed: false,
       duplicate: false,
@@ -554,7 +434,7 @@ function buildScopeReport(label, scope, budget, runProject) {
     const stagedRel = scope.normalizeStaged(staged.path);
     const stagedAbs = stagedRel ? scope.stagedAbs(stagedRel) : null;
     let state;
-    if (!stagedAbs || !existsSync4(stagedAbs)) {
+    if (!stagedAbs || !existsSync3(stagedAbs)) {
       state = "staged-missing";
     } else if (entry.status !== "approved") {
       state = "new";
@@ -567,10 +447,9 @@ function buildScopeReport(label, scope, budget, runProject) {
   });
   return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
-function runLine(identity, project) {
-  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity) || project !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(project.replaceAll("\n", ""))) return null;
-  const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
-  return _suggestToolfabCommand(`run${projectArg} ${identity}`);
+function runLine(identity, _project) {
+  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
+  return _suggestToolfabCommand(`run ${identity}`);
 }
 function _collectList(root = _projectRoot()) {
   const home = _resolveHome();
@@ -578,13 +457,12 @@ function _collectList(root = _projectRoot()) {
   const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
-  const runProject = _exampleProject(root);
   if (!conflated) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, runProject));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, runProject));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
   for (const report of reports) {
     const counts = /* @__PURE__ */ new Map();
     for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);
@@ -606,7 +484,7 @@ function _collectList(root = _projectRoot()) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
     if (tool.shadowed) tool.run = null;
   }
-  const extraInventory = conflated ? inspectDirectories("project", root, join3(root, ".claude", "toolfab"), null, null, budget) : null;
+  const extraInventory = conflated ? inspectDirectories("project", root, join2(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
 }
 
@@ -626,7 +504,7 @@ function parseInput(text) {
 
 // plugins/toolfab/src/user-state-dir.ts
 import { homedir as homedir2 } from "node:os";
-import { isAbsolute as isAbsolute2, join as join4, posix as posix3, relative as relative2, resolve as resolve4, sep, win32 as win322 } from "node:path";
+import { isAbsolute, join as join3, posix as posix3, relative as relative2, resolve as resolve3, sep, win32 as win322 } from "node:path";
 function userStateDir(home, env, platform) {
   const path = platform === "win32" ? win322 : posix3;
   const xdg = env["XDG_CONFIG_HOME"];
@@ -654,7 +532,7 @@ function warningPath(path) {
   return chars.length <= 500 ? chars.join("") : `${chars.slice(0, 240).join("")}...${chars.slice(-257).join("")}`;
 }
 function invocation(entry, stateDir) {
-  const directPath = stateDir ? join5(stateDir, entry.path) : entry.path;
+  const directPath = stateDir ? join4(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
   const hostUsesRunRule = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
@@ -669,7 +547,7 @@ function output(text) {
 }
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
-  const input = parseInput(readFileSync4(0, "utf8"));
+  const input = parseInput(readFileSync3(0, "utf8"));
   if (input.hook_event_name !== void 0 && input.hook_event_name !== "SessionStart" && input.hook_event_name !== "sessionStart") return;
   const root = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || (typeof input.cwd === "string" ? input.cwd : "") || process.cwd();
   const home = resolveHome();

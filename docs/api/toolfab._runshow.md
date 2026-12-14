@@ -4,7 +4,7 @@
 
 ## \_runShow() function
 
-Show the effective registered identity using the same uncertainty rules as the inventory.
+Describe the entry selected by the same lookup as run.
 
 **Signature:**
 

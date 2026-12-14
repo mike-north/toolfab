@@ -133,17 +133,6 @@ Unknown thrown values remain printable without pretending every exception is an 
 </td></tr>
 <tr><td>
 
-[\_exampleProject(root)](./toolfab._exampleproject.md)
-
-
-</td><td>
-
-Select the project argument only when it addresses the displayed registry.
-
-
-</td></tr>
-<tr><td>
-
 [\_extractTeamPublicKey(yamlText, slug)](./toolfab._extractteampublickey.md)
 
 
@@ -760,12 +749,12 @@ Render the same observations for human and machine consumers.
 </td></tr>
 <tr><td>
 
-[\_runRefusal(entry, scope)](./toolfab._runrefusal.md)
+[\_runRefusal(tool, name)](./toolfab._runrefusal.md)
 
 
 </td><td>
 
-Explain why a registered tool cannot be started.
+Explain why a selected tool cannot be started.
 
 
 </td></tr>
@@ -798,7 +787,7 @@ The allow rule for running one tool by name.
 
 </td><td>
 
-Show the effective registered identity using the same uncertainty rules as the inventory.
+Describe the entry selected by the same lookup as run.
 
 
 </td></tr>
@@ -843,6 +832,17 @@ A missing or unusable inherited matcher never produces a positive match.
 </td><td>
 
 Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
+
+
+</td></tr>
+<tr><td>
+
+[\_selectRunTool(name, projectDir, home, userStateDir)](./toolfab._selectruntool.md)
+
+
+</td><td>
+
+Pick the tool: a project entry of that name shadows any user entry, whatever its status.
 
 
 </td></tr>
@@ -1269,6 +1269,17 @@ A successful inherited admission check supplies the verified fingerprint and mat
 </td></tr>
 <tr><td>
 
+[\_SelectedRunTool](./toolfab._selectedruntool.md)
+
+
+</td><td>
+
+The tool run selected, with the file its scope resolves it to.
+
+
+</td></tr>
+<tr><td>
+
 [\_ShebangReading](./toolfab._shebangreading.md)
 
 
@@ -1491,6 +1502,17 @@ The artifact's normalized path and unique record, or a refusal that selects neit
 </td><td>
 
 The verbs that accept an explicit approved name or a live path in one scope.
+
+
+</td></tr>
+<tr><td>
+
+[\_RunSelection](./toolfab._runselection.md)
+
+
+</td><td>
+
+A selection is a tool to check, or a refusal to print.
 
 
 </td></tr>

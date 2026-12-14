@@ -19,10 +19,6 @@ tools: {
         purpose: string;
         usage: string;
         run: string | null;
-        invocation: string | null;
-        pathUnprintable: boolean;
-        projectMismatch: boolean;
-        refusal: string | null;
         shadowed: boolean;
         duplicate: boolean;
         malformed: boolean;

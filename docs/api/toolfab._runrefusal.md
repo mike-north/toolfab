@@ -4,12 +4,12 @@
 
 ## \_runRefusal() function
 
-Explain why a registered tool cannot be started.
+Explain why a selected tool cannot be started.
 
 **Signature:**
 
 ```typescript
-export declare function _runRefusal(entry: _ToolEntry, scope: _Scope): string | null;
+export declare function _runRefusal(tool: _SelectedRunTool, name: string): string | null;
 ```
 
 ## Parameters
@@ -32,12 +32,12 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
-entry
+tool
 
 
 </td><td>
 
-[\_ToolEntry](./toolfab._toolentry.md)
+[\_SelectedRunTool](./toolfab._selectedruntool.md)
 
 
 </td><td>
@@ -46,12 +46,12 @@ entry
 </td></tr>
 <tr><td>
 
-scope
+name
 
 
 </td><td>
 
-[\_Scope](./toolfab._scope.md)
+string
 
 
 </td><td>
