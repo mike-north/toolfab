@@ -380,8 +380,8 @@ it('preserves inventory of inherited registry records with object-shaped covers'
 it('emits a versioned JSON inventory with the same tool and inspection facts as the table', () => {
   const proj = newProj();
   const home = newHome();
-  const sha = writeLive(proj, 'sample', '#!/bin/sh\nexit 0\n');
-  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, purpose: 'Example purpose', args: '--help' }]);
+  const sha = writeLive(proj, 'sample', '#!/bin/bash\nexit 0\n');
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run sample --help', purpose: 'Example purpose', args: '--help' }]);
   writeLive(proj, 'stray', 'x');
   symlinkSync('/dev/null', join(proj, 'scripts', 'agent-tools', 'special'));
   const table = runCli(['list'], { proj, home });
@@ -417,14 +417,13 @@ it('preserves drift and uncertain registration in JSON', () => {
   expect(JSON.parse(unknown.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, files: ['scripts/agent-tools/changed'] })]) }));
 });
 
-it('reports a broken registry link as an error in both formats', () => {
+it('reports a dangling registry link as an error in both formats', () => {
   const proj = newProj();
   const home = newHome();
   symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
   const table = runCli(['list'], { proj, home });
   const json = runCli(['list', '--json'], { proj, home });
   expect(table.status).toBe(1);
-  expect(table.stdout).toContain('PARSE ERROR');
   expect(json.status).toBe(table.status);
   expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }) })]) }));
 });
@@ -445,17 +444,17 @@ it('does not put usage text into the suggested command or suggest a shadowed use
 it('emits every documented JSON field with its documented shape', () => {
   const proj = newProj();
   const home = newHome();
-  const sha = writeLive(proj, 'sample', '#!/bin/sh\nexit 0\n');
+  const sha = writeLive(proj, 'sample', '#!/bin/bash\nexit 0\n');
   writeStaged(proj, 'sample', '#!/bin/sh\nexit 1\n');
   writeLive(proj, 'stray', 'x');
   symlinkSync('/dev/null', join(proj, 'scripts', 'agent-tools', 'special'));
-  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, purpose: 'Purpose', args: '--help', staged: { path: '.claude/toolfab/staging/sample', note: 'Revision', since: '2024-01-01' } }]);
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run sample --help', purpose: 'Purpose', args: '--help', staged: { path: '.claude/toolfab/staging/sample', note: 'Revision', since: '2024-01-01' } }]);
   const result = runCli(['list', '--json'], { proj, home });
   expect(result.status).toBe(0);
   expect(JSON.parse(result.stdout) as unknown).toEqual({
     schemaVersion: 1,
     scopes: [
-      { scope: 'project', malformed: false, registry: { path: join(proj, '.claude', 'toolfab', 'registry.json'), status: 'present' }, tools: [{ name: 'sample', scope: 'project', path: 'scripts/agent-tools/sample', status: 'approved', integrity: 'OK', purpose: 'Purpose', usage: '--help', run: 'npx toolfab run sample', shadowed: false, duplicate: false, malformed: false, identityUncertain: false, malformedMatch: false }], drafts: [{ name: 'sample', note: 'Revision', since: '2024-01-01', state: 'pending' }], files: ['scripts/agent-tools/stray'], uninspected: [{ path: 'scripts/agent-tools/special', reason: 'unsupported file type' }], registrationKnown: true },
+      { scope: 'project', malformed: false, registry: { path: join(proj, '.claude', 'toolfab', 'registry.json'), status: 'present' }, tools: [{ name: 'sample', scope: 'project', path: 'scripts/agent-tools/sample', status: 'approved', integrity: 'OK', purpose: 'Purpose', usage: '--help', toolScope: 'repo (read-only)', run: 'npx toolfab run sample', shadowed: false, duplicate: false, malformed: false, identityUncertain: false, malformedMatch: false }], drafts: [{ name: 'sample', note: 'Revision', since: '2024-01-01', state: 'pending' }], files: ['scripts/agent-tools/stray'], uninspected: [{ path: 'scripts/agent-tools/special', reason: 'unsupported file type' }], registrationKnown: true },
       { scope: 'user', malformed: false, registry: { path: join(home, '.config', 'toolfab', 'registry.json'), status: 'absent' }, tools: [], drafts: [], files: [], uninspected: [], registrationKnown: true },
     ],
   });

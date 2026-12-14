@@ -144,6 +144,17 @@ Extract `team.<slug>.publicKey` from the config.yaml text with a narrow, line-or
 </td></tr>
 <tr><td>
 
+[\_fencedCommand(command)](./toolfab._fencedcommand.md)
+
+
+</td><td>
+
+Render a command without allowing its contents to terminate the code block.
+
+
+</td></tr>
+<tr><td>
+
 [\_findToolEntry(tools, path)](./toolfab._findtoolentry.md)
 
 
@@ -194,6 +205,17 @@ Keep a grant used by another approval writing this settings file. Consult curren
 </td><td>
 
 Detect whether recovery may need to mutate this settings directory.
+
+
+</td></tr>
+<tr><td>
+
+[\_hostNamesProject()](./toolfab._hostnamesproject.md)
+
+
+</td><td>
+
+True when the host has named a project in any form, usable or not; --project is then refused.
 
 
 </td></tr>
@@ -738,6 +760,17 @@ Render the same observations for human and machine consumers.
 </td></tr>
 <tr><td>
 
+[\_runRefusal(tool, name)](./toolfab._runrefusal.md)
+
+
+</td><td>
+
+Explain why a selected tool cannot be started.
+
+
+</td></tr>
+<tr><td>
+
 [\_runRevoke({ rawPath, nameOnly, commit, userScope }, input)](./toolfab._runrevoke.md)
 
 
@@ -755,6 +788,17 @@ Preview or apply inherited retirement, removing the permission grant before the 
 </td><td>
 
 The allow rule for running one tool by name.
+
+
+</td></tr>
+<tr><td>
+
+[\_runShow(name, json)](./toolfab._runshow.md)
+
+
+</td><td>
+
+Describe the entry selected by the same lookup as run.
 
 
 </td></tr>
@@ -799,6 +843,17 @@ A missing or unusable inherited matcher never produces a positive match.
 </td><td>
 
 Detect project and user state reached through the same path or a link. A lexical comparison also catches a shared location before the file exists.
+
+
+</td></tr>
+<tr><td>
+
+[\_selectRunTool(name, projectDir, home, userStateDir)](./toolfab._selectruntool.md)
+
+
+</td><td>
+
+Pick the tool: a project entry of that name shadows any user entry, whatever its status.
 
 
 </td></tr>
@@ -964,6 +1019,17 @@ User grants share the host's home settings document rather than a separate toolf
 </td><td>
 
 Locate user state independently of the host. Relative overrides cannot move state with the working directory.
+
+
+</td></tr>
+<tr><td>
+
+[\_validExample(name, value)](./toolfab._validexample.md)
+
+
+</td><td>
+
+Accept a canonical invocation followed by literal, individually quoted or unquoted arguments.
 
 
 </td></tr>
@@ -1214,6 +1280,17 @@ A successful inherited admission check supplies the verified fingerprint and mat
 </td></tr>
 <tr><td>
 
+[\_SelectedRunTool](./toolfab._selectedruntool.md)
+
+
+</td><td>
+
+The tool run selected, with the file its scope resolves it to.
+
+
+</td></tr>
+<tr><td>
+
 [\_ShebangReading](./toolfab._shebangreading.md)
 
 
@@ -1436,6 +1513,17 @@ The artifact's normalized path and unique record, or a refusal that selects neit
 </td><td>
 
 The verbs that accept an explicit approved name or a live path in one scope.
+
+
+</td></tr>
+<tr><td>
+
+[\_RunSelection](./toolfab._runselection.md)
+
+
+</td><td>
+
+A selection is a tool to check, or a refusal to print.
 
 
 </td></tr>

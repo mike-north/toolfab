@@ -87,7 +87,7 @@ From a new empty directory, initialize Git and inspect the empty inventory. No r
 ```sh
 git init
 npx toolfab list
-npx toolfab draft hello --purpose "Print a greeting" --args "<name>"
+npx toolfab draft hello --purpose "Print a greeting" --args "<name>" --example "npx toolfab run hello world"
 npx toolfab list
 ```
 
@@ -146,6 +146,7 @@ To draft a tool yourself, let the CLI write both files and fill in the entry:
 npx toolfab draft pr-comments \
   --purpose "Read the review comments on one pull request in acme/widgets" \
   --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
+  --example "npx toolfab run pr-comments 123" \
   --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
 ```
 
@@ -163,7 +164,7 @@ command that is not watched by default, such as `gh pr list`, add a pattern for 
 [Pointing the agent at a tool](#pointing-the-agent-at-a-tool)):
 
 ```sh
-npx toolfab draft <name> --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'
+npx toolfab draft <name> --example 'npx toolfab run <name> --help' --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'
 ```
 
 Check that a command the tool replaces will be redirected:
@@ -246,7 +247,7 @@ approved tool's `covers`, toolfab stops the command and tells the agent which to
 `covers` only has an effect on watched commands. The default watchlist covers `gh api`,
 `gh graphql`, `curl` and `wget` to non-local hosts, `aws`, `gcloud`, `kubectl` and `op read`. To
 watch something else, such as `gh pr list`, run
-`npx toolfab draft <name> --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'`, or add it in
+`npx toolfab draft <name> --example 'npx toolfab run <name> --help' --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'`, or add it in
 `.claude/toolfab/config.json` yourself:
 
 ```json
@@ -291,7 +292,7 @@ hosts that show direct paths name the tool instead.
 If `toolfab check` finds `registry.json` or `config.json` in
 `~/.claude/toolfab/`, it prints the active user state directory. Files left
 in the old directory act as project files when you work from home. Move
-personal files out of that directory, then use `toolfab draft <name> --user`
+personal files out of that directory, then use `toolfab draft <name> --user --example "npx toolfab run <name> --help"`
 and `toolfab approve <name> --user` to approve personal tools in the user
 state directory.
 
@@ -305,6 +306,7 @@ The CLI, run by you:
 | `toolfab approve <path>` | Install a staged draft, pin its hash and allowlist it (human only) |
 | `toolfab revoke <path> [--dry-run]` | Remove the allowlist rule and the script, keeping the registry history (human only) |
 | `toolfab verify [<path>]` | Check that approved scripts still match their pinned hashes |
+| `toolfab show <name> [--json]` | Show invocation details for one tool |
 | `toolfab draft <name> [options]` | Create or update a draft: registry entry plus a skeleton script in staging |
 | `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool |
 | `toolfab lint <file>` | Basic checks on a draft: syntax, `shellcheck` when installed, missing shebang |

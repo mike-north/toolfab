@@ -96,6 +96,8 @@ export interface _DraftOptions {
     // (undocumented)
     covers?: string[] | undefined;
     // (undocumented)
+    example?: string | undefined;
+    // (undocumented)
     name: string;
     // (undocumented)
     note?: string | undefined;
@@ -125,6 +127,9 @@ export function _errorMessage(value: unknown): string;
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
 
 // @internal
+export function _fencedCommand(command: string): string;
+
+// @internal
 export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: string): {
     index: number;
     ambiguous: boolean;
@@ -141,6 +146,9 @@ export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): 
 
 // @internal
 export function _hasSettingsBackups(path: string): boolean;
+
+// @internal
+export function _hostNamesProject(): boolean;
 
 // @internal
 export type _Interpreter = "bash" | "node";
@@ -389,10 +397,26 @@ export interface _RunOptions {
 }
 
 // @internal
+export function _runRefusal(tool: _SelectedRunTool, name: string): string | null;
+
+// @internal
 export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
 export function _runRuleFor(name: string): string;
+
+// @internal
+export type _RunSelection = {
+    ok: true;
+    tool: _SelectedRunTool;
+} | {
+    ok: false;
+    error: string;
+    notFound: boolean;
+};
+
+// @internal
+export function _runShow(name: string, json: boolean): number;
 
 // @internal
 export function _runTool(input: _RunOptions): Promise<number>;
@@ -510,6 +534,20 @@ export interface _SealCheckOk {
 export type _SealCheckResult = _SealCheckOk | _SealCheckFail;
 
 // @internal
+export interface _SelectedRunTool {
+    // (undocumented)
+    abs: string;
+    // (undocumented)
+    entry: _ToolEntry;
+    // (undocumented)
+    scope: "project" | "user";
+    stateDir: string;
+}
+
+// @internal
+export function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string): _RunSelection;
+
+// @internal
 export function _sessionProjectDir(): string | null;
 
 // @internal
@@ -591,6 +629,7 @@ export interface _ToolEntry {
     // (undocumented)
     args?: unknown;
     covers?: unknown;
+    example?: unknown;
     interpreter?: unknown;
     // (undocumented)
     name?: unknown;
@@ -631,6 +670,9 @@ export function _userSettingsPath(home: string): string;
 
 // @internal
 export function _userStateDir(home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string;
+
+// @internal
+export function _validExample(name: string, value: unknown): value is string;
 
 // @internal
 export function _verifyAdmissionSeal(root: string, pin: _SignerPin): _SealCheckResult;

@@ -107,6 +107,7 @@ export interface RegistryToolInit {
   replaces?: unknown;
   purpose?: string;
   args?: string;
+  example?: string;
   scope?: string;
   interpreter?: string;
 }
@@ -378,6 +379,7 @@ function registryJson(tools: RegistryToolInit[]): string {
           path: t.path,
           purpose: t.purpose ?? "Do a narrow thing",
           args: t.args ?? "<foo>",
+          ...(t.example !== undefined ? { example: t.example } : {}),
           scope: t.scope ?? "repo (read-only)",
           covers: t.covers ?? ["some\\s+pattern"],
           ...(t.replaces !== undefined ? { replaces: t.replaces } : {}),

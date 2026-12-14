@@ -40,7 +40,7 @@ it("stages optional prefixes alongside covers and publishes them on approval", (
   const proj = newProj();
   const home = newHome();
   const options = { proj, home };
-  const draft = runCli(["draft", "report", "--covers", "gh pr list", "--watch", "gh pr list", "--replaces", "gh pr list"], options);
+  const draft = runCli(["draft", "report", "--example", "npx toolfab run report --help", "--covers", "gh pr list", "--watch", "gh pr list", "--replaces", "gh pr list"], options);
   expect(draft.status, draft.stderr).toBe(0);
   const registry = join(proj, ".claude/toolfab/registry.json");
   const before: unknown = JSON.parse(readFileSync(registry, "utf8"));
@@ -57,7 +57,7 @@ it("stages optional prefixes alongside covers and publishes them on approval", (
 it("reports that a watched command with only a pending replacement passes through", () => {
   const proj = newProj();
   const home = newHome();
-  expect(runCli(["draft", "report", "--watch", "^git status$", "--replaces", "git status"], { proj, home }).status).toBe(0);
+  expect(runCli(["draft", "report", "--example", "npx toolfab run report --help", "--watch", "^git status$", "--replaces", "git status"], { proj, home }).status).toBe(0);
   const check = runCli(["check", "git status"], { proj, home });
   expect(check.stdout).toContain("hook currently uses covers");
   expect(check.stdout).toContain("passes through");
@@ -82,7 +82,7 @@ it("reports legacy covers as a warning while retaining the redirect and successf
 
 it("rejects invalid prefixes without writing a draft", () => {
   const proj = newProj();
-  const result = runCli(["draft", "report", "--replaces", "\n"], { proj, home: newHome() });
+  const result = runCli(["draft", "report", "--example", "npx toolfab run report --help", "--replaces", "\n"], { proj, home: newHome() });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("--replaces");
 });
@@ -90,7 +90,7 @@ it("rejects invalid prefixes without writing a draft", () => {
 it.each(["--user", "-x"])("rejects %s as a missing replacement prefix without writing either scope", (flag) => {
   const proj = newProj();
   const home = newHome();
-  const result = runCli(["draft", "report", "--replaces", flag], { proj, home });
+  const result = runCli(["draft", "report", "--example", "npx toolfab run report --help", "--replaces", flag], { proj, home });
   expect(result.status).toBe(1);
   expect(result.stderr).toMatch(/--replaces.*(?:prefix|value)/i);
   expect(existsSync(join(proj, ".claude/toolfab/registry.json"))).toBe(false);
@@ -103,7 +103,7 @@ it("keeps a revised declaration pending until approval and preserves active cove
   const opts = { proj, home };
   const live = "scripts/use-only-toolfab-to-run/report";
   for (const args of [
-    ["draft", "report", "--covers", "git status", "--watch", "git status", "--replaces", "git status"],
+    ["draft", "report", "--example", "npx toolfab run report --help", "--covers", "git status", "--watch", "git status", "--replaces", "git status"],
     ["approve", live],
     ["draft", "report", "--replaces", "git branch"],
   ]) {
@@ -156,7 +156,7 @@ it.each(["project", "user", "older grant"] as const)("retains the approved name 
   const flags = scope === "user" ? ["--user"] : [];
   const state = scope === "user" ? join(home, ".config/toolfab") : join(proj, ".claude/toolfab");
   const live = scope === "user" ? "use-only-toolfab-to-run/report" : "scripts/use-only-toolfab-to-run/report";
-  const draft = runCli(["draft", "report", ...flags, "--replaces", "git status"], opts);
+  const draft = runCli(["draft", "report", "--example", "npx toolfab run report --help", ...flags, "--replaces", "git status"], opts);
   expect(draft.status, draft.stderr).toBe(0);
   writeFileSync(join(state, "staging/report"), "#!/bin/bash\nprintf 'approved\\n'\n");
   const approved = runCli(["approve", live, ...flags], opts);
@@ -207,11 +207,11 @@ it.each([true, false])("reserves names within each registry (personal first: %s)
   const opts = { proj, home };
   const first = personalFirst ? ["--user"] : [];
   const other = personalFirst ? [] : ["--user"];
-  expect(runCli(["draft", "report", ...first], opts).status).toBe(0);
+  expect(runCli(["draft", "report", "--example", "npx toolfab run report --help", ...first], opts).status).toBe(0);
   const firstLive = personalFirst ? "report" : "scripts/use-only-toolfab-to-run/report";
   const approved = runCli(["approve", firstLive, ...first], opts);
   expect(approved.status, approved.stderr).toBe(0);
-  const second = runCli(["draft", "report", ...other], opts);
+  const second = runCli(["draft", "report", "--example", "npx toolfab run report --help", ...other], opts);
   expect(second.status, second.stderr).toBe(0);
   const secondLive = personalFirst ? "scripts/use-only-toolfab-to-run/report" : "report";
   const preview = runCli(["approve", secondLive, ...other, "--dry-run"], opts);

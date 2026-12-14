@@ -17,7 +17,7 @@ import { _runApprove } from "./commands/approve.js";
 import { _runApproveSetup } from "./commands/approve-setup.js";
 import { _runRevoke } from "./commands/revoke.js";
 import { _runVerify } from "./commands/verify.js";
-import { _runList } from "./commands/list.js";
+import { _runList, _runShow } from "./commands/list.js";
 import { _runAnalyze } from "./commands/analyze.js";
 import { _runLint } from "./commands/lint.js";
 import { _runDraft, type _DraftOptions } from "./commands/draft.js";
@@ -47,6 +47,7 @@ Usage:
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
+  toolfab show <name> [--json]                  Details for one tool
   toolfab list [--json]                         Registry and file inventory, both scopes
   toolfab analyze                               Mine .claude/toolfab/history.jsonl (markdown)
   toolfab --help | --version
@@ -200,10 +201,13 @@ const DRAFT_HELP = `toolfab draft — scaffold a staged draft and its registry e
 
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
-                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--example "<invocation>"] [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
                 [--replaces "<prefix>"]...
                 [--note "<text>"]
 
+A new draft requires --example in the form \`npx toolfab run <name> [args]\`.
+Examples must be single-line text without exclamation marks or control characters.
+Arguments must be literal plain words or quoted strings without expansions.
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
@@ -310,9 +314,11 @@ Exit status: the tool's own; 126 when run refuses the tool; 127 when there is
 no tool of that name.
 `;
 
+/** Draft options that consume the following argument. */
+const DRAFT_VALUE_OPTIONS = new Set(["--purpose", "--args", "--example", "--scope", "--covers", "--watch", "--replaces", "--note"]);
+
 /** Parse draft's flags; a string result is the usage error to print. */
 function parseDraftArgs(rest: string[]): _DraftOptions | string {
-  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--replaces", "--note"]);
   const values: Record<string, string> = {};
   const covers: string[] = [];
   const watch: string[] = [];
@@ -323,7 +329,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     const arg = rest[i] ?? "";
     if (arg === "--user") {
       userScope = true;
-    } else if (valued.has(arg)) {
+    } else if (DRAFT_VALUE_OPTIONS.has(arg)) {
       const value = rest[i + 1];
       if (value === undefined) return `${arg} needs a value.`;
       if (arg === "--replaces" && value.startsWith("-")) return "--replaces needs a command prefix.";
@@ -344,6 +350,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     userScope,
     purpose: values["--purpose"],
     args: values["--args"],
+    example: values["--example"],
     scope: values["--scope"],
     note: values["--note"],
     covers: covers.length > 0 ? covers : undefined,
@@ -375,7 +382,16 @@ async function main(): Promise<number> {
   const versionWarning = _nodeVersionWarning(process.versions.node);
   if (versionWarning && argv[0] !== "run") process.stderr.write(versionWarning);
 
-  if (argv[0] !== "run" && (argv.includes("--version") || argv[0] === "version")) {
+  const exampleValues = new Set<number>();
+  if (argv[0] === "draft") for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg !== undefined && DRAFT_VALUE_OPTIONS.has(arg)) {
+      if (arg === "--example") exampleValues.add(i + 1);
+      i++;
+    }
+  }
+  const optionArgs = argv.filter((_, index) => !exampleValues.has(index));
+  if (argv[0] !== "run" && (optionArgs.includes("--version") || argv[0] === "version")) {
     process.stdout.write(`${VERSION}\n`);
     return 0;
   }
@@ -386,7 +402,7 @@ async function main(): Promise<number> {
   // Recovery changes settings, so it takes the same lock as lifecycle writes.
   // Mutation commands recover their own scope under the lock they keep for
   // the transaction; previews only report that recovery is pending.
-  if (verb && !argv.includes("--help") && !argv.includes("-h")) {
+  if (verb && !optionArgs.includes("--help") && !optionArgs.includes("-h")) {
     const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve(rest[1]) : _projectRoot();
     const home = _resolveHome();
     const paths = new Set([_settingsPathFor(project), ...(home ? [_userSettingsPath(home)] : [])]);
@@ -440,9 +456,9 @@ async function main(): Promise<number> {
     }
   }
 
-  const wantsHelp = argv.includes("--help") || argv.includes("-h");
+  const wantsHelp = optionArgs.includes("--help") || optionArgs.includes("-h");
 
-  if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)))) {
+  if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|show|analyze|draft|check)$/.exec(verb)))) {
     process.stdout.write(HELP);
     return verb ? 0 : 1;
   }
@@ -543,6 +559,14 @@ async function main(): Promise<number> {
         return 1;
       }
       return _runCheck(rest[0]);
+    }
+    case "show": {
+      if (wantsHelp) { process.stdout.write("Usage: toolfab show <name> [--json]\n"); return 0; }
+      const names = rest.filter((arg) => arg !== "--json");
+      if (names.length !== 1 || !names[0] || names[0].startsWith("-") || rest.length > 2) {
+        process.stderr.write("Error: show requires one name and accepts --json.\n"); return 1;
+      }
+      return _runShow(names[0], rest.includes("--json"));
     }
     case "list": {
       if (wantsHelp) {

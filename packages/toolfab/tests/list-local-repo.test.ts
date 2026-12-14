@@ -25,13 +25,13 @@ it("runs the quick-start suggestions without a global installation", () => {
     return result.stdout;
   };
   const empty = run("npx toolfab list");
-  const initial = /Create one with `([^`]+)`\./.exec(empty)?.[1];
+  const initial = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(empty)?.[2];
   expect(initial).toBeDefined();
   const draft = run(initial ?? "");
   const next = draft.split("Next:\n")[1];
   expect(next).toBeDefined();
   expect(next).not.toMatch(/(?<!npx )\btoolfab\s+\S+/);
-  const commands = [...(next ?? "").matchAll(/^\s*\d+\. ((?:npx )?toolfab .+)$/gm)].map((match) => match[1] ?? "");
+  const commands = [...(next ?? "").matchAll(/^(`{3,})sh\n([\s\S]*?)\n\1$/gm)].map((match) => match[2] ?? "").filter((command) => /npx toolfab (?:lint|approve)\b/.test(command));
   expect(commands).toHaveLength(2);
   expect(next).toContain("npx toolfab check");
   expect(next).toContain("npx toolfab draft my-tool");
@@ -62,7 +62,7 @@ it.each(["absent", "empty"])("runs the printed next step with no global toolfab 
 
   const listed = runCli(["list"], { cwd: proj, home });
   expect(listed.status, listed.stderr).toBe(0);
-  const hint = /Create one with `([^`]+)`\./.exec(listed.stdout)?.[1];
+  const hint = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(listed.stdout)?.[2];
   expect(hint).toBeDefined();
   const path = `${bin}:/usr/bin:/bin`;
   expect(spawnSync("/bin/sh", ["-c", "command -v toolfab"], { env: { PATH: path } }).status).not.toBe(0);
@@ -88,7 +88,7 @@ it("lists empty, draft and approved tools in a new repository without a remote",
   expect(empty.stdout).toContain("no project tools registered");
   expect(empty.stdout).toContain("toolfab draft");
 
-  const draft = cli(["draft", "hello", "--purpose", "Print a greeting", "--args", "<name>"]);
+  const draft = cli(["draft", "hello", "--example", "npx toolfab run hello --help", "--purpose", "Print a greeting", "--args", "<name>"]);
   expect(draft.status, draft.stderr).toBe(0);
   const listedDraft = cli(["list"]);
   expect(listedDraft.status, listedDraft.stderr).toBe(0);
@@ -105,7 +105,7 @@ it("lists empty, draft and approved tools in a new repository without a remote",
   expect(listedApproved.stdout).toMatch(/\| hello \|[^\n]*\| approved \| OK \|[^\n]*Print a greeting[^\n]*<name>/);
   expect(listedApproved.stdout).not.toContain("Pending drafts (project scope)");
 
-  expect(cli(["draft", "goodbye", "--purpose", "Print a farewell"]).status).toBe(0);
+  expect(cli(["draft", "goodbye", "--example", "npx toolfab run goodbye --help", "--purpose", "Print a farewell"]).status).toBe(0);
   const mixed = cli(["list"]);
   expect(mixed.status, mixed.stderr).toBe(0);
   expect(mixed.stdout).toMatch(/\| hello \|[^\n]*\| approved \| OK \|/);

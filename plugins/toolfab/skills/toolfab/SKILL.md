@@ -32,7 +32,8 @@ the user can read once, approve, and never be asked about again. The script
    `.claude/toolfab/registry.json` (project)
    and `<user-state-dir>/registry.json` (user/global). If an
    approved tool in either covers what you need, use it — that is why it
-   exists. (The PreToolUse hook will block a watched command and name the
+   exists. Run `npx toolfab show <name>` for its usage, example, scope, status,
+   and invocation. (The PreToolUse hook will block a watched command and name the
    tool if one covers it, but reach for the tool first rather than getting
    redirected.) A project tool shadows a same-named user tool.
 2. **If nothing covers it, dispatch the `tool-curator` agent — don't forge
@@ -148,11 +149,15 @@ Start the draft with the CLI (how to run `toolfab` is under "Handing a draft
 to your operator" below):
 
 ```sh
-toolfab draft pr-comments \
+npx toolfab draft pr-comments \
   --purpose "Read the review comments on one pull request in acme/widgets" \
   --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
+  --example "npx toolfab run pr-comments 123" \
   --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
 ```
+
+Each new draft requires `--example` in the form `npx toolfab run <name> [args]`,
+followed by plain words, single-quoted strings, or double-quoted strings without `$`, backticks, or backslashes. Exclamation marks, control characters, expansions, substitutions, redirections, and operators are not accepted.
 
 It creates the registry if needed, writes the draft entry, and puts a skeleton
 script at `.claude/toolfab/staging/pr-comments` (it never overwrites an
@@ -163,7 +168,7 @@ If the command your tool replaces is not on the watchlist (for example
 Pass regexes with single backslashes; the CLI does the JSON escaping. For an
 approved tool, `toolfab draft <name>` (with no metadata flags) copies the live
 script into staging so you can revise it; an approved tool's purpose, args,
-scope and covers take effect immediately, so draft refuses to change them.
+scope, example and covers take effect immediately, so draft refuses to change them.
 
 The entry it writes looks like this; you can also add it by hand to the
 `tools` array of `.claude/toolfab/registry.json`, creating the file as
@@ -235,7 +240,7 @@ separately, so the two numbers differ; that is expected.
 4. `toolfab check "<a command the tool replaces>"`: must say `Watched: yes`
    and list your tool under `Covered by`, with a result saying it will
    redirect once approved. If it says `Watched: no`, add a watchlist pattern
-   with `toolfab draft <name> --watch '<regex>'` (it writes `watchlist.add`
+   with `toolfab draft <name> --example 'npx toolfab run <name> --help' --watch '<regex>'` (it writes `watchlist.add`
    in `.claude/toolfab/config.json`) and run `check` again. Mention the new
    watchlist pattern to the operator; it belongs in the commit.
 

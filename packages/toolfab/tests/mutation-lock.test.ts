@@ -65,7 +65,7 @@ it.skipIf(process.platform === "win32")("does not dirty a clean project with the
   const opts = { proj, home };
   const git = (args: string[]) => execFileSync("git", args, { cwd: proj, encoding: "utf8", env: { ...process.env, HOME: home } });
   git(["init", "-q"]);
-  expect(runCli(["draft", "report"], opts).status).toBe(0);
+  expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
   git(["add", "."]);
   git(["-c", "user.name=Mike North", "-c", "user.email=michael.l.north@gmail.com", "commit", "-qm", "Add draft"]);
   expect(git(["status", "--porcelain", "--untracked-files=all"])).toBe("");
@@ -87,7 +87,7 @@ it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("drafts when
   const settingsDir = join(proj, ".claude");
   chmodSync(settingsDir, 0o555);
   try {
-    const result = runCli(["draft", "report"], { proj, home });
+    const result = runCli(["draft", "report", "--example", "npx toolfab run report --help"], { proj, home });
     expect(result.status, result.stderr).toBe(0);
     expect(existsSync(join(proj, ".claude/toolfab/staging/report"))).toBe(true);
   } finally { chmodSync(settingsDir, 0o755); }
@@ -96,11 +96,20 @@ it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("drafts when
 /** Wait for the stopped process before starting its competitor. */
 function paused(child: ChildProcess): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { reject(new Error("approval did not pause")); }, 10000);
+    let poll: ReturnType<typeof setInterval> | undefined;
+    const cleanup = (): void => { clearTimeout(timeout); clearInterval(poll); };
+    const timeout = setTimeout(() => { cleanup(); reject(new Error("process did not pause")); }, 10000);
     child.stdout?.on("data", (chunk: Buffer) => {
-      if (chunk.toString().includes("PAUSED")) { clearTimeout(timeout); resolve(); }
+      if (!chunk.toString().includes("PAUSED") || poll) return;
+      poll = setInterval(() => {
+        if (child.pid === undefined) return;
+        try {
+          const state = execFileSync("ps", ["-o", "stat=", "-p", String(child.pid)], { encoding: "utf8" }).trim();
+          if (state.startsWith("T")) { cleanup(); resolve(); }
+        } catch { /* The exit handler reports a process that disappears before stopping. */ }
+      }, 10);
     });
-    child.once("exit", () => { clearTimeout(timeout); reject(new Error("process exited before pause")); });
+    child.once("exit", () => { cleanup(); reject(new Error("process exited before pause")); });
   });
 }
 
@@ -109,7 +118,7 @@ it.skipIf(process.platform === "win32")("serializes two approvals of the same dr
   const home = newHome();
   const opts = { proj, home };
   const live = "scripts/use-only-toolfab-to-run/report";
-  expect(runCli(["draft", "report"], opts).status).toBe(0);
+  expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
   const first = launch(["approve", live], proj, home, pauseOnRename(proj, join(proj, live), "after"));
   try {
     await paused(first.child);
@@ -127,9 +136,9 @@ it.skipIf(process.platform === "win32")("serializes two approvals of the same dr
 it.skipIf(process.platform === "win32")("serializes home-project approval against personal revocation", async () => {
   const home = newHome();
   const opts = { proj: home, home };
-  expect(runCli(["draft", "report", "--user"], opts).status).toBe(0);
+  expect(runCli(["draft", "report", "--example", "npx toolfab run report --help", "--user"], opts).status).toBe(0);
   expect(runCli(["approve", "report", "--user"], opts).status).toBe(0);
-  expect(runCli(["draft", "report"], opts).status).toBe(0);
+  expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
   const settings = join(home, ".claude/settings.json");
   const revoke = launch(["revoke", "report", "--user"], home, home, pauseOnRename(home, settings, "before"));
   try {
@@ -152,7 +161,7 @@ it("takes over a stale settings lock before drafting", () => {
   const abandonedClaim = `${lock}.claim-2147483647-00000000-0000-4000-8000-000000000000`;
   writeFileSync(lock, JSON.stringify({ pid: 2147483647 }));
   writeFileSync(abandonedClaim, "");
-  const result = runCli(["draft", "report"], { proj, home });
+  const result = runCli(["draft", "report", "--example", "npx toolfab run report --help"], { proj, home });
   expect(result.status, result.stderr).toBe(0);
   expect(existsSync(lock)).toBe(false);
   expect(existsSync(abandonedClaim)).toBe(false);
@@ -166,12 +175,12 @@ it.skipIf(process.platform === "win32")("does not remove a newly acquired lock d
   const secondPreload = join(proj, "pause-open.cjs");
   writeFileSync(lock, JSON.stringify({ pid: 2147483647 }));
   writeFileSync(firstPreload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst unlink = fs.unlinkSync;\nlet once = true;\nfs.unlinkSync = function (path) { if (once && String(path) === process.env.LOCK_PATH) { once = false; fs.writeSync(1, 'PAUSED\\n'); process.kill(process.pid, 'SIGSTOP'); } return unlink(path); };\nsyncBuiltinESMExports();\n`);
-  writeFileSync(secondPreload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst open = fs.openSync;\nfs.openSync = function (path, flags, ...rest) { const fd = open(path, flags, ...rest); if (String(path) === process.env.LOCK_PATH && flags === 'wx') { fs.writeSync(1, 'PAUSED\\n'); process.kill(process.pid, 'SIGSTOP'); } return fd; };\nsyncBuiltinESMExports();\n`);
-  const first = launch(["draft", "first"], proj, home, { NODE_OPTIONS: `--require=${firstPreload}`, LOCK_PATH: lock });
+  writeFileSync(secondPreload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst open = fs.openSync;\nfs.openSync = function (path, flags, ...rest) { const fd = open(path, flags, ...rest); if (String(path) === process.env.LOCK_PATH && flags === 'wx') { fs.writeSync(1, 'PAUSED\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); process.kill(process.pid, 'SIGSTOP'); } return fd; };\nsyncBuiltinESMExports();\n`);
+  const first = launch(["draft", "first", "--example", "npx toolfab run first --help"], proj, home, { NODE_OPTIONS: `--require=${firstPreload}`, LOCK_PATH: lock });
   let second: ReturnType<typeof launch> | undefined;
   try {
     await paused(first.child);
-    second = launch(["draft", "second"], proj, home, { NODE_OPTIONS: `--require=${secondPreload}`, LOCK_PATH: lock });
+    second = launch(["draft", "second", "--example", "npx toolfab run second --help"], proj, home, { NODE_OPTIONS: `--require=${secondPreload}`, LOCK_PATH: lock });
     let secondPaused = false;
     const secondReady = paused(second.child).then(() => { secondPaused = true; });
     await new Promise((resolve) => { setTimeout(resolve, 400); });
@@ -199,7 +208,7 @@ it("times out on a live settings lock while read-only checks remain available", 
   writeFileSync(lock, JSON.stringify({ pid: process.pid }));
   try {
     expect(runCli(["check", "git status"], { proj, home }).status).toBe(0);
-    const result = runCli(["draft", "report"], { proj, home });
+    const result = runCli(["draft", "report", "--example", "npx toolfab run report --help"], { proj, home });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(lock);
     expect(existsSync(lock)).toBe(true);

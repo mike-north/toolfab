@@ -13,7 +13,7 @@ the plugin and walks through a first tool.
 Run it from the root of your project. You need Node.js 22.18 or later; on an older version it prints a warning and is not supported.
 
 ```sh
-npx toolfab draft <name> --purpose "..." --covers '<regex>'  # start a draft (agent or you)
+npx toolfab draft <name> --purpose "..." --covers '<regex>' --example "npx toolfab run <name> --help"  # start a draft
 npx toolfab check "<command>"                              # would the hook redirect it?
 npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # review a staged draft
 npx toolfab approve scripts/use-only-toolfab-to-run/<name>             # install, pin and allowlist it
@@ -48,11 +48,9 @@ in project then user order when both are available. Each scope has:
   `error` (unreadable or malformed), or `shared` (the project registry is
   reported as user scope because both paths identify the same registry).
 - `tools`: registry entries, each with string `name`, `scope`, `path`, `status`,
-  `integrity`, `purpose`, and `usage`; `run` is the suggested run line or null
-  when the name cannot be used safely, the entry is not approved, the path or
-  required fields are invalid, the name is duplicated in its scope, an unresolved
-  identity could match it, or a project entry shadows it. The run line excludes
-  the descriptive `usage` text. `shadowed` identifies a user tool hidden by a
+  `integrity`, `purpose`, `usage`, and `toolScope`. `run` is the command prefix
+  or null when the name cannot be selected safely. The prefix does not include
+  arguments and may not be a complete invocation. `shadowed` identifies a user tool hidden by a
   same-named project entry. `duplicate` marks every entry with a repeated name in
   its scope; `malformed` marks entries with non-string required fields.
   `identityUncertain` marks entries when an identity is unresolved, or a user
@@ -68,7 +66,27 @@ in project then user order when both are available. Each scope has:
   user paths are absolute. When `registrationKnown` is false, the files may
   be registered: the registry could not be read or is shared with user scope.
 
-The exit status matches the table: 1 for registry errors or DRIFTED, MISSING,
+`npx toolfab show <name> --json` writes `{ "schemaVersion": 1, "tool": ... }`.
+A usable `example` is a complete invocation, and `run` repeats it; otherwise
+`run` is null and `exampleIssue` explains why no invocation is shown. Without `--json`,
+show renders the fields as a table. Unknown names exit 127 and point to list;
+ambiguous or malformed identities exit 1. List selects the project from
+`CLAUDE_PROJECT_DIR`, then `CURSOR_PROJECT_DIR`, then the current directory.
+Show uses the same selection as run: the first absolute path in
+`TOOLFAB_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, and `CURSOR_PROJECT_DIR`, or
+the personal registry when none is set. If no personal tool is found and no
+host variable is set, show checks the current project and includes `--project`
+in its example. If list shows a different tool, show states that run selects
+a different tool. A usable example is printed in a
+copyable code block. New drafts require `--example`
+in the form `npx toolfab run <name> [args]`. Each argument must be a plain word,
+a single-quoted string, or a double-quoted string without `$`, backticks, or
+backslashes. Plain words may contain letters, numbers, `_`, `.`, `/`, `,`, `:`,
+`=`, `@`, `%`, `+`, and `-`. Exclamation marks, control characters, expansions, substitutions,
+redirections, and operators are not accepted. Existing entries without a usable
+example remain readable and show their usage.
+
+The list exit status matches the table: 1 for registry errors or DRIFTED, MISSING,
 or RENAMED entries, and 0 otherwise. The session-start inventory uses these
 same observations with host-specific invocation guidance.
 

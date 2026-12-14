@@ -460,10 +460,10 @@ describe('session inventory priority and scope isolation', () => {
   it.each(['claude', 'codex', 'cursor'])('%s keeps project run guidance when the user registry cannot be parsed', (host) => {
     const { project, home } = fixture();
     const tool = entry('working');
-    const bytes = '#!/bin/sh\nexit 0\n';
+    const bytes = '#!/bin/bash\nexit 0\n';
     mkdirSync(join(project, 'tools'));
     writeFileSync(join(project, tool.path), bytes);
-    registry(project, JSON.stringify({ tools: [{ ...tool, approvedSha256: createHash('sha256').update(bytes).digest('hex') }] }));
+    registry(project, JSON.stringify({ tools: [{ ...tool, interpreter: 'bash', example: 'npx toolfab run working --help', approvedSha256: createHash('sha256').update(bytes).digest('hex') }] }));
     registry(home, '{', 'user');
     const plugin = resolve('plugins/toolfab');
     const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
@@ -479,4 +479,12 @@ describe('session inventory priority and scope isolation', () => {
       objectContaining({ scope: 'user', registry: objectContaining({ status: 'error' }) }),
     ]) }));
   });
+});
+
+it('points to show for details about one tool', () => {
+  const { project, home } = fixture();
+  try {
+    registry(project, JSON.stringify({ tools: [entry('report')] }));
+    expect(run(project, home).stdout).toContain('npx toolfab show <name>');
+  } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });

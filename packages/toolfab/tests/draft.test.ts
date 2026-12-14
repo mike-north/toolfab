@@ -31,7 +31,7 @@ describe("toolfab draft", () => {
     const r = runCli(
       [
         "draft",
-        "pr-list",
+        "pr-list", "--example", "npx toolfab run pr-list --help",
         "--purpose",
         "List open pull requests in acme/widgets",
         "--args",
@@ -67,7 +67,7 @@ describe("toolfab draft", () => {
     expect(existsSync(join(proj, ".claude", "settings.json"))).toBe(false);
     expect(statSync(join(proj, ".claude", "toolfab", "staging", "pr-list")).mode & 0o111).toBe(0);
     // Next steps name the real commands.
-    expect(r.stdout).toContain("toolfab lint .claude/toolfab/staging/pr-list");
+    expect(r.stdout).toContain(`toolfab lint ${join(proj, ".claude", "toolfab", "staging", "pr-list")}`);
     expect(r.stdout).toContain("toolfab approve scripts/use-only-toolfab-to-run/pr-list --dry-run");
     expect(r.stdout).toContain("Use the check command");
   });
@@ -76,7 +76,7 @@ describe("toolfab draft", () => {
     const proj = newProj();
     writeProjectRegistry(proj, [{ name: "other", path: "scripts/agent-tools/other", status: "draft" }]);
     writeFileSync(join(proj, ".claude", "toolfab", "staging", "pr-list"), "#!/usr/bin/env bash\necho mine\n");
-    const r = runCli(["draft", "pr-list", "--purpose", "List PRs"], { proj, home: newHome() });
+    const r = runCli(["draft", "pr-list", "--example", "npx toolfab run pr-list --help", "--purpose", "List PRs"], { proj, home: newHome() });
     expect(r.status).toBe(0);
     expect(readFileSync(join(proj, ".claude", "toolfab", "staging", "pr-list"), "utf8")).toBe(
       "#!/usr/bin/env bash\necho mine\n",
@@ -91,10 +91,10 @@ describe("toolfab draft", () => {
     const opts = { proj, home: newHome() };
     const registry = join(proj, ".claude/toolfab/registry.json");
     const staged = join(proj, ".claude/toolfab/staging/report");
-    expect(runCli(["draft", "report", "--purpose", "daily summary"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help", "--purpose", "daily summary"], opts).status).toBe(0);
     const original = readFileSync(staged, "utf8");
     writeFileSync(registry, readFileSync(registry, "utf8").replace('"name": "report"', '"name": "daily-report"'));
-    const draft = runCli(["draft", "report", "--purpose", "monthly summary"], opts);
+    const draft = runCli(["draft", "report", "--example", "npx toolfab run report --help", "--purpose", "monthly summary"], opts);
     expect(draft.status, draft.stderr).toBe(0);
     const tools = registryOf(proj).tools;
     expect(tools).toHaveLength(2);
@@ -109,8 +109,8 @@ describe("toolfab draft", () => {
   it("re-running updates only the fields given and keeps the rest", () => {
     const proj = newProj();
     const home = newHome();
-    runCli(["draft", "pr-list", "--purpose", "List PRs", "--covers", "gh\\s+pr\\s+list"], { proj, home });
-    const r = runCli(["draft", "pr-list", "--args", "<state>"], { proj, home });
+    runCli(["draft", "pr-list", "--example", "npx toolfab run pr-list --help", "--purpose", "List PRs", "--covers", "gh\\s+pr\\s+list"], { proj, home });
+    const r = runCli(["draft", "pr-list", "--example", "npx toolfab run pr-list --help", "--args", "<state>"], { proj, home });
     expect(r.status).toBe(0);
     const tools = registryOf(proj).tools;
     expect(tools).toHaveLength(1);
@@ -148,7 +148,7 @@ describe("toolfab draft", () => {
     const home = newHome();
     const env = { XDG_CONFIG_HOME: join(home, "my-config") };
     const stateDir = join(env.XDG_CONFIG_HOME, "toolfab");
-    const r = runCli(["draft", "whoami-gh", "--user", "--purpose", "Show the signed-in GitHub user", "--watch", "^gh auth"], { proj, home, env });
+    const r = runCli(["draft", "whoami-gh", "--example", "npx toolfab run whoami-gh --help", "--user", "--purpose", "Show the signed-in GitHub user", "--watch", "^gh auth"], { proj, home, env });
     expect(r.status).toBe(0);
     const entry = registryOf(home, stateDir).tools[0] ?? {};
     expect(entry["path"]).toBe("use-only-toolfab-to-run/whoami-gh");
@@ -167,9 +167,9 @@ describe("toolfab draft", () => {
       const home = newHome();
       const xdg = join(home, configDir);
       const staged = join(xdg, "toolfab", "staging", "whoami-gh");
-      const draft = runCli(["draft", "whoami-gh", "--user"], { proj, home, env: { XDG_CONFIG_HOME: xdg } });
+      const draft = runCli(["draft", "whoami-gh", "--example", "npx toolfab run whoami-gh --help", "--user"], { proj, home, env: { XDG_CONFIG_HOME: xdg } });
       expect(draft.status, draft.stderr).toBe(0);
-      const command = /^  2\. (npx toolfab lint .+)$/m.exec(draft.stdout)?.[1];
+      const command = /^(`{3,})sh\n(npx toolfab lint .+)\n\1$/m.exec(draft.stdout)?.[2];
       if (!command) throw new Error("draft did not print a lint command");
       mkdirSync(join(proj, "node_modules", ".bin"), { recursive: true });
       symlinkSync(CLI, join(proj, "node_modules", ".bin", "toolfab"));
@@ -192,7 +192,7 @@ describe("toolfab draft", () => {
     for (const args of [
       ["draft", "../evil"],
       ["draft", "Has Space"],
-      ["draft", "ok-name", "--covers", "gh(unclosed"],
+      ["draft", "ok-name", "--example", "npx toolfab run ok-name --help", "--covers", "gh(unclosed"],
       ["draft"],
     ]) {
       const r = runCli(args, { proj, home: newHome() });
@@ -206,7 +206,7 @@ describe("toolfab draft", () => {
   it("refuses to write into a registry that will not parse", () => {
     const proj = newProj();
     writeFileSync(join(proj, ".claude", "toolfab", "registry.json"), "{ not json");
-    const r = runCli(["draft", "pr-list"], { proj, home: newHome() });
+    const r = runCli(["draft", "pr-list", "--example", "npx toolfab run pr-list --help"], { proj, home: newHome() });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("does not parse");
     expect(readFileSync(join(proj, ".claude", "toolfab", "registry.json"), "utf8")).toBe("{ not json");
@@ -220,7 +220,7 @@ describe("toolfab draft --watch", () => {
       join(proj, ".claude", "toolfab", "config.json"),
       JSON.stringify({ other: true, watchlist: { add: ["kept"], remove: ["x"] } }),
     );
-    const r = runCli(["draft", "pr-titles", "--covers", "gh\\s+pr\\s+list", "--watch", "gh\\s+pr\\s+list"], {
+    const r = runCli(["draft", "pr-titles", "--example", "npx toolfab run pr-titles --help", "--covers", "gh\\s+pr\\s+list", "--watch", "gh\\s+pr\\s+list"], {
       proj,
       home: newHome(),
     });
@@ -235,7 +235,7 @@ describe("toolfab draft --watch", () => {
 
   it("puts the documented args in the skeleton's usage line", () => {
     const proj = newProj();
-    runCli(["draft", "pr-comments", "--args", "<pr-number>"], { proj, home: newHome() });
+    runCli(["draft", "pr-comments", "--example", "npx toolfab run pr-comments --help", "--args", "<pr-number>"], { proj, home: newHome() });
     expect(readFileSync(join(proj, ".claude", "toolfab", "staging", "pr-comments"), "utf8")).toContain(
       "usage: pr-comments <pr-number>",
     );
@@ -243,7 +243,7 @@ describe("toolfab draft --watch", () => {
 
   it("tells the author how to watch an unwatched command that a tool covers", () => {
     const proj = newProj();
-    runCli(["draft", "pr-titles", "--covers", "gh\\s+pr\\s+list"], { proj, home: newHome() });
+    runCli(["draft", "pr-titles", "--example", "npx toolfab run pr-titles --help", "--covers", "gh\\s+pr\\s+list"], { proj, home: newHome() });
     const r = runCli(["check", "gh pr list"], { proj, home: newHome() });
     expect(r.stdout).toContain("Watched: no");
     expect(r.stdout).toContain("npx toolfab draft pr-titles --watch 'gh\\s+pr\\s+list'");
@@ -252,7 +252,7 @@ describe("toolfab draft --watch", () => {
   it.each([{ flags: [] }, { flags: ["--covers", "^git status$"] }])("guides authors to configure coverage and watching ($flags)", ({ flags }) => {
     const proj = newProj();
     const home = newHome();
-    const result = runCli(["draft", "report", ...flags], { proj, home });
+    const result = runCli(["draft", "report", "--example", "npx toolfab run report --help", ...flags], { proj, home });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(flags.length ? 'Watched: yes' : "--covers");
     expect(result.stdout).toContain("--watch");
@@ -265,7 +265,7 @@ describe("toolfab draft --watch", () => {
     const proj = newProj();
     const home = newHome();
     const opts = { proj, home };
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     expect(runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts).status).toBe(0);
     const revision = runCli(["draft", "report", "--replaces", "git status"], opts);
     expect(revision.status, revision.stderr).toBe(0);
@@ -285,7 +285,7 @@ describe("toolfab draft safety", () => {
       { name: "gh-pr-list", path: "scripts/agent-tools/gh-pr-list", status: "approved", approvedSha256: sha, covers: ["gh\\s+pr\\s+list"], args: "" },
     ]);
     const before = readFileSync(join(proj, ".claude", "toolfab", "registry.json"), "utf8");
-    const r = runCli(["draft", "gh-pr-list", "--covers", "^git ", "--args", "--evil"], { proj, home: newHome() });
+    const r = runCli(["draft", "gh-pr-list", "--example", "npx toolfab run gh-pr-list --help", "--covers", "^git ", "--args", "--evil"], { proj, home: newHome() });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("is approved");
     expect(readFileSync(join(proj, ".claude", "toolfab", "registry.json"), "utf8")).toBe(before);
@@ -296,7 +296,7 @@ describe("toolfab draft safety", () => {
     const proj = newProj();
     rmSync(join(proj, ".claude", "toolfab", "staging"), { recursive: true });
     symlinkSync(join(proj, "scripts", "agent-tools"), join(proj, ".claude", "toolfab", "staging"));
-    const r = runCli(["draft", "x"], { proj, home: newHome() });
+    const r = runCli(["draft", "x", "--example", "npx toolfab run x --help"], { proj, home: newHome() });
     expect(r.status).toBe(1);
     expect(existsSync(join(proj, "scripts", "agent-tools", "x"))).toBe(false);
     expect(existsSync(join(proj, ".claude", "toolfab", "registry.json"))).toBe(false);
@@ -307,12 +307,12 @@ describe("toolfab draft safety", () => {
     const shared = join(proj, "shared.json");
     writeFileSync(shared, "{}");
     symlinkSync(shared, join(proj, ".claude", "toolfab", "config.json"));
-    const r1 = runCli(["draft", "x", "--watch", "a"], { proj, home: newHome() });
+    const r1 = runCli(["draft", "x", "--example", "npx toolfab run x --help", "--watch", "a"], { proj, home: newHome() });
     expect(r1.status).toBe(1);
     expect(lstatSync(join(proj, ".claude", "toolfab", "config.json")).isSymbolicLink()).toBe(true);
     const proj2 = newProj();
     writeFileSync(join(proj2, ".claude", "toolfab", "config.json"), JSON.stringify({ watchlist: { add: "oops" } }));
-    const r2 = runCli(["draft", "x", "--watch", "a"], { proj: proj2, home: newHome() });
+    const r2 = runCli(["draft", "x", "--example", "npx toolfab run x --help", "--watch", "a"], { proj: proj2, home: newHome() });
     expect(r2.status).toBe(1);
     expect(r2.stderr).toContain("not an array");
   });
@@ -321,7 +321,7 @@ describe("toolfab draft safety", () => {
     const proj = newProj();
     const home = newHome();
     writeUserRegistry(home, [{ name: "foo", path: "tools/foo", status: "approved" }]);
-    const r = runCli(["draft", "foo"], { proj, home });
+    const r = runCli(["draft", "foo", "--example", "npx toolfab run foo --help"], { proj, home });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("personal tool named \"foo\"");
   });

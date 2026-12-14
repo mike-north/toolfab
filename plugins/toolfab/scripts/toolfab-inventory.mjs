@@ -294,6 +294,9 @@ function _verifyTool(tool, scope) {
   return sha === tool.approvedSha256 ? { status: "OK", name, path } : { status: "DRIFTED", name, path };
 }
 
+// packages/toolfab/src/commands/run.ts
+var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
+
 // packages/toolfab/src/commands/list.ts
 var MAX_INVENTORY_ENTRIES = 1e4;
 function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
@@ -414,7 +417,7 @@ function buildScopeReport(label, scope, budget) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity) : null,
+      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
       shadowed: false,
       duplicate: false,
       identityUncertain: false,
@@ -444,7 +447,7 @@ function buildScopeReport(label, scope, budget) {
   });
   return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
-function runLine(identity) {
+function runLine(identity, _project) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
   return _suggestToolfabCommand(`run ${identity}`);
 }
@@ -564,7 +567,7 @@ function main() {
     return `${clean(tool.name, 120)} [${scope}] \u2014 ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join("")}${guidance ? `; ${guidance}` : ""}`;
   });
   if (warnings.length === 0 && lines.length === 0) return;
-  const result = [...warnings, ...lines.length ? ["Toolfab inherited registry entries (status only; not execution authorization):"] : []];
+  const result = [...warnings, ...lines.length ? ["Toolfab inherited registry entries (status only; not execution authorization):", "For details on one tool, run npx toolfab show <name>."] : []];
   const marker = "Inventory truncated; inspect registries for remaining entries.";
   for (const line of lines) {
     if (Buffer.byteLength(output([...result, line, marker].join("\n"))) > OUTPUT_LIMIT) {

@@ -117,7 +117,7 @@ describe("toolfab run", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
-  it.each(["draft", "retired"])("refuses a %s tool", (status) => {
+  it.each(["draft", "retired", "--example", "npx toolfab run retired --help"])("refuses a %s tool", (status) => {
     const proj = newProj();
     const home = newHome();
     writeProjectRegistry(proj, [liveProjectTool(proj, "notyet", "#!/bin/bash\necho ran\n", { status })]);

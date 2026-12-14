@@ -75,6 +75,25 @@ _(Optional)_
 </td></tr>
 <tr><td>
 
+[example?](./toolfab._draftoptions.example.md)
+
+
+</td><td>
+
+
+</td><td>
+
+string \| undefined
+
+
+</td><td>
+
+_(Optional)_
+
+
+</td></tr>
+<tr><td>
+
 [name](./toolfab._draftoptions.name.md)
 
 

@@ -95,13 +95,13 @@ export function _sessionProjectDir(): string | null {
   return null;
 }
 
-/** True when the host has named a project in any form, usable or not; --project is then refused. */
-function hostNamesProject(): boolean {
+/** True when the host has named a project in any form, usable or not; --project is then refused. @internal */
+export function _hostNamesProject(): boolean {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 
-/** The tool run selected, with the file its scope resolves it to. */
-interface Selected {
+/** The tool run selected, with the file its scope resolves it to. @internal */
+export interface _SelectedRunTool {
   entry: _ToolEntry;
   scope: "project" | "user";
   abs: string;
@@ -109,16 +109,16 @@ interface Selected {
   stateDir: string;
 }
 
-/** A selection is a tool to check, or a refusal to print. */
-type Selection = { ok: true; tool: Selected } | { ok: false; error: string; notFound: boolean };
+/** A selection is a tool to check, or a refusal to print. @internal */
+export type _RunSelection = { ok: true; tool: _SelectedRunTool } | { ok: false; error: string; notFound: boolean };
 
 /** Find entries by their effective registry name, keeping duplicates visible to the caller. */
 function named(tools: readonly (_ToolEntry | null)[], name: string): _ToolEntry[] {
   return tools.filter((t): t is _ToolEntry => t !== null && _registeredToolName(t) === name);
 }
 
-/** Pick the tool: a project entry of that name shadows any user entry, whatever its status. */
-function select(name: string, projectDir: string | null, home: string, userStateDir: string): Selection {
+/** Pick the tool: a project entry of that name shadows any user entry, whatever its status. @internal */
+export function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string): _RunSelection {
   const userRegPath = join(userStateDir, "registry.json");
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
@@ -214,7 +214,7 @@ type Checked =
   | { ok: false; error: string; sha256: string | null };
 
 /** Check status, pin and interpreter against the bytes read once from disk. */
-function check(tool: Selected, name: string): Checked {
+function check(tool: _SelectedRunTool, name: string): Checked {
   const { entry } = tool;
   if (entry.status !== "approved") {
     return { ok: false, sha256: null, error: `Error: "${name}" is ${_metadataText(entry.status ?? "unknown")}, not approved, so it cannot run.\n` };
@@ -254,6 +254,12 @@ function check(tool: Selected, name: string): Checked {
   // names it: a direct absolute path, or a PATH lookup for `env bash`.
   const program = entry.interpreter === "node" ? process.execPath : shebang.program;
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
+}
+
+/** Explain why a selected tool cannot be started. @internal */
+export function _runRefusal(tool: _SelectedRunTool, name: string): string | null {
+  const result = check(tool, name);
+  return result.ok ? null : result.error.trim();
 }
 
 /** Copies older than this belong to runs that were killed outright, not to a tool still running; the next run removes them. */
@@ -348,7 +354,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && hostNamesProject()) {
+  if (projectDir && _hostNamesProject()) {
     process.stderr.write(
       `Error: this session's project is ${sessionProject ?? "named by the host"}, so --project is refused: an agent session runs only ` +
         `its own project's tools. --project is for running a tool yourself outside an agent session.\n`,
@@ -362,7 +368,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
   }
   const userStateDir = _userStateDir(home, process.env, process.platform);
   const project = projectDir ? resolve(projectDir) : sessionProject;
-  const selection = select(name, project, home, userStateDir);
+  const selection = _selectRunTool(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
     process.stderr.write(selection.error);
