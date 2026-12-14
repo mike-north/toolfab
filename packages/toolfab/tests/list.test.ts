@@ -114,6 +114,66 @@ describe("toolfab list", () => {
     expect(result.stdout).toContain("not inspected");
   });
 
+  it("inspects housekeeping-named scripts, directories and links at tool-folder roots", () => {
+    const proj = newProj();
+    const home = newHome();
+    const live = join(proj, "scripts", "agent-tools");
+    const staged = join(proj, ".claude", "toolfab", "staging");
+    const user = join(home, ".config", "toolfab", "use-only-toolfab-to-run");
+    for (const name of ["README.md", ".gitignore", ".gitkeep"]) {
+      writeFileSync(join(live, name), "#!/bin/sh\nexit 0\n");
+      mkdirSync(join(staged, name));
+      writeFileSync(join(staged, name, "script"), "#!/bin/sh\n");
+      symlinkSync(join(proj, "ordinary"), join(user, name));
+    }
+    writeFileSync(join(proj, "ordinary"), "not a script");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    for (const name of ["README.md", ".gitignore", ".gitkeep"]) {
+      expect(result.stdout).toContain(`scripts/agent-tools/${name}`);
+      expect(result.stdout).toContain(`.claude/toolfab/staging/${name}/script`);
+      expect(result.stdout).toContain(join(user, name));
+    }
+  });
+
+  it("reports housekeeping-named special files it cannot inspect as regular files", () => {
+    const proj = newProj();
+    const path = join(proj, "scripts", "agent-tools", "README.md");
+    symlinkSync("/dev/null", path);
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("not inspected");
+    expect(result.stdout).toContain("scripts/agent-tools/README.md");
+  });
+
+  it("visits a real directory only once despite repeated directory links", () => {
+    const proj = newProj();
+    const dir = join(proj, "scripts", "agent-tools");
+    const target = join(proj, "shared");
+    mkdirSync(target);
+    writeFileSync(join(target, "unique-script"), "#!/bin/sh\n");
+    for (let i = 0; i < 12; i++) symlinkSync(target, join(dir, `alias-${String(i)}`));
+    const home = newHome();
+    symlinkSync(target, join(home, ".config", "toolfab", "use-only-toolfab-to-run", "shared"));
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout.match(/unique-script/g)).toHaveLength(1);
+    expect(result.stdout).toContain("already inspected");
+  });
+
+  it("reports an incomplete inspection when the entry limit is reached", () => {
+    const proj = newProj();
+    const dir = join(proj, "scripts", "agent-tools");
+    const home = newHome();
+    const userDir = join(home, ".config", "toolfab", "use-only-toolfab-to-run");
+    for (let i = 0; i < 6000; i++) writeFileSync(join(dir, `entry-${String(i)}`), "x");
+    for (let i = 0; i < 4010; i++) writeFileSync(join(userDir, `entry-${String(i)}`), "x");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("not fully inspected");
+    expect(result.stdout).toContain(userDir);
+  });
+
   it("reports names used for housekeeping when nested inside tool folders", () => {
     const proj = newProj();
     const nested = join(proj, "scripts", "agent-tools", "nested");

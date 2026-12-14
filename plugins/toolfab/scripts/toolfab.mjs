@@ -1579,7 +1579,7 @@ function _runVerify({ rawPath, userScope }) {
 }
 
 // src/commands/list.ts
-import { existsSync as existsSync8, lstatSync, readdirSync, statSync as statSync3 } from "node:fs";
+import { closeSync, constants, existsSync as existsSync8, lstatSync, openSync, opendirSync, readSync, statSync as statSync3 } from "node:fs";
 import { join as join4, relative, resolve as resolve2 } from "node:path";
 
 // src/lib/suggested-command.ts
@@ -1588,7 +1588,8 @@ function _suggestToolfabCommand(argumentsText) {
 }
 
 // src/commands/list.ts
-function inspectDirectories(kind, root, stateDir, scope, registry) {
+var MAX_INVENTORY_ENTRIES = 1e4;
+function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   const claimed = /* @__PURE__ */ new Set();
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
@@ -1604,7 +1605,8 @@ function inspectDirectories(kind, root, stateDir, scope, registry) {
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
     inventory.uninspected.push({ path: display(path), reason });
   };
-  const visit = (path, ancestors, top) => {
+  const queue = directories.map((path) => ({ path, top: true, housekeeping: false }));
+  for (const { path, top, housekeeping } of queue) {
     let info;
     try {
       info = statSync3(path);
@@ -1613,36 +1615,78 @@ function inspectDirectories(kind, root, stateDir, scope, registry) {
         try {
           lstatSync(path);
         } catch (linkError) {
-          if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") return;
+          if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
       }
       failure(path, error);
-      return;
+      continue;
     }
     if (!info.isDirectory()) {
-      if (top) inventory.uninspected.push({ path: display(path), reason: "not a directory" });
-      else if (info.isFile() && !claimed.has(resolve2(path))) inventory.files.push(display(path));
-      return;
+      if (top) {
+        inventory.uninspected.push({ path: display(path), reason: "not a directory" });
+      } else if (info.isFile() && !claimed.has(resolve2(path))) {
+        if (housekeeping) {
+          try {
+            if (lstatSync(path).isFile()) {
+              const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+              let shebang;
+              try {
+                const prefix = Buffer.alloc(2);
+                shebang = readSync(fd, prefix, 0, 2, 0) === 2 && prefix[0] === 35 && prefix[1] === 33;
+              } finally {
+                closeSync(fd);
+              }
+              if (!shebang) continue;
+            }
+          } catch (error) {
+            failure(path, error);
+            continue;
+          }
+        }
+        inventory.files.push(display(path));
+      } else if (!info.isFile()) {
+        inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
+      }
+      continue;
+    }
+    if (budget.examined >= MAX_INVENTORY_ENTRIES) {
+      inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      continue;
     }
     const id = `${String(info.dev)}:${String(info.ino)}`;
-    if (ancestors.has(id)) {
-      inventory.uninspected.push({ path: display(path), reason: "directory cycle" });
-      return;
+    const previous = budget.directories.get(id);
+    if (previous !== void 0) {
+      inventory.uninspected.push({ path: display(path), reason: `already inspected at ${displayPath(previous)}` });
+      continue;
     }
-    let entries;
+    let dir;
     try {
-      entries = readdirSync(path);
+      dir = opendirSync(path);
     } catch (error) {
       failure(path, error);
-      return;
+      continue;
     }
-    const next = new Set(ancestors).add(id);
-    for (const name of entries) {
-      if (top && [".gitkeep", ".gitignore", "README.md"].includes(name)) continue;
-      visit(join4(path, name), next, false);
+    budget.directories.set(id, path);
+    try {
+      while (budget.examined < MAX_INVENTORY_ENTRIES) {
+        const entry = dir.readSync();
+        if (!entry) break;
+        budget.examined++;
+        queue.push({
+          path: join4(path, entry.name),
+          top: false,
+          housekeeping: top && [".gitkeep", ".gitignore", "README.md"].includes(entry.name)
+        });
+      }
+      if (budget.examined >= MAX_INVENTORY_ENTRIES) {
+        inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      }
+    } catch (error) {
+      failure(path, error);
+    } finally {
+      dir.closeSync();
     }
-  };
-  for (const directory of directories) visit(directory, /* @__PURE__ */ new Set(), true);
+  }
   inventory.files.sort();
   inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
   return inventory;
@@ -1650,14 +1694,14 @@ function inspectDirectories(kind, root, stateDir, scope, registry) {
 function displayPath(path) {
   return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
-function buildScopeReport(label, scope) {
+function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   if (!existsSync8(regPath)) {
-    return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null), tools: [], drafts: [] };
+    return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const registry = _readRegistry(regPath);
   if (!registry) {
-    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null), tools: [], drafts: [] };
+    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
@@ -1683,7 +1727,7 @@ function buildScopeReport(label, scope) {
     }
     return { entry, staged, state };
   });
-  return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry), tools, drafts };
+  return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
@@ -1763,13 +1807,14 @@ function _runList() {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
   const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
+  const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
   if (!conflated) {
     const projectScope = _resolveScope(false);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
   const projectReport = reports.find((r) => r.label === "Project");
   const shadowedNames = new Set(
     (projectReport?.tools ?? []).map((t) => t.entry.name).filter((n) => typeof n === "string")
@@ -1794,7 +1839,7 @@ function _runList() {
     }
   };
   if (conflated) {
-    renderInventory(inspectDirectories("project", root, join4(root, ".claude", "toolfab"), null, null), "project", true);
+    renderInventory(inspectDirectories("project", root, join4(root, ".claude", "toolfab"), null, null, budget), "project", true);
   }
   for (const report of reports) {
     lines.push(...renderScope(report, shadowedNames));
@@ -2455,7 +2500,7 @@ import {
   lstatSync as lstatSync3,
   mkdirSync as mkdirSync5,
   mkdtempSync as mkdtempSync2,
-  readdirSync as readdirSync2,
+  readdirSync,
   readFileSync as readFileSync9,
   renameSync as renameSync2,
   rmSync as rmSync2,
@@ -2464,7 +2509,7 @@ import {
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { isAbsolute, join as join9, resolve as resolve3 } from "node:path";
-import { constants } from "node:os";
+import { constants as constants2 } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
 var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
@@ -2627,7 +2672,7 @@ function privateCopy(bytes, name, userStateDir) {
 }
 function sweepStaleCopies(root) {
   const now = Date.now();
-  for (const entry of readdirSync2(root)) {
+  for (const entry of readdirSync(root)) {
     if (!entry.startsWith("r-")) continue;
     const path = join9(root, entry);
     try {
@@ -2653,7 +2698,7 @@ function runInterpreter(program, file, args) {
     };
     child.once("error", finish);
     child.once("close", (status, signal) => {
-      const signo = signal ? constants.signals[signal] : void 0;
+      const signo = signal ? constants2.signals[signal] : void 0;
       finish(status ?? (signo !== void 0 ? 128 + signo : 1));
     });
   });
