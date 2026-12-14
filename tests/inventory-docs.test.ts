@@ -12,7 +12,8 @@ function assertDocumentedLimits(document: string): void {
     [/const OUTPUT_LIMIT = (\d+)/, /\b(\d+)-byte output cap/],
     [/clean\(tool\.name, (\d+)\)/, /names: (\d+) code points/],
     [/clean\(tool\.purpose, (\d+)\)/, /purposes: (\d+) code points/],
-    [/clean\(tool\.usage, (\d+)\)/, /argument summaries: (\d+) code points/],
+    [/clean\(entry\.args, (\d+)\)/, /argument summaries: (\d+) code points/],
+    [/clean\(path, (\d+)\)/, /limited to (\d+) code points/],
     [/chars\.length <= (\d+)/, /longer than (\d+) code points/],
     [/chars\.slice\(0, (\d+)\)/, /first (\d+) code points/],
     [/chars\.slice\(-(\d+)\)/, /last (\d+) code points/],
@@ -32,8 +33,8 @@ describe('SessionStart inventory documentation', () => {
     const step = skill.split('## Before running a watched command')[1]?.split('\n2.')[0] ?? '';
     expect(step).toMatch(/SessionStart inventory first/);
     expect(step).toMatch(/primary discovery channel/);
-    expect(step).toMatch(/inherited approval status/);
-    expect(step).toMatch(/checks pins.*host permissions are not verified/);
+    expect(step).toMatch(/inherited approval status only/);
+    expect(step).toMatch(/pins and host permissions (?:are )?not verified/);
     expect(step).toMatch(/if (?:there is )?no inventory in context[\s\S]*or[\s\S]*truncated[\s\S]*read\s+`\.claude\/toolfab\/registry\.json`[\s\S]*`<user-state-dir>\/registry\.json`/i);
     expect(step).not.toMatch(/8192|240|500/);
     expect(step).toMatch(/use it/);
@@ -42,7 +43,6 @@ describe('SessionStart inventory documentation', () => {
 
   it('documents source-derived bounds and rejects a changed documented limit', () => {
     assertDocumentedLimits(readme);
-    expect(readme).toContain('Run guidance follows the selected entry');
     expect(() => { assertDocumentedLimits(readme.replace(/\b\d+-byte output cap/, '1-byte output cap')); }).toThrow();
   });
 });

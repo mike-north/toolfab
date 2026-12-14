@@ -465,6 +465,7 @@ export interface _ScopeReport {
     absent: boolean;
     // (undocumented)
     drafts: {
+        entry: _ToolEntry;
         identity: unknown;
         staged: _StagedDraft;
         name: string;
@@ -495,7 +496,6 @@ export interface _ScopeReport {
         purpose: string;
         usage: string;
         run: string | null;
-        refusal: string | null;
         shadowed: boolean;
         duplicate: boolean;
         malformed: boolean;

@@ -2355,8 +2355,7 @@ function buildScopeReport(label, scope, budget) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      run: null,
-      refusal: null,
+      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
       shadowed: false,
       duplicate: false,
       identityUncertain: false,
@@ -2382,17 +2381,16 @@ function buildScopeReport(label, scope, budget) {
       state = line.status === "OK" ? "pending" : "live-drifted-too";
     }
     const identity = _registeredToolName(entry);
-    return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
+    return { entry, identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
   });
   return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
-function runLine(identity, project) {
+function runLine(identity, _project) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  if (project !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(project.replaceAll("\n", ""))) return null;
-  return _suggestToolfabCommand(project === null ? `run ${identity}` : `run --project ${_formatPathArgument(project)} ${identity}`);
+  return _suggestToolfabCommand(`run ${identity}`);
 }
 function renderScope(report) {
   const lines = [];
@@ -2430,7 +2428,7 @@ function renderScope(report) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const command = t.run ?? "";
     if (command) commandsBelow.push({ name: t.name, command });
-    const runCell = command ? "see below" : t.refusal ? `Not runnable: ${mdEscape(t.refusal)}` : "``";
+    const runCell = command ? "see below" : "``";
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${runCell} |`
     );
@@ -2515,19 +2513,20 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd()) {
     if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
     const sessionProject = _sessionProjectDir();
     let selected = _selectRunTool(tool.identity, sessionProject, home, _userStateDir(home, process.env, process.platform));
-    let explicitProject = null;
     if (!selected.ok && selected.notFound && !_hostNamesProject()) {
-      explicitProject = root;
       selected = _selectRunTool(tool.identity, root, home, _userStateDir(home, process.env, process.platform));
     }
     if (!selected.ok) {
-      tool.refusal = selected.error.trim();
+      tool.run = null;
       continue;
     }
     if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
-    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) continue;
-    tool.refusal = _runRefusal(selected.tool, tool.identity);
-    if (!tool.refusal) tool.run = runLine(tool.identity, explicitProject);
+    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) {
+      tool.run = null;
+      continue;
+    }
+    const scope = _resolveScope(selected.tool.scope === "user", root);
+    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join6(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -2635,7 +2634,6 @@ function _runList(json = false) {
         usage: t.usage,
         toolScope: optionalText(t.entry.scope),
         run: t.run,
-        ...t.refusal ? { refusal: t.refusal } : {},
         shadowed: t.shadowed,
         duplicate: t.duplicate,
         malformed: t.malformed,

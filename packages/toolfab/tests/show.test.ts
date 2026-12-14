@@ -467,12 +467,10 @@ it('preserves the list run prefix regardless of example, usage, or integrity', (
   expect(data).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ tools: [
     expect.objectContaining({ name: 'with-example', run: 'npx toolfab run with-example' }) as unknown,
     expect.objectContaining({ name: 'without-example', run: 'npx toolfab run without-example' }) as unknown,
-    expect.objectContaining({ name: 'drifted', run: null, refusal: expect.any(String) as unknown }) as unknown,
+    expect.objectContaining({ name: 'drifted', run: 'npx toolfab run drifted' }) as unknown,
   ] }) as unknown]) as unknown });
   const table = runCli(['list'], { proj, home }).stdout;
-  for (const name of ['with-example', 'without-example']) expect(table).toContain(`\`\`\`sh\nnpx toolfab run ${name}\n\`\`\``);
-  expect(table).not.toContain('npx toolfab run drifted');
-  expect(table).toContain('Not runnable:');
+  for (const name of ['with-example', 'without-example', 'drifted']) expect(table).toContain(`\`\`\`sh\nnpx toolfab run ${name}\n\`\`\``);
 });
 
 it('runs fenced guidance from rendered output for a project path with underscores, spaces and an apostrophe', () => {
@@ -536,7 +534,7 @@ it('keeps the origin list prefix without host variables for project and personal
   const noHost = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   const table = runCli(['list'], { cwd, home, env: noHost });
   const json: unknown = JSON.parse(runCli(['list', '--json'], { cwd, home, env: noHost }).stdout);
-  const project = `npx toolfab run --project '${cwd.replaceAll("'", "'\\''")}' project-tool`; const personal = 'npx toolfab run personal-tool';
+  const project = 'npx toolfab run project-tool'; const personal = 'npx toolfab run personal-tool';
   for (const command of [project, personal]) expect(table.stdout).toContain(`\`\`\`sh\n${command}\n\`\`\``);
   expect(json).toMatchObject({ scopes: expect.arrayContaining([
     expect.objectContaining({ scope: 'project', tools: [expect.objectContaining({ name: 'project-tool', run: project }) as unknown] }) as unknown,
@@ -545,7 +543,7 @@ it('keeps the origin list prefix without host variables for project and personal
   mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
   for (const [command, expected] of [[project, 'project\n'], [personal, 'personal\n']] as const) {
-    const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...noHost, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
+    const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...noHost, TOOLFAB_PROJECT_DIR: cwd, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe(expected);
   }

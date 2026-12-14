@@ -50,7 +50,6 @@ export interface _ScopeReport {
     purpose: string;
     usage: string;
     run: string | null;
-    refusal: string | null;
     shadowed: boolean;
     duplicate: boolean;
     malformed: boolean;
@@ -58,6 +57,7 @@ export interface _ScopeReport {
     malformedMatch: boolean;
   }[];
   drafts: {
+    entry: _ToolEntry;
     identity: unknown;
     staged: _StagedDraft;
     name: string;
@@ -198,7 +198,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
         entry, identity, verify: line.status, verifiedPath: line.path,
         name: _metadataText(identity ?? ""), path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
         integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
-        run: null as string | null, refusal: null as string | null,
+        run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
         shadowed: false, duplicate: false, identityUncertain: false, malformedMatch: false,
         malformed: typeof entry.name !== "string" || typeof entry.path !== "string" || typeof entry.status !== "string",
       };
@@ -226,7 +226,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
         state = line.status === "OK" ? "pending" : "live-drifted-too";
       }
       const identity = _registeredToolName(entry);
-      return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
+      return { entry, identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
     });
 
   return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
@@ -246,10 +246,9 @@ function mdEscape(value: unknown): string {
 }
 
 /** Form an invocation only from a shell-safe registered identity; usage is descriptive metadata. */
-function runLine(identity: unknown, project: string | null): string | null {
+function runLine(identity: unknown, _project: null): string | null {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  if (project !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(project.replaceAll("\n", ""))) return null;
-  return _suggestToolfabCommand(project === null ? `run ${identity}` : `run --project ${_formatPathArgument(project)} ${identity}`);
+  return _suggestToolfabCommand(`run ${identity}`);
 }
 
 /** Render already-observed scope facts as escaped relay markdown for the author and reviewer. */
@@ -292,7 +291,7 @@ function renderScope(report: _ScopeReport): string[] {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const command = t.run ?? "";
     if (command) commandsBelow.push({ name: t.name, command });
-    const runCell = command ? "see below" : t.refusal ? `Not runnable: ${mdEscape(t.refusal)}` : "``";
+    const runCell = command ? "see below" : "``";
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
         `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${runCell} |`,
@@ -397,16 +396,14 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd()): { re
     if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
     const sessionProject = _sessionProjectDir();
     let selected = _selectRunTool(tool.identity, sessionProject, home, _userStateDir(home, process.env, process.platform));
-    let explicitProject: string | null = null;
     if (!selected.ok && selected.notFound && !_hostNamesProject()) {
-      explicitProject = root;
       selected = _selectRunTool(tool.identity, root, home, _userStateDir(home, process.env, process.platform));
     }
-    if (!selected.ok) { tool.refusal = selected.error.trim(); continue; }
+    if (!selected.ok) { tool.run = null; continue; }
     if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
-    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) continue;
-    tool.refusal = _runRefusal(selected.tool, tool.identity);
-    if (!tool.refusal) tool.run = runLine(tool.identity, explicitProject);
+    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) { tool.run = null; continue; }
+    const scope = _resolveScope(selected.tool.scope === "user", root);
+    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -489,7 +486,7 @@ export function _runList(json = false): number {
       registry: { path: report.regPath, status: report.parseError ? "error" : report.absent ? "absent" : "present" },
       tools: report.tools.map((t) => ({
         name: t.name, scope: report.label.toLowerCase(), path: t.path,
-        status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage, toolScope: optionalText(t.entry.scope), run: t.run, ...(t.refusal ? { refusal: t.refusal } : {}),
+        status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage, toolScope: optionalText(t.entry.scope), run: t.run,
         shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
       })),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),

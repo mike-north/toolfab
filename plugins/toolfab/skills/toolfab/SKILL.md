@@ -27,7 +27,7 @@ the user can read once, approve, and never be asked about again. The script
 ## Before running a watched command
 
 1. **Check the SessionStart inventory first.** It is the primary discovery channel.
-   It shows inherited approval status and checks pins; host permissions are not verified.
+   It shows inherited approval status only; pins and host permissions are not verified.
    If there is no inventory in context or it says it was truncated, read
    `.claude/toolfab/registry.json` (project)
    and `<user-state-dir>/registry.json` (user/global). If an

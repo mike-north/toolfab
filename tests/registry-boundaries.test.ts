@@ -86,11 +86,11 @@ function inventoryRow(state: ReturnType<typeof fixture>, control: InventoryContr
 function assertInventory(output: string, state: ReturnType<typeof fixture>, control: InventoryControl, malformed = false): void {
   const row = output.split('\n').find(line => line.startsWith('| protected'));
   expect(row).toContain(inventoryRow(state, control, malformed));
-  if (control.integrity === 'OK' && control.status === 'approved') {
+  if (control.status === 'approved') {
     expect(row).toContain('see below');
     expect(output).toContain('```sh\nnpx toolfab run protected\n```');
   } else {
-    expect(row).toContain('Not runnable:');
+    expect(row).toContain('``');
     expect(output).not.toContain('```sh\nnpx toolfab run protected\n```');
   }
 }

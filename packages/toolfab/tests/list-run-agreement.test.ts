@@ -1,10 +1,17 @@
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
-import { CLI, cleanupTmpDirs, newHome, newProj, revisionTool, runCli, writeLive, writeProjectRegistry, writeStaged, writeUserRegistry } from './helpers.js';
+import { cleanupTmpDirs, newHome, newProj, revisionTool, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from './helpers.js';
 
 afterAll(cleanupTmpDirs);
+
+it('retains the original list command for approved entries regardless of file integrity', () => {
+  const project = newProj(); const home = newHome();
+  writeProjectRegistry(project, [{ name: 'missing', path: 'scripts/agent-tools/missing', status: 'approved' }]);
+  const list = runCli(['list', '--json'], { proj: project, home });
+  expect(list.stdout).toContain('"run":"npx toolfab run missing"');
+  expect(list.stdout).not.toContain('Not runnable');
+});
 
 it('uses the run project priority and does not let an unreadable user registry hide a selected project tool', () => {
   const project = newProj(); const other = newProj(); const home = newHome();
@@ -30,35 +37,6 @@ it('ignores legacy user duplicates and dangling project registry links', () => {
   expect(list.stdout).not.toContain('"duplicate":true');
   expect(list.stdout).toContain('npx toolfab run sample');
   expect(runCli(['run', 'sample'], { proj: project, home }).stdout).toContain('user');
-});
-
-it('withholds commands and explains run refusals while preserving pending state', () => {
-  const project = newProj(); const home = newHome();
-  const sha = writeLive(project, 'sample', '#!/bin/bash\necho old\n');
-  writeStaged(project, 'sample', '#!/bin/bash\necho next\n');
-  writeProjectRegistry(project, [{ ...revisionTool('sample', sha), interpreter: 'bash' }]);
-  writeLive(project, 'sample', '#!/bin/bash\necho changed\n');
-  const list = runCli(['list'], { proj: project, home });
-  expect(list.stdout).toContain('live-drifted-too');
-  expect(list.stdout).toContain('Not runnable:');
-  expect(list.stdout).not.toContain('npx toolfab run sample');
-});
-
-it('prints an explicit project command in a plain terminal', () => {
-  const project = newProj(); const home = newHome();
-  const sha = writeLive(project, 'sample', '#!/bin/bash\necho selected\n');
-  writeProjectRegistry(project, [{ ...revisionTool('sample', sha), interpreter: 'bash' }]);
-  const list = runCli(['list'], { cwd: project, home });
-  expect(list.stdout).toContain(`npx toolfab run --project ${project} sample`);
-  expect(list.stdout).toMatch(/```sh\nnpx toolfab run --project/);
-  const command = /^```sh\n(npx toolfab run --project [^\n]+)\n```$/m.exec(list.stdout)?.[1];
-  expect(command).toBeDefined();
-  if (!command) throw new Error('missing run command');
-  mkdirSync(join(project, 'node_modules/.bin'), { recursive: true });
-  symlinkSync(CLI, join(project, 'node_modules/.bin/toolfab'));
-  const result = spawnSync('/bin/sh', ['-c', command], { cwd: project, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '', npm_config_offline: 'true' } });
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toBe('selected\n');
 });
 
 it('marks the personal entry selected in a plain terminal when the project has the same name', () => {
