@@ -33,7 +33,8 @@ it("runs the quick-start suggestions without a global installation", () => {
   expect(next).not.toMatch(/(?<!npx )\btoolfab\s+\S+/);
   const commands = [...(next ?? "").matchAll(/^\s*\d+\. ((?:npx )?toolfab .+)$/gm)].map((match) => match[1] ?? "");
   expect(commands).toHaveLength(2);
-  expect([...(next ?? "").matchAll(/\bnpx toolfab\b/g)]).toHaveLength(commands.length);
+  expect(next).toContain("npx toolfab check");
+  expect(next).toContain("npx toolfab draft my-tool");
   const readme = readFileSync(join(REPO_ROOT, "README.md"), "utf8");
   const example = /## Quick start in a local repository[\s\S]*?```bash\n([\s\S]*?)```/.exec(readme)?.[1];
   expect(example).toBeDefined();

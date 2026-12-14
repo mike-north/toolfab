@@ -6,6 +6,7 @@
  */
 import { existsSync, lstatSync, opendirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { _registeredToolName } from "../lib/run-rule.js";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
   _isLegacyUserRegistryPath,
@@ -33,11 +34,12 @@ interface ScopeReport {
   inventory: Inventory;
   tools: {
     entry: _ToolEntry;
+    identity: unknown;
     verify: _VerifyStatus;
     verifiedPath: string;
   }[];
   drafts: {
-    entry: _ToolEntry;
+    identity: unknown;
     staged: _StagedDraft;
     state: DriftState;
   }[];
@@ -158,7 +160,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): Sco
     .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
       const line = _verifyTool(entry, scope);
-      return { entry, verify: line.status, verifiedPath: line.path };
+      return { entry, identity: _registeredToolName(entry), verify: line.status, verifiedPath: line.path };
     });
 
   const draftEntries = entries.flatMap((entry) => {
@@ -182,7 +184,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): Sco
         const line = _verifyTool(entry, scope);
         state = line.status === "OK" ? "pending" : "live-drifted-too";
       }
-      return { entry, staged, state };
+      return { identity: _registeredToolName(entry), staged, state };
     });
 
   return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
@@ -232,11 +234,11 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
   lines.push(`|---|---|---|---|---|---|`);
   for (const t of report.tools) {
     const shadowNote =
-      report.label === "User" && typeof t.entry.name === "string" && shadowedNames.has(t.entry.name)
+      report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity)
         ? " (shadowed by project tool)"
         : "";
     lines.push(
-      `| ${mdEscape(t.entry.name)}${shadowNote} | \`${displayPath(_metadataText(t.entry.path ?? ""))}\` | ${mdEscape(t.entry.status)} | ` +
+      `| ${mdEscape(t.identity)}${shadowNote} | \`${displayPath(_metadataText(t.entry.path ?? ""))}\` | ${mdEscape(t.entry.status)} | ` +
         `${t.verify} | ${mdEscape(t.entry.purpose)} | \`${mdEscape(t.entry.args)}\` |`,
     );
   }
@@ -248,7 +250,7 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
     lines.push(`|---|---|---|---|`);
     for (const d of report.drafts) {
       lines.push(
-        `| ${mdEscape(d.entry.name)} | ${mdEscape(d.staged.note)} | ${mdEscape(d.staged.since)} | ${d.state} |`,
+        `| ${mdEscape(d.identity)} | ${mdEscape(d.staged.note)} | ${mdEscape(d.staged.since)} | ${d.state} |`,
       );
     }
     lines.push("");
@@ -277,7 +279,7 @@ function d3(drafts: ScopeReport["drafts"], state: DriftState): boolean {
 
 /** Count each live entry once under its observed integrity state. */
 function countByStatus(report: ScopeReport): Record<_VerifyStatus, number> {
-  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, draft: 0, retired: 0 };
+  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, RENAMED: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
@@ -288,6 +290,7 @@ function summaryLine(label: string, report: ScopeReport): string {
   return (
     `- **${label}**: ${String(report.tools.length)} tool(s) — ` +
     `${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` +
+    (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") +
     `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`
   );
 }
@@ -313,7 +316,7 @@ export function _runList(): number {
   const projectReport = reports.find((r) => r.label === "Project");
   const shadowedNames = new Set<string>(
     (projectReport?.tools ?? [])
-      .map((t) => t.entry.name)
+      .map((t) => t.identity)
       .filter((n): n is string => typeof n === "string"),
   );
 
@@ -346,12 +349,12 @@ export function _runList(): number {
 
   const userReport = reports.find((r) => r.label === "User");
   const shadowed = (userReport?.tools ?? []).filter(
-    (t) => typeof t.entry.name === "string" && shadowedNames.has(t.entry.name),
+    (t) => typeof t.identity === "string" && shadowedNames.has(t.identity),
   );
   if (shadowed.length > 0) {
     lines.push(
       `_A project tool shadows a same-named user tool: ${shadowed
-        .map((t) => `\`${mdEscape(t.entry.name)}\``)
+        .map((t) => `\`${mdEscape(t.identity)}\``)
         .join(", ")} — the project entry governs while this project is active._`,
       "",
     );
@@ -364,7 +367,7 @@ export function _runList(): number {
   process.stdout.write(lines.join("\n"));
 
   const anyBad = reports.some(
-    (r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING"),
+    (r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"),
   );
   return anyBad ? 1 : 0;
 }

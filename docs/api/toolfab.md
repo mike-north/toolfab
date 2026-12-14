@@ -144,12 +144,45 @@ Where a lifecycle command finds the entry for a tool path it has already normali
 </td></tr>
 <tr><td>
 
+[\_formatLifecyclePathArgument(path)](./toolfab._formatlifecyclepathargument.md)
+
+
+</td><td>
+
+Distinguish a root-level path from a registered name in lifecycle commands.
+
+
+</td></tr>
+<tr><td>
+
 [\_formatPathArgument(path)](./toolfab._formatpathargument.md)
 
 
 </td><td>
 
 Format one path argument for a POSIX shell, preserving literal single quotes. This is for arguments only; a quoted executable path still cannot be pin-checked.
+
+
+</td></tr>
+<tr><td>
+
+[\_hasOtherGrantOwner(scope, path, rule)](./toolfab._hasothergrantowner.md)
+
+
+</td><td>
+
+Keep a grant used by another approval writing this settings file. Consult current registries at the time of the decision. An unreadable registry cannot establish ownership and is reported to the operator.
+
+
+</td></tr>
+<tr><td>
+
+[\_hasSettingsBackups(path)](./toolfab._hassettingsbackups.md)
+
+
+</td><td>
+
+Detect whether recovery may need to mutate this settings directory.
 
 
 </td></tr>
@@ -221,6 +254,17 @@ Recognize inherited provider labels for setup; labels alone do not prove physica
 </td></tr>
 <tr><td>
 
+[\_isQuarantinedRegistryPath(path, kind, homeProject)](./toolfab._isquarantinedregistrypath.md)
+
+
+</td><td>
+
+Retired user paths are invisible to name lookup in user state and in the home project.
+
+
+</td></tr>
+<tr><td>
+
 [\_isRecord(value)](./toolfab._isrecord.md)
 
 
@@ -271,6 +315,17 @@ Load the signer pin (and confirm the gate/suite are still present), fail-closed 
 </td><td>
 
 Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+
+
+</td></tr>
+<tr><td>
+
+[\_nameReservationError(scope, registry, index, name)](./toolfab._namereservationerror.md)
+
+
+</td><td>
+
+Report a name owned by any eligible entry other than the one being drafted or approved.
 
 
 </td></tr>
@@ -375,6 +430,17 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
+[\_pendingReplaces(entry, staged)](./toolfab._pendingreplaces.md)
+
+
+</td><td>
+
+A staged list overrides the previous declaration; revisions may inherit it and older drafts stored it at the top level.
+
+
+</td></tr>
+<tr><td>
+
 [\_projectRoot()](./toolfab._projectroot.md)
 
 
@@ -403,6 +469,17 @@ Optional registry/config reads return unknown data and leave failure policy to t
 </td><td>
 
 Read the registry envelope and record entries without validating optional metadata. Individual consumers establish path, status, pin and staged-path meaning; a malformed display field must not erase other entries or integrity evidence. Callers decide whether null is a hard error (approve/verify: fail closed) or a reportable condition (list: surface a parse error for the scope).
+
+
+</td></tr>
+<tr><td>
+
+[\_readReplaces(value)](./toolfab._readreplaces.md)
+
+
+</td><td>
+
+Read a nonempty list of nonempty, whitespace-separated declarations.
 
 
 </td></tr>
@@ -452,12 +529,34 @@ Staged-path consumers establish the path they need without rejecting unrelated o
 </td></tr>
 <tr><td>
 
+[\_recoverSettingsBackups(path)](./toolfab._recoversettingsbackups.md)
+
+
+</td><td>
+
+Recover old settings backups without overwriting later edits or removing unrepresented contents.
+
+
+</td></tr>
+<tr><td>
+
 [\_redactSecrets(text)](./toolfab._redactsecrets.md)
 
 
 </td><td>
 
 Redact obvious secret material before anything is emitted. Belt-and- suspenders on top of normalization (which already masks values).
+
+
+</td></tr>
+<tr><td>
+
+[\_registeredToolName(tool)](./toolfab._registeredtoolname.md)
+
+
+</td><td>
+
+Use the recorded identity for active approvals and the draft name for other entries.
 
 
 </td></tr>
@@ -485,6 +584,17 @@ Render a lint result as deterministic, relay-friendly text.
 </td></tr>
 <tr><td>
 
+[\_replacementMigrationProblem(tool, userScope)](./toolfab._replacementmigrationproblem.md)
+
+
+</td><td>
+
+Check the published declaration so a pending revision cannot make a migration appear complete. Covers remains active in the current hook.
+
+
+</td></tr>
+<tr><td>
+
 [\_required(value)](./toolfab._required.md)
 
 
@@ -507,12 +617,34 @@ Resolve the user's home directory defensively: `os.homedir()` can throw or retur
 </td></tr>
 <tr><td>
 
+[\_resolveLifecycleTarget(scope, tools, verb, argument, requestedPath, nameOnly)](./toolfab._resolvelifecycletarget.md)
+
+
+</td><td>
+
+Revoke accepts a bare registered name or a live path, including an orphan path. Approve and verify keep their path default. For every verb an explicit path bypasses name lookup, and --name bypasses the argument's path interpretation. A collision in a bare argument refuses before either interpretation can act.
+
+
+</td></tr>
+<tr><td>
+
 [\_resolveScope(userScope)](./toolfab._resolvescope.md)
 
 
 </td><td>
 
 Build the scope descriptor for project or user scope. Fail-closed on the two hard cases: `--user` with an unresolvable home directory, and a project registry that aliases the user registry through configuration or symlinks. The same entries cannot safely be interpreted in both scopes.
+
+
+</td></tr>
+<tr><td>
+
+[\_revokeCommandFor(scope, registry, index, path)](./toolfab._revokecommandfor.md)
+
+
+</td><td>
+
+Prefer the approved name when revoke resolves it to this entry, otherwise spell its validated path.
 
 
 </td></tr>
@@ -529,12 +661,12 @@ Render recurrence and coverage hints using the extracted heuristics; never appro
 </td></tr>
 <tr><td>
 
-[\_runApprove({ rawPath, commit, userScope }, input)](./toolfab._runapprove.md)
+[\_runApprove({ rawPath, nameOnly, commit, userScope }, input)](./toolfab._runapprove.md)
 
 
 </td><td>
 
-Preview or apply the inherited staged-to-live promotion, retaining pin-before-grant ordering and admission checks.
+Preview a draft or publish its pin and replacements after admission and placement succeed.
 
 
 </td></tr>
@@ -595,7 +727,7 @@ Report registries and drift, with one user report for a registry shared by both 
 </td></tr>
 <tr><td>
 
-[\_runRevoke({ rawPath, commit, userScope }, input)](./toolfab._runrevoke.md)
+[\_runRevoke({ rawPath, nameOnly, commit, userScope }, input)](./toolfab._runrevoke.md)
 
 
 </td><td>
@@ -628,12 +760,12 @@ Run an approved tool by name and resolve to its exit status.
 </td></tr>
 <tr><td>
 
-[\_runVerify({ rawPath, userScope }, input)](./toolfab._runverify.md)
+[\_runVerify({ rawPath, nameOnly, userScope }, input)](./toolfab._runverify.md)
 
 
 </td><td>
 
-Check live artifact pins and signal missing or drifted approved files with a failing exit status.
+Check live pins and legacy replacement declarations in the selected registry.
 
 
 </td></tr>
@@ -667,6 +799,17 @@ Detect project and user state reached through the same path or a link. A lexical
 </td><td>
 
 The project of the host session this command runs in. Claude Code gives its hooks the project dir but not the Bash commands an agent runs, so the toolfab SessionStart hook exports TOOLFAB\_PROJECT\_DIR into every Bash command of the session (through CLAUDE\_ENV\_FILE). An export in one command does not reach the next, and setting the variable inside a command changes the command text, which then no longer matches the allow rule for this tool, so the human is asked. The working directory is never consulted: after `cd ../other-project` it points at another project's folder, and that project's tools must not run, just as its skills and rules do not load.
+
+
+</td></tr>
+<tr><td>
+
+[\_settingsLockPath(settings)](./toolfab._settingslockpath.md)
+
+
+</td><td>
+
+A stable per-user lock name represents the settings entry, independent of registry location.
 
 
 </td></tr>
@@ -837,6 +980,28 @@ Compute one tool's live-pin verification status. Never throws.
 </td></tr>
 <tr><td>
 
+[\_wasRetiredAs(tool, name)](./toolfab._wasretiredas.md)
+
+
+</td><td>
+
+A historical name can locate a retired artifact for re-drafting without reserving that name.
+
+
+</td></tr>
+<tr><td>
+
+[\_withSettingsLock(settings, action)](./toolfab._withsettingslock.md)
+
+
+</td><td>
+
+Hold the settings lock across reads, mutations, and rollback.
+
+
+</td></tr>
+<tr><td>
+
 [\_writeSignerPin(root, pin)](./toolfab._writesignerpin.md)
 
 
@@ -946,6 +1111,17 @@ Stopgap checks distinguish submission-blocking deterministic errors from advisor
 </td><td>
 
 The tool list is required; unrelated metadata survives lifecycle writes.
+
+
+</td></tr>
+<tr><td>
+
+[\_ReplacementPrefix](./toolfab._replacementprefix.md)
+
+
+</td><td>
+
+A declaration retains its original text and the words it describes.
 
 
 </td></tr>
@@ -1196,6 +1372,28 @@ Best-effort filesystem protection reports failure without claiming the platform 
 </td><td>
 
 Interpreters `toolfab run` knows how to hand exact bytes to.
+
+
+</td></tr>
+<tr><td>
+
+[\_LifecycleTarget](./toolfab._lifecycletarget.md)
+
+
+</td><td>
+
+The artifact's normalized path and unique record, or a refusal that selects neither.
+
+
+</td></tr>
+<tr><td>
+
+[\_LifecycleVerb](./toolfab._lifecycleverb.md)
+
+
+</td><td>
+
+The verbs that accept an explicit approved name or a live path in one scope.
 
 
 </td></tr>

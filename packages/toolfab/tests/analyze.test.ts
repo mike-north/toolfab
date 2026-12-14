@@ -22,6 +22,30 @@ function writeHistory(proj: string, lines: string[]): void {
 }
 
 describe("toolfab analyze", () => {
+  it("lists up to 20 uncovered watched candidates independently of the top clusters", () => {
+    const proj = newProj();
+    const commands = Array.from({ length: 26 }, (_, index) => `kubectl get pods --namespace service-${String.fromCharCode(97 + index)}`);
+    const frequent = commands[25] ?? "";
+    writeHistory(proj, [...commands].reverse().concat(frequent).map((command) => historyLine(command)));
+    const result = runCli(["analyze"], { proj, home: newHome() });
+    expect(result.status, result.stderr).toBe(0);
+    const candidates = result.stdout.split("## Watched but uncovered")[1] ?? "";
+    expect(candidates).toMatch(/26 cluster\(s\) match.*(?:showing|shown) 20/i);
+    const items = candidates.split("\n").filter((line) => line.startsWith("- "));
+    expect(items).toEqual([`- 2× \`${frequent}\``, ...commands.slice(0, 19).map((command) => `- 1× \`${command}\``)]);
+  });
+
+  it("keeps uncovered candidates visible when covered clusters fill the top table", () => {
+    const proj = newProj();
+    writeProjectRegistry(proj, [{ name: "show-ref", path: "scripts/agent-tools/show-ref", status: "approved", covers: ["git show"] }]);
+    const commands = Array.from({ length: 20 }, (_, index) => `git show branch-${String.fromCharCode(97 + index)}`);
+    writeHistory(proj, [...commands, ...commands, ...commands, "gh api rate_limit"].map((command) => historyLine(command)));
+    const result = runCli(["analyze"], { proj, home: newHome() });
+    expect(result.status, result.stderr).toBe(0);
+    const [table, candidates] = result.stdout.split("## Watched but uncovered");
+    expect(table).not.toContain("gh api rate_limit");
+    expect(candidates ?? "").toContain("`gh api rate_limit`");
+  });
   it("reports not-enough-signal when the log is missing", () => {
     const r = runCli(["analyze"], { proj: newProj(), home: newHome() });
     expect(r.status).toBe(0);

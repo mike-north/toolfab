@@ -1,18 +1,18 @@
 /**
- * `toolfab verify` — read-only integrity check of LIVE pins (contract §2's
- * producer side): one line per registry tool, prefixed OK / DRIFTED / MISSING
- * / draft / retired. Exit 0 when everything checks out, 1 when anything
- * drifted or is missing. Ported from `toolfab-approve.mjs --verify`,
- * byte-compatible output so callers (and the /toolfab:list wrapper) keep
- * working.
+ * `toolfab verify` checks live pins and identifies legacy approvals with
+ * missing replacements. It reports one line per registry tool and fails
+ * when a live file is missing or drifted. Migration notices are advisory.
  */
 import { existsSync } from "node:fs";
 import { _sha256OfFile } from "../lib/fsutil.js";
-import { _ambiguousEntryMessage, _findToolEntry, _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
+import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _replacementMigrationProblem } from "../lib/replacement-migration.js";
+import { _registeredToolName } from "../lib/run-rule.js";
 import { _isLegacyUserRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
-export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "RENAMED" | "draft" | "retired";
 
 /** A single observed tool result supplies both CLI output and inventory reporting. @internal */
 export interface _VerifyLine {
@@ -25,7 +25,7 @@ export interface _VerifyLine {
  * @internal
  */
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine {
-  const name = _metadataText(tool?.name ?? "(unnamed)");
+  const name = _metadataText((tool ? _registeredToolName(tool) : null) ?? "(unnamed)");
   const rawToolPath = tool?.path ?? "(no path)";
   // A revoked tool is reported as its own status, distinct from "draft" — it
   // was live once and no longer is, which reads very differently from "not
@@ -43,8 +43,9 @@ export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope):
   // reported as MISSING and fails the run.
   const path = scope.normalizeRegistered(rawToolPath);
   if (!path) {
-    return { status: "MISSING", name, path: _metadataText(rawToolPath) };
+    return { status: "MISSING", name: _metadataText(tool.name ?? "(unnamed)"), path: _metadataText(rawToolPath) };
   }
+  if (typeof tool.name === "string" && tool.name !== name) return { status: "RENAMED", name, path };
   const abs = scope.scriptAbs(path);
   if (!existsSync(abs)) {
     return { status: "MISSING", name, path };
@@ -63,6 +64,7 @@ const STATUS_PAD: Record<_VerifyStatus, string> = {
   OK: "OK       ",
   DRIFTED: "DRIFTED  ",
   MISSING: "MISSING  ",
+  RENAMED: "RENAMED  ",
   draft: "draft    ",
   retired: "retired  ",
 };
@@ -70,11 +72,12 @@ const STATUS_PAD: Record<_VerifyStatus, string> = {
 /** Verification can inspect one normalized path or the whole selected registry without mutation. @internal */
 export interface _VerifyOptions {
   rawPath?: string | undefined;
+  nameOnly?: boolean;
   userScope: boolean;
 }
 
-/** Check live artifact pins and signal missing or drifted approved files with a failing exit status. @internal */
-export function _runVerify({ rawPath, userScope }: _VerifyOptions): number {
+/** Check live pins and legacy replacement declarations in the selected registry. @internal */
+export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): number {
   const resolution = _resolveScope(userScope);
   if (!resolution.ok) {
     process.stderr.write(resolution.error);
@@ -93,34 +96,33 @@ export function _runVerify({ rawPath, userScope }: _VerifyOptions): number {
     return 1;
   }
 
-  let filterPath: string | null = null;
-  if (rawPath) {
-    filterPath = scope.normalize(rawPath);
-    if (!filterPath) {
+  let tools = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  if (rawPath !== undefined && rawPath !== "") {
+    const requestedPath = scope.normalize(rawPath);
+    if (!requestedPath) {
       process.stderr.write(`Error: invalid path "${rawPath}".\n`);
       return 1;
     }
-  }
-
-  let tools = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
-  if (filterPath) {
-    const found = _findToolEntry(registry.tools, filterPath);
-    if (found.ambiguous) {
-      process.stderr.write(_ambiguousEntryMessage(filterPath));
+    const target = _resolveLifecycleTarget(scope, registry.tools, "verify", rawPath, requestedPath, nameOnly);
+    if (!target.ok) {
+      process.stderr.write(target.error);
       return 1;
     }
-    tools = found.index === -1 ? [] : [registry.tools[found.index] ?? null];
-  }
-  if (filterPath && tools.length === 0) {
-    process.stderr.write(`Error: no registry entry found with path "${filterPath}".\n`);
-    return 1;
+    if (target.index === -1) {
+      process.stderr.write(`Error: no registry entry found with path "${target.path}".\n`);
+      return 1;
+    }
+    tools = [registry.tools[target.index] ?? null];
   }
 
   let anyBad = false;
   for (const tool of tools) {
     const line = _verifyTool(tool, scope);
-    if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
+    const migration = _replacementMigrationProblem(tool, userScope);
+    if (line.status === "DRIFTED" || line.status === "MISSING" || line.status === "RENAMED") anyBad = true;
     process.stdout.write(`${STATUS_PAD[line.status]}${line.name}\t${line.path}\n`);
+    if (line.status === "RENAMED") process.stderr.write(`Error: ${line.name} was renamed; revoke the approval and re-approve the new name.\n`);
+    if (migration) process.stderr.write(`Warning: ${line.name}: ${migration}\n`);
   }
 
   return anyBad ? 1 : 0;

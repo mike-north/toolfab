@@ -209,12 +209,12 @@ export function _runAnalyze(): number {
 
   // Candidates worth surfacing: repeated, watched, or long pipelines.
   // Deterministic order: count desc, then signature asc.
-  const interesting = [...clusters.values()]
-    .filter((c) => c.count >= 3 || c.watched || c.stages >= 3)
-    .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0))
-    .slice(0, TOP_CLUSTERS);
-
-  const uncoveredWatched = interesting.filter((c) => c.watched && c.coveredBy.length === 0);
+  const ranked = [...clusters.values()]
+    .sort((a, b) => b.count - a.count || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0));
+  const interesting = ranked.filter((c) => c.count >= 3 || c.watched || c.stages >= 3).slice(0, TOP_CLUSTERS);
+  // Candidates have their own limit so covered clusters cannot hide them.
+  const uncoveredWatched = ranked.filter((c) => c.watched && c.coveredBy.length === 0);
+  const shownUncovered = uncoveredWatched.slice(0, TOP_CLUSTERS);
 
   const lines: string[] = [
     `# Toolfab usage analysis`,
@@ -250,10 +250,10 @@ export function _runAnalyze(): number {
   } else {
     lines.push(
       `${String(uncoveredWatched.length)} cluster(s) match the effective watchlist but no approved tool's ` +
-        `\`covers\` pattern — the primary candidates for forging:`,
+        `\`covers\` pattern — the primary candidates for forging (showing ${String(shownUncovered.length)}):`,
       ``,
     );
-    for (const c of uncoveredWatched) {
+    for (const c of shownUncovered) {
       const sig = c.signature.length > 120 ? c.signature.slice(0, 117) + "…" : c.signature;
       lines.push(`- ${String(c.count)}× \`${sig.replace(/`/g, "'")}\``);
     }
