@@ -80,7 +80,7 @@ export type _ChflagsResult = {
 };
 
 // @internal
-export function _collectList(root?: string | null): {
+export function _collectList(root?: string): {
     reports: _ScopeReport[];
     conflated: boolean;
     extraInventory: _Inventory | null;
@@ -124,6 +124,9 @@ export function _effectiveWatchlistPatterns(userConfigPath: string | null, proje
 export function _errorMessage(value: unknown): string;
 
 // @internal
+export function _exampleProject(root: string): string | null | undefined;
+
+// @internal
 export function _extractTeamPublicKey(yamlText: string, slug: string): string | null;
 
 // @internal
@@ -146,9 +149,6 @@ export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): 
 
 // @internal
 export function _hasSettingsBackups(path: string): boolean;
-
-// @internal
-export function _hostNamesProject(): boolean;
 
 // @internal
 export type _Interpreter = "bash" | "node";
@@ -487,6 +487,7 @@ export interface _ScopeReport {
         run: string | null;
         invocation: string | null;
         pathUnprintable: boolean;
+        projectMismatch: boolean;
         refusal: string | null;
         shadowed: boolean;
         duplicate: boolean;

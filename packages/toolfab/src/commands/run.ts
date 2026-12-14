@@ -42,14 +42,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { constants } from "node:os";
 import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _isInterpreter, _readShebang, type _Interpreter } from "../lib/interpreter.js";
 import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
 import {
-  _hostNamesProject,
-  _sessionProjectDir,
   _isQuarantinedRegistryPath,
   _normalizePath,
   _normalizeUserRegistryPath,
@@ -68,11 +66,46 @@ const EXIT_REFUSED = 126;
 /** Exit status when no tool has the name, as a shell does for an unknown command. */
 const EXIT_NOT_FOUND = 127;
 
+/** Where a host names the session's project, most specific first. */
+const PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"] as const;
+
 /** Options for one run; `projectDir` is an explicit --project given before the name. @internal */
 export interface _RunOptions {
   name: string;
   args: string[];
   projectDir?: string | undefined;
+}
+
+/**
+ * The project of the host session this command runs in. Claude Code gives
+ * its hooks the project dir but not the Bash commands an agent runs, so the
+ * toolfab SessionStart hook exports TOOLFAB_PROJECT_DIR into every Bash
+ * command of the session (through CLAUDE_ENV_FILE). An export in one command
+ * does not reach the next, and setting the variable inside a command changes
+ * the command text, which then no longer matches the allow rule for this tool,
+ * so the human is asked. The working directory is never consulted: after
+ * `cd ../other-project` it points at another project's folder, and that
+ * project's tools must not run, just as its skills and rules do not load.
+ * @internal
+ */
+export function _sessionProjectDir(): string | null {
+  for (const key of PROJECT_VARIABLES) {
+    const dir = process.env[key];
+    if (dir && isAbsolute(dir)) return resolve(dir);
+  }
+  return null;
+}
+
+/** True when the host has named a project in any form, usable or not; --project is then refused. */
+function hostNamesProject(): boolean {
+  return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
+}
+
+/** Select the project argument only when it addresses the displayed registry. @internal */
+export function _exampleProject(root: string): string | null | undefined {
+  if (!hostNamesProject()) return resolve(root);
+  const selected = _sessionProjectDir();
+  return selected !== null && _sameFile(selected, root) ? null : undefined;
 }
 
 /** The tool run selected, with the file its scope resolves it to. */
@@ -333,7 +366,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && _hostNamesProject()) {
+  if (projectDir && hostNamesProject()) {
     process.stderr.write(
       `Error: this session's project is ${sessionProject ?? "named by the host"}, so --project is refused: an agent session runs only ` +
         `its own project's tools. --project is for running a tool yourself outside an agent session.\n`,

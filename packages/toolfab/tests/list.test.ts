@@ -417,16 +417,15 @@ it('preserves drift and uncertain registration in JSON', () => {
   expect(JSON.parse(unknown.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, files: ['scripts/agent-tools/changed'] })]) }));
 });
 
-it('reports a dangling registry link as absent in both formats', () => {
+it('reports a dangling registry link as an error in both formats', () => {
   const proj = newProj();
   const home = newHome();
   symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
   const table = runCli(['list'], { proj, home });
   const json = runCli(['list', '--json'], { proj, home });
-  expect(table.status).toBe(0);
-  expect(table.stdout).toContain('No registry');
+  expect(table.status).toBe(1);
   expect(json.status).toBe(table.status);
-  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'absent' }) })]) }));
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }) })]) }));
 });
 
 it('does not put usage text into the suggested command or suggest a shadowed user tool', () => {

@@ -2,7 +2,7 @@
 
 // plugins/toolfab/src/toolfab-inventory.ts
 import { readFileSync as readFileSync4 } from "node:fs";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 
 // packages/toolfab/src/lib/invocation-path.ts
 function _needsInvocationPathQuoting(path) {
@@ -18,7 +18,7 @@ function _unsupportedInvocationPathNote(userScope) {
 
 // packages/toolfab/src/commands/list.ts
 import { existsSync as existsSync4, lstatSync as lstatSync2, opendirSync, statSync as statSync3 } from "node:fs";
-import { join as join2, relative, resolve as resolve2 } from "node:path";
+import { join as join3, relative, resolve as resolve3 } from "node:path";
 
 // packages/toolfab/src/lib/run-rule.ts
 import { posix as posix2 } from "node:path";
@@ -26,7 +26,7 @@ import { posix as posix2 } from "node:path";
 // packages/toolfab/src/lib/scope.ts
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, posix, resolve, win32 } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
 var _USER_LIVE_DIR = "use-only-toolfab-to-run";
 function _userStateDir(home, env, platform) {
@@ -81,17 +81,6 @@ function _normalizeStagedProjectPath(rawPath) {
   if (segments[0] !== ".claude" || segments[1] !== "toolfab" || segments[2] !== "staging") return null;
   return normalized;
 }
-var SESSION_PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
-function _sessionProjectDir() {
-  for (const key of SESSION_PROJECT_VARIABLES) {
-    const dir = process.env[key];
-    if (dir && isAbsolute(dir)) return resolve(dir);
-  }
-  return null;
-}
-function _hostNamesProject() {
-  return SESSION_PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
-}
 function _projectRoot() {
   return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
 }
@@ -123,9 +112,6 @@ function _userRegistryPath(home) {
 }
 function _isLegacyUserRegistryPath(path) {
   return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
-}
-function _isQuarantinedRegistryPath(path, kind, homeProject = false) {
-  return (kind === "user" || homeProject) && _isLegacyUserRegistryPath(path);
 }
 function _userSettingsPath(home) {
   return join(home, ".claude", "settings.json");
@@ -330,6 +316,7 @@ import {
   statSync as statSync2,
   writeFileSync as writeFileSync2
 } from "node:fs";
+import { isAbsolute, join as join2, resolve as resolve2 } from "node:path";
 
 // packages/toolfab/src/lib/interpreter.ts
 function _readShebang(text) {
@@ -348,6 +335,22 @@ function _isInterpreter(value) {
 }
 
 // packages/toolfab/src/commands/run.ts
+var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
+function _sessionProjectDir() {
+  for (const key of PROJECT_VARIABLES) {
+    const dir = process.env[key];
+    if (dir && isAbsolute(dir)) return resolve2(dir);
+  }
+  return null;
+}
+function hostNamesProject() {
+  return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
+}
+function _exampleProject(root) {
+  if (!hostNamesProject()) return resolve2(root);
+  const selected = _sessionProjectDir();
+  return selected !== null && _sameFile(selected, root) ? null : void 0;
+}
 function check(tool, name) {
   const { entry } = tool;
   if (entry.status !== "approved") {
@@ -407,11 +410,11 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
-    if (live) claimed.add(resolve2(scope.scriptAbs(live)));
+    if (live) claimed.add(resolve3(scope.scriptAbs(live)));
     const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
-    if (stagedPath) claimed.add(resolve2(scope.stagedAbs(stagedPath)));
+    if (stagedPath) claimed.add(resolve3(scope.stagedAbs(stagedPath)));
   }
-  const directories = kind === "project" ? [join2(root, "scripts", _USER_LIVE_DIR), join2(root, "scripts", "agent-tools"), join2(stateDir, "staging")] : [join2(stateDir, _USER_LIVE_DIR), join2(stateDir, "staging")];
+  const directories = kind === "project" ? [join3(root, "scripts", _USER_LIVE_DIR), join3(root, "scripts", "agent-tools"), join3(stateDir, "staging")] : [join3(stateDir, _USER_LIVE_DIR), join3(stateDir, "staging")];
   const inventory = { files: [], uninspected: [] };
   const display = (path) => kind === "project" ? relative(root, path) : path;
   const failure = (path, error) => {
@@ -437,7 +440,7 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
     if (!info.isDirectory()) {
       if (top) {
         inventory.uninspected.push({ path: display(path), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(resolve2(path))) {
+      } else if (info.isFile() && !claimed.has(resolve3(path))) {
         inventory.files.push(display(path));
       } else if (!info.isFile()) {
         inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
@@ -468,7 +471,7 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
         if (!entry) break;
         budget.examined++;
         queue.push({
-          path: join2(path, entry.name),
+          path: join3(path, entry.name),
           top: false
         });
       }
@@ -494,7 +497,7 @@ function optionalText(value) {
 function buildScopeReport(label, scope, budget, runProject) {
   const regPath = scope.regPath;
   try {
-    statSync3(regPath);
+    lstatSync2(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -505,7 +508,7 @@ function buildScopeReport(label, scope, budget, runProject) {
   if (!registry) {
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
-  const entries = registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject));
+  const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = _verifyTool(entry, scope);
     const identity = _registeredToolName(entry);
@@ -521,8 +524,9 @@ function buildScopeReport(label, scope, budget, runProject) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      invocation: runLine(identity, runProject),
-      pathUnprintable: runProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
+      invocation: runProject === void 0 ? null : runLine(identity, runProject),
+      projectMismatch: runProject === void 0,
+      pathUnprintable: runProject !== null && runProject !== void 0 && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
       refusal,
       run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
       shadowed: false,
@@ -559,17 +563,14 @@ function runLine(identity, project) {
   const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
   return _suggestToolfabCommand(`run${projectArg} ${identity}`);
 }
-function inventoryProject() {
-  return _sessionProjectDir() ?? (_hostNamesProject() ? null : process.cwd());
-}
-function _collectList(root = inventoryProject()) {
+function _collectList(root = _projectRoot()) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
-  const conflated = root !== null && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
+  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
-  const runProject = !_hostNamesProject() ? root : null;
-  if (root !== null && !conflated) {
+  const runProject = _exampleProject(root);
+  if (!conflated) {
     const projectScope = _resolveScope(false, root);
     if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, runProject));
   }
@@ -596,7 +597,7 @@ function _collectList(root = inventoryProject()) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
     if (tool.shadowed) tool.run = null;
   }
-  const extraInventory = conflated ? inspectDirectories("project", root, join2(root, ".claude", "toolfab"), null, null, budget) : null;
+  const extraInventory = conflated ? inspectDirectories("project", root, join3(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
 }
 
@@ -616,7 +617,7 @@ function parseInput(text) {
 
 // plugins/toolfab/src/user-state-dir.ts
 import { homedir as homedir2 } from "node:os";
-import { isAbsolute as isAbsolute2, join as join3, posix as posix3, relative as relative2, resolve as resolve3, sep, win32 as win322 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join4, posix as posix3, relative as relative2, resolve as resolve4, sep, win32 as win322 } from "node:path";
 function userStateDir(home, env, platform) {
   const path = platform === "win32" ? win322 : posix3;
   const xdg = env["XDG_CONFIG_HOME"];
@@ -644,7 +645,7 @@ function warningPath(path) {
   return chars.length <= 500 ? chars.join("") : `${chars.slice(0, 240).join("")}...${chars.slice(-257).join("")}`;
 }
 function invocation(entry, stateDir) {
-  const directPath = stateDir ? join4(stateDir, entry.path) : entry.path;
+  const directPath = stateDir ? join5(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
   const hostUsesRunRule = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
   const needsQuoting = _needsInvocationPathQuoting(directPath);

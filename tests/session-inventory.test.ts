@@ -55,7 +55,7 @@ describe('SessionStart registry inventory', () => {
     expect(result.stdout).toContain('with-args [project] — Purpose with-args; run: tools/with-args --help');
     expect(result.stdout).toContain('no-args [project] — Purpose no-args; run: tools/no-args\n');
     expect(result.stdout).toContain(`mine [user] — Purpose mine; run: ${join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'mine')} --help`);
-    expect(result.stdout).not.toContain('legacy [user] — Purpose legacy'); expect(result.stdout).not.toContain('run: tools/legacy');
+    expect(result.stdout).toContain('legacy [user] — Purpose legacy'); expect(result.stdout).not.toContain('run: tools/legacy');
     expect(result.stdout).not.toMatch(/args: *$/m);
   });
   it('shows toolfab run <name> for a tool approved with that rule, in Claude Code only', () => {

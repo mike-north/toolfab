@@ -70,8 +70,14 @@ in project then user order when both are available. Each scope has:
 A usable `example` is a complete invocation, and `run` repeats it; otherwise
 `run` is null and `exampleIssue` explains why no invocation is shown. Without `--json`,
 show renders the fields as a table. Unknown names exit 127 and point to list;
-ambiguous or malformed identities exit 1. List and show use the same session project as `run`; without a host project,
-they inspect the current directory; show includes `--project` in its example while list keeps the unqualified run prefix. A usable example is printed in a copyable code block. New drafts require `--example`
+ambiguous or malformed identities exit 1. List and show select the project from
+`CLAUDE_PROJECT_DIR`, then `CURSOR_PROJECT_DIR`, then the current directory.
+Run selects the first absolute path in `TOOLFAB_PROJECT_DIR`,
+`CLAUDE_PROJECT_DIR`, and `CURSOR_PROJECT_DIR`, or uses the personal registry
+when none is set. When these selections differ, show withholds an invocation
+it cannot safely target. Without host variables, show includes `--project` in
+its example while list keeps the unqualified run prefix. A usable example is
+printed in a copyable code block. New drafts require `--example`
 in the form `npx toolfab run <name> [args]`. Each argument must be a plain word,
 a single-quoted string, or a double-quoted string without `$`, backticks, or
 backslashes. Plain words may contain letters, numbers, `_`, `.`, `/`, `,`, `:`,
