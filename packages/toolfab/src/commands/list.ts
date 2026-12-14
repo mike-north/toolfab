@@ -17,6 +17,7 @@ import {
   type _Scope,
 } from "../lib/scope.js";
 import { _verifyTool, type _VerifyStatus } from "./verify.js";
+import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 
 /** Pending draft state compares staged bytes with the existing live artifact and its recorded pin. */
 type DriftState = "pending" | "live-drifted-too" | "staged-missing" | "new";
@@ -117,11 +118,13 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
   }
   if (report.absent) {
     lines.push(`No registry at \`${report.regPath}\` — no ${report.label.toLowerCase()} tools registered.`);
+    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
   }
   if (report.tools.length === 0) {
     lines.push(`Registry present at \`${report.regPath}\` but it lists no tools.`);
+    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
   }
