@@ -602,3 +602,22 @@ it.each([
   ]) as unknown });
   expect(runCli(['show', selected], { cwd, home, env }).status).toBe(malformed ? 1 : 0);
 });
+
+it('withholds an example when symlink traversal and registry path normalization select different projects', () => {
+  const listed = newProj(); const executed = newProj(); const home = newHome();
+  mkdirSync(join(executed, 'child'));
+  symlinkSync(join(executed, 'child'), join(listed, 'link'));
+  for (const [root, purpose] of [[listed, 'listed'], [executed, 'executed']] as const) {
+    const sha = writeLive(root, 'sample', `#!/bin/bash\necho ${purpose}\n`);
+    writeProjectRegistry(root, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', purpose, example: 'npx toolfab run sample' }]);
+  }
+  const env = { TOOLFAB_PROJECT_DIR: executed, CLAUDE_PROJECT_DIR: `${listed}/link/..`, CURSOR_PROJECT_DIR: '' };
+  expect(runCli(['run', 'sample'], { cwd: listed, home, env }).stdout).toBe('executed\n');
+  const show = runCli(['show', 'sample'], { cwd: listed, home, env });
+  expect(show.status).toBe(0);
+  expect(show.stdout).toContain('| purpose | listed |');
+  expect(show.stdout).toMatch(/selected project differs/i);
+  expect(show.stdout).not.toContain('npx toolfab run sample');
+  const json: unknown = JSON.parse(runCli(['show', 'sample', '--json'], { cwd: listed, home, env }).stdout);
+  expect(json).toMatchObject({ tool: { purpose: 'listed', run: null } });
+});

@@ -311,6 +311,7 @@ import {
   mkdtempSync as mkdtempSync2,
   readdirSync,
   readFileSync as readFileSync3,
+  realpathSync,
   renameSync as renameSync2,
   rmSync as rmSync2,
   statSync as statSync2,
@@ -347,9 +348,17 @@ function hostNamesProject() {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function _exampleProject(root) {
-  if (!hostNamesProject()) return resolve2(root);
-  const selected = _sessionProjectDir();
-  return selected !== null && _sameFile(selected, root) ? null : void 0;
+  const hostProject = hostNamesProject();
+  const selected = hostProject ? _sessionProjectDir() : resolve2(root);
+  if (selected === null) return void 0;
+  const displayedRegistry = _registryPathFor(root);
+  const runRegistry = _registryPathFor(selected);
+  try {
+    if (realpathSync(displayedRegistry) !== realpathSync(runRegistry)) return void 0;
+  } catch {
+    if (resolve2(displayedRegistry) !== resolve2(runRegistry)) return void 0;
+  }
+  return hostProject ? null : selected;
 }
 function check(tool, name) {
   const { entry } = tool;

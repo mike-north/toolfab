@@ -1943,6 +1943,7 @@ import {
   mkdtempSync as mkdtempSync3,
   readdirSync,
   readFileSync as readFileSync7,
+  realpathSync as realpathSync2,
   renameSync as renameSync3,
   rmSync as rmSync3,
   statSync as statSync4,
@@ -1965,9 +1966,17 @@ function hostNamesProject() {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function _exampleProject(root) {
-  if (!hostNamesProject()) return resolve3(root);
-  const selected = _sessionProjectDir();
-  return selected !== null && _sameFile(selected, root) ? null : void 0;
+  const hostProject = hostNamesProject();
+  const selected = hostProject ? _sessionProjectDir() : resolve3(root);
+  if (selected === null) return void 0;
+  const displayedRegistry = _registryPathFor(root);
+  const runRegistry = _registryPathFor(selected);
+  try {
+    if (realpathSync2(displayedRegistry) !== realpathSync2(runRegistry)) return void 0;
+  } catch {
+    if (resolve3(displayedRegistry) !== resolve3(runRegistry)) return void 0;
+  }
+  return hostProject ? null : selected;
 }
 function named(tools, name) {
   return tools.filter((t) => t !== null && _registeredToolName(t) === name);
@@ -2693,7 +2702,7 @@ import { existsSync as existsSync11, readFileSync as readFileSync8 } from "node:
 import { join as join8 } from "node:path";
 
 // src/lib/watchlist.ts
-import { realpathSync as realpathSync2 } from "node:fs";
+import { realpathSync as realpathSync3 } from "node:fs";
 import { dirname as dirname6, join as join7 } from "node:path";
 function bundledDefaults() {
   try {
@@ -2746,7 +2755,7 @@ function _defaultWatchlistPath() {
   const argv1 = process.argv[1];
   if (!argv1) return null;
   try {
-    return join7(dirname6(realpathSync2(argv1)), "..", ...rel);
+    return join7(dirname6(realpathSync3(argv1)), "..", ...rel);
   } catch {
     return join7(dirname6(argv1), "..", ...rel);
   }
@@ -2974,7 +2983,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync4, writeFileSync as writeFileSync6 } from "node:fs";
 import { basename as basename2, dirname as dirname7, join as join9, relative as relative2, resolve as resolve5 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
@@ -3191,9 +3200,9 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync5(dirname7(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join9(realpathSync3(dirname7(scope.stateDir)), basename2(scope.stateDir)) : join9(realpathSync3(scope.root), relative2(scope.root, scope.stateDir));
+    const expectedState = scope.kind === "user" ? join9(realpathSync4(dirname7(scope.stateDir)), basename2(scope.stateDir)) : join9(realpathSync4(scope.root), relative2(scope.root, scope.stateDir));
     const expectedStaging = join9(expectedState, "staging");
-    if (realpathSync3(dirname7(stagedAbs)) !== expectedStaging) {
+    if (realpathSync4(dirname7(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
         `Error: ${dirname7(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
 `
@@ -3482,7 +3491,7 @@ function _recoverSettingsBackups(path) {
 
 // src/lib/settings-lock.ts
 import { createHash as createHash2, randomUUID } from "node:crypto";
-import { closeSync, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { closeSync, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync5, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { userInfo } from "node:os";
 import { basename as basename3, dirname as dirname9, join as join12 } from "node:path";
 var WAIT_MS = 3e3;
@@ -3492,7 +3501,7 @@ function canonicalSettingsEntry(settings) {
   const missing = [];
   for (; ; ) {
     try {
-      return join12(realpathSync4.native(parent), ...missing, basename3(settings));
+      return join12(realpathSync5.native(parent), ...missing, basename3(settings));
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
       const next = dirname9(parent);

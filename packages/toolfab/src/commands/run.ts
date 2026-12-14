@@ -36,6 +36,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -103,9 +104,18 @@ function hostNamesProject(): boolean {
 
 /** Select the project argument only when it addresses the displayed registry. @internal */
 export function _exampleProject(root: string): string | null | undefined {
-  if (!hostNamesProject()) return resolve(root);
-  const selected = _sessionProjectDir();
-  return selected !== null && _sameFile(selected, root) ? null : undefined;
+  const hostProject = hostNamesProject();
+  const selected = hostProject ? _sessionProjectDir() : resolve(root);
+  if (selected === null) return undefined;
+  const displayedRegistry = _registryPathFor(root);
+  const runRegistry = _registryPathFor(selected);
+  try {
+    if (realpathSync(displayedRegistry) !== realpathSync(runRegistry)) return undefined;
+  } catch {
+    // Identical constructed paths also agree when the registry does not exist.
+    if (resolve(displayedRegistry) !== resolve(runRegistry)) return undefined;
+  }
+  return hostProject ? null : selected;
 }
 
 /** The tool run selected, with the file its scope resolves it to. */
