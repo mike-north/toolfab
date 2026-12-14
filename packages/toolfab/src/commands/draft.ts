@@ -79,7 +79,9 @@ function draftTarget(registry: _Registry, scope: _Scope, name: string, defaultPa
   if (index === -1) {
     const defaultEntry = _findToolEntry(tools, defaultPath);
     if (defaultEntry.ambiguous) return { ok: false, error: _ambiguousEntryMessage(defaultPath) };
-    index = defaultEntry.index;
+    // An approved entry at this path still needs its rename safety check;
+    // an unrelated draft must remain a separate record with its own purpose.
+    if (tools[defaultEntry.index]?.status === "approved") index = defaultEntry.index;
   }
   if (index === -1) {
     // The old approval name is useful after revocation when neither the

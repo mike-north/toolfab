@@ -30,6 +30,7 @@ describe("toolfab analyze", () => {
     const result = runCli(["analyze"], { proj, home: newHome() });
     expect(result.status, result.stderr).toBe(0);
     const candidates = result.stdout.split("## Watched but uncovered")[1] ?? "";
+    expect(candidates).toMatch(/26 cluster\(s\) match.*(?:showing|shown) 20/i);
     const items = candidates.split("\n").filter((line) => line.startsWith("- "));
     expect(items).toEqual([`- 2× \`${frequent}\``, ...commands.slice(0, 19).map((command) => `- 1× \`${command}\``)]);
   });

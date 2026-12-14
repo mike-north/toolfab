@@ -86,6 +86,26 @@ describe("toolfab draft", () => {
     expect(r.stdout).toContain("kept the existing staged script");
   });
 
+  it("keeps a renamed draft and refuses approval when a new draft shares its live path", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const registry = join(proj, ".claude/toolfab/registry.json");
+    const staged = join(proj, ".claude/toolfab/staging/report");
+    expect(runCli(["draft", "report", "--purpose", "daily summary"], opts).status).toBe(0);
+    const original = readFileSync(staged, "utf8");
+    writeFileSync(registry, readFileSync(registry, "utf8").replace('"name": "report"', '"name": "daily-report"'));
+    const draft = runCli(["draft", "report", "--purpose", "monthly summary"], opts);
+    expect(draft.status, draft.stderr).toBe(0);
+    const tools = registryOf(proj).tools;
+    expect(tools).toHaveLength(2);
+    expect(tools[0]).toMatchObject({ name: "daily-report", purpose: "daily summary" });
+    expect(tools[1]).toMatchObject({ name: "report", purpose: "monthly summary" });
+    expect(readFileSync(staged, "utf8")).toBe(original);
+    const preview = runCli(["approve", "scripts/use-only-toolfab-to-run/report", "--dry-run"], opts);
+    expect(preview.status).toBe(1);
+    expect(preview.stderr).toMatch(/more than one registry entry.*path/i);
+  });
+
   it("re-running updates only the fields given and keeps the rest", () => {
     const proj = newProj();
     const home = newHome();
