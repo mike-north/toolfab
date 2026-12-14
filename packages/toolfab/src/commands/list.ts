@@ -4,10 +4,12 @@
  * relay-markdown (docs/toolfab/cli-surface.md §Output model): the agent
  * copies this verbatim into chat; nothing here is composed per-run in prose.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
   _isLegacyUserRegistryPath,
+  _USER_LIVE_DIR,
   _projectRoot,
   _registryPathFor,
   _resolveHome,
@@ -28,6 +30,7 @@ interface ScopeReport {
   regPath: string;
   parseError: boolean;
   absent: boolean;
+  unregistered: string[];
   tools: {
     entry: _ToolEntry;
     verify: _VerifyStatus;
@@ -40,18 +43,50 @@ interface ScopeReport {
   }[];
 }
 
+/** Find files in the lifecycle directories that no registry path claims. */
+function unregisteredFiles(scope: _Scope, registry: _Registry | null): string[] {
+  const claimed = new Set<string>();
+  for (const entry of registry?.tools ?? []) {
+    if (!entry) continue;
+    const live = scope.normalizeRegistered(entry.path);
+    if (live) claimed.add(resolve(scope.scriptAbs(live)));
+    const staged = _readStagedDraft(entry.staged);
+    const stagedPath = scope.normalizeStaged(staged?.path);
+    if (stagedPath) claimed.add(resolve(scope.stagedAbs(stagedPath)));
+  }
+  const directories = scope.kind === "project"
+    ? [join(scope.root, "scripts", _USER_LIVE_DIR), join(scope.root, "scripts", "agent-tools"), join(scope.stateDir, "staging")]
+    : [join(scope.stateDir, _USER_LIVE_DIR), join(scope.stateDir, "staging")];
+  const files: string[] = [];
+  const visit = (dir: string): void => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) { visit(path); continue; }
+      if ([".gitkeep", ".gitignore", "README.md", "registry.json"].includes(entry.name)) continue;
+      try {
+        if (!statSync(path).isFile() || claimed.has(resolve(path))) continue;
+      } catch { continue; }
+      files.push(scope.kind === "project" ? relative(scope.root, path) : path);
+    }
+  };
+  for (const dir of directories) visit(dir);
+  return files.sort();
+}
+
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
 function buildScopeReport(label: string, scope: _Scope): ScopeReport {
   const regPath = scope.regPath;
   if (!existsSync(regPath)) {
-    return { label, regPath, parseError: false, absent: true, tools: [], drafts: [] };
+    return { label, regPath, parseError: false, absent: true, unregistered: unregisteredFiles(scope, null), tools: [], drafts: [] };
   }
   const registry: _Registry | null = _readRegistry(regPath);
   if (!registry) {
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
     // disarmed for this scope until the JSON is fixed. Surface prominently.
-    return { label, regPath, parseError: true, absent: false, tools: [], drafts: [] };
+    return { label, regPath, parseError: true, absent: false, unregistered: [], tools: [], drafts: [] };
   }
 
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
@@ -86,7 +121,7 @@ function buildScopeReport(label: string, scope: _Scope): ScopeReport {
       return { entry, staged, state };
     });
 
-  return { label, regPath, parseError: false, absent: false, tools, drafts };
+  return { label, regPath, parseError: false, absent: false, unregistered: unregisteredFiles(scope, registry), tools, drafts };
 }
 
 /** Neutralize characters that would break a markdown table cell or escape an
@@ -225,6 +260,11 @@ export function _runList(): number {
   }
   for (const report of reports) {
     lines.push(...renderScope(report, shadowedNames));
+    if (report.unregistered.length > 0) {
+      lines.push(`### Not registered (${report.label.toLowerCase()} scope)`, "");
+      for (const path of report.unregistered) lines.push(`- \`${mdEscape(path)}\``);
+      lines.push("");
+    }
   }
 
   const userReport = reports.find((r) => r.label === "User");

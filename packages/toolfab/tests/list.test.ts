@@ -4,7 +4,7 @@
  * errors, per plugins/toolfab/commands/list.md and
  * docs/toolfab/cli-surface.md §Verbs.
  */
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -30,6 +30,40 @@ describe("toolfab list", () => {
     expect(r.stdout).toContain("## User tools");
     expect(r.stdout).toContain("no project tools registered");
     expect(r.stdout).toContain("no user tools registered");
+  });
+
+  it("notices unregistered files in live and staging directories without making them runnable", () => {
+    const proj = newProj();
+    const home = newHome();
+    const live = join(proj, "scripts", "use-only-toolfab-to-run");
+    mkdirSync(join(live, "nested"), { recursive: true });
+    writeFileSync(join(live, "nested", "stray"), "#!/bin/sh\nexit 0\n");
+    writeLive(proj, "old-stray", "#!/bin/sh\nexit 0\n");
+    writeStaged(proj, "staged-stray", "#!/bin/sh\nexit 0\n");
+    writeFileSync(join(home, ".config", "toolfab", "use-only-toolfab-to-run", "user-stray"), "#!/bin/sh\nexit 0\n");
+    writeFileSync(join(home, ".config", "toolfab", "staging", "user-draft"), "#!/bin/sh\nexit 0\n");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Not registered");
+    expect(result.stdout).toContain("scripts/use-only-toolfab-to-run/nested/stray");
+    expect(result.stdout).toContain("scripts/agent-tools/old-stray");
+    expect(result.stdout).toContain(".claude/toolfab/staging/staged-stray");
+    expect(result.stdout).toContain(join(home, ".config", "toolfab", "use-only-toolfab-to-run", "user-stray"));
+    expect(result.stdout).toContain(join(home, ".config", "toolfab", "staging", "user-draft"));
+    expect(runCli(["run", "old-stray"], { proj, home }).status).toBe(127);
+  });
+
+  it("omits the notice for registered artifacts and directory housekeeping files", () => {
+    const proj = newProj();
+    const home = newHome();
+    const sha = writeLive(proj, "registered", "#!/bin/sh\nexit 0\n");
+    writeStaged(proj, "registered", "#!/bin/sh\nexit 0\n");
+    writeProjectRegistry(proj, [revisionTool("registered", sha)]);
+    writeFileSync(join(proj, "scripts", "agent-tools", ".gitkeep"), "");
+    writeFileSync(join(proj, ".claude", "toolfab", "staging", ".gitignore"), "*");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain("Not registered");
   });
 
   it("renders an OK approved tool with its integrity status", () => {
