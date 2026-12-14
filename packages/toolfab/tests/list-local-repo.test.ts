@@ -1,11 +1,48 @@
 /** Inventory remains usable throughout a local-only repository's first tool lifecycle. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
 import { cleanupTmpDirs, ensureDistCliBuilt, makeTmpDir, REPO_ROOT, runCli } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
+
+it("runs the quick-start suggestions without a global installation", () => {
+  const proj = makeTmpDir("toolfab-suggestions-repo-");
+  const home = makeTmpDir("toolfab-suggestions-home-");
+  const bin = makeTmpDir("toolfab-suggestions-bin-");
+  execFileSync("git", ["init", "-q"], { cwd: proj });
+  ensureDistCliBuilt();
+  mkdirSync(join(proj, "node_modules", ".bin"), { recursive: true });
+  symlinkSync(join(REPO_ROOT, "packages", "toolfab", "dist", "toolfab.mjs"), join(proj, "node_modules", ".bin", "toolfab"));
+  symlinkSync(process.execPath, join(bin, "node"));
+  symlinkSync(realpathSync(execFileSync("which", ["npx"], { encoding: "utf8" }).trim()), join(bin, "npx"));
+  const env = { HOME: home, PATH: `${bin}:/usr/bin:/bin`, npm_config_offline: "true", npm_config_yes: "false" };
+  expect(spawnSync("/bin/sh", ["-c", "command -v toolfab"], { env }).status).not.toBe(0);
+  const run = (command: string) => {
+    const result = spawnSync("/bin/sh", ["-c", command], { cwd: proj, env, encoding: "utf8" });
+    expect(result.status, `${command}\n${result.stderr}${result.stdout}`).toBe(0);
+    return result.stdout;
+  };
+  const empty = run("npx toolfab list");
+  const initial = /Create one with `([^`]+)`\./.exec(empty)?.[1];
+  expect(initial).toBeDefined();
+  const draft = run(initial ?? "");
+  const next = draft.split("Next:\n")[1];
+  expect(next).toBeDefined();
+  expect(next).not.toMatch(/(?<!npx )\btoolfab\s+\S+/);
+  const commands = [...(next ?? "").matchAll(/^\s*\d+\. ((?:npx )?toolfab .+)$/gm)].map((match) => match[1] ?? "");
+  expect(commands).toHaveLength(2);
+  expect([...(next ?? "").matchAll(/\bnpx toolfab\b/g)]).toHaveLength(commands.length);
+  const readme = readFileSync(join(REPO_ROOT, "README.md"), "utf8");
+  const example = /## Quick start in a local repository[\s\S]*?```bash\n([\s\S]*?)```/.exec(readme)?.[1];
+  expect(example).toBeDefined();
+  writeFileSync(join(proj, ".claude", "toolfab", "staging", "my-tool"), example ?? "");
+  for (const command of commands) expect(run(command)).not.toContain("Next:");
+  expect(run("npx toolfab approve scripts/use-only-toolfab-to-run/my-tool")).not.toContain("Next:");
+  expect(run("./scripts/use-only-toolfab-to-run/my-tool World")).toBe("Hello World\n");
+  expect(run("npx toolfab list")).toMatch(/\| my-tool \|[^\n]*\| approved \| OK \|/);
+});
 
 it.each(["absent", "empty"])("runs the printed next step with no global toolfab when the registry is %s", (state) => {
   const proj = makeTmpDir("toolfab-hint-repo-");

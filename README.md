@@ -89,7 +89,7 @@ Replace `.claude/toolfab/staging/hello` with the tool's script, for example:
 
 ```bash
 #!/usr/bin/env bash
-printf 'Hello %s\n' "$1"
+printf '%s\n' "Hello $1"
 ```
 
 Review and approve the draft, then inspect its approved status and integrity:

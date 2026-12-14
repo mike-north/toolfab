@@ -436,6 +436,9 @@ export interface _StagedDraft {
 }
 
 // @internal
+export function _suggestToolfabCommand(argumentsText: string): string;
+
+// @internal
 export function _toJsonFile(obj: unknown): string;
 
 // @internal
