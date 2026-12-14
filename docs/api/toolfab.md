@@ -947,17 +947,6 @@ A historical name can locate a retired artifact for re-drafting without reservin
 </td></tr>
 <tr><td>
 
-[\_writeSettings(path, content)](./toolfab._writesettings.md)
-
-
-</td><td>
-
-Write through settings links and retain the target's permission bits. A null snapshot restores absence when approval created a settings target.
-
-
-</td></tr>
-<tr><td>
-
 [\_writeSignerPin(root, pin)](./toolfab._writesignerpin.md)
 
 

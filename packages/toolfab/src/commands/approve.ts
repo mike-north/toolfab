@@ -25,7 +25,6 @@ import {
   _sha256OfBytes,
   _toJsonFile,
   _tryChflags,
-  _writeSettings,
 } from "../lib/fsutil.js";
 import { _unifiedLineDiff } from "../lib/diff.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
@@ -122,7 +121,8 @@ function restoreGrant(
   if (before?.equals(Buffer.from(written))) return;
   if (!existsSync(path)) return;
   if (readFileSync(path, "utf8") === written) {
-    _writeSettings(path, before);
+    if (before === null) unlinkSync(path);
+    else _atomicWrite(path, before);
     return;
   }
   if (added === null && removed === null) return;
@@ -133,7 +133,7 @@ function restoreGrant(
   const restored = added === null ? [...allow] : allow.filter((grant) => grant !== added);
   if (removed !== null && !restored.includes(removed)) restored.push(removed);
   if (!isDeepStrictEqual(restored, allow)) {
-    _writeSettings(path, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
+    _atomicWrite(path, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
   }
 }
 
@@ -553,7 +553,7 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
     if (added !== null || removed !== null) {
-      _writeSettings(settingsFile, settingsWritten);
+      _atomicWrite(settingsFile, settingsWritten);
       rollback.push({
         path: settingsFile,
         undo() {

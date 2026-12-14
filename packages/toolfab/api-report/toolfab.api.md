@@ -594,9 +594,6 @@ export function _wasRetiredAs(tool: {
 export type _WatchlistSource = "shipped default" | "user config" | "project config";
 
 // @internal
-export function _writeSettings(path: string, content: string | Buffer | null): void;
-
-// @internal
 export function _writeSignerPin(root: string, pin: _SignerPin): void;
 
 ```

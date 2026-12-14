@@ -84,6 +84,7 @@ describe("toolfab check", () => {
       name: "edited", approvedName: "report", path: "scripts/agent-tools/report", status: "approved",
       covers: [PR_LIST], permissionRule: "Bash(toolfab run report:*)",
     }]);
+    expect(readFileSync(join(proj, ".claude/toolfab/registry.json"), "utf8")).toContain('"approvedName": "report"');
     expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run report <foo>");
     expect(checkRedirect("gh pr list", proj, home)).toBe("toolfab run report <foo>");
   });

@@ -48,7 +48,7 @@ import { _required } from '../lib/validation.js';
  * preview with --dry-run.
  */
 import { existsSync, unlinkSync } from "node:fs";
-import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags, _writeSettings } from "../lib/fsutil.js";
+import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
 import { _hasOtherGrantOwner } from "../lib/grant-ownership.js";
 import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
 import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
@@ -211,7 +211,7 @@ export function _runRevoke({ rawPath, nameOnly, commit, userScope }: _RevokeOpti
   const ruleRemoved = ruleGranted && !ruleRetained;
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
-    _writeSettings(
+    _atomicWrite(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,

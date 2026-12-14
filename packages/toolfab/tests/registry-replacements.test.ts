@@ -19,12 +19,12 @@ it("keeps verification path fields unchanged and reports migration on stderr", (
   expect(result.stderr).toMatch(/warning.*report.*covers.*replaces/i);
 });
 
-it("does not report migration for an empty covers list", () => {
+it.each([[], null])("does not report migration for empty covers %s", (covers) => {
   const proj = newProj();
   const home = newHome();
   const path = "scripts/agent-tools/report";
   const sha = writeLive(proj, "report", "#!/bin/bash\necho ok\n");
-  writeProjectRegistry(proj, [{ name: "report", path, status: "approved", approvedSha256: sha, covers: [] }]);
+  writeFileSync(join(proj, ".claude/toolfab/registry.json"), JSON.stringify({ version: 1, tools: [{ name: "report", path, status: "approved", approvedSha256: sha, covers }] }));
   const verify = runCli(["verify"], { proj, home });
   const check = runCli(["check", "git status"], { proj, home });
   expect(verify.status).toBe(0);

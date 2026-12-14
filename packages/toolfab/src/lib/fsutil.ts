@@ -6,23 +6,17 @@ import { _errorMessage } from './validation.js';
  * docs/toolfab/staged-live-split.md §Write denial).
  */
 import {
-  chmodSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readlinkSync,
-  realpathSync,
   renameSync,
   rmSync,
-  statSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
 import { _isPlainObject } from "./registry.js";
 
 /** Hash the exact artifact bytes used for the inherited integrity pin. @internal */
@@ -43,55 +37,6 @@ export function _sha256OfFile(absPath: string): string {
  * @internal
  */
 export function _atomicWrite(path: string, content: string | Buffer): void {
-  atomicWrite(path, content);
-}
-
-/**
- * Write through settings links and retain the target's permission bits. A
- * null snapshot restores absence when approval created a settings target.
- * @internal
- */
-export function _writeSettings(path: string, content: string | Buffer | null): void {
-  const existing = lstatSync(path, { throwIfNoEntry: false });
-  if (content === null) {
-    if (existing === undefined) return;
-    const target = existing.isSymbolicLink() ? settingsTarget(path) : path;
-    const targetStat = lstatSync(target, { throwIfNoEntry: false });
-    if (targetStat === undefined) return;
-    if (!targetStat.isFile()) throw new Error("settings no longer name the regular file created by approval");
-    unlinkSync(target);
-    return;
-  }
-  if (existing === undefined) {
-    atomicWrite(path, content);
-    return;
-  }
-  const target = existing.isSymbolicLink() ? settingsTarget(path) : realpathSync(path);
-  // Native realpath follows each directory link before interpreting `..`;
-  // Node's JavaScript realpath can normalize those components prematurely.
-  mkdirSync(dirname(target), { recursive: true });
-  const destination = join(realpathSync.native(dirname(target)), basename(target));
-  const targetStat = lstatSync(destination, { throwIfNoEntry: false });
-  atomicWrite(destination, content, targetStat === undefined ? undefined : statSync(destination).mode & 0o7777);
-}
-
-/** Resolve settings links even when their final target has not been created yet. */
-function settingsTarget(path: string): string {
-  let target = path;
-  const seen = new Set<string>();
-  while (seen.size < 40) {
-    if (seen.has(target)) throw new Error("settings symlink loop");
-    seen.add(target);
-    const entry = lstatSync(target, { throwIfNoEntry: false });
-    if (!entry?.isSymbolicLink()) return target;
-    const link = readlinkSync(target);
-    target = isAbsolute(link) ? link : `${dirname(target)}/${link}`;
-  }
-  throw new Error("too many settings symlinks");
-}
-
-/** Set any inherited mode on the private temporary file before publication. */
-function atomicWrite(path: string, content: string | Buffer, mode?: number): void {
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true });
   const tmpDir = mkdtempSync(join(dir, ".toolfab-approve-"));
@@ -99,7 +44,6 @@ function atomicWrite(path: string, content: string | Buffer, mode?: number): voi
   try {
     if (Buffer.isBuffer(content)) writeFileSync(tmpFile, content);
     else writeFileSync(tmpFile, content, "utf8");
-    if (mode !== undefined) chmodSync(tmpFile, mode);
     renameSync(tmpFile, path);
   } finally {
     try {

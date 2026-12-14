@@ -7,7 +7,7 @@ import type { _ToolEntry } from "./registry.js";
  * @internal
  */
 export function _replacementMigrationProblem(tool: _ToolEntry | null, userScope: boolean): string | null {
-  if (tool?.status !== "approved" || tool.replaces !== undefined || !("covers" in tool) ||
+  if (tool?.status !== "approved" || tool.replaces !== undefined || tool.covers == null ||
     (Array.isArray(tool.covers) && tool.covers.length === 0)) {
     return null;
   }

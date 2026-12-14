@@ -16,28 +16,22 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync as chmodSync2, existsSync as existsSync7, readFileSync as readFileSync5, statSync as statSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync, existsSync as existsSync7, readFileSync as readFileSync5, statSync as statSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 // src/lib/fsutil.ts
 import {
-  chmodSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync as readFileSync2,
-  readlinkSync,
-  realpathSync,
   renameSync,
   rmSync,
-  statSync as statSync2,
-  unlinkSync,
   writeFileSync
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { basename, dirname, isAbsolute, join as join2 } from "node:path";
+import { dirname, join as join2 } from "node:path";
 
 // src/lib/registry.ts
 import { readFileSync } from "node:fs";
@@ -262,43 +256,6 @@ function _sha256OfFile(absPath) {
   return _sha256OfBytes(readFileSync2(absPath));
 }
 function _atomicWrite(path, content) {
-  atomicWrite(path, content);
-}
-function _writeSettings(path, content) {
-  const existing = lstatSync(path, { throwIfNoEntry: false });
-  if (content === null) {
-    if (existing === void 0) return;
-    const target2 = existing.isSymbolicLink() ? settingsTarget(path) : path;
-    const targetStat2 = lstatSync(target2, { throwIfNoEntry: false });
-    if (targetStat2 === void 0) return;
-    if (!targetStat2.isFile()) throw new Error("settings no longer name the regular file created by approval");
-    unlinkSync(target2);
-    return;
-  }
-  if (existing === void 0) {
-    atomicWrite(path, content);
-    return;
-  }
-  const target = existing.isSymbolicLink() ? settingsTarget(path) : realpathSync(path);
-  mkdirSync(dirname(target), { recursive: true });
-  const destination = join2(realpathSync.native(dirname(target)), basename(target));
-  const targetStat = lstatSync(destination, { throwIfNoEntry: false });
-  atomicWrite(destination, content, targetStat === void 0 ? void 0 : statSync2(destination).mode & 4095);
-}
-function settingsTarget(path) {
-  let target = path;
-  const seen = /* @__PURE__ */ new Set();
-  while (seen.size < 40) {
-    if (seen.has(target)) throw new Error("settings symlink loop");
-    seen.add(target);
-    const entry = lstatSync(target, { throwIfNoEntry: false });
-    if (!entry?.isSymbolicLink()) return target;
-    const link = readlinkSync(target);
-    target = isAbsolute(link) ? link : `${dirname(target)}/${link}`;
-  }
-  throw new Error("too many settings symlinks");
-}
-function atomicWrite(path, content, mode) {
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true });
   const tmpDir = mkdtempSync(join2(dir, ".toolfab-approve-"));
@@ -306,7 +263,6 @@ function atomicWrite(path, content, mode) {
   try {
     if (Buffer.isBuffer(content)) writeFileSync(tmpFile, content);
     else writeFileSync(tmpFile, content, "utf8");
-    if (mode !== void 0) chmodSync(tmpFile, mode);
     renameSync(tmpFile, path);
   } finally {
     try {
@@ -441,13 +397,13 @@ function _unsupportedInvocationPathNote(userScope) {
 }
 
 // src/lib/grant-ownership.ts
-import { existsSync as existsSync2, realpathSync as realpathSync2 } from "node:fs";
-import { basename as basename2, dirname as dirname2, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync2, realpathSync } from "node:fs";
+import { basename, dirname as dirname2, resolve as resolve2 } from "node:path";
 function settingsProject(settings) {
   try {
-    const target = realpathSync2(settings);
+    const target = realpathSync(settings);
     const directory = dirname2(target);
-    return basename2(target) === "settings.json" && basename2(directory) === ".claude" ? dirname2(directory) : null;
+    return basename(target) === "settings.json" && basename(directory) === ".claude" ? dirname2(directory) : null;
   } catch {
     return null;
   }
@@ -492,7 +448,7 @@ function _hasOtherGrantOwner(scope, path, rule) {
 }
 
 // src/lib/lifecycle-target.ts
-import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync3, statSync as statSync2 } from "node:fs";
 
 // src/lib/run-rule.ts
 var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
@@ -530,7 +486,7 @@ function hasOrphanTarget(scope, path) {
   const live = scope.scriptAbs(path);
   if (existsSync3(live)) {
     try {
-      return statSync3(live).isFile();
+      return statSync2(live).isFile();
     } catch {
       return false;
     }
@@ -805,7 +761,7 @@ Not checked yet: ${String(result.pending.length)} planned rules, coming with too
 }
 
 // src/commands/revoke.ts
-import { existsSync as existsSync5, unlinkSync as unlinkSync2 } from "node:fs";
+import { existsSync as existsSync5, unlinkSync } from "node:fs";
 function killAfter(step) {
   if (process.env["TOOLFAB_REVOKE_KILL_AFTER"] === step) {
     process.stderr.write(`[toolfab-revoke test fault injection] killed after step "${step}"
@@ -904,7 +860,7 @@ Rule currently granted: ${granted}`;
   const ruleRemoved = ruleGranted && !ruleRetained;
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
-    _writeSettings(
+    _atomicWrite(
       settingsFile,
       _toJsonFile({
         ...settingsBefore,
@@ -940,7 +896,7 @@ Rule currently granted: ${granted}`;
       }
     }
     try {
-      unlinkSync2(liveAbs);
+      unlinkSync(liveAbs);
       liveRemoved = true;
     } catch (err) {
       process.stderr.write(
@@ -1194,18 +1150,19 @@ function restoreLive(path, placed, previous) {
     if (!cleared.ok) throw new Error(cleared.reason);
   }
   if (previous === null) {
-    unlinkSync3(path);
+    unlinkSync2(path);
     return;
   }
   _atomicWrite(path, previous.bytes);
-  chmodSync2(path, previous.mode);
+  chmodSync(path, previous.mode);
   if (previous.mode === 365) _tryChflags("uchg", path);
 }
 function restoreGrant(path, before, written, added, removed) {
   if (before?.equals(Buffer.from(written))) return;
   if (!existsSync7(path)) return;
   if (readFileSync5(path, "utf8") === written) {
-    _writeSettings(path, before);
+    if (before === null) unlinkSync2(path);
+    else _atomicWrite(path, before);
     return;
   }
   if (added === null && removed === null) return;
@@ -1216,7 +1173,7 @@ function restoreGrant(path, before, written, added, removed) {
   const restored = added === null ? [...allow] : allow.filter((grant) => grant !== added);
   if (removed !== null && !restored.includes(removed)) restored.push(removed);
   if (!isDeepStrictEqual(restored, allow)) {
-    _writeSettings(path, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
+    _atomicWrite(path, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
   }
 }
 function migrateProtection(registry, scope) {
@@ -1229,13 +1186,13 @@ function migrateProtection(registry, scope) {
     if (!existsSync7(abs)) continue;
     let mode;
     try {
-      mode = statSync4(abs).mode & 511;
+      mode = statSync3(abs).mode & 511;
     } catch {
       continue;
     }
     if (mode === 365) continue;
     try {
-      chmodSync2(abs, 365);
+      chmodSync(abs, 365);
     } catch (err) {
       notes.push(`Warning: could not protect pre-existing live tool ${abs}: ${_errorMessage(err)}`);
       continue;
@@ -1498,7 +1455,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   let uchgResult;
   let staleRegistryNote = null;
   try {
-    const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync4(liveAbs).mode & 4095 } : null;
+    const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync3(liveAbs).mode & 4095 } : null;
     if (isRevision && _chflagsAvailable()) {
       const cleared = _tryChflags("nouchg", liveAbs);
       if (!cleared.ok) {
@@ -1525,7 +1482,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     placed = true;
     killAfter2("place");
     action = `protect the staged script at ${liveAbs}`;
-    chmodSync2(liveAbs, 365);
+    chmodSync(liveAbs, 365);
     uchgResult = _tryChflags("uchg", liveAbs);
     killAfter2("mode");
     action = `pin the staged script at ${liveAbs}`;
@@ -1548,7 +1505,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
     if (added !== null || removed !== null) {
-      _writeSettings(settingsFile, settingsWritten);
+      _atomicWrite(settingsFile, settingsWritten);
       rollback.push({
         path: settingsFile,
         undo() {
@@ -1600,7 +1557,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   const migrationNotes = migrateProtection(registry, scope);
   let stagingRemoved = false;
   try {
-    if (existsSync7(stagedAbs)) unlinkSync3(stagedAbs);
+    if (existsSync7(stagedAbs)) unlinkSync2(stagedAbs);
     stagingRemoved = true;
   } catch (err) {
     process.stderr.write(`Warning: could not remove staged draft ${stagedAbs}: ${_errorMessage(err)}
@@ -1817,7 +1774,7 @@ import { existsSync as existsSync9 } from "node:fs";
 
 // src/lib/replacement-migration.ts
 function _replacementMigrationProblem(tool, userScope) {
-  if (tool?.status !== "approved" || tool.replaces !== void 0 || !("covers" in tool) || Array.isArray(tool.covers) && tool.covers.length === 0) {
+  if (tool?.status !== "approved" || tool.replaces !== void 0 || tool.covers == null || Array.isArray(tool.covers) && tool.covers.length === 0) {
     return null;
   }
   const scope = userScope ? " --user" : "";
@@ -2068,7 +2025,7 @@ import { existsSync as existsSync11, readFileSync as readFileSync7 } from "node:
 import { join as join5 } from "node:path";
 
 // src/lib/watchlist.ts
-import { realpathSync as realpathSync3 } from "node:fs";
+import { realpathSync as realpathSync2 } from "node:fs";
 import { dirname as dirname5, join as join4 } from "node:path";
 function bundledDefaults() {
   try {
@@ -2121,7 +2078,7 @@ function _defaultWatchlistPath() {
   const argv1 = process.argv[1];
   if (!argv1) return null;
   try {
-    return join4(dirname5(realpathSync3(argv1)), "..", ...rel);
+    return join4(dirname5(realpathSync2(argv1)), "..", ...rel);
   } catch {
     return join4(dirname5(argv1), "..", ...rel);
   }
@@ -2348,8 +2305,8 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync12, lstatSync as lstatSync2, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename3, dirname as dirname6, join as join6, relative } from "node:path";
+import { existsSync as existsSync12, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename as basename2, dirname as dirname6, join as join6, relative } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -2367,7 +2324,7 @@ exit 1
 }
 function lstatExists(path) {
   try {
-    lstatSync2(path);
+    lstatSync(path);
     return true;
   } catch {
     return false;
@@ -2459,7 +2416,7 @@ function _runDraft(opts) {
 `);
       return 1;
     }
-    if (existsSync12(configPath) && lstatSync2(configPath).isSymbolicLink()) {
+    if (existsSync12(configPath) && lstatSync(configPath).isSymbolicLink()) {
       process.stderr.write(`Error: ${configPath} is a symlink; edit the file it points to by hand. Nothing written.
 `);
       return 1;
@@ -2557,9 +2514,9 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname6(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join6(realpathSync4(dirname6(scope.stateDir)), basename3(scope.stateDir)) : join6(realpathSync4(scope.root), relative(scope.root, scope.stateDir));
+    const expectedState = scope.kind === "user" ? join6(realpathSync3(dirname6(scope.stateDir)), basename2(scope.stateDir)) : join6(realpathSync3(scope.root), relative(scope.root, scope.stateDir));
     const expectedStaging = join6(expectedState, "staging");
-    if (realpathSync4(dirname6(stagedAbs)) !== expectedStaging) {
+    if (realpathSync3(dirname6(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
         `Error: ${dirname6(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
 `
@@ -2757,18 +2714,18 @@ function callFor(tool, userToolsDir) {
 import {
   appendFileSync,
   existsSync as existsSync14,
-  lstatSync as lstatSync3,
+  lstatSync as lstatSync2,
   mkdirSync as mkdirSync5,
   mkdtempSync as mkdtempSync2,
   readdirSync,
   readFileSync as readFileSync9,
   renameSync as renameSync2,
   rmSync as rmSync2,
-  statSync as statSync5,
+  statSync as statSync4,
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute as isAbsolute2, join as join8, resolve as resolve3 } from "node:path";
+import { isAbsolute, join as join8, resolve as resolve3 } from "node:path";
 import { constants } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
@@ -2776,7 +2733,7 @@ var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PR
 function _sessionProjectDir() {
   for (const key of PROJECT_VARIABLES) {
     const dir = process.env[key];
-    if (dir && isAbsolute2(dir)) return resolve3(dir);
+    if (dir && isAbsolute(dir)) return resolve3(dir);
   }
   return null;
 }
@@ -2847,7 +2804,7 @@ function logRun(stateDir, line) {
     mkdirSync5(stateDir, { recursive: true });
     const gitignore = join8(stateDir, ".gitignore");
     const log = join8(stateDir, "runs.jsonl");
-    if ([gitignore, log].some((path) => existsSync14(path) && lstatSync3(path).isSymbolicLink())) return;
+    if ([gitignore, log].some((path) => existsSync14(path) && lstatSync2(path).isSymbolicLink())) return;
     const ignored = existsSync14(gitignore) ? readFileSync9(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync6(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
@@ -2910,7 +2867,7 @@ function privateCopy(bytes, name, userStateDir) {
     const root = join8(userStateDir, "run");
     mkdirSync5(root, { recursive: true, mode: 448 });
     const pkg = join8(root, "package.json");
-    if (!existsSync14(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
+    if (!existsSync14(pkg) || lstatSync2(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
       const tmp = mkdtempSync2(join8(root, "p-"));
       writeFileSync6(join8(tmp, "package.json"), "{}\n");
       renameSync2(join8(tmp, "package.json"), pkg);
@@ -2936,7 +2893,7 @@ function sweepStaleCopies(root) {
     if (!entry.startsWith("r-")) continue;
     const path = join8(root, entry);
     try {
-      if (now - statSync5(path).mtimeMs > STALE_COPY_MS) rmSync2(path, { recursive: true, force: true });
+      if (now - statSync4(path).mtimeMs > STALE_COPY_MS) rmSync2(path, { recursive: true, force: true });
     } catch {
     }
   }

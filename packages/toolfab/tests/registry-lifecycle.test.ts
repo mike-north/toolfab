@@ -1,5 +1,5 @@
 /** Lifecycle identity, shared grants, and publication failure recovery. */
-import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { _readRegistry } from "../src/lib/registry.js";
@@ -45,7 +45,7 @@ describe("registry lifecycle", () => {
     }
   });
 
-  it("creates a missing settings target through its existing symlink on first approval", () => {
+  it("replaces a dangling settings link without creating its target", () => {
     const proj = newProj();
     const opts = { proj, home: newHome() };
     const settings = join(proj, ".claude/settings.json");
@@ -55,39 +55,28 @@ describe("registry lifecycle", () => {
     expect(draft.status, draft.stderr).toBe(0);
     const approved = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
     expect(approved.status, approved.stderr).toBe(0);
-    expect(readlinkSync(settings)).toBe("local-settings.json");
-    expect(readFileSync(target, "utf8")).toContain("Bash(toolfab run report:*)");
+    expect(lstatSync(settings).isFile()).toBe(true);
+    expect(readFileSync(settings, "utf8")).toContain("Bash(toolfab run report:*)");
+    expect(existsSync(target)).toBe(false);
   });
 
-  it.each([false, true])("resolves a settings target through a symlinked parent (target exists: %s)", (exists) => {
+  it("writes settings through a symlinked parent directory", () => {
     const proj = newProj();
     const opts = { proj, home: newHome() };
     const settings = join(proj, ".claude/settings.json");
-    const actualDir = join(proj, "shared");
-    const target = join(actualDir, "local.json");
-    const incorrect = join(proj, ".claude/local.json");
-    mkdirSync(join(actualDir, "nested"), { recursive: true });
-    symlinkSync("../shared/nested", join(proj, ".claude/alias"));
-    symlinkSync("alias/../local.json", settings);
-    if (exists) writeFileSync(target, '{"custom":true}\n');
     expect(runCli(["draft", "report"], opts).status).toBe(0);
+    renameSync(join(proj, ".claude"), join(proj, "shared"));
+    symlinkSync("shared", join(proj, ".claude"));
     const approved = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
     expect(approved.status, approved.stderr).toBe(0);
-    expect(readFileSync(target, "utf8")).toContain("Bash(toolfab run report:*)");
-    if (exists) expect(readFileSync(target, "utf8")).toContain('"custom": true');
-    expect(existsSync(incorrect)).toBe(false);
-    expect(readlinkSync(settings)).toBe("alias/../local.json");
-    const before = readFileSync(target, "utf8");
-    const inode = statSync(target).ino;
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
-    const revision = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
-    expect(revision.status, revision.stderr).toBe(0);
-    expect(readFileSync(target, "utf8")).toBe(before);
-    expect(statSync(target).ino).toBe(inode);
-    expect(readlinkSync(settings)).toBe("alias/../local.json");
+    expect(readFileSync(settings, "utf8")).toContain("Bash(toolfab run report:*)");
+    expect(readlinkSync(join(proj, ".claude"))).toBe("shared");
+    const revoked = runCli(["revoke", "scripts/use-only-toolfab-to-run/report"], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(readFileSync(join(proj, "shared/settings.json"), "utf8")).not.toContain("Bash(toolfab run report:*)");
   });
 
-  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("restores a dangling settings link when publication fails", () => {
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("removes settings created over a dangling link when publication fails", () => {
     const proj = newProj();
     const opts = { proj, home: newHome() };
     const settings = join(proj, ".claude/settings.json");
@@ -100,10 +89,35 @@ describe("registry lifecycle", () => {
       const approved = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
       expect(approved.status).toBe(1);
       expect(approved.stderr).toMatch(/could not publish the approval/);
-      expect(readlinkSync(settings)).toBe("local-settings.json");
+      expect(existsSync(settings)).toBe(false);
       expect(existsSync(target)).toBe(false);
     } finally {
       chmodSync(registryDir, 0o755);
+    }
+  });
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32").each(["approve", "revoke"] as const)("replaces a link to read-only settings on %s", (action) => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const settings = join(proj, ".claude/settings.json");
+    const targetDir = join(proj, "shared-settings");
+    const target = join(targetDir, "settings.json");
+    const live = "scripts/use-only-toolfab-to-run/report";
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    if (action === "revoke") expect(runCli(["approve", live], opts).status).toBe(0);
+    mkdirSync(targetDir);
+    const before = action === "revoke" ? readFileSync(settings, "utf8") : '{"custom":true}\n';
+    if (action === "revoke") unlinkSync(settings);
+    writeFileSync(target, before, { mode: 0o444 });
+    symlinkSync("../shared-settings/settings.json", settings);
+    chmodSync(targetDir, 0o555);
+    try {
+      const result = runCli([action, live], opts);
+      expect(result.status, result.stderr).toBe(0);
+      expect(lstatSync(settings).isFile()).toBe(true);
+      expect(readFileSync(target, "utf8")).toBe(before);
+      expect(readFileSync(settings, "utf8").includes("Bash(toolfab run report:*)")).toBe(action === "approve");
+    } finally {
+      chmodSync(targetDir, 0o755);
     }
   });
   it.each([false, true])("revokes a renamed personal tool at a custom path by its approved name (retry: %s)", (retry) => {
@@ -297,7 +311,7 @@ describe("registry lifecycle", () => {
   );
 
   it.skipIf(process.getuid?.() === 0 || process.platform === "win32").each(["0600 file", "symlink"])(
-    "preserves settings as a %s after registry publication fails", (kind) => {
+    "restores settings contents from a %s after registry publication fails", (kind) => {
       const proj = newProj();
       const home = newHome();
       const opts = { proj, home };
@@ -317,16 +331,14 @@ describe("registry lifecycle", () => {
         expect(failed.stderr).toMatch(/could not publish the approval .*EACCES/);
         expect.soft(readFileSync(settings, "utf8")).toBe(before);
         expect.soft(readFileSync(target, "utf8")).toBe(before);
-        expect.soft(statSync(settings).mode & 0o777).toBe(0o600);
-        if (kind === "symlink") expect(readlinkSync(settings)).toBe("actual-settings.json");
+        expect.soft(lstatSync(settings).isFile()).toBe(true);
       } finally {
         chmodSync(registryDir, 0o755);
       }
       const retried = runCli(["approve", LIVE], opts);
       expect(retried.status, retried.stderr).toBe(0);
-      expect(readFileSync(target, "utf8")).toContain(`Bash(toolfab run ${TOOL}:*)`);
-      expect(statSync(settings).mode & 0o777).toBe(0o600);
-      if (kind === "symlink") expect(readlinkSync(settings)).toBe("actual-settings.json");
+      expect(readFileSync(settings, "utf8")).toContain(`Bash(toolfab run ${TOOL}:*)`);
+      if (kind === "symlink") expect(readFileSync(target, "utf8")).toBe(before);
     },
   );
 
