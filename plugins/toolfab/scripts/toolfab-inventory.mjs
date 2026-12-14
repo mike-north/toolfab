@@ -8,6 +8,9 @@ import { join as join4 } from "node:path";
 function _needsInvocationPathQuoting(path) {
   return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
 }
+function _formatPathArgument(path) {
+  return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
+}
 function _unsupportedInvocationPathNote(userScope) {
   const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
   return `Toolfab can't check this location in a command yet. ${instruction}`;
@@ -77,6 +80,17 @@ function _normalizeStagedProjectPath(rawPath) {
   if (segments.length < 4 || !segments[3]) return null;
   if (segments[0] !== ".claude" || segments[1] !== "toolfab" || segments[2] !== "staging") return null;
   return normalized;
+}
+var SESSION_PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
+function _sessionProjectDir() {
+  for (const key of SESSION_PROJECT_VARIABLES) {
+    const dir = process.env[key];
+    if (dir && isAbsolute(dir)) return resolve(dir);
+  }
+  return null;
+}
+function _hostNamesProject() {
+  return SESSION_PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function _projectRoot() {
   return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
@@ -385,7 +399,7 @@ function displayPath(path) {
 function optionalText(value) {
   return typeof value === "string" ? value : "";
 }
-function buildScopeReport(label, scope, budget) {
+function buildScopeReport(label, scope, budget, runProject) {
   const regPath = scope.regPath;
   try {
     lstatSync(regPath);
@@ -414,7 +428,7 @@ function buildScopeReport(label, scope, budget) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity) : null,
+      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
       shadowed: false,
       duplicate: false,
       identityUncertain: false,
@@ -444,22 +458,27 @@ function buildScopeReport(label, scope, budget) {
   });
   return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
-function runLine(identity) {
+function runLine(identity, project) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _suggestToolfabCommand(`run ${identity}`);
+  const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
+  return _suggestToolfabCommand(`run${projectArg} ${identity}`);
 }
-function _collectList(root = _projectRoot()) {
+function inventoryProject() {
+  return _sessionProjectDir() ?? (_hostNamesProject() ? null : process.cwd());
+}
+function _collectList(root = inventoryProject()) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
   const conflated = root !== null && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
+  const runProject = !_hostNamesProject() ? root : null;
   if (root !== null && !conflated) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, runProject));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, runProject));
   for (const report of reports) {
     const counts = /* @__PURE__ */ new Map();
     for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);

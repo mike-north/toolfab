@@ -12,6 +12,7 @@ import {
   _isLegacyUserRegistryPath,
   _USER_LIVE_DIR,
   _projectRoot,
+  _hostNamesProject,
   _sessionProjectDir,
   _registryPathFor,
   _resolveHome,
@@ -21,6 +22,7 @@ import {
   type _Scope,
 } from "../lib/scope.js";
 import { _verifyTool, type _VerifyStatus } from "./verify.js";
+import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 
 /** Pending draft state compares staged bytes with the existing live artifact and its recorded pin. */
@@ -166,7 +168,7 @@ function optionalText(value: unknown): string {
 }
 
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
-function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _ScopeReport {
+function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, runProject: string | null): _ScopeReport {
   const regPath = scope.regPath;
   try {
     lstatSync(regPath);
@@ -194,7 +196,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
         entry, identity, verify: line.status, verifiedPath: line.path,
         name: _metadataText(identity ?? ""), path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
         integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
-        run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity) : null,
+        run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
         shadowed: false, duplicate: false, identityUncertain: false, malformedMatch: false,
         malformed: typeof entry.name !== "string" || typeof entry.path !== "string" || typeof entry.status !== "string",
       };
@@ -242,9 +244,10 @@ function mdEscape(value: unknown): string {
 }
 
 /** Form an invocation only from a shell-safe registered identity; usage is descriptive metadata. */
-function runLine(identity: unknown): string | null {
+function runLine(identity: unknown, project: string | null): string | null {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _suggestToolfabCommand(`run ${identity}`);
+  const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
+  return _suggestToolfabCommand(`run${projectArg} ${identity}`);
 }
 
 /** Render already-observed scope facts as escaped relay markdown for the author and reviewer. */
@@ -339,8 +342,13 @@ function summaryLine(label: string, report: _ScopeReport): string {
   );
 }
 
+/** Match run's host selection, using the current directory only when no host named a project. */
+function inventoryProject(): string | null {
+  return _sessionProjectDir() ?? (_hostNamesProject() ? null : process.cwd());
+}
+
 /** Collect observations once, including a registry shared by both scopes. @internal */
-export function _collectList(root: string | null = _projectRoot()): { reports: _ScopeReport[]; conflated: boolean; extraInventory: _Inventory | null } {
+export function _collectList(root: string | null = inventoryProject()): { reports: _ScopeReport[]; conflated: boolean; extraInventory: _Inventory | null } {
   const home = _resolveHome();
 
   // A shared registry stores user-relative paths and belongs in the user report.
@@ -349,12 +357,13 @@ export function _collectList(root: string | null = _projectRoot()): { reports: _
 
   const budget: ScanBudget = { examined: 0, directories: new Map() };
   const reports: _ScopeReport[] = [];
+  const runProject = !_hostNamesProject() ? root : null;
   if (root !== null && !conflated) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, runProject));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, runProject));
 
   for (const report of reports) {
     const counts = new Map<string, number>();
@@ -394,7 +403,7 @@ function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
 
 /** Show the effective registered identity using the same uncertainty rules as the inventory. @internal */
 export function _runShow(name: string, json: boolean): number {
-  const { reports } = _collectList(_sessionProjectDir());
+  const { reports } = _collectList();
   const matches = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   if (matches.length === 0) {
     if (reports.some((r) => r.parseError || r.tools.some((t) => t.identityUncertain))) {
@@ -430,7 +439,8 @@ export function _runShow(name: string, json: boolean): number {
 
 /** Render the same observations for human and machine consumers. @internal */
 export function _runList(json = false): number {
-  const { reports, conflated, extraInventory } = _collectList();
+  const root = inventoryProject();
+  const { reports, conflated, extraInventory } = _collectList(root);
   const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
@@ -440,7 +450,7 @@ export function _runList(json = false): number {
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files, uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
     }));
-    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
+    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(root ?? _projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
     process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
     return anyBad ? 1 : 0;
   }

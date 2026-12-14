@@ -198,7 +198,7 @@ export function _runDraft(opts: _DraftOptions): number {
     /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(opts.example) ||
     !(opts.example === examplePrefix || opts.example.startsWith(`${examplePrefix} `))
   ))) {
-    process.stderr.write(`Error: --example must be a single-line invocation starting with "${examplePrefix}", without control characters. Nothing written.\n`);
+    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", on one line without control characters. Nothing written.\n`);
     return 1;
   }
   if (existing?.status === "approved") {

@@ -156,6 +156,9 @@ npx toolfab draft pr-comments \
   --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
 ```
 
+Each new draft requires `--example` in the form `npx toolfab run <name> [args]`,
+with no control characters.
+
 It creates the registry if needed, writes the draft entry, and puts a skeleton
 script at `.claude/toolfab/staging/pr-comments` (it never overwrites an
 existing staged script). Add `--user` for a personal tool. Re-run it with any

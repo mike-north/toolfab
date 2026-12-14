@@ -2034,7 +2034,7 @@ function displayPath(path) {
 function optionalText(value) {
   return typeof value === "string" ? value : "";
 }
-function buildScopeReport(label, scope, budget) {
+function buildScopeReport(label, scope, budget, runProject) {
   const regPath = scope.regPath;
   try {
     lstatSync3(regPath);
@@ -2063,7 +2063,7 @@ function buildScopeReport(label, scope, budget) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity) : null,
+      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
       shadowed: false,
       duplicate: false,
       identityUncertain: false,
@@ -2096,9 +2096,10 @@ function buildScopeReport(label, scope, budget) {
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
-function runLine(identity) {
+function runLine(identity, project) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _suggestToolfabCommand(`run ${identity}`);
+  const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
+  return _suggestToolfabCommand(`run${projectArg} ${identity}`);
 }
 function renderScope(report) {
   const lines = [];
@@ -2173,18 +2174,22 @@ function summaryLine(label, report) {
   const c = countByStatus(report);
   return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
 }
-function _collectList(root = _projectRoot()) {
+function inventoryProject() {
+  return _sessionProjectDir() ?? (_hostNamesProject() ? null : process.cwd());
+}
+function _collectList(root = inventoryProject()) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
   const conflated = root !== null && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
+  const runProject = !_hostNamesProject() ? root : null;
   if (root !== null && !conflated) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, runProject));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, runProject));
   for (const report of reports) {
     const counts = /* @__PURE__ */ new Map();
     for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);
@@ -2229,7 +2234,7 @@ function inventoryTool(report, t) {
   };
 }
 function _runShow(name, json) {
-  const { reports } = _collectList(_sessionProjectDir());
+  const { reports } = _collectList();
   const matches = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   if (matches.length === 0) {
     if (reports.some((r) => r.parseError || r.tools.some((t) => t.identityUncertain))) {
@@ -2279,7 +2284,8 @@ ${fence}
   return 0;
 }
 function _runList(json = false) {
-  const { reports, conflated, extraInventory } = _collectList();
+  const root = inventoryProject();
+  const { reports, conflated, extraInventory } = _collectList(root);
   const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
@@ -2292,7 +2298,7 @@ function _runList(json = false) {
       uninspected: report.inventory.uninspected,
       registrationKnown: !report.parseError
     }));
-    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
+    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(root ?? _projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
     process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
     return anyBad ? 1 : 0;
   }
@@ -2763,7 +2769,7 @@ function _runDraft(opts) {
   const { index, existing, livePath } = target;
   const examplePrefix = _suggestToolfabCommand(`run ${name}`);
   if (!existing && !opts.example || opts.example !== void 0 && (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(opts.example) || !(opts.example === examplePrefix || opts.example.startsWith(`${examplePrefix} `)))) {
-    process.stderr.write(`Error: --example must be a single-line invocation starting with "${examplePrefix}", without control characters. Nothing written.
+    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", on one line without control characters. Nothing written.
 `);
     return 1;
   }
@@ -3699,7 +3705,7 @@ Usage:
                 [--replaces "<prefix>"]...
                 [--note "<text>"]
 
-A new draft requires --example starting with \`npx toolfab run <name>\`.
+A new draft requires --example in the form \`npx toolfab run <name> [args]\`.
 Examples must be single-line text without control characters.
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
