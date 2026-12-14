@@ -136,9 +136,9 @@ function _isQuarantinedRegistryPath(path, kind, homeProject = false) {
 function _userSettingsPath(home) {
   return join(home, ".claude", "settings.json");
 }
-function _resolveScope(userScope) {
+function _resolveScope(userScope, projectRoot = _projectRoot()) {
   if (!userScope) {
-    const root = _projectRoot();
+    const root = projectRoot;
     const stateDir2 = join(root, ".claude", "toolfab");
     const regPath = _registryPathFor(root);
     const home2 = _resolveHome();
@@ -2018,8 +2018,13 @@ function displayPath(path) {
 }
 function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
-  if (!existsSync9(regPath)) {
-    return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+  try {
+    lstatSync3(regPath);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    }
+    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const registry = _readRegistry(regPath);
   if (!registry) {
@@ -2028,7 +2033,20 @@ function buildScopeReport(label, scope, budget) {
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = _verifyTool(entry, scope);
-    return { entry, identity: _registeredToolName(entry), verify: line.status, verifiedPath: line.path };
+    const identity = _registeredToolName(entry);
+    return {
+      entry,
+      identity,
+      verify: line.status,
+      verifiedPath: line.path,
+      name: _metadataText(identity ?? ""),
+      path: _metadataText(entry.path ?? ""),
+      status: _metadataText(entry.status ?? ""),
+      integrity: line.status,
+      purpose: _metadataText(entry.purpose ?? ""),
+      usage: _metadataText(entry.args ?? ""),
+      run: runLine(identity)
+    };
   });
   const draftEntries = entries.flatMap((entry) => {
     if (entry === null) return [];
@@ -2054,6 +2072,10 @@ function buildScopeReport(label, scope, budget) {
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
+function runLine(identity) {
+  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
+  return _suggestToolfabCommand(`run ${identity}`);
+}
 function renderScope(report, shadowedNames) {
   const lines = [];
   lines.push(`## ${report.label} tools`);
@@ -2077,12 +2099,12 @@ function renderScope(report, shadowedNames) {
     lines.push("");
     return lines;
   }
-  lines.push(`| name | path | status | integrity | purpose | args |`);
-  lines.push(`|---|---|---|---|---|---|`);
+  lines.push(`| name | path | status | integrity | purpose | args | run |`);
+  lines.push(`|---|---|---|---|---|---|---|`);
   for (const t of report.tools) {
     const shadowNote = report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity) ? " (shadowed by project tool)" : "";
     lines.push(
-      `| ${mdEscape(t.identity)}${shadowNote} | \`${displayPath(_metadataText(t.entry.path ?? ""))}\` | ${mdEscape(t.entry.status)} | ${t.verify} | ${mdEscape(t.entry.purpose)} | \`${mdEscape(t.entry.args)}\` |`
+      `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${mdEscape(t.run)}\` |`
     );
   }
   lines.push("");
@@ -2124,23 +2146,56 @@ function summaryLine(label, report) {
   const c = countByStatus(report);
   return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
 }
-function _runList() {
-  const root = _projectRoot();
+function _collectList(root = _projectRoot()) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
   const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
   if (!conflated) {
-    const projectScope = _resolveScope(false);
+    const projectScope = _resolveScope(false, root);
     if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
   const userScope = _resolveScope(true);
   if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
+  const projectNames = new Set((reports.find((report) => report.label === "Project")?.tools ?? []).map((tool) => tool.identity));
+  for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
+    if (typeof tool.identity === "string" && projectNames.has(tool.identity)) tool.run = null;
+  }
+  const extraInventory = conflated ? inspectDirectories("project", root, join5(root, ".claude", "toolfab"), null, null, budget) : null;
+  return { reports, conflated, extraInventory };
+}
+function _runList(json = false) {
+  const { reports, conflated, extraInventory } = _collectList();
   const projectReport = reports.find((r) => r.label === "Project");
   const shadowedNames = new Set(
     (projectReport?.tools ?? []).map((t) => t.identity).filter((n) => typeof n === "string")
   );
+  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
+  if (json) {
+    const scopes = reports.map((report) => ({
+      scope: report.label.toLowerCase(),
+      registry: { path: report.regPath, status: report.parseError ? "error" : report.absent ? "absent" : "present" },
+      tools: report.tools.map((t) => ({
+        name: t.name,
+        scope: report.label.toLowerCase(),
+        path: t.path,
+        status: t.status,
+        integrity: t.integrity,
+        purpose: t.purpose,
+        usage: t.usage,
+        run: t.run,
+        shadowed: report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity)
+      })),
+      drafts: report.drafts.map((d) => ({ name: _metadataText(d.identity ?? ""), note: _metadataText(d.staged.note ?? ""), since: _metadataText(d.staged.since ?? ""), state: d.state })),
+      files: report.inventory.files,
+      uninspected: report.inventory.uninspected,
+      registrationKnown: !report.parseError
+    }));
+    if (extraInventory) scopes.unshift({ scope: "project", registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
+    process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
+    return anyBad ? 1 : 0;
+  }
   const lines = ["# Toolfab registry", ""];
   if (conflated) {
     lines.push(
@@ -2161,7 +2216,7 @@ function _runList() {
     }
   };
   if (conflated) {
-    renderInventory(inspectDirectories("project", root, join5(root, ".claude", "toolfab"), null, null, budget), "project", true);
+    if (extraInventory) renderInventory(extraInventory, "project", true);
   }
   for (const report of reports) {
     lines.push(...renderScope(report, shadowedNames));
@@ -2181,9 +2236,6 @@ function _runList() {
   for (const report of reports) lines.push(summaryLine(report.label, report));
   lines.push("");
   process.stdout.write(lines.join("\n"));
-  const anyBad = reports.some(
-    (r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED")
-  );
   return anyBad ? 1 : 0;
 }
 
@@ -3588,7 +3640,7 @@ before checking. Quote the command so your shell passes it as one argument.
 var LIST_HELP = `toolfab list \u2014 deterministic registry inventory (relay-markdown)
 
 Usage:
-  toolfab list
+  toolfab list [--json]
 
 Reads both registries (.claude/toolfab/registry.json and
 <user-state-dir>/registry.json), verifies every live pin, and renders
@@ -3599,8 +3651,9 @@ and no longer is. A registry that exists but won't parse is reported as a
 PARSE ERROR for that scope \u2014 the hook fails open on malformed JSON, so the
 redirect/tamper block is disarmed until fixed.
 
-Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING/RENAMED or a registry
-fails to parse.
+With --json, emit schema version 1 as a single JSON document. See the package
+README for its fields. Exit 0 when clean; exit 1 if anything is
+DRIFTED/MISSING/RENAMED or a registry fails to parse.
 `;
 var ANALYZE_HELP = `toolfab analyze \u2014 deterministic mining of the Bash history log
 
@@ -3871,11 +3924,11 @@ async function main() {
         process.stdout.write(LIST_HELP);
         return 0;
       }
-      if (rest.length > 0) {
-        process.stderr.write("Error: list takes no arguments.\n\n" + LIST_HELP);
+      if (rest.length > 1 || rest.length === 1 && rest[0] !== "--json") {
+        process.stderr.write("Error: list accepts only --json.\n\n" + LIST_HELP);
         return 1;
       }
-      return _runList();
+      return _runList(rest[0] === "--json");
     }
     case "analyze": {
       if (wantsHelp) {

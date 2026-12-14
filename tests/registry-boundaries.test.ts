@@ -79,7 +79,7 @@ const mutations: {label: string; fields: Record<string, unknown>; failure: 'stat
 
 /** Exact row formatting makes empty/nullish display behavior visible without depending on a long report footer. */
 function inventoryRow(state: ReturnType<typeof fixture>, control: InventoryControl): string {
-  return `| protected | \`${state.entry.path}\` | ${control.status} | ${control.integrity} | ${control.purpose} | \`\` |`;
+  return `| protected | \`${state.entry.path}\` | ${control.status} | ${control.integrity} | ${control.purpose} | \`\` | \`npx toolfab run protected\` |`;
 }
 
 for (const scope of ['project', 'user'] as const) {

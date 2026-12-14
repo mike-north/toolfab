@@ -80,6 +80,13 @@ export type _ChflagsResult = {
 };
 
 // @internal
+export function _collectList(root?: string): {
+    reports: _ScopeReport[];
+    conflated: boolean;
+    extraInventory: _Inventory | null;
+};
+
+// @internal
 export function _defaultWatchlistPath(): string | null;
 
 // @internal
@@ -101,6 +108,9 @@ export interface _DraftOptions {
     userScope: boolean;
     watch?: string[] | undefined;
 }
+
+// @internal (undocumented)
+export type _DriftState = "pending" | "live-drifted-too" | "staged-missing" | "new";
 
 // @internal
 export function _effectiveWatchlist(userConfigPath: string | null, projectConfigPath: string | null): _SourcedPattern[];
@@ -134,6 +144,17 @@ export function _hasSettingsBackups(path: string): boolean;
 
 // @internal
 export type _Interpreter = "bash" | "node";
+
+// @internal (undocumented)
+export interface _Inventory {
+    // (undocumented)
+    files: string[];
+    // (undocumented)
+    uninspected: {
+        path: string;
+        reason: string;
+    }[];
+}
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
@@ -319,7 +340,7 @@ export function _resolveHome(): string | null;
 export function _resolveLifecycleTarget(scope: _Scope, tools: readonly (_ToolEntry | null)[], verb: _LifecycleVerb, argument: string, requestedPath: string, nameOnly?: boolean): _LifecycleTarget;
 
 // @internal
-export function _resolveScope(userScope: boolean): _ScopeResolution;
+export function _resolveScope(userScope: boolean, projectRoot?: string): _ScopeResolution;
 
 // @internal
 export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: number, path: string): string;
@@ -355,7 +376,7 @@ export function _runDraft(opts: _DraftOptions): number;
 export function _runLint(input: _LintOptions): number;
 
 // @internal
-export function _runList(): number;
+export function _runList(json?: boolean): number;
 
 // @internal
 export interface _RunOptions {
@@ -412,6 +433,40 @@ export interface _Scope {
     // (undocumented)
     stagedAbs: (stagedPath: string) => string;
     stateDir: string;
+}
+
+// @internal
+export interface _ScopeReport {
+    // (undocumented)
+    absent: boolean;
+    // (undocumented)
+    drafts: {
+        identity: unknown;
+        staged: _StagedDraft;
+        state: _DriftState;
+    }[];
+    // (undocumented)
+    inventory: _Inventory;
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    parseError: boolean;
+    // (undocumented)
+    regPath: string;
+    // (undocumented)
+    tools: {
+        entry: _ToolEntry;
+        identity: unknown;
+        verify: _VerifyStatus;
+        verifiedPath: string;
+        name: string;
+        path: string;
+        status: string;
+        integrity: _VerifyStatus;
+        purpose: string;
+        usage: string;
+        run: string | null;
+    }[];
 }
 
 // @internal

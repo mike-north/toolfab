@@ -5,6 +5,9 @@ import { mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+
+const objectContaining = (value: Record<string, unknown>): unknown => expect.objectContaining(value) as unknown;
+const arrayContaining = (value: unknown[]): unknown => expect.arrayContaining(value) as unknown;
 import { isArray, isRecord, parseRecord } from '../plugins/toolfab/src/input.ts';
 
 const executable = resolve('plugins/toolfab/scripts/toolfab-inventory.mjs');
@@ -264,3 +267,16 @@ function cursorPreToolUse(plugin: string, project: string, env: NodeJS.ProcessEn
   expect(result.status, result.stderr).toBe(0);
   return parseRecord(result.stdout);
 }
+
+it('uses the same registered identity and purpose as the JSON inventory', () => {
+  const { project, home } = fixture();
+  try {
+    registry(project, JSON.stringify({ tools: [{ ...entry('edited'), approvedName: 'fixed', purpose: 'Shared purpose', permissionRule: 'Bash(toolfab run fixed:*)' }] }));
+    const env = inventoryEnv(project, home);
+    const json = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env, encoding: 'utf8' });
+    const data: unknown = JSON.parse(json.stdout);
+    expect(data).toEqual(objectContaining({ schemaVersion: 1, scopes: arrayContaining([objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'fixed', purpose: 'Shared purpose' })]) })]) }));
+    const session = run(project, home);
+    expect(session.stdout).toContain('fixed [project] — Shared purpose');
+  } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
+});

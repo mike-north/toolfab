@@ -2,9 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
-import { readInventoryScope } from './inherited-inventory.ts';
+import { _collectList } from '../../../packages/toolfab/src/commands/list.ts';
 import { parseInput } from './input.ts';
-import { isLegacyUserRegistryPath, resolveHome, sameFile, userStateDir } from './user-state-dir.ts';
+import { isUserToolPath, resolveHome, userStateDir } from './user-state-dir.ts';
 
 /** The complete host output, including JSON framing and warnings, never exceeds this many bytes. */
 const OUTPUT_LIMIT = 8192;
@@ -47,14 +47,19 @@ function main(): void {
   const root = process.env['CLAUDE_PROJECT_DIR'] || process.env['CURSOR_PROJECT_DIR'] || (typeof input.cwd === 'string' ? input.cwd : '') || process.cwd();
   const home = resolveHome();
   const userDir = home ? userStateDir(home, process.env, process.platform) : null;
-  const user = userDir ? readInventoryScope(userDir, true) : undefined;
-  const projectDir = join(root, '.claude', 'toolfab');
-  const homeProject = home !== null && sameFile(root, home);
-  const project = user && sameFile(join(projectDir, 'registry.json'), user.path) ? undefined : readInventoryScope(projectDir);
-  const warnings = [project?.warning ? `Warning: project registry ${warningPath(project.path)} is unreadable or malformed.` : '', user?.warning ? `Warning: user registry ${warningPath(user.path)} is unreadable or malformed.` : ''].filter(Boolean);
-  const projectEntries = (project?.entries ?? []).filter((entry) => !homeProject || !isLegacyUserRegistryPath(entry.path));
+  const { reports } = _collectList(root);
+  const warnings = reports.filter((report) => report.parseError).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
+  const project = reports.find((report) => report.label === 'Project');
+  const user = reports.find((report) => report.label === 'User');
+  const toEntry = (tool: NonNullable<typeof project>['tools'][number]) => {
+    const { entry, identity } = tool;
+    if (typeof identity !== 'string' || typeof entry.path !== 'string' || typeof entry.status !== 'string') return null;
+    return { name: tool.name, path: tool.path, status: tool.status, purpose: tool.purpose, args: tool.usage, permissionRule: typeof entry.permissionRule === 'string' ? entry.permissionRule : '' };
+  };
+  const projectEntries = (project?.tools ?? []).map(toEntry).filter((entry) => entry !== null);
+  const userEntries = (user?.tools ?? []).map(toEntry).filter((entry) => entry !== null).filter((entry) => isUserToolPath(entry.path));
   const names = new Set(projectEntries.map((entry) => entry.name));
-  const entries = [...projectEntries.map((entry) => ({ entry, scope: 'project' })), ...(user?.entries ?? []).filter((entry) => !names.has(entry.name)).map((entry) => ({ entry, scope: 'user' }))];
+  const entries = [...projectEntries.map((entry) => ({ entry, scope: 'project' })), ...userEntries.filter((entry) => !names.has(entry.name)).map((entry) => ({ entry, scope: 'user' }))];
   const seen = new Set<string>();
   const lines = entries.flatMap(({ entry, scope }) => {
     if (seen.has(entry.name)) return [];
@@ -66,7 +71,7 @@ function main(): void {
     return [`${clean(entry.name, 120)} [${scope}] — ${clean(entry.purpose, 240)}; ${guidance}`];
   });
   if (warnings.length === 0 && lines.length === 0) return;
-  const result = [...warnings, ...(lines.length ? ['Toolfab inherited approved registry entries (status only; pins and permissions not verified):'] : [])];
+  const result = [...warnings, ...(lines.length ? ['Toolfab inherited approved registry entries (status only; not execution authorization):'] : [])];
   const marker = 'Inventory truncated; inspect registries for remaining entries.';
   for (const line of lines) {
     if (Buffer.byteLength(output([...result, line, marker].join('\n'))) > OUTPUT_LIMIT) { result.push(marker); break; }

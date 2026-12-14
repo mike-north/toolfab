@@ -8,6 +8,9 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+
+const objectContaining = (value: Record<string, unknown>): unknown => expect.objectContaining(value) as unknown;
+const arrayContaining = (value: unknown[]): unknown => expect.arrayContaining(value) as unknown;
 import {
   CLI,
   cleanupTmpDirs,
@@ -372,4 +375,68 @@ it('preserves inventory of inherited registry records with object-shaped covers'
   expect(result.status).toBe(0);
   expect(result.stdout).toContain('| object-cover |');
   expect(result.stdout).toContain('| OK |');
+});
+
+it('emits a versioned JSON inventory with the same tool and inspection facts as the table', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'sample', '#!/bin/sh\nexit 0\n');
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, purpose: 'Example purpose', args: '--help' }]);
+  writeLive(proj, 'stray', 'x');
+  symlinkSync('/dev/null', join(proj, 'scripts', 'agent-tools', 'special'));
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(json.status).toBe(table.status);
+  const inventory: unknown = JSON.parse(json.stdout);
+  expect(inventory).toEqual(objectContaining({ schemaVersion: 1, scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'present' }), tools: [objectContaining({ name: 'sample', scope: 'project', status: 'approved', integrity: 'OK', purpose: 'Example purpose', usage: '--help', run: expect.any(String) as unknown })], files: ['scripts/agent-tools/stray'], uninspected: [{ path: 'scripts/agent-tools/special', reason: 'unsupported file type' }] })]) }));
+  for (const fact of ['sample', 'approved', 'OK', 'Example purpose', '--help', 'npx toolfab run sample', 'scripts/agent-tools/stray', 'scripts/agent-tools/special']) expect(table.stdout).toContain(fact);
+});
+
+it('reports malformed registries in JSON with the table exit status', () => {
+  const proj = newProj();
+  const home = newHome();
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), '{');
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(json.status).toBe(table.status);
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }) })]) }));
+});
+
+it('preserves drift and uncertain registration in JSON', () => {
+  const proj = newProj();
+  const home = newHome();
+  writeLive(proj, 'changed', 'changed');
+  writeProjectRegistry(proj, [{ name: 'changed', path: 'scripts/agent-tools/changed', status: 'approved', approvedSha256: '0'.repeat(64) }]);
+  const table = runCli(['list'], { proj, home });
+  const result = runCli(['list', '--json'], { proj, home });
+  expect(result.status).toBe(1);
+  expect(result.status).toBe(table.status);
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ tools: [objectContaining({ name: 'changed', integrity: 'DRIFTED' })] })]) }));
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), '{');
+  const unknown = runCli(['list', '--json'], { proj, home });
+  expect(JSON.parse(unknown.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, files: ['scripts/agent-tools/changed'] })]) }));
+});
+
+it('reports a broken registry link as an error in both formats', () => {
+  const proj = newProj();
+  const home = newHome();
+  symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(table.status).toBe(1);
+  expect(table.stdout).toContain('PARSE ERROR');
+  expect(json.status).toBe(table.status);
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }) })]) }));
+});
+
+it('does not put usage text into the suggested command or suggest a shadowed user tool', () => {
+  const proj = newProj();
+  const home = newHome();
+  writeProjectRegistry(proj, [{ name: 'same', path: 'scripts/agent-tools/same', status: 'draft', args: '$(unexpected)' }]);
+  writeUserRegistry(home, [{ name: 'same', path: 'use-only-toolfab-to-run/same', status: 'draft' }]);
+  const result = runCli(['list', '--json'], { proj, home });
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+    objectContaining({ scope: 'project', tools: [objectContaining({ usage: '$(unexpected)', run: 'npx toolfab run same' })] }),
+    objectContaining({ scope: 'user', tools: [objectContaining({ name: 'same', shadowed: true, run: null })] }),
+  ]) }));
 });

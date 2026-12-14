@@ -248,7 +248,7 @@ before checking. Quote the command so your shell passes it as one argument.
 const LIST_HELP = `toolfab list — deterministic registry inventory (relay-markdown)
 
 Usage:
-  toolfab list
+  toolfab list [--json]
 
 Reads both registries (.claude/toolfab/registry.json and
 <user-state-dir>/registry.json), verifies every live pin, and renders
@@ -259,8 +259,9 @@ and no longer is. A registry that exists but won't parse is reported as a
 PARSE ERROR for that scope — the hook fails open on malformed JSON, so the
 redirect/tamper block is disarmed until fixed.
 
-Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING/RENAMED or a registry
-fails to parse.
+With --json, emit schema version 1 as a single JSON document. See the package
+README for its fields. Exit 0 when clean; exit 1 if anything is
+DRIFTED/MISSING/RENAMED or a registry fails to parse.
 `;
 
 /** Mining help describes inherited history reports; heuristic matching remains extraction debt. */
@@ -547,11 +548,11 @@ async function main(): Promise<number> {
         process.stdout.write(LIST_HELP);
         return 0;
       }
-      if (rest.length > 0) {
-        process.stderr.write("Error: list takes no arguments.\n\n" + LIST_HELP);
+      if (rest.length > 1 || (rest.length === 1 && rest[0] !== "--json")) {
+        process.stderr.write("Error: list accepts only --json.\n\n" + LIST_HELP);
         return 1;
       }
-      return _runList();
+      return _runList(rest[0] === "--json");
     }
     case "analyze": {
       if (wantsHelp) {
