@@ -1,5 +1,31 @@
 # toolfab
 
+## 0.3.0
+
+### Minor Changes
+
+- [#51](https://github.com/mike-north/toolfab/pull/51) [`ee4acb7`](https://github.com/mike-north/toolfab/commit/ee4acb71b154515b5cd4da423ce6d9e96536717e) Thanks [@mike-north](https://github.com/mike-north)! - `toolfab approve` now grants `Bash(toolfab run <name>:*)` instead of a rule naming the tool's own path, in both scopes. An approved tool runs as `toolfab run <name>`, which checks its hash first, and the same committed rule works on every clone. approve refuses an entry whose `name` `toolfab run` can't take, or that another entry in the same registry shares. In Claude Code, `toolfab check` prints `toolfab run <name>` as the command to run for such a tool. A tool approved by an earlier version keeps its path rule and is still shown by path; approving a revision moves it to the new rule and removes the old one.
+
+- [#54](https://github.com/mike-north/toolfab/pull/54) [`bf574a4`](https://github.com/mike-north/toolfab/commit/bf574a4b2c09a5897d080517f792dc737e9b39ca) Thanks [@mike-north](https://github.com/mike-north)! - Store personal toolfab state in a shared user directory across supported hosts.
+  Toolfab uses an absolute `XDG_CONFIG_HOME` first, then an absolute `APPDATA`
+  on Windows, and otherwise `~/.config`. It stores state in the `toolfab`
+  subdirectory and installs approved personal scripts under `use-only-toolfab-to-run/`.
+  Re-draft and approve personal tools from the previous location with `--user`.
+
+- [#48](https://github.com/mike-north/toolfab/pull/48) [`4719a57`](https://github.com/mike-north/toolfab/commit/4719a57e52aa7a487a27308cbf926ef0346813a7) Thanks [@mike-north](https://github.com/mike-north)! - Add `toolfab run <name> [args...]`, the entry point approved tools run through. It finds the tool by its registry name in the session's project, then in the user registry, reads the file once, checks the sha256 of those bytes against the pin, and runs the interpreter the registry names on a read-only private copy of the same bytes, so the tool file is never executed, needs no execute bit, and cannot load code from the current folder by a relative path. The project comes from `TOOLFAB_PROJECT_DIR`, which the plugin's new SessionStart hook exports for Claude Code, or from `--project` outside an agent session; never from the working directory, so changing directory never selects another project's tools. Each run is logged to `runs.jsonl` next to the registry, without its arguments. `toolfab approve` now pins an `interpreter` field from the reviewed shebang, and a tool approved before this change must be approved again before `toolfab run` will run it.
+
+- [#52](https://github.com/mike-north/toolfab/pull/52) [`56ac584`](https://github.com/mike-north/toolfab/commit/56ac584ab4280a258e125c46c6a05f43d5cf2b8a) Thanks [@mike-north](https://github.com/mike-north)! - `toolfab draft` now places a new project tool under `scripts/use-only-toolfab-to-run/<name>`, so an agent that lists the folder learns how its tools run. Tools already under `scripts/agent-tools/` keep their path. In Claude Code, the plugin's hook refuses running a tool approved with the `toolfab run <name>` rule by its file path or through `bash`, `sh`, `source`, `.` or `node`, and points to `toolfab run <name>` instead.
+
+### Patch Changes
+
+- [#45](https://github.com/mike-north/toolfab/pull/45) [`40e70b8`](https://github.com/mike-north/toolfab/commit/40e70b8c63f42edc993bf10c79eaf227988a3dbf) Thanks [@mike-north](https://github.com/mike-north)! - `toolfab approve`, `revoke` and `verify` now find a registry entry whose path was edited by hand into another spelling of the same path, such as `./scripts/agent-tools/foo` or a personal tool's `./tools/foo`. Before, `approve ./tools/foo`, which the hook suggests after a hash mismatch, failed with "no registry entry found". approve rewrites the entry's path to the normalized form its allowlist rule names, and refuses when two entries spell the same path. A personal entry written as a bare `foo`, which the hook ignores, is not matched, and a top-level `./foo` entry is still only found as written, so approve never grants `Bash(foo:*)`, which would also allow any `foo` on PATH.
+
+- [#40](https://github.com/mike-north/toolfab/pull/40) [`639e65f`](https://github.com/mike-north/toolfab/commit/639e65fcb60e15b70155fb4635ccdd2aca70f171) Thanks [@mike-north](https://github.com/mike-north)! - `toolfab check` now agrees with the hook when a registry path was edited by hand. It ignores a personal tool the hook ignores (for example a bare `foo` instead of `tools/foo`) and says why, counts a personal `./tools/foo` the way the hook does, and prints the same runnable path the hook prints.
+
+- [#44](https://github.com/mike-north/toolfab/pull/44) [`b48fd97`](https://github.com/mike-north/toolfab/commit/b48fd97cf94abfbe42ec3ec7a5f31da95a7ebfea) Thanks [@mike-north](https://github.com/mike-north)! - `toolfab check` and the hook now agree on hand-edited registry entries. check reads each entry on its own, as the hook does, so one malformed entry no longer hides every other tool; it skips a tool whose path is not a string and says why; and it reads the project's watchlist config when only the registry file is shared with the user scope. The hook prints a project tool at `./tools/foo` as `tools/foo`, the path its allowlist rule names, so running it no longer prompts, and it no longer prints `args` that are not a string.
+
+- [#41](https://github.com/mike-north/toolfab/pull/41) [`d5f7e4c`](https://github.com/mike-north/toolfab/commit/d5f7e4c29615fbbfb27669c7306f734b10e4c1cc) Thanks [@mike-north](https://github.com/mike-north)! - Support Node.js 22.18 and later. `engines` was `>=24`, so on Node 22 every command printed an "unsupported Node.js" warning; it now runs there without one. Node 22 is supported until its end of life.
+
 ## 0.2.0
 
 ### Minor Changes
