@@ -16,7 +16,7 @@ import { _required } from '../lib/validation.js';
  * and restore completed writes. An interrupted process can leave unpinned
  * bytes, which the run path rejects until a retry completes the approval.
  */
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -118,7 +118,7 @@ function restoreLive(path: string, placed: Buffer, previous: LiveSnapshot | null
 /** Preserve the original directory entry, including a dangling link, until publication succeeds. */
 function preserveSettings(path: string): { backup: string | null; discard: () => void } {
   mkdirSync(dirname(path), { recursive: true });
-  const dir = mkdtempSync(join(dirname(path), ".toolfab-settings-"));
+  const dir = mkdtempSync(join(dirname(path), `.toolfab-settings-p${String(process.pid)}-`));
   const backup = lstatSync(path, { throwIfNoEntry: false }) === undefined ? null : join(dir, "original");
   try {
     if (backup !== null) renameSync(path, backup);
@@ -127,6 +127,35 @@ function preserveSettings(path: string): { backup: string | null; discard: () =>
     throw error;
   }
   return { backup, discard: () => { rmSync(dir, { recursive: true, force: true }); } };
+}
+
+/** Keep backups belonging to live approvals; remove abandoned private snapshots after the transaction ends. */
+function cleanSettingsBackups(path: string): void {
+  const parent = dirname(path);
+  if (!existsSync(parent)) return;
+  try {
+    for (const entry of readdirSync(parent, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const match = /^\.toolfab-settings-(?:p([1-9][0-9]*)-)?[a-zA-Z0-9]{6}$/.exec(entry.name);
+      if (!match) continue;
+      if (match[1] !== undefined) {
+        const pid = Number(match[1]);
+        if (!Number.isSafeInteger(pid) || pid === process.pid) continue;
+        try {
+          process.kill(pid, 0);
+          continue;
+        } catch (error) {
+          if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") continue;
+        }
+      }
+      const dir = join(parent, entry.name);
+      const contents = readdirSync(dir);
+      if (contents.some((name) => name !== "original")) continue;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } catch (error) {
+    process.stderr.write(`Warning: could not remove saved settings in ${parent}: ${_errorMessage(error)}\n`);
+  }
 }
 
 /** Restore the original entry unless shared settings were edited after our write. */
@@ -623,6 +652,7 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
   } catch (error) {
     process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged. Re-run approve after fixing the issue.\n`);
     restoreApproval(rollback);
+    cleanSettingsBackups(settingsFile);
     return 1;
   }
 
@@ -633,6 +663,7 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
       process.stderr.write(`Warning: could not remove saved settings: ${_errorMessage(error)}\n`);
     }
   }
+  cleanSettingsBackups(settingsFile);
 
   // The successful approval can now migrate other approved artifacts.
   const migrationNotes = migrateProtection(registry, scope);

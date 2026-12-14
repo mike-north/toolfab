@@ -171,7 +171,7 @@ Format one path argument for a POSIX shell, preserving literal single quotes. Th
 
 </td><td>
 
-Keep a grant used by another approval writing this settings file. Consult current registries at the time of the decision. An unreadable registry sharing those settings cannot establish that its grants are unused.
+Keep a grant used by another approval writing this settings file. Consult current registries at the time of the decision. An unreadable registry cannot establish ownership and is reported to the operator.
 
 
 </td></tr>

@@ -53,6 +53,16 @@ it("stages optional prefixes alongside covers and publishes them on approval", (
   expect(after).toMatchObject({ tools: [{ covers: ["gh pr list"], replaces: ["gh pr list"], status: "approved" }] });
 });
 
+it("reports that a watched command with only a pending replacement passes through", () => {
+  const proj = newProj();
+  const home = newHome();
+  expect(runCli(["draft", "report", "--watch", "^git status$", "--replaces", "git status"], { proj, home }).status).toBe(0);
+  const check = runCli(["check", "git status"], { proj, home });
+  expect(check.stdout).toContain("hook currently uses covers");
+  expect(check.stdout).toContain("passes through");
+  expect(check.stdout).not.toContain("once approved");
+});
+
 it("reports legacy covers as a warning while retaining the redirect and successful verification", () => {
   const proj = newProj();
   const home = newHome();

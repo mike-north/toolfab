@@ -1,5 +1,5 @@
 /** Lifecycle identity, shared grants, and publication failure recovery. */
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { _readRegistry } from "../src/lib/registry.js";
@@ -10,6 +10,81 @@ const TOOL = "pr-details";
 const LIVE = `scripts/use-only-toolfab-to-run/${TOOL}`;
 
 describe("registry lifecycle", () => {
+  it("removes a personal grant when the home project registry cannot be read", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    expect(runCli(["draft", "report", "--user"], opts).status).toBe(0);
+    expect(runCli(["approve", "report", "--user"], opts).status).toBe(0);
+    const registry = join(home, ".claude/toolfab/registry.json");
+    mkdirSync(join(home, ".claude/toolfab"), { recursive: true });
+    writeFileSync(registry, '{"tools": [],}');
+    const result = runCli(["revoke", "report", "--user"], opts);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain(registry);
+    expect(result.stderr).toMatch(/warning/i);
+    expect(readFileSync(join(home, ".claude/settings.json"), "utf8")).not.toContain("Bash(toolfab run report:*)");
+    expect(_readRegistry(join(home, ".config/toolfab/registry.json"))?.tools[0]?.status).toBe("retired");
+  });
+
+  it("removes interrupted approval settings backups after retry", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const settingsDir = join(proj, ".claude");
+    writeFileSync(join(settingsDir, "settings.json"), '{"custom":"private"}\n');
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    const live = "scripts/use-only-toolfab-to-run/report";
+    const interrupted = runCli(["approve", live], { ...opts, env: { TOOLFAB_APPROVE_KILL_AFTER: "rule" } });
+    expect(interrupted.status).toBe(9);
+    const backups = () => readdirSync(settingsDir).filter((entry) => entry.startsWith(".toolfab-settings-"));
+    expect(backups()).toHaveLength(1);
+    const legacy = join(settingsDir, ".toolfab-settings-ABC123");
+    mkdirSync(legacy);
+    writeFileSync(join(legacy, "original"), "previous settings");
+    const retry = runCli(["approve", live], opts);
+    expect(retry.status, retry.stderr).toBe(0);
+    expect(backups()).toEqual([]);
+    expect(readFileSync(join(settingsDir, "settings.json"), "utf8")).toContain('"custom": "private"');
+  });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("removes interrupted backups after a retry rolls back", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const settingsDir = join(proj, ".claude");
+    const registryDir = join(settingsDir, "toolfab");
+    writeFileSync(join(settingsDir, "settings.json"), '{"custom":true}\n');
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    const live = "scripts/use-only-toolfab-to-run/report";
+    expect(runCli(["approve", live], { ...opts, env: { TOOLFAB_APPROVE_KILL_AFTER: "rule" } }).status).toBe(9);
+    chmodSync(registryDir, 0o555);
+    try {
+      const retry = runCli(["approve", live], opts);
+      expect(retry.status).toBe(1);
+      expect(retry.stderr).toMatch(/could not publish/);
+      expect(readdirSync(settingsDir).filter((entry) => entry.startsWith(".toolfab-settings-"))).toEqual([]);
+    } finally {
+      chmodSync(registryDir, 0o755);
+    }
+  });
+
+  it("leaves active approval backups and unrelated symlinks alone", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const settingsDir = join(proj, ".claude");
+    const active = join(settingsDir, `.toolfab-settings-p${String(process.pid)}-ABC123`);
+    const target = join(proj, "unrelated");
+    mkdirSync(active);
+    mkdirSync(target);
+    writeFileSync(join(active, "original"), "active");
+    writeFileSync(join(target, "original"), "unrelated");
+    symlinkSync(target, join(settingsDir, ".toolfab-settings-ABC123"));
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    const result = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(join(active, "original"), "utf8")).toBe("active");
+    expect(readFileSync(join(target, "original"), "utf8")).toBe("unrelated");
+    expect(lstatSync(join(settingsDir, ".toolfab-settings-ABC123")).isSymbolicLink()).toBe(true);
+  });
   it.each([false, true])("leaves an existing settings grant untouched during a revision (read-only directory: %s)", (readOnly) => {
     if (readOnly && (process.getuid?.() === 0 || process.platform === "win32")) return;
     const proj = newProj();

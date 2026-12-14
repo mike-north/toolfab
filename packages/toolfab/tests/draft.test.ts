@@ -227,6 +227,16 @@ describe("toolfab draft --watch", () => {
     expect(r.stdout).toContain("Watched: no");
     expect(r.stdout).toContain("toolfab draft pr-titles --watch 'gh\\s+pr\\s+list'");
   });
+
+  it.each([{ flags: [] }, { flags: ["--covers", "^git status$"] }])("guides authors to configure coverage and watching ($flags)", ({ flags }) => {
+    const proj = newProj();
+    const home = newHome();
+    const result = runCli(["draft", "report", ...flags], { proj, home });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(flags.length ? 'Watched: yes' : "--covers");
+    expect(result.stdout).toContain("--watch");
+    expect(result.stdout).toContain("toolfab check");
+  });
 });
 
 describe("toolfab draft safety", () => {

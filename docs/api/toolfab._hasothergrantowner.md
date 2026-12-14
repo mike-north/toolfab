@@ -4,7 +4,7 @@
 
 ## \_hasOtherGrantOwner() function
 
-Keep a grant used by another approval writing this settings file. Consult current registries at the time of the decision. An unreadable registry sharing those settings cannot establish that its grants are unused.
+Keep a grant used by another approval writing this settings file. Consult current registries at the time of the decision. An unreadable registry cannot establish ownership and is reported to the operator.
 
 **Signature:**
 

@@ -304,6 +304,7 @@ export function _runDraft(opts: _DraftOptions): number {
 
   const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : _formatLifecyclePathArgument(livePath);
   const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
+  const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
       shadowNote +
@@ -312,7 +313,12 @@ export function _runDraft(opts: _DraftOptions): number {
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +
       `  2. toolfab lint ${_formatPathArgument(lintTarget)}\n` +
-      `  3. toolfab check "<a command this tool replaces>"\n` +
+      (entryCovers.length > 0
+        ? `  3. toolfab check "<a command this tool replaces>"\n` +
+          `     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:\n` +
+          `     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.\n`
+        : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it\n` +
+          `     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").\n`) +
       `  4. toolfab approve ${approveTarget}${userFlag} --dry-run\n`,
   );
   return 0;

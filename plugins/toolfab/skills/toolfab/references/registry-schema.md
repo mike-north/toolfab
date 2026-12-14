@@ -166,7 +166,7 @@ Field reference:
 hand as a `draft` entry before running `/toolfab:approve`; `staged` is
 authored by hand too (the agent writes the draft file into staging and points
 `staged.path` at it). The deterministic promotion tool only ever pins
-`status`, `approvedName`, `approvedSha256`, `permissionRule`, and any pending
+`status`, `approvedName`, `approvedSha256`, `interpreter`, `permissionRule`, and any pending
 `replaces`, and clears `staged` — it
 refuses to run against a path with no existing registry entry, or against an
 entry with no `staged` draft to promote, rather than inventing the rest.

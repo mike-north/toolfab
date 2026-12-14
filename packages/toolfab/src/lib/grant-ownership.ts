@@ -1,5 +1,5 @@
 /** Determine whether another approval still owns a grant in a shared settings document. */
-import { existsSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
 import { _findToolEntry, _readRegistry, type _ToolEntry } from "./registry.js";
@@ -55,7 +55,7 @@ function approvalGrant(tool: _ToolEntry, writer: GrantWriter): string | null {
 /**
  * Keep a grant used by another approval writing this settings file. Consult
  * current registries at the time of the decision. An unreadable registry
- * sharing those settings cannot establish that its grants are unused.
+ * cannot establish ownership and is reported to the operator.
  * @internal
  */
 export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean {
@@ -63,9 +63,17 @@ export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): 
   for (const writer of grantWriters(scope)) {
     if (!_sameFile(writer.settings, scope.settingsFile) || seen.some((registry) => _sameFile(registry, writer.registry))) continue;
     seen.push(writer.registry);
-    if (!existsSync(writer.registry)) continue;
+    try {
+      if (lstatSync(writer.registry, { throwIfNoEntry: false }) === undefined) continue;
+    } catch {
+      process.stderr.write(`Warning: could not read registry ${writer.registry}; its grants cannot be checked.\n`);
+      continue;
+    }
     const current = _readRegistry(writer.registry);
-    if (current === null) return true;
+    if (current === null) {
+      process.stderr.write(`Warning: could not read registry ${writer.registry}; its grants cannot be checked.\n`);
+      continue;
+    }
     const selected = _sameFile(writer.registry, scope.regPath) ? _findToolEntry(current.tools, path).index : -1;
     if (current.tools.some((tool, index) => index !== selected && tool?.status === "approved" &&
       !_isQuarantinedRegistryPath(tool.path, writer.kind, writer.homeProject) && approvalGrant(tool, writer) === rule)) {

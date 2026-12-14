@@ -14,3 +14,8 @@ it("describes grant publication before the pin and rollback on publication failu
   expect(promotion).toMatch(/grant[\s\S]*publish[\s\S]*pin/i);
   expect(promotion).toMatch(/(?:roll(?:ed)? back|restor)[\s\S]{0,160}publication fail/i);
 });
+
+it("includes the interpreter among fields written on approval", () => {
+  const schema = readFileSync("plugins/toolfab/skills/toolfab/references/registry-schema.md", "utf8");
+  expect(schema).toMatch(/promotion tool only ever pins[\s\S]{0,200}`interpreter`/i);
+});
