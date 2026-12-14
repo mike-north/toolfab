@@ -21,12 +21,15 @@ import { _required } from '../src/lib/validation.js';
  * @see docs/toolfab/staged-live-split.md
  * @see docs/toolfab/attest-it-admission.md
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   cleanupTmpDirs,
+  CLI,
   fileMode,
+  makeTmpDir,
   newHome,
   newProj,
   type RegistryToolInit,
@@ -102,6 +105,31 @@ function seedLiveTool(proj: string, name = "mytool"): { sha: string } {
 }
 
 describe("lifecycle target disambiguation", () => {
+  it("prints ambiguity alternatives runnable with npx and no global toolfab", () => {
+    const proj = newProj();
+    const home = newHome();
+    const bin = makeTmpDir("toolfab-ambiguity-bin-");
+    writeFileSync(join(proj, "scripts/agent-tools/report"), LIVE);
+    writeFileSync(join(proj, "report"), LIVE);
+    writeProjectRegistry(proj, [
+      { ...liveApprovedTool("report", sha256Hex(LIVE)), approvedName: "report", permissionRule: "Bash(toolfab run report:*)" },
+      { ...liveApprovedTool("other", sha256Hex(LIVE)), path: "report", approvedName: "other", permissionRule: "Bash(toolfab run other:*)" },
+    ]);
+    mkdirSync(join(proj, "node_modules/.bin"), { recursive: true });
+    symlinkSync(CLI, join(proj, "node_modules/.bin/toolfab"));
+    symlinkSync(process.execPath, join(bin, "node"));
+    symlinkSync(realpathSync(execFileSync("which", ["npx"], { encoding: "utf8" }).trim()), join(bin, "npx"));
+    const env = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: proj, XDG_CONFIG_HOME: "", APPDATA: "", PATH: `${bin}:/usr/bin:/bin`, npm_config_offline: "true", npm_config_yes: "false" };
+    expect(spawnSync("/bin/sh", ["-c", "command -v toolfab"], { cwd: proj, env }).status).not.toBe(0);
+    const refused = runCli(["verify", "report"], { proj, home });
+    expect(refused.status).toBe(1);
+    const alternatives = [...refused.stderr.matchAll(/`(npx toolfab [^`]+)`/g)].map((match) => match[1] ?? "");
+    expect(alternatives).toHaveLength(2);
+    for (const command of alternatives) {
+      const result = spawnSync("/bin/sh", ["-c", command], { cwd: proj, env, encoding: "utf8" });
+      expect(result.status, `${command}\n${result.stderr}`).toBe(0);
+    }
+  });
   it.each(["scripts", "docs", "test"])("selects the approved %s tool when a directory has the same name", (name) => {
     const proj = newProj();
     const home = newHome();

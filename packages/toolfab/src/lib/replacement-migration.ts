@@ -1,5 +1,6 @@
 /** Explain which legacy approvals still need a published replacement declaration. */
 import type { _ToolEntry } from "./registry.js";
+import { _suggestToolfabCommand } from "./suggested-command.js";
 
 /**
  * Check the published declaration so a pending revision cannot make a
@@ -12,6 +13,6 @@ export function _replacementMigrationProblem(tool: _ToolEntry | null, userScope:
     return null;
   }
   const scope = userScope ? " --user" : "";
-  return `Legacy covers remains active; prepare a replaces declaration with \`toolfab draft <name>${scope} --replaces '<prefix>'\`, ` +
+  return `Legacy covers remains active; prepare a replaces declaration with \`${_suggestToolfabCommand(`draft <name>${scope} --replaces '<prefix>'`)}\`, ` +
     "then preview and approve the staged revision.";
 }

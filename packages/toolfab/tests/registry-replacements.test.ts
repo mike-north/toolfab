@@ -17,6 +17,7 @@ it("keeps verification path fields unchanged and reports migration on stderr", (
   expect(result.stdout).toBe(`OK       report\t${path}\n`);
   expect(result.stdout.trimEnd().split("\t")[1]).toBe(path);
   expect(result.stderr).toMatch(/warning.*report.*covers.*replaces/i);
+  expect(result.stderr).toContain("npx toolfab draft");
 });
 
 it.each([[], null])("does not report migration for empty covers %s", (covers) => {

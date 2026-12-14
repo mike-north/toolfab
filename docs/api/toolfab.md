@@ -804,6 +804,17 @@ The project of the host session this command runs in. Claude Code gives its hook
 </td></tr>
 <tr><td>
 
+[\_settingsLockPath(settings)](./toolfab._settingslockpath.md)
+
+
+</td><td>
+
+A stable per-user lock name represents the settings entry, independent of registry location.
+
+
+</td></tr>
+<tr><td>
+
 [\_settingsPathFor(root)](./toolfab._settingspathfor.md)
 
 

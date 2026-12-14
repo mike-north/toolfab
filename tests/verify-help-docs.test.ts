@@ -32,3 +32,16 @@ it("explains that verification can recover settings from interrupted approval", 
     expect(text).toMatch(/recover[\s\S]{0,100}settings[\s\S]{0,100}interrupt/i);
   }
 });
+
+it("describes recovery for check and the top-level verify summary", () => {
+  const opts = { proj: newProj(), home: newHome() };
+  const top = runCli(["--help"], opts).stdout;
+  const check = runCli(["check", "--help"], opts).stdout;
+  const reference = readFileSync("docs/cli.md", "utf8");
+  expect(top).not.toMatch(/verify[^\n]*read-only/i);
+  for (const text of [check, reference]) {
+    expect(text).not.toMatch(/permission flow\. Read-only/i);
+    expect(text).toMatch(/settings[^\n]*recover|recover[^\n]*settings/i);
+  }
+  expect(top).toMatch(/revoke[^\n]*before changing[^\n]*location/i);
+});

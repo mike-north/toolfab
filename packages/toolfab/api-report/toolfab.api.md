@@ -448,6 +448,9 @@ export type _SealCheckResult = _SealCheckOk | _SealCheckFail;
 export function _sessionProjectDir(): string | null;
 
 // @internal
+export function _settingsLockPath(settings: string): string;
+
+// @internal
 export function _settingsPathFor(root: string): string;
 
 // @internal

@@ -11,7 +11,7 @@ Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool — the symmetric inverse of approve
-  toolfab verify [<path>] [--user]              Read-only integrity check of live pins
+  toolfab verify [<path>] [--user]              Integrity check of live pins
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
@@ -29,6 +29,7 @@ User state (<user-state-dir>) uses $XDG_CONFIG_HOME/toolfab when
 XDG_CONFIG_HOME is absolute. On Windows, %APPDATA%\toolfab is the second
 choice, and overrides must use an absolute drive path or a UNC share.
 The fallback is ~/.config/toolfab.
+Grants are tracked per registry location, so revoke a tool before changing its location.
 
 Run `toolfab <verb> --help` for verb details.
 
@@ -178,8 +179,8 @@ defaults, then <user-state-dir>/config.json, then the project's
 .claude/toolfab/config.json), which registered tools' covers match it (both
 scopes, any status), and the result: redirected to an approved tool, will be
 redirected once a draft is approved, or passed through to the normal
-permission flow. Read-only. Quote the command so your shell passes it as one
-argument.
+permission flow. Toolfab may recover settings saved by an interrupted approval
+before checking. Quote the command so your shell passes it as one argument.
 
 toolfab lint — the proposal gate for staged drafts
 

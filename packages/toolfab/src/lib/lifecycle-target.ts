@@ -8,6 +8,7 @@ import { _ambiguousEntryMessage, _findToolEntry, type _ToolEntry } from "./regis
 import { _registeredToolName, _TOOL_NAME, _wasRetiredAs } from "./run-rule.js";
 import { _isQuarantinedRegistryPath, type _Scope } from "./scope.js";
 import { _isArray, _isRecord } from "./validation.js";
+import { _suggestToolfabCommand } from "./suggested-command.js";
 
 /** The artifact's normalized path and unique record, or a refusal that selects neither. @internal */
 export type _LifecycleTarget = { ok: true; path: string; index: number } | { ok: false; error: string };
@@ -22,8 +23,8 @@ function conflictingTargets(scope: _Scope, verb: _LifecycleVerb, name: string, p
   return {
     ok: false,
     error: `Error: "${name}" selects both a name and a different ${orphan ? "unregistered path" : "entry"} in ${scope.kind} scope. Nothing written.\n` +
-      `By name: \`toolfab ${verb} --name ${name}${user}${preview}\`\n` +
-      `By path: \`toolfab ${verb} ${_formatPathArgument(`./${path}`)}${user}${preview}\`\n`,
+      `By name: \`${_suggestToolfabCommand(`${verb} --name ${name}${user}${preview}`)}\`\n` +
+      `By path: \`${_suggestToolfabCommand(`${verb} ${_formatPathArgument(`./${path}`)}${user}${preview}`)}\`\n`,
   };
 }
 

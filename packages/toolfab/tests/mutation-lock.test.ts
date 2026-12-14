@@ -1,11 +1,40 @@
 /** Concurrent lifecycle commands must observe completed registry and grant mutations. */
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterAll, expect, it } from "vitest";
+import { _settingsLockPath } from "../src/lib/settings-lock.js";
 import { CLI, cleanupTmpDirs, newHome, newProj, runCli } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
+
+/** Locate the lock independently of the project and prepare its private directory for fixtures. */
+function lockFor(proj: string): string {
+  const lock = _settingsLockPath(join(proj, ".claude/settings.json"));
+  mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
+  return lock;
+}
+
+it("uses the same private lock for settings directory aliases before and after creation", () => {
+  const proj = newProj();
+  const actual = join(proj, ".claude/settings.json");
+  const aliasDir = join(proj, "settings-alias");
+  symlinkSync(join(proj, ".claude"), aliasDir);
+  const alias = join(aliasDir, "settings.json");
+  const before = _settingsLockPath(actual);
+  expect(_settingsLockPath(alias)).toBe(before);
+  expect(before.startsWith(`${proj}/`)).toBe(false);
+  const originalTmp = process.env["TMPDIR"];
+  process.env["TMPDIR"] = proj;
+  try { expect(_settingsLockPath(actual)).toBe(before); }
+  finally {
+    if (originalTmp === undefined) delete process.env["TMPDIR"];
+    else process.env["TMPDIR"] = originalTmp;
+  }
+  writeFileSync(actual, "{}\n");
+  expect(_settingsLockPath(actual)).toBe(before);
+  expect(_settingsLockPath(alias)).toBe(before);
+});
 
 /** A child and its collected outcome, used to overlap real CLI invocations. */
 function launch(args: string[], proj: string, home: string, extra: NodeJS.ProcessEnv = {}): { child: ChildProcess; result: Promise<{ status: number; output: string }> } {
@@ -29,6 +58,40 @@ function pauseOnRename(proj: string, target: string, when: "before" | "after"): 
   writeFileSync(preload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst rename = fs.renameSync;\nfs.renameSync = function (from, to) { const hit = String(to) === process.env.PAUSE_TARGET; if (hit && process.env.PAUSE_WHEN === 'before') { fs.writeSync(1, 'PAUSED\\n'); process.kill(process.pid, 'SIGSTOP'); } rename(from, to); if (hit && process.env.PAUSE_WHEN === 'after') { fs.writeSync(1, 'PAUSED\\n'); process.kill(process.pid, 'SIGSTOP'); } };\nsyncBuiltinESMExports();\n`);
   return { NODE_OPTIONS: `--require=${preload}`, PAUSE_TARGET: target, PAUSE_WHEN: when };
 }
+
+it.skipIf(process.platform === "win32")("does not dirty a clean project with the lock during approval", async () => {
+  const proj = newProj();
+  const home = newHome();
+  const opts = { proj, home };
+  const git = (args: string[]) => execFileSync("git", args, { cwd: proj, encoding: "utf8", env: { ...process.env, HOME: home } });
+  git(["init", "-q"]);
+  expect(runCli(["draft", "report"], opts).status).toBe(0);
+  git(["add", "."]);
+  git(["-c", "user.name=Mike North", "-c", "user.email=michael.l.north@gmail.com", "commit", "-qm", "Add draft"]);
+  expect(git(["status", "--porcelain", "--untracked-files=all"])).toBe("");
+  const live = "scripts/use-only-toolfab-to-run/report";
+  const first = launch(["approve", live], proj, home, pauseOnRename(home, join(proj, live), "after"));
+  try {
+    await paused(first.child);
+    const status = git(["status", "--porcelain", "--untracked-files=all"]);
+    expect(status.trim().split("\n")).toEqual([`?? ${live}`]);
+    first.child.kill("SIGCONT");
+    const result = await first.result;
+    expect(result.status, result.output).toBe(0);
+  } finally { first.child.kill("SIGCONT"); }
+});
+
+it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("drafts when the settings directory is read-only but staging is writable", () => {
+  const proj = newProj();
+  const home = newHome();
+  const settingsDir = join(proj, ".claude");
+  chmodSync(settingsDir, 0o555);
+  try {
+    const result = runCli(["draft", "report"], { proj, home });
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(join(proj, ".claude/toolfab/staging/report"))).toBe(true);
+  } finally { chmodSync(settingsDir, 0o755); }
+});
 
 /** Wait for the stopped process before starting its competitor. */
 function paused(child: ChildProcess): Promise<void> {
@@ -85,8 +148,8 @@ it.skipIf(process.platform === "win32")("serializes home-project approval agains
 it("takes over a stale settings lock before drafting", () => {
   const proj = newProj();
   const home = newHome();
-  const lock = join(proj, ".claude/.toolfab.lock");
-  const abandonedClaim = join(proj, ".claude/.toolfab.lock.claim-2147483647-00000000-0000-4000-8000-000000000000");
+  const lock = lockFor(proj);
+  const abandonedClaim = `${lock}.claim-2147483647-00000000-0000-4000-8000-000000000000`;
   writeFileSync(lock, JSON.stringify({ pid: 2147483647 }));
   writeFileSync(abandonedClaim, "");
   const result = runCli(["draft", "report"], { proj, home });
@@ -98,7 +161,7 @@ it("takes over a stale settings lock before drafting", () => {
 it.skipIf(process.platform === "win32")("does not remove a newly acquired lock during concurrent stale takeover", async () => {
   const proj = newProj();
   const home = newHome();
-  const lock = join(proj, ".claude/.toolfab.lock");
+  const lock = lockFor(proj);
   const firstPreload = join(proj, "pause-unlink.cjs");
   const secondPreload = join(proj, "pause-open.cjs");
   writeFileSync(lock, JSON.stringify({ pid: 2147483647 }));
@@ -132,26 +195,30 @@ it.skipIf(process.platform === "win32")("does not remove a newly acquired lock d
 it("times out on a live settings lock while read-only checks remain available", () => {
   const proj = newProj();
   const home = newHome();
-  const lock = join(proj, ".claude/.toolfab.lock");
+  const lock = lockFor(proj);
   writeFileSync(lock, JSON.stringify({ pid: process.pid }));
-  expect(runCli(["check", "git status"], { proj, home }).status).toBe(0);
-  const result = runCli(["draft", "report"], { proj, home });
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain(lock);
-  expect(existsSync(lock)).toBe(true);
+  try {
+    expect(runCli(["check", "git status"], { proj, home }).status).toBe(0);
+    const result = runCli(["draft", "report"], { proj, home });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(lock);
+    expect(existsSync(lock)).toBe(true);
+  } finally { unlinkSync(lock); }
 });
 
 it("waits for the settings lock before recovery", () => {
   const proj = newProj();
   const home = newHome();
-  const lock = join(proj, ".claude/.toolfab.lock");
+  const lock = lockFor(proj);
   const backupDir = join(proj, ".claude/.toolfab-settings-ABC123");
   mkdirSync(backupDir);
   writeFileSync(join(backupDir, "original"), '{"env":{"PROJECT":"daily"}}');
   writeFileSync(lock, JSON.stringify({ pid: process.pid }));
-  const result = runCli(["check", "git status"], { proj, home });
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain(lock);
-  expect(existsSync(join(backupDir, "original"))).toBe(true);
-  expect(existsSync(join(proj, ".claude/settings.json"))).toBe(false);
+  try {
+    const result = runCli(["check", "git status"], { proj, home });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(lock);
+    expect(existsSync(join(backupDir, "original"))).toBe(true);
+    expect(existsSync(join(proj, ".claude/settings.json"))).toBe(false);
+  } finally { unlinkSync(lock); }
 });

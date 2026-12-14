@@ -50,6 +50,7 @@ import { _required } from '../lib/validation.js';
 import { existsSync, unlinkSync } from "node:fs";
 import { _atomicWrite, _chflagsAvailable, _readSettingsStrict, _toJsonFile, _tryChflags } from "../lib/fsutil.js";
 import { _hasOtherGrantOwner } from "../lib/grant-ownership.js";
+import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
 import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
 import { _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
@@ -89,7 +90,7 @@ export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: num
       if (selected.ok && selected.index === index && selected.path === path) argument = name;
     }
   }
-  return `toolfab revoke ${argument}${scope.kind === "user" ? " --user" : ""}`;
+  return _suggestToolfabCommand(`revoke ${argument}${scope.kind === "user" ? " --user" : ""}`);
 }
 
 /** Preview or apply inherited retirement, removing the permission grant before the live artifact disappears. @internal */

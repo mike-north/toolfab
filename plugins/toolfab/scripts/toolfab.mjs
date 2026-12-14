@@ -492,6 +492,11 @@ function _wasRetiredAs(tool, name) {
   return tool.status === "retired" && recordedApprovalName(tool) === name;
 }
 
+// src/lib/suggested-command.ts
+function _suggestToolfabCommand(argumentsText) {
+  return `npx toolfab ${argumentsText}`;
+}
+
 // src/lib/lifecycle-target.ts
 function conflictingTargets(scope, verb, name, path, orphan) {
   const user = scope.kind === "user" ? " --user" : "";
@@ -499,8 +504,8 @@ function conflictingTargets(scope, verb, name, path, orphan) {
   return {
     ok: false,
     error: `Error: "${name}" selects both a name and a different ${orphan ? "unregistered path" : "entry"} in ${scope.kind} scope. Nothing written.
-By name: \`toolfab ${verb} --name ${name}${user}${preview}\`
-By path: \`toolfab ${verb} ${_formatPathArgument(`./${path}`)}${user}${preview}\`
+By name: \`${_suggestToolfabCommand(`${verb} --name ${name}${user}${preview}`)}\`
+By path: \`${_suggestToolfabCommand(`${verb} ${_formatPathArgument(`./${path}`)}${user}${preview}`)}\`
 `
   };
 }
@@ -806,7 +811,7 @@ function _revokeCommandFor(scope, registry, index, path) {
       if (selected.ok && selected.index === index && selected.path === path) argument = name;
     }
   }
-  return `toolfab revoke ${argument}${scope.kind === "user" ? " --user" : ""}`;
+  return _suggestToolfabCommand(`revoke ${argument}${scope.kind === "user" ? " --user" : ""}`);
 }
 function _runRevoke({ rawPath, nameOnly, commit, userScope }) {
   const resolution = _resolveScope(userScope);
@@ -1829,7 +1834,7 @@ function _replacementMigrationProblem(tool, userScope) {
     return null;
   }
   const scope = userScope ? " --user" : "";
-  return `Legacy covers remains active; prepare a replaces declaration with \`toolfab draft <name>${scope} --replaces '<prefix>'\`, then preview and approve the staged revision.`;
+  return `Legacy covers remains active; prepare a replaces declaration with \`${_suggestToolfabCommand(`draft <name>${scope} --replaces '<prefix>'`)}\`, then preview and approve the staged revision.`;
 }
 
 // src/commands/verify.ts
@@ -1923,13 +1928,6 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
 
 // src/commands/list.ts
 import { existsSync as existsSync9 } from "node:fs";
-
-// src/lib/suggested-command.ts
-function _suggestToolfabCommand(argumentsText) {
-  return `npx toolfab ${argumentsText}`;
-}
-
-// src/commands/list.ts
 function buildScopeReport(label, scope) {
   const regPath = scope.regPath;
   if (!existsSync9(regPath)) {
@@ -3137,11 +3135,33 @@ function _recoverSettingsBackups(path) {
 }
 
 // src/lib/settings-lock.ts
-import { randomUUID } from "node:crypto";
-import { closeSync, lstatSync as lstatSync6, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname9, join as join11 } from "node:path";
+import { createHash as createHash2, randomUUID } from "node:crypto";
+import { closeSync, lstatSync as lstatSync6, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { userInfo } from "node:os";
+import { basename as basename3, dirname as dirname9, join as join11 } from "node:path";
 var WAIT_MS = 3e3;
 var POLL_MS = 50;
+function canonicalSettingsEntry(settings) {
+  let parent = dirname9(settings);
+  const missing = [];
+  for (; ; ) {
+    try {
+      return join11(realpathSync4.native(parent), ...missing, basename3(settings));
+    } catch (error) {
+      if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
+      const next = dirname9(parent);
+      if (next === parent) throw error;
+      missing.unshift(basename3(parent));
+      parent = next;
+    }
+  }
+}
+function _settingsLockPath(settings) {
+  const user = process.getuid?.() ?? createHash2("sha256").update(userInfo().username).digest("hex");
+  const key = createHash2("sha256").update(canonicalSettingsEntry(settings)).digest("hex");
+  const temporaryRoot = process.platform === "win32" ? join11(userInfo().homedir, "AppData", "Local", "Temp") : "/tmp";
+  return join11(temporaryRoot, `toolfab-locks-${String(user)}`, `${key}.lock`);
+}
 function stalePid(pid) {
   if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
@@ -3153,14 +3173,16 @@ function stalePid(pid) {
 }
 function removeStaleLock(lock) {
   const dir = dirname9(lock);
-  const claimName = `.toolfab.lock.claim-${String(process.pid)}-${randomUUID()}`;
+  const prefix = `${basename3(lock)}.claim-`;
+  const claimName = `${prefix}${String(process.pid)}-${randomUUID()}`;
   const claim = join11(dir, claimName);
   const fd = openSync(claim, "wx", 384);
   closeSync(fd);
   try {
     for (const name of readdirSync3(dir)) {
       if (name === claimName) continue;
-      const match = /^\.toolfab\.lock\.claim-([1-9][0-9]*)-([0-9a-f-]{36})$/.exec(name);
+      if (!name.startsWith(prefix)) continue;
+      const match = /^([1-9][0-9]*)-([0-9a-f-]{36})$/.exec(name.slice(prefix.length));
       if (!match) continue;
       if (!stalePid(Number(match[1]))) return false;
       try {
@@ -3180,12 +3202,18 @@ function removeStaleLock(lock) {
   }
 }
 function _withSettingsLock(settings, action) {
-  const dir = dirname9(settings);
-  const lock = join11(dir, ".toolfab.lock");
+  let lock;
   try {
-    mkdirSync6(dir, { recursive: true });
+    lock = _settingsLockPath(settings);
+    const dir = dirname9(lock);
+    mkdirSync6(dir, { recursive: true, mode: 448 });
+    const entry = lstatSync6(dir);
+    const uid = process.getuid?.();
+    if (!entry.isDirectory() || uid !== void 0 && (entry.uid !== uid || (entry.mode & 63) !== 0)) {
+      throw new Error(`lock directory ${dir} is not private to this user`);
+    }
   } catch (error) {
-    process.stderr.write(`Error: could not create lock ${lock}: ${_errorMessage(error)}
+    process.stderr.write(`Error: could not prepare settings lock for ${settings}: ${_errorMessage(error)}
 `);
     return 1;
   }
@@ -3264,7 +3292,7 @@ Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool \u2014 the symmetric inverse of approve
-  toolfab verify [<path>] [--user]              Read-only integrity check of live pins
+  toolfab verify [<path>] [--user]              Integrity check of live pins
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
@@ -3282,6 +3310,7 @@ User state (<user-state-dir>) uses $XDG_CONFIG_HOME/toolfab when
 XDG_CONFIG_HOME is absolute. On Windows, %APPDATA%\\toolfab is the second
 choice, and overrides must use an absolute drive path or a UNC share.
 The fallback is ~/.config/toolfab.
+Grants are tracked per registry location, so revoke a tool before changing its location.
 
 Run \`toolfab <verb> --help\` for verb details.
 `;
@@ -3448,8 +3477,8 @@ defaults, then <user-state-dir>/config.json, then the project's
 .claude/toolfab/config.json), which registered tools' covers match it (both
 scopes, any status), and the result: redirected to an approved tool, will be
 redirected once a draft is approved, or passed through to the normal
-permission flow. Read-only. Quote the command so your shell passes it as one
-argument.
+permission flow. Toolfab may recover settings saved by an interrupted approval
+before checking. Quote the command so your shell passes it as one argument.
 `;
 var LIST_HELP = `toolfab list \u2014 deterministic registry inventory (relay-markdown)
 

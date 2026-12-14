@@ -319,7 +319,7 @@ describe("registry lifecycle", () => {
     writeFileSync(regPath, ambiguous ? edited.replace('"approvedName": "root-script"', '"approvedName": "report"') : edited);
 
     const refusal = runCli(["approve", "./root-script", "--dry-run"], opts);
-    const advice = /\x60toolfab revoke ([^\x60]+)\x60/.exec(refusal.stderr)?.[1];
+    const advice = /\x60npx toolfab revoke ([^\x60]+)\x60/.exec(refusal.stderr)?.[1];
     expect(refusal.status).toBe(1);
     expect.soft(advice).toBe(ambiguous ? "./root-script" : "report");
     expect(advice).toBeDefined();
@@ -345,7 +345,7 @@ describe("registry lifecycle", () => {
     }
     writeFileSync(regPath, readFileSync(regPath, "utf8").replace('"name": "report"', '"name": "renamed"'));
     const refusal = runCli(["approve", projectLive], opts);
-    const advice = /\x60toolfab (revoke [^\x60]+)\x60/.exec(refusal.stderr)?.[1];
+    const advice = /\x60npx toolfab (revoke [^\x60]+)\x60/.exec(refusal.stderr)?.[1];
     expect(advice).toBeDefined();
     for (const args of [
       (advice ?? "").split(" "),
