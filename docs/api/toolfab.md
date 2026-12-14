@@ -232,6 +232,17 @@ Preserve operating-system errors and identify unsupported file types.
 </td></tr>
 <tr><td>
 
+[\_inventoryPathKey(path, platform)](./toolfab._inventorypathkey.md)
+
+
+</td><td>
+
+Identify filesystem bytes with equivalent Windows separators represented alike.
+
+
+</td></tr>
+<tr><td>
+
 [\_isAdmissionConfigured(root)](./toolfab._isadmissionconfigured.md)
 
 

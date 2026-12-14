@@ -2256,14 +2256,20 @@ function _validExample(name, value) {
 
 // src/commands/list.ts
 var MAX_INVENTORY_ENTRIES = 1e4;
+function _inventoryPathKey(path, platform = process.platform) {
+  if (platform !== "win32") return path.toString("hex");
+  const normalized = Buffer.from(path);
+  for (let i = 0; i < normalized.length; i++) if (normalized[i] === 47) normalized[i] = 92;
+  return normalized.toString("hex");
+}
 function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   const claimed = /* @__PURE__ */ new Set();
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
-    if (live) claimed.add(Buffer.from(resolve4(scope.scriptAbs(live))).toString("hex"));
+    if (live) claimed.add(_inventoryPathKey(Buffer.from(resolve4(scope.scriptAbs(live)))));
     const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
-    if (stagedPath) claimed.add(Buffer.from(resolve4(scope.stagedAbs(stagedPath))).toString("hex"));
+    if (stagedPath) claimed.add(_inventoryPathKey(Buffer.from(resolve4(scope.stagedAbs(stagedPath)))));
   }
   const directories = kind === "project" ? [join6(root, "scripts", _USER_LIVE_DIR), join6(root, "scripts", "agent-tools"), join6(stateDir, "staging")] : [join6(stateDir, _USER_LIVE_DIR), join6(stateDir, "staging")];
   const inventory = { files: [], uninspected: [] };
@@ -2291,7 +2297,7 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
     if (!info.isDirectory()) {
       if (top) {
         inventory.uninspected.push({ path: display(shown), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(path.toString("hex"))) {
+      } else if (info.isFile() && !claimed.has(_inventoryPathKey(path))) {
         inventory.files.push(display(shown));
       } else if (!info.isFile()) {
         inventory.uninspected.push({ path: display(shown), reason: "unsupported file type" });

@@ -642,3 +642,21 @@ it.each(["list", "run", "verify"])('accepts an approved tool larger than 16 MiB 
   expect(result.status).toBe(0);
   expect(result.stdout).toContain(command === 'run' ? 'success' : 'OK');
 });
+
+it('distinguishes registered files from an orphan when a registry contains backslash paths', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'registered-path', '#!/bin/sh\nexit 0\n');
+  writeStaged(proj, 'registered-path', '#!/bin/sh\nexit 1\n');
+  writeLive(proj, 'orphan-path', 'x');
+  writeProjectRegistry(proj, [
+    revisionTool('registered-path', sha),
+    { name: 'invalid-path', path: String.raw`scripts\agent-tools\orphan-path`, status: 'draft' },
+  ]);
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  const notice = table.stdout.split('### Not registered (project scope)')[1]?.split('## User tools')[0] ?? '';
+  expect(notice).toContain('orphan-path');
+  expect(notice).not.toContain('registered-path');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [join('scripts', 'agent-tools', 'orphan-path')] })]) }));
+});

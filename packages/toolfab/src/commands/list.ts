@@ -87,15 +87,23 @@ interface ScanBudget {
   directories: Map<string, string>;
 }
 
+/** Identify filesystem bytes with equivalent Windows separators represented alike. @internal */
+export function _inventoryPathKey(path: Buffer, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") return path.toString("hex");
+  const normalized = Buffer.from(path);
+  for (let i = 0; i < normalized.length; i++) if (normalized[i] === 0x2f) normalized[i] = 0x5c;
+  return normalized.toString("hex");
+}
+
 /** Inspect each real directory once, retaining explicit notices for paths not fully inspected. */
 function inspectDirectories(kind: "project" | "user", root: string, stateDir: string, scope: _Scope | null, registry: _Registry | null, budget: ScanBudget): _Inventory {
   const claimed = new Set<string>();
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
-    if (live) claimed.add(Buffer.from(resolve(scope.scriptAbs(live))).toString("hex"));
+    if (live) claimed.add(_inventoryPathKey(Buffer.from(resolve(scope.scriptAbs(live)))));
     const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
-    if (stagedPath) claimed.add(Buffer.from(resolve(scope.stagedAbs(stagedPath))).toString("hex"));
+    if (stagedPath) claimed.add(_inventoryPathKey(Buffer.from(resolve(scope.stagedAbs(stagedPath)))));
   }
   const directories = kind === "project"
     ? [join(root, "scripts", _USER_LIVE_DIR), join(root, "scripts", "agent-tools"), join(stateDir, "staging")]
@@ -122,7 +130,7 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
     if (!info.isDirectory()) {
       if (top) {
         inventory.uninspected.push({ path: display(shown), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(path.toString("hex"))) {
+      } else if (info.isFile() && !claimed.has(_inventoryPathKey(path))) {
         inventory.files.push(display(shown));
       } else if (!info.isFile()) {
         inventory.uninspected.push({ path: display(shown), reason: "unsupported file type" });

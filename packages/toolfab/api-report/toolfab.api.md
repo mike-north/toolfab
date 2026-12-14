@@ -168,6 +168,9 @@ export interface _Inventory {
 }
 
 // @internal
+export function _inventoryPathKey(path: Buffer, platform?: NodeJS.Platform): string;
+
+// @internal
 export function _isAdmissionConfigured(root: string): boolean;
 
 // @internal
