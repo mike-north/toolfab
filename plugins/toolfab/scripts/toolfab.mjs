@@ -2029,13 +2029,13 @@ function buildScopeReport(label, scope, budget) {
     lstatSync3(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+      return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
     }
-    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const registry = _readRegistry(regPath);
   if (!registry) {
-    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
@@ -2047,13 +2047,17 @@ function buildScopeReport(label, scope, budget) {
       verify: line.status,
       verifiedPath: line.path,
       name: _metadataText(identity ?? ""),
-      path: scope.kind === "user" ? optionalText(entry.path).trim() : _metadataText(entry.path ?? ""),
+      path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""),
       status: _metadataText(entry.status ?? ""),
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      run: runLine(identity),
-      shadowed: false
+      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity) : null,
+      shadowed: false,
+      duplicate: false,
+      identityUncertain: false,
+      malformedMatch: false,
+      malformed: typeof entry.name !== "string" || typeof entry.path !== "string" || typeof entry.status !== "string"
     };
   });
   const draftEntries = entries.flatMap((entry) => {
@@ -2076,7 +2080,7 @@ function buildScopeReport(label, scope, budget) {
     const identity = _registeredToolName(entry);
     return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
   });
-  return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
+  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
@@ -2102,6 +2106,9 @@ function renderScope(report) {
     lines.push("");
     return lines;
   }
+  if (report.malformed) {
+    lines.push(`**Warning:** registry at \`${displayPath(report.regPath)}\` has malformed required tool fields.`, "");
+  }
   if (report.tools.length === 0) {
     lines.push(`Registry present at \`${displayPath(report.regPath)}\` but it lists no tools.`);
     if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
@@ -2111,7 +2118,7 @@ function renderScope(report) {
   lines.push(`| name | path | status | integrity | purpose | args | run |`);
   lines.push(`|---|---|---|---|---|---|---|`);
   for (const t of report.tools) {
-    const shadowNote = t.shadowed ? " (shadowed by project tool)" : "";
+    const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${mdEscape(t.run)}\` |`
     );
@@ -2167,6 +2174,21 @@ function _collectList(root = _projectRoot()) {
   }
   const userScope = _resolveScope(true);
   if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
+  for (const report of reports) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);
+    for (const tool of report.tools) {
+      tool.duplicate = typeof tool.identity === "string" && (counts.get(tool.identity) ?? 0) > 1;
+      if (tool.duplicate) tool.run = null;
+    }
+  }
+  const unknown = reports.some((report) => report.parseError || report.tools.some((tool) => typeof tool.identity !== "string"));
+  const malformedNames = new Set(reports.flatMap((report) => report.tools.filter((tool) => tool.malformed && typeof tool.identity === "string").map((tool) => tool.identity)));
+  for (const report of reports) for (const tool of report.tools) {
+    tool.identityUncertain = unknown;
+    tool.malformedMatch = !tool.malformed && typeof tool.identity === "string" && malformedNames.has(tool.identity);
+    if (tool.identityUncertain || tool.malformedMatch) tool.run = null;
+  }
   const projectNames = new Set((reports.find((report) => report.label === "Project")?.tools ?? []).map((tool) => tool.identity));
   for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
@@ -2181,6 +2203,7 @@ function _runList(json = false) {
   if (json) {
     const scopes = reports.map((report) => ({
       scope: report.label.toLowerCase(),
+      malformed: report.malformed,
       registry: { path: report.regPath, status: report.parseError ? "error" : report.absent ? "absent" : "present" },
       tools: report.tools.map((t) => ({
         name: t.name,
@@ -2191,14 +2214,18 @@ function _runList(json = false) {
         purpose: t.purpose,
         usage: t.usage,
         run: t.run,
-        shadowed: t.shadowed
+        shadowed: t.shadowed,
+        duplicate: t.duplicate,
+        malformed: t.malformed,
+        identityUncertain: t.identityUncertain,
+        malformedMatch: t.malformedMatch
       })),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files,
       uninspected: report.inventory.uninspected,
       registrationKnown: !report.parseError
     }));
-    if (extraInventory) scopes.unshift({ scope: "project", registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
+    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
     process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
     return anyBad ? 1 : 0;
   }

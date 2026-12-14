@@ -20,5 +20,9 @@ tools: {
         usage: string;
         run: string | null;
         shadowed: boolean;
+        duplicate: boolean;
+        malformed: boolean;
+        identityUncertain: boolean;
+        malformedMatch: boolean;
     }[];
 ```

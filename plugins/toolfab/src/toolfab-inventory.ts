@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { _collectList } from '../../../packages/toolfab/src/commands/list.ts';
 import { parseInput } from './input.ts';
-import { isUserToolPath, resolveHome, userStateDir } from './user-state-dir.ts';
+import { resolveHome, userStateDir } from './user-state-dir.ts';
 
 /** The complete host output, including JSON framing and warnings, never exceeds this many bytes. */
 const OUTPUT_LIMIT = 8192;
@@ -48,29 +48,18 @@ function main(): void {
   const home = resolveHome();
   const userDir = home ? userStateDir(home, process.env, process.platform) : null;
   const { reports } = _collectList(root);
-  const warnings = reports.filter((report) => report.parseError).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
-  const project = reports.find((report) => report.label === 'Project');
-  const user = reports.find((report) => report.label === 'User');
-  const toEntry = (tool: NonNullable<typeof project>['tools'][number]) => {
-    const { entry, identity } = tool;
-    if (typeof identity !== 'string' || typeof entry.path !== 'string' || typeof entry.status !== 'string') return null;
-    return { name: tool.name, path: tool.path, status: tool.status, purpose: tool.purpose, args: tool.usage, permissionRule: typeof entry.permissionRule === 'string' ? entry.permissionRule : '' };
-  };
-  const projectEntries = (project?.tools ?? []).map(toEntry).filter((entry) => entry !== null);
-  const userEntries = (user?.tools ?? []).filter((tool) => !tool.shadowed).map(toEntry).filter((entry) => entry !== null).filter((entry) => isUserToolPath(entry.path));
-  const entries = [...projectEntries.map((entry) => ({ entry, scope: 'project' })), ...userEntries.map((entry) => ({ entry, scope: 'user' }))];
-  const seen = new Set<string>();
-  const lines = entries.flatMap(({ entry, scope }) => {
-    if (seen.has(entry.name)) return [];
-    seen.add(entry.name);
-    if (entry.status !== 'approved') return [];
-    const userScope = scope === 'user';
-    const call = invocation(entry, userScope ? userDir ?? undefined : undefined);
-    const guidance = call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
-    return [`${clean(entry.name, 120)} [${scope}] — ${clean(entry.purpose, 240)}; ${guidance}`];
-  });
+  const warnings = reports.filter((report) => report.parseError || report.malformed).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
+  const lines = reports.flatMap((report) => report.tools.map((tool) => {
+    const userScope = report.label === 'User';
+    const scope = report.label.toLowerCase();
+    const entry = { name: tool.name, path: tool.path, args: tool.usage, permissionRule: typeof tool.entry.permissionRule === 'string' ? tool.entry.permissionRule : '' };
+    const notes = [tool.status === 'approved' ? '' : `status: ${clean(tool.status, 120)}`, tool.shadowed ? 'shadowed by project tool' : '', tool.duplicate ? 'duplicate name' : '', tool.malformed ? 'malformed' : '', tool.identityUncertain ? 'identity uncertain' : '', tool.malformedMatch ? 'malformed matching entry' : ''].filter(Boolean);
+    const call = tool.run === null ? null : invocation(entry, userScope ? userDir ?? undefined : undefined);
+    const guidance = tool.run === null ? '' : call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
+    return `${clean(tool.name, 120)} [${scope}] — ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join('')}${guidance ? `; ${guidance}` : ''}`;
+  }));
   if (warnings.length === 0 && lines.length === 0) return;
-  const result = [...warnings, ...(lines.length ? ['Toolfab inherited approved registry entries (status only; not execution authorization):'] : [])];
+  const result = [...warnings, ...(lines.length ? ['Toolfab inherited registry entries (status only; not execution authorization):'] : [])];
   const marker = 'Inventory truncated; inspect registries for remaining entries.';
   for (const line of lines) {
     if (Buffer.byteLength(output([...result, line, marker].join('\n'))) > OUTPUT_LIMIT) { result.push(marker); break; }

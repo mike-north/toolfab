@@ -391,13 +391,13 @@ function buildScopeReport(label, scope, budget) {
     lstatSync(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+      return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
     }
-    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const registry = _readRegistry(regPath);
   if (!registry) {
-    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
@@ -409,13 +409,17 @@ function buildScopeReport(label, scope, budget) {
       verify: line.status,
       verifiedPath: line.path,
       name: _metadataText(identity ?? ""),
-      path: scope.kind === "user" ? optionalText(entry.path).trim() : _metadataText(entry.path ?? ""),
+      path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""),
       status: _metadataText(entry.status ?? ""),
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      run: runLine(identity),
-      shadowed: false
+      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity) : null,
+      shadowed: false,
+      duplicate: false,
+      identityUncertain: false,
+      malformedMatch: false,
+      malformed: typeof entry.name !== "string" || typeof entry.path !== "string" || typeof entry.status !== "string"
     };
   });
   const draftEntries = entries.flatMap((entry) => {
@@ -438,7 +442,7 @@ function buildScopeReport(label, scope, budget) {
     const identity = _registeredToolName(entry);
     return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
   });
-  return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
+  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
 function runLine(identity) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
@@ -456,6 +460,21 @@ function _collectList(root = _projectRoot()) {
   }
   const userScope = _resolveScope(true);
   if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
+  for (const report of reports) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);
+    for (const tool of report.tools) {
+      tool.duplicate = typeof tool.identity === "string" && (counts.get(tool.identity) ?? 0) > 1;
+      if (tool.duplicate) tool.run = null;
+    }
+  }
+  const unknown = reports.some((report) => report.parseError || report.tools.some((tool) => typeof tool.identity !== "string"));
+  const malformedNames = new Set(reports.flatMap((report) => report.tools.filter((tool) => tool.malformed && typeof tool.identity === "string").map((tool) => tool.identity)));
+  for (const report of reports) for (const tool of report.tools) {
+    tool.identityUncertain = unknown;
+    tool.malformedMatch = !tool.malformed && typeof tool.identity === "string" && malformedNames.has(tool.identity);
+    if (tool.identityUncertain || tool.malformedMatch) tool.run = null;
+  }
   const projectNames = new Set((reports.find((report) => report.label === "Project")?.tools ?? []).map((tool) => tool.identity));
   for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
@@ -482,7 +501,6 @@ function parseInput(text) {
 // plugins/toolfab/src/user-state-dir.ts
 import { homedir as homedir2 } from "node:os";
 import { isAbsolute, join as join3, posix as posix3, relative as relative2, resolve as resolve3, sep, win32 as win322 } from "node:path";
-var USER_LIVE_DIR = "use-only-toolfab-to-run";
 function userStateDir(home, env, platform) {
   const path = platform === "win32" ? win322 : posix3;
   const xdg = env["XDG_CONFIG_HOME"];
@@ -498,12 +516,6 @@ function resolveHome() {
   } catch {
     return null;
   }
-}
-function isUserToolPath(rawPath) {
-  if (typeof rawPath !== "string") return false;
-  const path = rawPath.trim().replace(/^\.\//, "");
-  if (!path.startsWith(`${USER_LIVE_DIR}/`) || !/^[A-Za-z0-9._/-]+$/.test(path)) return false;
-  return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
 // plugins/toolfab/src/toolfab-inventory.ts
@@ -537,29 +549,18 @@ function main() {
   const home = resolveHome();
   const userDir = home ? userStateDir(home, process.env, process.platform) : null;
   const { reports } = _collectList(root);
-  const warnings = reports.filter((report) => report.parseError).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
-  const project = reports.find((report) => report.label === "Project");
-  const user = reports.find((report) => report.label === "User");
-  const toEntry = (tool) => {
-    const { entry, identity } = tool;
-    if (typeof identity !== "string" || typeof entry.path !== "string" || typeof entry.status !== "string") return null;
-    return { name: tool.name, path: tool.path, status: tool.status, purpose: tool.purpose, args: tool.usage, permissionRule: typeof entry.permissionRule === "string" ? entry.permissionRule : "" };
-  };
-  const projectEntries = (project?.tools ?? []).map(toEntry).filter((entry) => entry !== null);
-  const userEntries = (user?.tools ?? []).filter((tool) => !tool.shadowed).map(toEntry).filter((entry) => entry !== null).filter((entry) => isUserToolPath(entry.path));
-  const entries = [...projectEntries.map((entry) => ({ entry, scope: "project" })), ...userEntries.map((entry) => ({ entry, scope: "user" }))];
-  const seen = /* @__PURE__ */ new Set();
-  const lines = entries.flatMap(({ entry, scope }) => {
-    if (seen.has(entry.name)) return [];
-    seen.add(entry.name);
-    if (entry.status !== "approved") return [];
-    const userScope = scope === "user";
-    const call = invocation(entry, userScope ? userDir ?? void 0 : void 0);
-    const guidance = call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
-    return [`${clean(entry.name, 120)} [${scope}] \u2014 ${clean(entry.purpose, 240)}; ${guidance}`];
-  });
+  const warnings = reports.filter((report) => report.parseError || report.malformed).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
+  const lines = reports.flatMap((report) => report.tools.map((tool) => {
+    const userScope = report.label === "User";
+    const scope = report.label.toLowerCase();
+    const entry = { name: tool.name, path: tool.path, args: tool.usage, permissionRule: typeof tool.entry.permissionRule === "string" ? tool.entry.permissionRule : "" };
+    const notes = [tool.status === "approved" ? "" : `status: ${clean(tool.status, 120)}`, tool.shadowed ? "shadowed by project tool" : "", tool.duplicate ? "duplicate name" : "", tool.malformed ? "malformed" : "", tool.identityUncertain ? "identity uncertain" : "", tool.malformedMatch ? "malformed matching entry" : ""].filter(Boolean);
+    const call = tool.run === null ? null : invocation(entry, userScope ? userDir ?? void 0 : void 0);
+    const guidance = tool.run === null ? "" : call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
+    return `${clean(tool.name, 120)} [${scope}] \u2014 ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join("")}${guidance ? `; ${guidance}` : ""}`;
+  }));
   if (warnings.length === 0 && lines.length === 0) return;
-  const result = [...warnings, ...lines.length ? ["Toolfab inherited approved registry entries (status only; not execution authorization):"] : []];
+  const result = [...warnings, ...lines.length ? ["Toolfab inherited registry entries (status only; not execution authorization):"] : []];
   const marker = "Inventory truncated; inspect registries for remaining entries.";
   for (const line of lines) {
     if (Buffer.byteLength(output([...result, line, marker].join("\n"))) > OUTPUT_LIMIT) {

@@ -453,6 +453,8 @@ export interface _ScopeReport {
     // (undocumented)
     label: string;
     // (undocumented)
+    malformed: boolean;
+    // (undocumented)
     parseError: boolean;
     // (undocumented)
     regPath: string;
@@ -470,6 +472,10 @@ export interface _ScopeReport {
         usage: string;
         run: string | null;
         shadowed: boolean;
+        duplicate: boolean;
+        malformed: boolean;
+        identityUncertain: boolean;
+        malformedMatch: boolean;
     }[];
 }
 

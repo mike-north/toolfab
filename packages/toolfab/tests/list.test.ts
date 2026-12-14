@@ -436,7 +436,7 @@ it('does not put usage text into the suggested command or suggest a shadowed use
   writeUserRegistry(home, [{ name: 'same', path: 'use-only-toolfab-to-run/same', status: 'draft' }]);
   const result = runCli(['list', '--json'], { proj, home });
   expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
-    objectContaining({ scope: 'project', tools: [objectContaining({ usage: '$(unexpected)', run: 'npx toolfab run same' })] }),
+    objectContaining({ scope: 'project', tools: [objectContaining({ usage: '$(unexpected)', run: null })] }),
     objectContaining({ scope: 'user', tools: [objectContaining({ name: 'same', shadowed: true, run: null })] }),
   ]) }));
 });
@@ -455,8 +455,35 @@ it('emits every documented JSON field with its documented shape', () => {
   expect(JSON.parse(result.stdout) as unknown).toEqual({
     schemaVersion: 1,
     scopes: [
-      { scope: 'project', registry: { path: join(proj, '.claude', 'toolfab', 'registry.json'), status: 'present' }, tools: [{ name: 'sample', scope: 'project', path: 'scripts/agent-tools/sample', status: 'approved', integrity: 'OK', purpose: 'Purpose', usage: '--help', run: 'npx toolfab run sample', shadowed: false }], drafts: [{ name: 'sample', note: 'Revision', since: '2024-01-01', state: 'pending' }], files: ['scripts/agent-tools/stray'], uninspected: [{ path: 'scripts/agent-tools/special', reason: 'unsupported file type' }], registrationKnown: true },
-      { scope: 'user', registry: { path: join(home, '.config', 'toolfab', 'registry.json'), status: 'absent' }, tools: [], drafts: [], files: [], uninspected: [], registrationKnown: true },
+      { scope: 'project', malformed: false, registry: { path: join(proj, '.claude', 'toolfab', 'registry.json'), status: 'present' }, tools: [{ name: 'sample', scope: 'project', path: 'scripts/agent-tools/sample', status: 'approved', integrity: 'OK', purpose: 'Purpose', usage: '--help', run: 'npx toolfab run sample', shadowed: false, duplicate: false, malformed: false, identityUncertain: false, malformedMatch: false }], drafts: [{ name: 'sample', note: 'Revision', since: '2024-01-01', state: 'pending' }], files: ['scripts/agent-tools/stray'], uninspected: [{ path: 'scripts/agent-tools/special', reason: 'unsupported file type' }], registrationKnown: true },
+      { scope: 'user', malformed: false, registry: { path: join(home, '.config', 'toolfab', 'registry.json'), status: 'absent' }, tools: [], drafts: [], files: [], uninspected: [], registrationKnown: true },
     ],
   });
+});
+
+it('marks duplicate names in both formats and withholds ambiguous run lines', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'same', '#!/bin/sh\nexit 0\n');
+  writeProjectRegistry(proj, [
+    { name: 'same', path: 'scripts/agent-tools/same', status: 'approved', approvedSha256: sha, purpose: 'first' },
+    { name: 'same', path: 'scripts/agent-tools/other', status: 'draft', purpose: 'second' },
+  ]);
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  const run = runCli(['run', 'same'], { proj, home });
+  expect(run.status).toBe(126);
+  expect(table.stdout.match(/same \(duplicate name\)/g)).toHaveLength(2);
+  expect(table.stdout).not.toContain('npx toolfab run same');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: [objectContaining({ name: 'same', purpose: 'first', duplicate: true, run: null }), objectContaining({ name: 'same', purpose: 'second', duplicate: true, run: null })] })]) }));
+});
+
+it('retains a non-string user path in table and JSON', () => {
+  const proj = newProj();
+  const home = newHome();
+  writeFileSync(join(home, '.config', 'toolfab', 'registry.json'), JSON.stringify({ tools: [{ name: 'broken', path: 42, status: 'draft' }] }));
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(table.stdout).toContain('| broken (malformed) | `42` |');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', malformed: true, tools: [objectContaining({ name: 'broken', path: '42', malformed: true, run: null })] })]) }));
 });

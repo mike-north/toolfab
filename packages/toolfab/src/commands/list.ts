@@ -31,6 +31,7 @@ export interface _ScopeReport {
   label: string;
   regPath: string;
   parseError: boolean;
+  malformed: boolean;
   absent: boolean;
   inventory: _Inventory;
   tools: {
@@ -46,6 +47,10 @@ export interface _ScopeReport {
     usage: string;
     run: string | null;
     shadowed: boolean;
+    duplicate: boolean;
+    malformed: boolean;
+    identityUncertain: boolean;
+    malformedMatch: boolean;
   }[];
   drafts: {
     identity: unknown;
@@ -166,16 +171,16 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
     lstatSync(regPath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+      return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
     }
-    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const registry: _Registry | null = _readRegistry(regPath);
   if (!registry) {
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
     // disarmed for this scope until the JSON is fixed. Surface prominently.
-    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
 
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
@@ -186,9 +191,11 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
       const identity = _registeredToolName(entry);
       return {
         entry, identity, verify: line.status, verifiedPath: line.path,
-        name: _metadataText(identity ?? ""), path: scope.kind === "user" ? optionalText(entry.path).trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
+        name: _metadataText(identity ?? ""), path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
         integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
-        run: runLine(identity), shadowed: false,
+        run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity) : null,
+        shadowed: false, duplicate: false, identityUncertain: false, malformedMatch: false,
+        malformed: typeof entry.name !== "string" || typeof entry.path !== "string" || typeof entry.status !== "string",
       };
     });
 
@@ -217,7 +224,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
       return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
     });
 
-  return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
+  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
 
 /** Neutralize characters that would break a markdown table cell or escape an
@@ -260,6 +267,9 @@ function renderScope(report: _ScopeReport): string[] {
     lines.push("");
     return lines;
   }
+  if (report.malformed) {
+    lines.push(`**Warning:** registry at \`${displayPath(report.regPath)}\` has malformed required tool fields.`, "");
+  }
   if (report.tools.length === 0) {
     lines.push(`Registry present at \`${displayPath(report.regPath)}\` but it lists no tools.`);
     if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
@@ -269,9 +279,7 @@ function renderScope(report: _ScopeReport): string[] {
   lines.push(`| name | path | status | integrity | purpose | args | run |`);
   lines.push(`|---|---|---|---|---|---|---|`);
   for (const t of report.tools) {
-    const shadowNote =
-      t.shadowed ? " (shadowed by project tool)"
-        : "";
+    const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
         `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${mdEscape(t.run)}\` |`,
@@ -347,6 +355,21 @@ export function _collectList(root = _projectRoot()): { reports: _ScopeReport[]; 
   const userScope = _resolveScope(true);
   if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
 
+  for (const report of reports) {
+    const counts = new Map<string, number>();
+    for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);
+    for (const tool of report.tools) {
+      tool.duplicate = typeof tool.identity === "string" && (counts.get(tool.identity) ?? 0) > 1;
+      if (tool.duplicate) tool.run = null;
+    }
+  }
+  const unknown = reports.some((report) => report.parseError || report.tools.some((tool) => typeof tool.identity !== "string"));
+  const malformedNames = new Set(reports.flatMap((report) => report.tools.filter((tool) => tool.malformed && typeof tool.identity === "string").map((tool) => tool.identity)));
+  for (const report of reports) for (const tool of report.tools) {
+    tool.identityUncertain = unknown;
+    tool.malformedMatch = !tool.malformed && typeof tool.identity === "string" && malformedNames.has(tool.identity);
+    if (tool.identityUncertain || tool.malformedMatch) tool.run = null;
+  }
   const projectNames = new Set((reports.find((report) => report.label === "Project")?.tools ?? []).map((tool) => tool.identity));
   for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
@@ -362,17 +385,17 @@ export function _runList(json = false): number {
   const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
-      scope: report.label.toLowerCase(),
+      scope: report.label.toLowerCase(), malformed: report.malformed,
       registry: { path: report.regPath, status: report.parseError ? "error" : report.absent ? "absent" : "present" },
       tools: report.tools.map((t) => ({
         name: t.name, scope: report.label.toLowerCase(), path: t.path,
         status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage, run: t.run,
-        shadowed: t.shadowed,
+        shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
       })),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files, uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
     }));
-    if (extraInventory) scopes.unshift({ scope: "project", registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
+    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
     process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
     return anyBad ? 1 : 0;
   }

@@ -78,8 +78,10 @@ const mutations: {label: string; fields: Record<string, unknown>; failure: 'stat
 ];
 
 /** Exact row formatting makes empty/nullish display behavior visible without depending on a long report footer. */
-function inventoryRow(state: ReturnType<typeof fixture>, control: InventoryControl): string {
-  return `| protected | \`${state.entry.path}\` | ${control.status} | ${control.integrity} | ${control.purpose} | \`\` | \`npx toolfab run protected\` |`;
+function inventoryRow(state: ReturnType<typeof fixture>, control: InventoryControl, malformed = false): string {
+  const name = malformed ? 'protected (malformed)' : 'protected';
+  const run = control.status === 'approved' ? 'npx toolfab run protected' : '';
+  return `| ${name} | \`${state.entry.path}\` | ${control.status} | ${control.integrity} | ${control.purpose} | \`\` | \`${run}\` |`;
 }
 
 for (const scope of ['project', 'user'] as const) {
@@ -103,8 +105,8 @@ for (const scope of ['project', 'user'] as const) {
         const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab.mjs'), state, ['list']);
         expect(after.status).toBe(mutation.inventory.integrity === 'DRIFTED' ? 1 : 0);
         expect(after.stderr).toBe('');
-        const row = after.stdout.split('\n').find(line => line.startsWith('| protected |'));
-        expect(row).toBe(inventoryRow(state, mutation.inventory));
+        const row = after.stdout.split('\n').find(line => line.startsWith('| protected'));
+        expect(row).toBe(inventoryRow(state, mutation.inventory, mutation.label === 'null status'));
       });
     }
     for (const fields of [{purpose: 42}, {covers: 'unused'}, {status: null}, {approvedSha256: null}]) {

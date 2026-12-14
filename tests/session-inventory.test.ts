@@ -35,12 +35,12 @@ const userEntry = (name: string) => ({ ...entry(name), path: `use-only-toolfab-t
 describe('SessionStart registry inventory', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
   it('is silent without state', () => { const { project, home } = fixture(); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
-  it('lists approved entries from both scopes and shadows before filtering status', () => {
+  it('lists all entries from both scopes and marks shadowed names', () => {
     const { project, home } = fixture();
     const p = registry(project, JSON.stringify({ tools: [entry('project'), entry('shadow', 'draft'), entry('retired', 'retired')] }));
     const u = registry(home, JSON.stringify({ tools: [userEntry('user'), userEntry('shadow')] }), 'user');
     const before = [readFileSync(p, 'utf8'), readFileSync(u, 'utf8')]; const result = run(project, home);
-    expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain('user'); expect(result.stdout).toContain('Purpose project'); expect(result.stdout).toContain('--help'); expect(result.stdout).not.toContain('shadow'); expect(result.stdout).not.toContain('retired');
+    expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain('user'); expect(result.stdout).toContain('Purpose project'); expect(result.stdout).toContain('--help'); expect(result.stdout).toContain('shadow [project]'); expect(result.stdout).toContain('shadow [user] — Purpose shadow; shadowed by project tool'); expect(result.stdout).toContain('retired [project] — Purpose retired; status: retired');
     expect([readFileSync(p, 'utf8'), readFileSync(u, 'utf8')]).toEqual(before);
   });
   it.each(['{', '{}', '{"tools":[42]}'])('warns once for invalid registry %s without failing', (content) => {
@@ -55,7 +55,7 @@ describe('SessionStart registry inventory', () => {
     expect(result.stdout).toContain('with-args [project] — Purpose with-args; run: tools/with-args --help');
     expect(result.stdout).toContain('no-args [project] — Purpose no-args; run: tools/no-args\n');
     expect(result.stdout).toContain(`mine [user] — Purpose mine; run: ${join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'mine')} --help`);
-    expect(result.stdout).not.toContain('legacy');
+    expect(result.stdout).toContain('legacy [user] — Purpose legacy'); expect(result.stdout).not.toContain('run: tools/legacy');
     expect(result.stdout).not.toMatch(/args: *$/m);
   });
   it('shows toolfab run <name> for a tool approved with that rule, in Claude Code only', () => {
@@ -82,7 +82,7 @@ describe('SessionStart registry inventory', () => {
   it('reports one warning for an unreadable registry path', () => { const { project, home } = fixture(); const path = join(project, '.claude', 'toolfab', 'registry.json'); mkdirSync(path, { recursive: true }); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toContain(path); expect(result.stdout.match(/warning/gi)).toHaveLength(1); });
   it('treats a registry shared by configuration as user scope once', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [userEntry('shared')] })); const result = run(project, home, join(project, '.claude')); expect(result.stdout.match(/^shared \[/gm)).toHaveLength(1); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
   it('recognizes two hard links to the same registry as one user scope', () => { const { project, home } = fixture(); const user = registry(home, JSON.stringify({ tools: [userEntry('shared')] }), 'user'); const dir = join(project, '.claude', 'toolfab'); mkdirSync(dir, { recursive: true }); linkSync(user, join(dir, 'registry.json')); const result = run(project, home); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
-  it('keeps the first duplicate name deterministically', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('same', 'draft'), entry('same')] })); expect(run(project, home).stdout).toBe(''); });
+  it('renders duplicate names without runnable guidance', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('same', 'draft'), entry('same')] })); const output = run(project, home).stdout; expect(output.match(/same \[project\]/g)).toHaveLength(2); expect(output.match(/duplicate name/g)).toHaveLength(2); expect(output).not.toContain('run:'); });
   it.each([
     ['missing path', { name: 'same', status: 'draft' }],
     ['missing status', { name: 'same', path: 'tools/same' }],
@@ -93,7 +93,7 @@ describe('SessionStart registry inventory', () => {
     const session = run(project, home);
     expect(session.stdout).toContain('visible [project]');
     expect(session.stdout).toContain('other [user]');
-    expect(session.stdout).not.toContain('same [user]');
+    expect(session.stdout).toContain('same [user] — Purpose same; shadowed by project tool'); expect(session.stdout).not.toContain('run: toolfab run same');
     const table = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(table.stdout).toContain('same (shadowed by project tool)');
     const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
@@ -323,5 +323,75 @@ it('uses the same registered identity and purpose as the JSON inventory', () => 
     expect(data).toEqual(objectContaining({ schemaVersion: 1, scopes: arrayContaining([objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'fixed', purpose: 'Shared purpose' })]) })]) }));
     const session = run(project, home);
     expect(session.stdout).toContain('fixed [project] — Shared purpose');
+  } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
+});
+
+describe('shared inventory in every session host', () => {
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it.each(['claude', 'codex', 'cursor'])('%s shows every duplicate and withholds ambiguous guidance', (host) => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [entry('same'), { ...entry('same', 'draft'), purpose: 'Second entry' }, entry('unique')] }));
+    const plugin = resolve('plugins/toolfab');
+    const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(result.status).toBe(0);
+    const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    expect(typeof context).toBe('string');
+    if (typeof context !== 'string') throw new Error('missing context');
+    expect(context.match(/same \[project\]/g)).toHaveLength(2);
+    expect(context.match(/duplicate name/g)).toHaveLength(2);
+    expect(context).toContain('Second entry');
+    expect(context).toContain('unique [project]');
+    expect(context).not.toMatch(/run: (?:toolfab run same|tools\/same)/);
+  });
+  it.each(['claude', 'codex', 'cursor'].flatMap((host) => ['name', 'path', 'status'].map((field) => [host, field])))('%s warns and renders malformed %s without making an ambiguous name runnable', (host, field) => {
+    const { project, home } = fixture();
+    if (!host || !field) throw new Error('missing host or field');
+    const malformed = { ...entry('same'), [field]: 42 };
+    registry(project, JSON.stringify({ tools: [entry('same'), malformed, entry('healthy')] }));
+    registry(home, JSON.stringify({ tools: [userEntry('personal')] }), 'user');
+    const plugin = resolve('plugins/toolfab');
+    const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    expect(context).toContain('Warning: project registry');
+    expect(context).toContain('malformed');
+    expect(context).toContain('healthy [project]');
+    expect(context).toContain('personal [user]');
+    expect(context).not.toMatch(/run: (?:toolfab run same|tools\/same)/);
+  });
+});
+
+it('withholds commands when a malformed name leaves the matching identity unknown', () => {
+  const { project, home } = fixture();
+  try {
+    registry(project, JSON.stringify({ tools: [entry('healthy'), { ...entry('same', 'draft'), name: 42 }] }));
+    registry(home, JSON.stringify({ tools: [userEntry('personal')] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('Warning: project registry');
+    expect(session.stdout).toContain('healthy [project]');
+    expect(session.stdout).toContain('personal [user]');
+    expect(session.stdout).not.toContain('run:');
+    const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'healthy', identityUncertain: true, run: null })]) }),
+      objectContaining({ scope: 'user', tools: arrayContaining([objectContaining({ name: 'personal', identityUncertain: true, run: null })]) }),
+    ]) }));
+  } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
+});
+
+it('withholds run guidance when a matching entry in the other scope is malformed', () => {
+  const { project, home } = fixture();
+  try {
+    registry(project, JSON.stringify({ tools: [entry('same'), entry('healthy')] }));
+    registry(home, JSON.stringify({ tools: [{ ...userEntry('same'), status: 42 }] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('same [project]');
+    expect(session.stdout).toContain('same [user]');
+    expect(session.stdout).toContain('malformed matching entry');
+    expect(session.stdout).not.toContain('run: tools/same');
+    expect(session.stdout).toContain('run: tools/healthy --help');
+    const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'same', malformedMatch: true, run: null }), objectContaining({ name: 'healthy', malformedMatch: false })]) }),
+    ]) }));
   } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });

@@ -149,16 +149,15 @@ toolfab release that has the `run` verb).
 
 ## SessionStart inventory
 
-SessionStart supplies a primary discovery inventory of inherited approved registry
+SessionStart supplies a primary discovery inventory of inherited registry
 status. It does not verify pins or host permissions. If the inventory says it was
 truncated, inspect the project and user registries for the remaining entries.
-Project names shadow matching user names; entries appear in project registry order,
-then unshadowed user registry order, with duplicate names omitted.
+Project names shadow matching user names; all entries appear in project then user registry order. Duplicate, shadowed and malformed entries are marked, and no command is suggested for them. Entries whose identities cannot be resolved also withhold commands for potentially conflicting entries.
 
 The 8192-byte output cap includes warnings and, for Cursor, JSON framing and
 escaping. Displayed fields are cleaned to one line and limited to names: 120 code points,
 purposes: 240 code points, argument summaries: 160 code points, and tool paths: 500 code points.
-Each entry ends with the command to run: the tool's path (absolute for a user tool) and its
+Eligible entries include a command to run: the tool's path (absolute for a user tool) and its
 argument summary, if it has one. Warning paths
 are first cleaned and limited to 100000 code points; paths longer than 500 code points
 retain the first 240 code points and last 257 code points, separated by `...`.

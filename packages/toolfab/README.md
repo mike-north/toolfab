@@ -42,16 +42,25 @@ npx toolfab list                                           # project and persona
 a breaking change will use a new version. The document has a `scopes` array,
 in project then user order when both are available. Each scope has:
 
-- `scope`: `project` or `user`.
+- `scope`: `project` or `user`. Scope-level `malformed` is true when an entry
+  has a non-string name, path, or status.
 - `registry`: `path` and `status`, where status is `present`, `absent`,
   `error` (unreadable or malformed), or `shared` (the project registry is
   reported as user scope because both paths identify the same registry).
 - `tools`: registry entries, each with string `name`, `scope`, `path`, `status`,
   `integrity`, `purpose`, and `usage`; `run` is the suggested run line or null
-  when the name cannot be used safely or a project entry shadows it. The run
-  line excludes the descriptive `usage` text. `shadowed` identifies a user tool
-  hidden by a same-named project entry. Integrity is `OK`, `DRIFTED`, `MISSING`,
-  `RENAMED`, `draft`, or `retired`. Missing or non-string descriptive metadata is an empty string. User paths have surrounding whitespace removed.
+  when the name cannot be used safely, the entry is not approved, the path or
+  required fields are invalid, the name is duplicated in its scope, an unresolved
+  identity could match it, or a project entry shadows it. The run line excludes
+  the descriptive `usage` text. `shadowed` identifies a user tool hidden by a
+  same-named project entry. `duplicate` marks every entry with a repeated name in
+  its scope; `malformed` marks entries with non-string required fields.
+  `identityUncertain` marks entries when a registry is unreadable or an identity
+  is unresolved. `malformedMatch` marks entries with a same-named malformed
+  entry. Both withhold run guidance. Integrity is `OK`,
+  `DRIFTED`, `MISSING`, `RENAMED`, `draft`, or `retired`. Missing or non-string
+  descriptive metadata is an empty string. User paths have surrounding
+  whitespace removed.
 - `drafts`: pending entries with `name`, `note`, `since`, and `state`;
   state is `pending`, `live-drifted-too`, `staged-missing`, or `new`.
 - `files`: discovered files not claimed by the registry, and `uninspected`:

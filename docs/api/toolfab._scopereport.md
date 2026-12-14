@@ -105,6 +105,23 @@ string
 </td></tr>
 <tr><td>
 
+[malformed](./toolfab._scopereport.malformed.md)
+
+
+</td><td>
+
+
+</td><td>
+
+boolean
+
+
+</td><td>
+
+
+</td></tr>
+<tr><td>
+
 [parseError](./toolfab._scopereport.parseerror.md)
 
 
@@ -147,7 +164,7 @@ string
 
 </td><td>
 
-{ entry: [\_ToolEntry](./toolfab._toolentry.md)<!-- -->; identity: unknown; verify: [\_VerifyStatus](./toolfab._verifystatus.md)<!-- -->; verifiedPath: string; name: string; path: string; status: string; integrity: [\_VerifyStatus](./toolfab._verifystatus.md)<!-- -->; purpose: string; usage: string; run: string \| null; shadowed: boolean; }\[\]
+{ entry: [\_ToolEntry](./toolfab._toolentry.md)<!-- -->; identity: unknown; verify: [\_VerifyStatus](./toolfab._verifystatus.md)<!-- -->; verifiedPath: string; name: string; path: string; status: string; integrity: [\_VerifyStatus](./toolfab._verifystatus.md)<!-- -->; purpose: string; usage: string; run: string \| null; shadowed: boolean; duplicate: boolean; malformed: boolean; identityUncertain: boolean; malformedMatch: boolean; }\[\]
 
 
 </td><td>
