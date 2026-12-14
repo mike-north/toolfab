@@ -114,7 +114,7 @@ describe("bare /toolfab guidance", () => {
 
   it("routes no-arguments invocation through the existing forge flow", () => {
     const section = noArgumentsSection();
-    for (const pointer of ["tool-curator", "capability brief", "staging", "/toolfab:approve", "Before running a watched command", "references/authoring-checklist.md", "Forging a tool"]) {
+    for (const pointer of ["tool-curator", "capability brief", "staging", "/toolfab:approve", "Before running a raw command", "references/authoring-checklist.md", "Forging a tool"]) {
       expect(section).toContain(pointer);
     }
   });

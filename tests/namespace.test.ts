@@ -153,7 +153,7 @@ describe("inherited plugin documentation", () => {
     const content = readFileSync(path, "utf8");
     expect(brokenLinks(path, content)).toEqual([]);
     expect(content).toMatch(/inherited.behavior/i);
-    for (const text of ["product-principles.md", "integration-guide.md", "AGENTS.md#ecosystem-map", "invocation hooks", "watchlist", "covers", "staged/live", "attest-it", "extraction debt"]) {
+    for (const text of ["product-principles.md", "integration-guide.md", "AGENTS.md#ecosystem-map", "invocation hooks", "replacement prefixes", "staged/live", "attest-it", "extraction debt"]) {
       expect(content.toLowerCase()).toContain(text.toLowerCase());
     }
     expect(content).not.toMatch(/(?<!product-)principles\.md/i);

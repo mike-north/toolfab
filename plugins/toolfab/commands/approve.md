@@ -13,8 +13,8 @@ This command couples an allowlist grant to one reviewed version of a script,
 promoted from staging to live per
 [`docs/toolfab/staged-live-split.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/staged-live-split.md).
 The mechanical, security-critical steps — reading the staged draft, placing it
-at live, computing the sha256, pinning the registry entry, and granting the
-permission rule — are performed by the deterministic `toolfab` CLI, never
+at live, computing the sha256, installing the grant, and publishing the
+registry pin — are performed by the deterministic `toolfab` CLI, never
 freehanded in prose. **The commit run is a human act**: you only ever run the
 read-only preview.
 
@@ -31,7 +31,7 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
    `<user-state-dir>/registry.json` (user). Find the entry whose (live)
    `path` matches `$ARGUMENTS`. The CLI refuses to run against a path with no
    registry entry, or against an entry with no `staged` field — it never
-   invents `name`/`purpose`/`args`/`scope`/`covers`/`staged` on your behalf.
+   invents `name`/`purpose`/`args`/`scope`/`replaces`/`staged` on your behalf.
    If no entry or no staged draft exists, stop: the draft must be authored
    under the staging namespace first (see
    `skills/toolfab/references/authoring-checklist.md`).
@@ -65,8 +65,9 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
    written for that human and explains exactly what the commit does: place
    the staged bytes atomically, set the live file to `0555` plus the BSD
    immutable flag where available, recompute the sha256 from the placed
-   bytes and pin it, add exactly one `Bash(...:*)` rule to the scope's
-   `settings.json`, clear the entry's `staged` field, and remove the staging
+   bytes, install the `Bash(...:*)` grant in the scope's `settings.json`,
+   publish the pin, replacement prefixes, and approved status while clearing
+   the entry's `staged` field in one registry write, and remove the staging
    file. It is fail-closed and idempotent: interrupted promotions leave live
    refused-closed until a re-run, and re-running converges.
 
@@ -135,14 +136,14 @@ confirmation in this turn.
    ```
 
    (add `--user` for a user-scope tool). Read-only — writes nothing. Show
-   the user the tool's name, current status, the exact permission rule that
-   would be removed, and whether the live file would be removed. If the
+   the user the tool's name, current status, whether the permission rule
+   would be removed or kept, and whether the live file would be removed. If the
    entry is already retired (or doesn't exist), this reports that revoking
-   it is already a no-op — nothing to confirm.
+   inspect the preview: a retired entry may still have a leftover grant to remove.
 
-3. **Confirm.** Ask the user to confirm they want this tool retired: the
-   permission rule removed and the live file deleted. If they decline, stop
-   — nothing changes.
+3. **Confirm.** Ask the user to confirm retirement after seeing whether
+   the grant will be removed or kept and whether the live file will be
+   deleted. If they decline, stop.
 
 4. **On confirmation only, hand the revoke command to the user — never run
    it yourself.** Same human-act discipline as promotion (the toolfab
@@ -154,20 +155,20 @@ confirmation in this turn.
    "<absolute-plugin-root>/scripts/toolfab.mjs" revoke "<path>"
    ```
 
-   (with `--user` for a user-scope tool). This removes the `Bash(...:*)`
-   rule from the scope's `settings.json` **first** (so there is never a
-   moment where a rule grants a path that's about to stop existing), then
+   (with `--user` for a user-scope tool). This first removes the `Bash(...:*)`
+   rule from the scope's `settings.json` unless another approved entry still uses it. It then
    marks the registry entry `status: "retired"` (this is also the steering
    de-registration — steering only honors `"approved"` entries), then clears
    the BSD immutable flag where available and removes the live file. The
    entry itself is kept (not deleted) so its history — what it was, its
    pinned hash, the rule it once held — stays auditable. Fail-closed and
    idempotent, same discipline as promotion: revoking an already-retired or
-   unknown tool is a clean no-op, not an error; a kill mid-revoke never
-   leaves a stale grant, and re-running converges.
+   unknown tool is a clean no-op. After interrupted or concurrent revokes,
+   re-run `toolfab revoke --name <approved-name>` (add `--user` for a personal
+   tool) to remove a leftover grant.
 
-5. **Report** what was removed (rule / registry status / live file), or that
-   it was already fully retired. Confirm with `toolfab verify` (add
+5. **Report** whether the grant was removed or kept, the registry status,
+   and whether the live file was removed. Confirm with `toolfab verify` (add
    `--user` for user scope) that the tool now reports `retired`.
 
 ## Setting up the attest-it admission gate (project scope, one-time)

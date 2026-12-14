@@ -112,9 +112,10 @@ hash, the rule it held) stays auditable.
 If a bare argument selects different entries by name and path, use --name
 or prefix the path with ./ to select one.
 
-Fail-closed and idempotent: revoking an already-retired or unknown tool is a
-clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
-re-running converges.
+An already-retired or unknown tool may still have a grant or file to remove.
+After an interrupted revoke or concurrent revokes, retry
+  toolfab revoke --name <approved-name>
+and add --user for a personal tool to remove a leftover grant.
 
 toolfab verify — check live pins and legacy replacements
 

@@ -62,6 +62,9 @@ describe("toolfab --help", () => {
     expect(r.stdout).toContain("You are the human in this handshake");
     expect(r.stdout).toContain("--dry-run");
     expect(r.stdout).toContain("symmetric inverse of approve");
+    expect(r.stdout).toContain("concurrent revokes");
+    expect(r.stdout).toContain("toolfab revoke --name <approved-name>");
+    expect(r.stdout).not.toContain("never leaves a stale grant");
   });
 
   it("revoke without a path fails with help", () => {

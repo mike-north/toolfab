@@ -1,6 +1,6 @@
 # Extracted design references
 
-The documents in this directory are historical references carried with the
+Most documents in this directory are historical references carried with the
 extracted implementation. They are not current canon, even where their original
 text labels itself governing. References to former ecosystem documents are
 historical context; those source trees were deliberately not imported. Unavailable source-relative destinations
@@ -28,9 +28,8 @@ assessment belongs to toolprep, language evaluation to eslint-sh and the
 TypeScript ESLint ecosystem. No new checker is specified here.
 
 Command-steering owns invocation matching and the externally registrable rule
-schema. Toolfab is an ordinary consumer of that schema. The inherited plugin
-still ships invocation hooks, regex watchlists and `covers` matching; this is
-extraction debt, not authority to extend matching here.
+schema. The shipped plugin's [registration reference](registration-emission.md)
+describes local replacement prefixes and how the hooks match shell argv facts.
 
 ## Inherited behavior and gaps
 
@@ -49,15 +48,14 @@ extraction debt, not authority to extend matching here.
   not syntax-derived; stage counts split raw text on operators/newlines without
   quote awareness. These are inherited parser/analysis approximations. Syntax
   belongs to sh-ast (grammar to its Go fork), observations to sh-analysis.
-- `analyze` and `lib/watchlist` also test raw command text with regexes and do
-  not implement a canonical external registration contract. The CLI mining
-  reader accepts string `covers`, while the hook additionally accepts objects.
+- `analyze` and `check` use the same replacement matches as the invocation
+  hooks. Reported command clusters still use the inherited normalization.
 - Invocation hooks split command text and strip assignment/quote forms by local
-  heuristics, identify candidate paths and wrappers, and implement redirect,
+  heuristics, identify candidate paths and wrappers, for the inherited
   hash-denial and approve/revoke guards. Write hooks inspect path and permission
   text. These inherited matching/policy behaviors belong to command-steering;
   extraction preserves them without claiming correct shell parsing or a sandbox.
-- Registration emission, role grants, signing/runtime SDK, cross-project mining
+- Role grants, signing/runtime SDK, cross-project mining
   and adjudication described in the documents are not all implemented. The
   extracted CLI mines only the current project's history.
 
@@ -66,4 +64,4 @@ extraction debt, not authority to extend matching here.
 - [Architecture](architecture-steer.md), [product framing](product-framing-and-principles.md), [PRFAQ](prfaq.md)
 - [CLI](cli-surface.md), [design patterns](design-patterns.md), [runtime](runtime-spec.md), [lint concepts](lint-rule-concepts.md)
 - [Local staged/live lifecycle](staged-live-split.md), [attest-it admission](attest-it-admission.md)
-- [Registration proposal](registration-emission.md), [steering/adjudication](steering-adjudication.md)
+- [Replacement registration](registration-emission.md), [steering/adjudication](steering-adjudication.md)
