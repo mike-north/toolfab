@@ -848,6 +848,17 @@ Toolfab's own signer-fingerprint pin (canon §Trust boundaries item 2). Delibera
 </td></tr>
 <tr><td>
 
+[\_suggestToolfabCommand(argumentsText)](./toolfab._suggesttoolfabcommand.md)
+
+
+</td><td>
+
+Format a toolfab command for a shell; callers supply already-quoted arguments.
+
+
+</td></tr>
+<tr><td>
+
 [\_toJsonFile(obj)](./toolfab._tojsonfile.md)
 
 

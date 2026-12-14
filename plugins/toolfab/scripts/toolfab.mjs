@@ -1923,6 +1923,13 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
 
 // src/commands/list.ts
 import { existsSync as existsSync9 } from "node:fs";
+
+// src/lib/suggested-command.ts
+function _suggestToolfabCommand(argumentsText) {
+  return `npx toolfab ${argumentsText}`;
+}
+
+// src/commands/list.ts
 function buildScopeReport(label, scope) {
   const regPath = scope.regPath;
   if (!existsSync9(regPath)) {
@@ -1974,11 +1981,13 @@ function renderScope(report, shadowedNames) {
   }
   if (report.absent) {
     lines.push(`No registry at \`${report.regPath}\` \u2014 no ${report.label.toLowerCase()} tools registered.`);
+    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
   }
   if (report.tools.length === 0) {
     lines.push(`Registry present at \`${report.regPath}\` but it lists no tools.`);
+    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
   }
@@ -2591,17 +2600,18 @@ function _runDraft(opts) {
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.
 ` + shadowNote + (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.
-` : "") + `Staged changes take effect on approval.
+` : "") + (isRevision ? `The approved version remains live; staged changes take effect on approval.
 
-Next:
+` : `Nothing is live or granted until the draft is approved.
+
+`) + `Next:
   1. Write the script in ${lintTarget}.
-  2. toolfab lint ${_formatPathArgument(lintTarget)}
-` + (entryCovers.length > 0 ? `  3. toolfab check "<a command this tool replaces>"
-     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:
-     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.
-` : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it
-     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").
-`) + `  4. toolfab approve ${approveTarget}${userFlag} --dry-run
+  2. ${_suggestToolfabCommand(`lint ${_formatPathArgument(lintTarget)}`)}
+` + (entryCovers.length > 0 ? `     Use the check command (\`${_suggestToolfabCommand('check "<a command this tool replaces>"')}\`); it must say "Watched: yes".
+     If not, re-run \`${_suggestToolfabCommand(`draft ${name}${userFlag} --watch '<regex>'`)}\` to add a watchlist pattern.
+` : `     If the tool replaces a broad command, re-run \`${_suggestToolfabCommand(`draft ${name}${userFlag} --covers '<regex>'`)}\`
+     and use the check command (\`${_suggestToolfabCommand('check "<that command>"')}\`); add --watch '<regex>' if it says "Watched: no".
+`) + `  3. ${_suggestToolfabCommand(`approve ${approveTarget}${userFlag} --dry-run`)}
 `
   );
   return 0;
@@ -2751,7 +2761,7 @@ function _runCheck(command) {
   } else if (hits.length > 0) {
     lines.push(
       `Result: passes through to the normal permission flow. Covers only take effect for watched commands. To make the hook redirect it, add a watchlist pattern, for example:
-  toolfab draft ${hits[0]?.name ?? "<name>"}${hits[0]?.scopeLabel === "user" ? " --user" : ""} --watch '${hits[0]?.pattern ?? "<regex>"}'`
+  ${_suggestToolfabCommand(`draft ${_formatPathArgument(hits[0]?.name ?? "<name>")}${hits[0]?.scopeLabel === "user" ? " --user" : ""} --watch ${_formatPathArgument(hits[0]?.pattern ?? "<regex>")}`)}`
     );
   } else {
     lines.push("Result: passes through to the normal permission flow.");

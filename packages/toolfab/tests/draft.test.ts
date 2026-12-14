@@ -5,7 +5,7 @@
  * granted until a human runs `toolfab approve`.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { cleanupTmpDirs, CLI, newHome, newProj, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from "./helpers.js";
@@ -69,7 +69,7 @@ describe("toolfab draft", () => {
     // Next steps name the real commands.
     expect(r.stdout).toContain("toolfab lint .claude/toolfab/staging/pr-list");
     expect(r.stdout).toContain("toolfab approve scripts/use-only-toolfab-to-run/pr-list --dry-run");
-    expect(r.stdout).toContain("toolfab check");
+    expect(r.stdout).toContain("Use the check command");
   });
 
   it("never overwrites an existing staged script and keeps other registry entries", () => {
@@ -169,10 +169,11 @@ describe("toolfab draft", () => {
       const staged = join(xdg, "toolfab", "staging", "whoami-gh");
       const draft = runCli(["draft", "whoami-gh", "--user"], { proj, home, env: { XDG_CONFIG_HOME: xdg } });
       expect(draft.status, draft.stderr).toBe(0);
-      const command = /^  2\. (toolfab lint .+)$/m.exec(draft.stdout)?.[1];
+      const command = /^  2\. (npx toolfab lint .+)$/m.exec(draft.stdout)?.[1];
       if (!command) throw new Error("draft did not print a lint command");
-      symlinkSync(CLI, join(proj, "toolfab"));
-      const env = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: xdg, PATH: `${proj}${delimiter}${process.env["PATH"] ?? ""}` };
+      mkdirSync(join(proj, "node_modules", ".bin"), { recursive: true });
+      symlinkSync(CLI, join(proj, "node_modules", ".bin", "toolfab"));
+      const env = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: xdg, PATH: `${proj}${delimiter}${process.env["PATH"] ?? ""}`, npm_config_offline: "true" };
       const lint = () => spawnSync("/bin/sh", ["-c", command], { cwd: proj, env, encoding: "utf8" });
 
       writeFileSync(staged, "#!/bin/bash\nprintf 'hello\\n'\n");
@@ -245,7 +246,7 @@ describe("toolfab draft --watch", () => {
     runCli(["draft", "pr-titles", "--covers", "gh\\s+pr\\s+list"], { proj, home: newHome() });
     const r = runCli(["check", "gh pr list"], { proj, home: newHome() });
     expect(r.stdout).toContain("Watched: no");
-    expect(r.stdout).toContain("toolfab draft pr-titles --watch 'gh\\s+pr\\s+list'");
+    expect(r.stdout).toContain("npx toolfab draft pr-titles --watch 'gh\\s+pr\\s+list'");
   });
 
   it.each([{ flags: [] }, { flags: ["--covers", "^git status$"] }])("guides authors to configure coverage and watching ($flags)", ({ flags }) => {
@@ -255,7 +256,24 @@ describe("toolfab draft --watch", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(flags.length ? 'Watched: yes' : "--covers");
     expect(result.stdout).toContain("--watch");
-    expect(result.stdout).toContain("toolfab check");
+    expect(result.stdout).toContain("npx toolfab check");
+    expect(result.stdout).toContain("npx toolfab draft report");
+    expect(result.stdout).toContain("npx toolfab approve scripts/use-only-toolfab-to-run/report --dry-run");
+  });
+
+  it("offers npx guidance for a revision while the approved version remains live", () => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts).status).toBe(0);
+    const revision = runCli(["draft", "report", "--replaces", "git status"], opts);
+    expect(revision.status, revision.stderr).toBe(0);
+    expect(revision.stdout).toMatch(/approved.*remains live/i);
+    expect(revision.stdout).not.toMatch(/nothing is live/i);
+    expect(revision.stdout).toContain("npx toolfab lint");
+    expect(revision.stdout).toContain("npx toolfab approve scripts/use-only-toolfab-to-run/report --dry-run");
+    expect(runCli(["check", "git status"], opts).stdout).toContain("Pending replaces");
   });
 });
 

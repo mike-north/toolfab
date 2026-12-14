@@ -13,6 +13,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { basename, dirname, join, relative } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
 import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
+import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _revokeCommandFor } from "./revoke.js";
 import { _ambiguousEntryMessage, _findToolEntry, _isPlainObject, _metadataText, _readJsonOrNull, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import { _nameReservationError } from "../lib/name-reservation.js";
@@ -311,17 +312,18 @@ export function _runDraft(opts: _DraftOptions): number {
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
       shadowNote +
       (config ? `Added ${String(opts.watch?.length ?? 0)} pattern(s) to watchlist.add in ${configPath}.\n` : "") +
-      `Staged changes take effect on approval.\n\n` +
+      (isRevision
+        ? `The approved version remains live; staged changes take effect on approval.\n\n`
+        : `Nothing is live or granted until the draft is approved.\n\n`) +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +
-      `  2. toolfab lint ${_formatPathArgument(lintTarget)}\n` +
+      `  2. ${_suggestToolfabCommand(`lint ${_formatPathArgument(lintTarget)}`)}\n` +
       (entryCovers.length > 0
-        ? `  3. toolfab check "<a command this tool replaces>"\n` +
-          `     It must say "Watched: yes". If it says "Watched: no", the hook will never redirect that command:\n` +
-          `     re-run toolfab draft ${name}${userFlag} --watch '<regex for the broad command>' to add it to the watchlist.\n`
-        : `  3. If the tool replaces a broad command, re-run toolfab draft ${name}${userFlag} --covers '<regex>' and check it\n` +
-          `     with toolfab check "<that command>" (add --watch '<regex>' if it says "Watched: no").\n`) +
-      `  4. toolfab approve ${approveTarget}${userFlag} --dry-run\n`,
+        ? `     Use the check command (\`${_suggestToolfabCommand('check "<a command this tool replaces>"')}\`); it must say "Watched: yes".\n` +
+          `     If not, re-run \`${_suggestToolfabCommand(`draft ${name}${userFlag} --watch '<regex>'`)}\` to add a watchlist pattern.\n`
+        : `     If the tool replaces a broad command, re-run \`${_suggestToolfabCommand(`draft ${name}${userFlag} --covers '<regex>'`)}\`\n` +
+          `     and use the check command (\`${_suggestToolfabCommand('check "<that command>"')}\`); add --watch '<regex>' if it says "Watched: no".\n`) +
+      `  3. ${_suggestToolfabCommand(`approve ${approveTarget}${userFlag} --dry-run`)}\n`,
   );
   return 0;
 }

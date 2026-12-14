@@ -11,7 +11,8 @@
 import { _registeredToolName, _runRuleFor, _TOOL_NAME } from "../lib/run-rule.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
+import { _formatPathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from "../lib/invocation-path.js";
+import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _isPlainObject, _metadataText, _pendingReplaces, _readJsonOrNull, _readStagedDraft, type _ToolEntry } from "../lib/registry.js";
 import { _replacementMigrationProblem } from "../lib/replacement-migration.js";
 import { _readReplaces } from "../lib/replaces.js";
@@ -211,7 +212,7 @@ export function _runCheck(command: string): number {
     lines.push(
       `Result: passes through to the normal permission flow. Covers only take effect for watched commands. ` +
         `To make the hook redirect it, add a watchlist pattern, for example:\n` +
-        `  toolfab draft ${hits[0]?.name ?? "<name>"}${hits[0]?.scopeLabel === "user" ? " --user" : ""} --watch '${hits[0]?.pattern ?? "<regex>"}'`,
+        `  ${_suggestToolfabCommand(`draft ${_formatPathArgument(hits[0]?.name ?? "<name>")}${hits[0]?.scopeLabel === "user" ? " --user" : ""} --watch ${_formatPathArgument(hits[0]?.pattern ?? "<regex>")}`)}`,
     );
   } else {
     lines.push("Result: passes through to the normal permission flow.");
