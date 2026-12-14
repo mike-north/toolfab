@@ -240,7 +240,7 @@ separately, so the two numbers differ; that is expected.
 4. `toolfab check "<a command the tool replaces>"`: must say `Watched: yes`
    and list your tool under `Covered by`, with a result saying it will
    redirect once approved. If it says `Watched: no`, add a watchlist pattern
-   with `toolfab draft <name> --watch '<regex>'` (it writes `watchlist.add`
+   with `toolfab draft <name> --example 'npx toolfab run <name> --help' --watch '<regex>'` (it writes `watchlist.add`
    in `.claude/toolfab/config.json`) and run `check` again. Mention the new
    watchlist pattern to the operator; it belongs in the commit.
 

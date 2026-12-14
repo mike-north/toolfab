@@ -9,7 +9,7 @@ import { join, relative, resolve } from "node:path";
 import { _registeredToolName } from "../lib/run-rule.js";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
-  _isLegacyUserRegistryPath,
+  _isQuarantinedRegistryPath,
   _USER_LIVE_DIR,
   _projectRoot,
   _hostNamesProject,
@@ -22,6 +22,7 @@ import {
   type _Scope,
 } from "../lib/scope.js";
 import { _verifyTool, type _VerifyStatus } from "./verify.js";
+import { _runRefusal } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 
@@ -50,6 +51,7 @@ export interface _ScopeReport {
     usage: string;
     run: string | null;
     invocation: string | null;
+    refusal: string | null;
     shadowed: boolean;
     duplicate: boolean;
     malformed: boolean;
@@ -187,17 +189,19 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, runP
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
 
-  const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  const entries = registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject));
   const tools = entries
     .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
       const line = _verifyTool(entry, scope);
       const identity = _registeredToolName(entry);
+      const refusal = _runRefusal(entry, scope);
       return {
         entry, identity, verify: line.status, verifiedPath: line.path,
         name: _metadataText(identity ?? ""), path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
         integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
         invocation: runLine(identity, runProject),
+        refusal,
         run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
         shadowed: false, duplicate: false, identityUncertain: false, malformedMatch: false,
         malformed: typeof entry.name !== "string" || typeof entry.path !== "string" || typeof entry.status !== "string",
@@ -287,8 +291,8 @@ function renderScope(report: _ScopeReport): string[] {
   const commandsBelow: { name: string; command: string }[] = [];
   for (const t of report.tools) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
-    const command = t.run ?? "";
-    const needsFence = /[`|]/.test(command);
+    const command = t.refusal ? "" : (t.run ?? "");
+    const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
@@ -405,7 +409,7 @@ export function _collectList(root: string | null = inventoryProject()): { report
 function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
   const canonical = typeof t.identity === "string" ? _suggestToolfabCommand(`run ${t.identity}`) : null;
   const stored = t.entry.example;
-  const example = t.invocation && canonical && typeof stored === "string" &&
+  const example = !t.refusal && t.run && t.invocation && canonical && typeof stored === "string" &&
     !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(stored) &&
     (stored === canonical || stored.startsWith(`${canonical} `)) &&
     !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch
@@ -414,7 +418,7 @@ function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
     name: t.name, scope: report.label.toLowerCase(), path: t.path,
     status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage,
     ...(example ? { example } : {}),
-    toolScope: optionalText(t.entry.scope), run: t.run,
+    toolScope: optionalText(t.entry.scope), run: t.refusal ? null : t.run,
     shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
   };
 }
@@ -440,16 +444,19 @@ export function _runShow(name: string, json: boolean): number {
   if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
   else {
     const rows: [string, string][] = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity]];
-    process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value)} |`).join("\n") + "\n\n");
+    process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")} |`).join("\n") + "\n\n");
     const renderCommand = (label: string, value: string | null | undefined): void => {
       if (!value) { process.stdout.write(`${label}: (absent)\n\n`); return; }
-      if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) { process.stdout.write(`${label}: (contains control characters)\n\n`); return; }
+      if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value.replaceAll("\n", ""))) { process.stdout.write(`${label}: (contains control characters)\n\n`); return; }
       let fence = "~~~";
       while (value.includes(fence)) fence += "~";
       process.stdout.write(`${label}:\n\n${fence}sh\n${value}\n${fence}\n\n`);
     };
-    renderCommand("example", tool.example);
-    renderCommand("run", tool.run);
+    if (match.t.refusal) process.stdout.write(`Not runnable: ${match.t.refusal}\n`);
+    else {
+      renderCommand("example", tool.example);
+      renderCommand("run", tool.run);
+    }
 
   }
   return 0;

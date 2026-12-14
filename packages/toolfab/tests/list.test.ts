@@ -380,8 +380,8 @@ it('preserves inventory of inherited registry records with object-shaped covers'
 it('emits a versioned JSON inventory with the same tool and inspection facts as the table', () => {
   const proj = newProj();
   const home = newHome();
-  const sha = writeLive(proj, 'sample', '#!/bin/sh\nexit 0\n');
-  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, purpose: 'Example purpose', args: '--help' }]);
+  const sha = writeLive(proj, 'sample', '#!/bin/bash\nexit 0\n');
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', purpose: 'Example purpose', args: '--help' }]);
   writeLive(proj, 'stray', 'x');
   symlinkSync('/dev/null', join(proj, 'scripts', 'agent-tools', 'special'));
   const table = runCli(['list'], { proj, home });
@@ -445,11 +445,11 @@ it('does not put usage text into the suggested command or suggest a shadowed use
 it('emits every documented JSON field with its documented shape', () => {
   const proj = newProj();
   const home = newHome();
-  const sha = writeLive(proj, 'sample', '#!/bin/sh\nexit 0\n');
+  const sha = writeLive(proj, 'sample', '#!/bin/bash\nexit 0\n');
   writeStaged(proj, 'sample', '#!/bin/sh\nexit 1\n');
   writeLive(proj, 'stray', 'x');
   symlinkSync('/dev/null', join(proj, 'scripts', 'agent-tools', 'special'));
-  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, purpose: 'Purpose', args: '--help', staged: { path: '.claude/toolfab/staging/sample', note: 'Revision', since: '2024-01-01' } }]);
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', purpose: 'Purpose', args: '--help', staged: { path: '.claude/toolfab/staging/sample', note: 'Revision', since: '2024-01-01' } }]);
   const result = runCli(['list', '--json'], { proj, home });
   expect(result.status).toBe(0);
   expect(JSON.parse(result.stdout) as unknown).toEqual({

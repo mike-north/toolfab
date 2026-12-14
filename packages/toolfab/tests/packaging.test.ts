@@ -72,11 +72,11 @@ describe("npm artifact with stale pre-rename dist output", () => {
 
   it("packs only the intended executable, manifest and README", () => {
     expect([...entries].sort()).toEqual([
-      "package/README.md", "package/dist/toolfab.mjs", "package/package.json",
+      "package/README.md", "package/dist/sh-ast-LICENSE", "package/dist/sh-ast-NOTICES.md", "package/dist/sh-ast.wasm", "package/dist/toolfab.mjs", "package/package.json",
     ]);
     for (const entry of entries) {
       expect(entry.toLowerCase()).not.toContain(retiredName);
-      expect(readFileSync(join(unpacked, entry), "utf8").toLowerCase()).not.toContain(retiredName);
+      if (!entry.endsWith(".wasm")) expect(readFileSync(join(unpacked, entry), "utf8").toLowerCase()).not.toContain(retiredName);
     }
     const manifest = recordJson(readFileSync(join(unpacked, "package", "package.json"), "utf8"));
     expect(manifest['name']).toBe("toolfab");
@@ -84,14 +84,14 @@ describe("npm artifact with stale pre-rename dist output", () => {
   });
 
   it("removes stale output during prepack instead of leaving an old local executable", () => {
-    expect(readdirSync(join(pkg, "dist"))).toEqual(["toolfab.mjs"]);
+    expect(readdirSync(join(pkg, "dist"))).toEqual(["sh-ast-LICENSE", "sh-ast-NOTICES.md", "sh-ast.wasm", "toolfab.mjs"]);
   });
 
   it("ordinary build also replaces stale dist output", () => {
     const buildPkg = sourceMirror();
     seedStaleOutput(buildPkg);
     execFileSync("pnpm", ["run", "build"], { cwd: buildPkg, stdio: "pipe" });
-    expect(readdirSync(join(buildPkg, "dist"))).toEqual(["toolfab.mjs"]);
+    expect(readdirSync(join(buildPkg, "dist"))).toEqual(["sh-ast-LICENSE", "sh-ast-NOTICES.md", "sh-ast.wasm", "toolfab.mjs"]);
     // Internal analysis consumes strict declarations from the ordinary package build.
     expect(existsSync(join(buildPkg, 'temp/types/commands/lint.d.ts'))).toBe(true);
     expect(readFileSync(join(buildPkg, 'temp/types/commands/lint.d.ts'), 'utf8')).toContain('_lintGate');

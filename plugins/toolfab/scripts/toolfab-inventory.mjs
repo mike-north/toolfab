@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // plugins/toolfab/src/toolfab-inventory.ts
-import { readFileSync as readFileSync3 } from "node:fs";
+import { readFileSync as readFileSync4 } from "node:fs";
 import { join as join4 } from "node:path";
 
 // packages/toolfab/src/lib/invocation-path.ts
@@ -17,7 +17,7 @@ function _unsupportedInvocationPathNote(userScope) {
 }
 
 // packages/toolfab/src/commands/list.ts
-import { existsSync as existsSync3, lstatSync, opendirSync, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync4, lstatSync as lstatSync2, opendirSync, statSync as statSync3 } from "node:fs";
 import { join as join2, relative, resolve as resolve2 } from "node:path";
 
 // packages/toolfab/src/lib/run-rule.ts
@@ -93,7 +93,7 @@ function _hostNamesProject() {
   return SESSION_PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function _projectRoot() {
-  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
+  return _sessionProjectDir() ?? process.cwd();
 }
 function _resolveHome() {
   try {
@@ -123,6 +123,9 @@ function _userRegistryPath(home) {
 }
 function _isLegacyUserRegistryPath(path) {
   return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
+}
+function _isQuarantinedRegistryPath(path, kind, homeProject = false) {
+  return (kind === "user" || homeProject) && _isLegacyUserRegistryPath(path);
 }
 function _userSettingsPath(home) {
   return join(home, ".claude", "settings.json");
@@ -257,6 +260,11 @@ function _metadataText(value) {
 // packages/toolfab/src/commands/verify.ts
 import { existsSync as existsSync2 } from "node:fs";
 
+// packages/toolfab/src/lib/validation.ts
+function _errorMessage(value) {
+  return value instanceof Error ? value.message : String(value);
+}
+
 // packages/toolfab/src/lib/fsutil.ts
 import {
   existsSync,
@@ -308,6 +316,90 @@ function _verifyTool(tool, scope) {
   return sha === tool.approvedSha256 ? { status: "OK", name, path } : { status: "DRIFTED", name, path };
 }
 
+// packages/toolfab/src/commands/run.ts
+import {
+  appendFileSync,
+  existsSync as existsSync3,
+  lstatSync,
+  mkdirSync as mkdirSync2,
+  mkdtempSync as mkdtempSync2,
+  readdirSync,
+  readFileSync as readFileSync3,
+  renameSync as renameSync2,
+  rmSync as rmSync2,
+  statSync as statSync2,
+  writeFileSync as writeFileSync2
+} from "node:fs";
+
+// packages/toolfab/src/lib/interpreter.ts
+function _readShebang(text) {
+  const firstLine = (text.split("\n", 1)[0] ?? "").replace(/\r$/, "");
+  if (firstLine.startsWith("\uFEFF")) return { interpreter: null, missingShebang: false, firstLine, program: null };
+  if (!firstLine.startsWith("#!")) return { interpreter: "bash", missingShebang: true, firstLine, program: "bash" };
+  const direct = /^#![ \t]*(\/(?:[^\s/]+\/)*(bash|node))[ \t]*$/.exec(firstLine);
+  const env = /^#![ \t]*\/usr\/bin\/env[ \t]+(bash|node)[ \t]*$/.exec(firstLine);
+  const name = direct?.[2] ?? env?.[1];
+  const interpreter = name === "bash" || name === "node" ? name : null;
+  const program = direct?.[1] ?? env?.[1] ?? null;
+  return { interpreter, missingShebang: false, firstLine, program: interpreter ? program : null };
+}
+function _isInterpreter(value) {
+  return value === "bash" || value === "node";
+}
+
+// packages/toolfab/src/commands/run.ts
+function check(tool, name) {
+  const { entry } = tool;
+  if (entry.status !== "approved") {
+    return { ok: false, sha256: null, error: `Error: "${name}" is ${_metadataText(entry.status ?? "unknown")}, not approved, so it cannot run.
+` };
+  }
+  let bytes;
+  try {
+    bytes = readFileSync3(tool.abs);
+  } catch (err) {
+    return { ok: false, sha256: null, error: `Error: could not read "${name}" at ${tool.abs}: ${_errorMessage(err)}.
+` };
+  }
+  const sha256 = _sha256OfBytes(bytes);
+  if (sha256 !== entry.approvedSha256) {
+    return {
+      ok: false,
+      sha256,
+      error: `Error: "${name}" (${tool.abs}) has changed since it was approved (sha256 mismatch), so it does not run. Re-review it and approve it again.
+`
+    };
+  }
+  if (!_isInterpreter(entry.interpreter)) {
+    return {
+      ok: false,
+      sha256,
+      error: `Error: "${name}" has no pinned interpreter in its registry entry. Approve it again so approve pins the interpreter from its shebang.
+`
+    };
+  }
+  const shebang = _readShebang(bytes.toString("utf8"));
+  if (shebang.interpreter !== entry.interpreter || !shebang.program) {
+    return {
+      ok: false,
+      sha256,
+      error: `Error: "${name}" names the interpreter "${entry.interpreter}" in the registry, but its reviewed first line says otherwise ("${shebang.firstLine}"). Approve it again.
+`
+    };
+  }
+  const program = entry.interpreter === "node" ? process.execPath : shebang.program;
+  return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
+}
+function _runRefusal(entry, scope) {
+  const path = scope.normalizeRegistered(entry.path);
+  if (!path) return "invalid registered path";
+  const name = _registeredToolName(entry);
+  if (typeof name !== "string" || !_TOOL_NAME.test(name)) return "invalid tool name";
+  const result = check({ entry, scope: scope.kind, abs: scope.scriptAbs(path), stateDir: scope.stateDir }, name);
+  return result.ok ? null : result.error.trim();
+}
+var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
+
 // packages/toolfab/src/commands/list.ts
 var MAX_INVENTORY_ENTRIES = 1e4;
 function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
@@ -330,11 +422,11 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   for (const { path, top } of queue) {
     let info;
     try {
-      info = statSync2(path);
+      info = statSync3(path);
     } catch (error) {
       if (top && error instanceof Error && "code" in error && error.code === "ENOENT") {
         try {
-          lstatSync(path);
+          lstatSync2(path);
         } catch (linkError) {
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
@@ -402,7 +494,7 @@ function optionalText(value) {
 function buildScopeReport(label, scope, budget, runProject) {
   const regPath = scope.regPath;
   try {
-    lstatSync(regPath);
+    lstatSync2(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -413,10 +505,11 @@ function buildScopeReport(label, scope, budget, runProject) {
   if (!registry) {
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
-  const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  const entries = registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject));
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = _verifyTool(entry, scope);
     const identity = _registeredToolName(entry);
+    const refusal = _runRefusal(entry, scope);
     return {
       entry,
       identity,
@@ -429,6 +522,7 @@ function buildScopeReport(label, scope, budget, runProject) {
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
       invocation: runLine(identity, runProject),
+      refusal,
       run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
       shadowed: false,
       duplicate: false,
@@ -446,7 +540,7 @@ function buildScopeReport(label, scope, budget, runProject) {
     const stagedRel = scope.normalizeStaged(staged.path);
     const stagedAbs = stagedRel ? scope.stagedAbs(stagedRel) : null;
     let state;
-    if (!stagedAbs || !existsSync3(stagedAbs)) {
+    if (!stagedAbs || !existsSync4(stagedAbs)) {
       state = "staged-missing";
     } else if (entry.status !== "approved") {
       state = "new";
@@ -564,7 +658,7 @@ function output(text) {
 }
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
-  const input = parseInput(readFileSync3(0, "utf8"));
+  const input = parseInput(readFileSync4(0, "utf8"));
   if (input.hook_event_name !== void 0 && input.hook_event_name !== "SessionStart" && input.hook_event_name !== "sessionStart") return;
   const root = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || (typeof input.cwd === "string" ? input.cwd : "") || process.cwd();
   const home = resolveHome();

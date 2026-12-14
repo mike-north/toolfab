@@ -27,7 +27,7 @@ managed source, add `toolfab@toolfab` there too, or the next sync disables it.
 
 ## 2. Re-draft and approve personal tools
 
-For each personal tool you still use, run `toolfab draft <name> --user`. Put the
+For each personal tool you still use, run `toolfab draft <name> --user --example "npx toolfab run <name> --help"`. Put the
 script in the staging file printed by the command. Preview it with
 `toolfab approve <name> --user --dry-run` and install it with
 `toolfab approve <name> --user`. Use the same steps for tools from an

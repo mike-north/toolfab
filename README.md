@@ -164,7 +164,7 @@ command that is not watched by default, such as `gh pr list`, add a pattern for 
 [Pointing the agent at a tool](#pointing-the-agent-at-a-tool)):
 
 ```sh
-npx toolfab draft <name> --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'
+npx toolfab draft <name> --example 'npx toolfab run <name> --help' --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'
 ```
 
 Check that a command the tool replaces will be redirected:
@@ -247,7 +247,7 @@ approved tool's `covers`, toolfab stops the command and tells the agent which to
 `covers` only has an effect on watched commands. The default watchlist covers `gh api`,
 `gh graphql`, `curl` and `wget` to non-local hosts, `aws`, `gcloud`, `kubectl` and `op read`. To
 watch something else, such as `gh pr list`, run
-`npx toolfab draft <name> --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'`, or add it in
+`npx toolfab draft <name> --example 'npx toolfab run <name> --help' --watch '(^|[|&;( ])gh(_\w+)?\s+pr\s+list\b'`, or add it in
 `.claude/toolfab/config.json` yourself:
 
 ```json
@@ -292,7 +292,7 @@ hosts that show direct paths name the tool instead.
 If `toolfab check` finds `registry.json` or `config.json` in
 `~/.claude/toolfab/`, it prints the active user state directory. Files left
 in the old directory act as project files when you work from home. Move
-personal files out of that directory, then use `toolfab draft <name> --user`
+personal files out of that directory, then use `toolfab draft <name> --user --example "npx toolfab run <name> --help"`
 and `toolfab approve <name> --user` to approve personal tools in the user
 state directory.
 

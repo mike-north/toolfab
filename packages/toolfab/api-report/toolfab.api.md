@@ -394,6 +394,9 @@ export interface _RunOptions {
 }
 
 // @internal
+export function _runRefusal(entry: _ToolEntry, scope: _Scope): string | null;
+
+// @internal
 export function _runRevoke(input: _RevokeOptions): number;
 
 // @internal
@@ -480,6 +483,7 @@ export interface _ScopeReport {
         usage: string;
         run: string | null;
         invocation: string | null;
+        refusal: string | null;
         shadowed: boolean;
         duplicate: boolean;
         malformed: boolean;

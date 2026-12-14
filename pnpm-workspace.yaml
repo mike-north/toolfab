@@ -8,3 +8,4 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@api-extractor-tools/eslint-plugin@0.3.0'
+  - sh-ast@0.17.0

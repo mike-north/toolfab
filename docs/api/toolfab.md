@@ -749,6 +749,17 @@ Render the same observations for human and machine consumers.
 </td></tr>
 <tr><td>
 
+[\_runRefusal(entry, scope)](./toolfab._runrefusal.md)
+
+
+</td><td>
+
+Explain why a registered tool cannot be started.
+
+
+</td></tr>
+<tr><td>
+
 [\_runRevoke({ rawPath, nameOnly, commit, userScope }, input)](./toolfab._runrevoke.md)
 
 

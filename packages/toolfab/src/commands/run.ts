@@ -57,6 +57,7 @@ import {
   _resolveHome,
   _sameFile,
   _userStateDir,
+  type _Scope,
 } from "../lib/scope.js";
 import { _errorMessage } from "../lib/validation.js";
 import { _registeredToolName, _TOOL_NAME as TOOL_NAME } from "../lib/run-rule.js";
@@ -228,6 +229,16 @@ function check(tool: Selected, name: string): Checked {
   // names it: a direct absolute path, or a PATH lookup for `env bash`.
   const program = entry.interpreter === "node" ? process.execPath : shebang.program;
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
+}
+
+/** Explain why a registered tool cannot be started. @internal */
+export function _runRefusal(entry: _ToolEntry, scope: _Scope): string | null {
+  const path = scope.normalizeRegistered(entry.path);
+  if (!path) return "invalid registered path";
+  const name = _registeredToolName(entry);
+  if (typeof name !== "string" || !TOOL_NAME.test(name)) return "invalid tool name";
+  const result = check({ entry, scope: scope.kind, abs: scope.scriptAbs(path), stateDir: scope.stateDir }, name);
+  return result.ok ? null : result.error.trim();
 }
 
 /** Copies older than this belong to runs that were killed outright, not to a tool still running; the next run removes them. */

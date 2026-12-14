@@ -20,6 +20,7 @@ tools: {
         usage: string;
         run: string | null;
         invocation: string | null;
+        refusal: string | null;
         shadowed: boolean;
         duplicate: boolean;
         malformed: boolean;

@@ -164,7 +164,7 @@ string
 
 </td><td>
 
-{ entry: [\_ToolEntry](./toolfab._toolentry.md)<!-- -->; identity: unknown; verify: [\_VerifyStatus](./toolfab._verifystatus.md)<!-- -->; verifiedPath: string; name: string; path: string; status: string; integrity: [\_VerifyStatus](./toolfab._verifystatus.md)<!-- -->; purpose: string; usage: string; run: string \| null; invocation: string \| null; shadowed: boolean; duplicate: boolean; malformed: boolean; identityUncertain: boolean; malformedMatch: boolean; }\[\]
+{ entry: [\_ToolEntry](./toolfab._toolentry.md)<!-- -->; identity: unknown; verify: [\_VerifyStatus](./toolfab._verifystatus.md)<!-- -->; verifiedPath: string; name: string; path: string; status: string; integrity: [\_VerifyStatus](./toolfab._verifystatus.md)<!-- -->; purpose: string; usage: string; run: string \| null; invocation: string \| null; refusal: string \| null; shadowed: boolean; duplicate: boolean; malformed: boolean; identityUncertain: boolean; malformedMatch: boolean; }\[\]
 
 
 </td><td>

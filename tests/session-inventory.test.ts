@@ -55,7 +55,7 @@ describe('SessionStart registry inventory', () => {
     expect(result.stdout).toContain('with-args [project] — Purpose with-args; run: tools/with-args --help');
     expect(result.stdout).toContain('no-args [project] — Purpose no-args; run: tools/no-args\n');
     expect(result.stdout).toContain(`mine [user] — Purpose mine; run: ${join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'mine')} --help`);
-    expect(result.stdout).toContain('legacy [user] — Purpose legacy'); expect(result.stdout).not.toContain('run: tools/legacy');
+    expect(result.stdout).not.toContain('legacy [user] — Purpose legacy'); expect(result.stdout).not.toContain('run: tools/legacy');
     expect(result.stdout).not.toMatch(/args: *$/m);
   });
   it('shows toolfab run <name> for a tool approved with that rule, in Claude Code only', () => {
@@ -460,10 +460,10 @@ describe('session inventory priority and scope isolation', () => {
   it.each(['claude', 'codex', 'cursor'])('%s keeps project run guidance when the user registry cannot be parsed', (host) => {
     const { project, home } = fixture();
     const tool = entry('working');
-    const bytes = '#!/bin/sh\nexit 0\n';
+    const bytes = '#!/bin/bash\nexit 0\n';
     mkdirSync(join(project, 'tools'));
     writeFileSync(join(project, tool.path), bytes);
-    registry(project, JSON.stringify({ tools: [{ ...tool, approvedSha256: createHash('sha256').update(bytes).digest('hex') }] }));
+    registry(project, JSON.stringify({ tools: [{ ...tool, interpreter: 'bash', approvedSha256: createHash('sha256').update(bytes).digest('hex') }] }));
     registry(home, '{', 'user');
     const plugin = resolve('plugins/toolfab');
     const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });

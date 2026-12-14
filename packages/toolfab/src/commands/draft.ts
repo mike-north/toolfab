@@ -9,6 +9,7 @@
  * permission rule, so nothing it produces is executable or granted: the
  * trust boundary stays `toolfab approve`, run by a human.
  */
+import { LangPOSIX, parseSync } from "sh-ast";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
@@ -111,6 +112,19 @@ function draftTarget(registry: _Registry, scope: _Scope, name: string, defaultPa
   return { ok: true, index, existing, livePath };
 }
 
+/** Accept one complete shell command made only of words. */
+function validExampleSyntax(example: string): boolean {
+  try {
+    const file = parseSync(example, { Variant: LangPOSIX, KeepComments: true });
+    const statement = file.Stmts?.[0];
+    return file.Stmts?.length === 1 && statement != null && statement.Cmd?.Type === "CallExpr" &&
+      !statement.Background && !statement.Negated && !statement.Coprocess && !statement.Disown &&
+      !statement.Semicolon.IsValid && !statement.Comments?.length && !file.Last?.length && !statement.Redirs?.length && !statement.Cmd.Assigns?.length;
+  } catch {
+    return false;
+  }
+}
+
 /** Create or update a draft; returns the process exit code. @internal */
 export function _runDraft(opts: _DraftOptions): number {
   const { name } = opts;
@@ -196,9 +210,10 @@ export function _runDraft(opts: _DraftOptions): number {
   const examplePrefix = _suggestToolfabCommand(`run ${name}`);
   if ((!existing && !opts.example) || (opts.example !== undefined && (
     /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(opts.example) ||
+    !validExampleSyntax(opts.example) ||
     !(opts.example === examplePrefix || opts.example.startsWith(`${examplePrefix} `))
   ))) {
-    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", on one line without control characters. Nothing written.\n`);
+    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", as a complete POSIX shell word list on one line without control characters. Nothing written.\n`);
     return 1;
   }
   if (existing?.status === "approved") {
