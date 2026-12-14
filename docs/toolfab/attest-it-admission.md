@@ -42,16 +42,17 @@ integration; the principle is that the only thing crossing back from the human t
 a cryptographic seal the agent cannot forge, produced by a presence action the agent cannot
 perform.
 
-The **sealed surface** is exactly what contract §1 calls the reviewed surface — one seal
-covers, atomically:
+This historical proposal intended the **sealed surface** to match the reviewed
+surface. The extracted implementation does not bind a dry-run preview to the
+later apply; see the [approval contract](approval-contract.md). The proposal
+called for one seal to cover, atomically:
 
-- the tool's staged bytes (what promotion will place live),
+- the tool's staged bytes,
 - its registry entry's registration data: `covers` patterns, invocation template, `purpose`,
   grant tuples, `permissionRule`.
 
-Sealing them together closes a gap pins never covered: today `approvedSha256` binds only the
-script; a post-approval edit to `covers` or the grant surface is invisible to the hash. Under
-attest-it, fingerprinting spans the whole surface — change any of it and the seal voids.
+Sealing them together was intended to close a gap pins never covered: `approvedSha256` binds only the
+script; a post-approval edit to `covers` or the grant surface is invisible to the hash. The proposed fingerprint would span the whole surface so that a change voids the seal.
 
 ## Mechanics (attest-it primitives, nothing custom)
 
@@ -142,10 +143,8 @@ Two hosting modes, because *whose terminal runs the seal* is the crux of that re
 ```
 approve <name>:
   1. lint staged file                      (unchanged)
-  2. render review surface from the SEALED content — the diff/full-text the human
-     reviews is generated from the exact committed bytes the seal will cover, and the
-     printed seal command comes from the SAME deterministic tool output, so a
-     re-rendering agent is not in the trust path (amendment 3, #133)
+  2. proposed: render the review surface from the committed content to be sealed
+     (not implemented as a binding between dry-run and apply)
   3. SEAL: attest-it run --suite toolfab-admission
      - refuses on dirty tree (attest-it's own rule)
      - runs in the HUMAN's independent terminal; the human confirms at the attest-it
@@ -153,7 +152,7 @@ approve <name>:
      - agent-driven mode: approve emits this exact command + review surface and polls
        for the seal; it never hosts the prompt
   4. VERIFY: plain verify + signer-fingerprint pin check; refuse on either failing
-  5. apply manifest (place, 0555+uchg, recompute pin, ensure rule)   (unchanged)
+  5. apply manifest (reread staged content; place, 0555+uchg, recompute pin, ensure rule)
   6. register into steering                       (unchanged, #77)
 ```
 
