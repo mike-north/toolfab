@@ -75,6 +75,26 @@ function isUserToolPath(rawPath) {
 }
 
 // packages/toolfab/src/lib/run-rule.ts
+import { posix as posix2 } from "node:path";
+
+// packages/toolfab/src/lib/scope.ts
+var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
+function _normalizePath(rawPath) {
+  if (typeof rawPath !== "string") return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("\\")) return null;
+  if (trimmed.startsWith("/")) return null;
+  if (/^[A-Za-z]:/.test(trimmed)) return null;
+  const stripped = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
+  if (!stripped || stripped.startsWith("/")) return null;
+  if (!SAFE_PATH_CHARS.test(stripped)) return null;
+  const segments = stripped.split("/");
+  if (segments.some((seg) => seg === ".." || seg === "." || seg === "")) return null;
+  return stripped;
+}
+
+// packages/toolfab/src/lib/run-rule.ts
 var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 function _runRuleFor(name) {
   return `Bash(toolfab run ${name}:*)`;
@@ -84,6 +104,16 @@ function recordedApprovalName(tool) {
   if (typeof tool.permissionRule === "string") {
     const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
     if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+    const path2 = /^Bash\((.+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (path2 !== void 0) {
+      const legacyName = posix2.basename(path2.replaceAll("\\", "/"));
+      if (_TOOL_NAME.test(legacyName)) return legacyName;
+    }
+  }
+  const path = _normalizePath(tool.path);
+  if (path !== null) {
+    const name = posix2.basename(path);
+    if (_TOOL_NAME.test(name)) return name;
   }
   return null;
 }
@@ -103,7 +133,7 @@ function readInventoryScope(stateDir, userScope = false) {
       if (!isRecord(value) || typeof value["name"] !== "string" || typeof value["path"] !== "string" || typeof value["status"] !== "string") throw new Error("invalid entry");
       const toolPath = value["path"];
       if (userScope && !isUserToolPath(toolPath)) continue;
-      const identity = _registeredToolName({ name: value["name"], status: value["status"], approvedName: value["approvedName"], permissionRule: value["permissionRule"] });
+      const identity = _registeredToolName({ name: value["name"], status: value["status"], approvedName: value["approvedName"], permissionRule: value["permissionRule"], path: value["path"] });
       const name = typeof identity === "string" ? identity : value["name"];
       entries.push({ name, path: userScope ? toolPath.trim() : toolPath, status: value["status"], purpose: typeof value["purpose"] === "string" ? value["purpose"] : "", args: typeof value["args"] === "string" ? value["args"] : "", permissionRule: typeof value["permissionRule"] === "string" ? value["permissionRule"] : "" });
     }

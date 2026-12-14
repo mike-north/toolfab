@@ -167,7 +167,37 @@ it.each(["project", "user", "older grant"] as const)("retains the approved name 
   expect(runCli(["run", "report"], opts).stdout).toBe("approved\n");
   expect(runCli(["run", "renamed"], opts).status).not.toBe(0);
   expect(runCli(["list"], opts).stdout).toContain("| report |");
-  expect(runCli(["verify", live, ...flags], opts).stdout).toMatch(/^OK\s+report\t/m);
+  const verification = runCli(["verify", live, ...flags], opts);
+  expect(verification.status).toBe(1);
+  expect(verification.stdout).toMatch(/^RENAMED\s+report\t/m);
+  expect(verification.stderr).toMatch(/revoke.*re.approv/i);
+});
+
+it.each(["path grant", "recorded name", "no grant"] as const)("refuses a renamed approval (%s)", (kind) => {
+  const proj = newProj();
+  const opts = { proj, home: newHome() };
+  const live = "scripts/agent-tools/report";
+  const sha = writeLive(proj, "report", "#!/bin/bash\necho daily\n");
+  writeProjectRegistry(proj, [{ name: "report", path: live, status: "approved", approvedSha256: sha,
+    ...(kind !== "no grant" ? { permissionRule: "Bash(scripts/agent-tools/report:*)" } : {}),
+    ...(kind === "recorded name" ? { approvedName: "report" } : {}) }]);
+  expect(runCli(["draft", "report", "--replaces", "git status"], opts).status).toBe(0);
+  const registry = join(proj, ".claude/toolfab/registry.json");
+  writeFileSync(registry, readFileSync(registry, "utf8").replace('"name": "report"', '"name": "monthly"'));
+  const before = readFileSync(registry, "utf8");
+  const byName = runCli(["verify", "--name", "monthly"], opts);
+  expect(byName.status).toBe(1);
+  expect(byName.stderr).toMatch(/revoke.*re.approv/i);
+  const byPath = runCli(["verify", live], opts);
+  expect(byPath.status).toBe(1);
+  expect(byPath.stdout).toMatch(/^RENAMED\s+report\t/m);
+  expect(byPath.stderr).toMatch(/revoke.*re.approv/i);
+  for (const flags of [["--dry-run"], []]) {
+    const approval = runCli(["approve", live, ...flags], opts);
+    expect(approval.status).toBe(1);
+    expect(approval.stderr).toMatch(/approved as "report".*revoke/is);
+    expect(readFileSync(registry, "utf8")).toBe(before);
+  }
 });
 
 it.each([true, false])("reserves names within each registry (personal first: %s)", (personalFirst) => {

@@ -232,7 +232,10 @@ its first path segment is exactly `use-only-toolfab-to-run`, so it resolves insi
 prints). The rule names exactly that command, with `toolfab` found on
 PATH so a committed project rule works on every clone. A rule naming a
 tool's own path (from an older approve) still works until revoked, but new
-approvals never write one.
+approvals never write one. For these older approvals, the final component of
+the recorded path grant identifies the approved name; when the grant is absent,
+the registered path supplies it. Changing the name requires revoking the
+approval and re-approving it.
 
 ## `config.json` (optional, layered like the registry)
 

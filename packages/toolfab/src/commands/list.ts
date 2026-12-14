@@ -176,7 +176,7 @@ function d3(drafts: ScopeReport["drafts"], state: DriftState): boolean {
 
 /** Count each live entry once under its observed integrity state. */
 function countByStatus(report: ScopeReport): Record<_VerifyStatus, number> {
-  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, draft: 0, retired: 0 };
+  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, RENAMED: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
@@ -187,6 +187,7 @@ function summaryLine(label: string, report: ScopeReport): string {
   return (
     `- **${label}**: ${String(report.tools.length)} tool(s) — ` +
     `${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` +
+    (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") +
     `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`
   );
 }
@@ -246,7 +247,7 @@ export function _runList(): number {
   process.stdout.write(lines.join("\n"));
 
   const anyBad = reports.some(
-    (r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING"),
+    (r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"),
   );
   return anyBad ? 1 : 0;
 }

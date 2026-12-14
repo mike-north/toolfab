@@ -23,3 +23,12 @@ it("describes staging replacement metadata on approved tools", () => {
     expect(text).toMatch(/stages[\s\S]{0,100}replacement/i);
   }
 });
+
+it("explains that verification can recover settings from interrupted approval", () => {
+  const help = runCli(["verify", "--help"], { proj: newProj(), home: newHome() });
+  const reference = readFileSync("docs/cli.md", "utf8");
+  for (const text of [help.stdout, reference]) {
+    expect(text).not.toMatch(/verify — read-only/i);
+    expect(text).toMatch(/recover[\s\S]{0,100}settings[\s\S]{0,100}interrupt/i);
+  }
+});

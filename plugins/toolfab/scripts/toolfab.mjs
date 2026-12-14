@@ -462,6 +462,7 @@ function _hasOtherGrantOwner(scope, path, rule) {
 import { existsSync as existsSync2, statSync as statSync2 } from "node:fs";
 
 // src/lib/run-rule.ts
+import { posix as posix2 } from "node:path";
 var _TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 function _runRuleFor(name) {
   return `Bash(toolfab run ${name}:*)`;
@@ -471,6 +472,16 @@ function recordedApprovalName(tool) {
   if (typeof tool.permissionRule === "string") {
     const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
     if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
+    const path2 = /^Bash\((.+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (path2 !== void 0) {
+      const legacyName = posix2.basename(path2.replaceAll("\\", "/"));
+      if (_TOOL_NAME.test(legacyName)) return legacyName;
+    }
+  }
+  const path = _normalizePath(tool.path);
+  if (path !== null) {
+    const name = posix2.basename(path);
+    if (_TOOL_NAME.test(name)) return name;
   }
   return null;
 }
@@ -553,6 +564,10 @@ function _resolveLifecycleTarget(scope, tools, verb, argument, requestedPath, na
     return { ok: true, path, index: found.index };
   }
   if (nameOnly) {
+    if (verb === "verify" && eligible.some((tool) => tool.name === name && _registeredToolName(tool) !== name)) {
+      return { ok: false, error: `Error: "${name}" is a renamed approval; revoke the approval and re-approve the new name.
+` };
+    }
     return { ok: false, error: `Error: no matching tool named "${name}" in the ${scope.kind} registry. Nothing written.
 ` };
   }
@@ -1829,8 +1844,9 @@ function _verifyTool(tool, scope) {
   }
   const path = scope.normalizeRegistered(rawToolPath);
   if (!path) {
-    return { status: "MISSING", name, path: _metadataText(rawToolPath) };
+    return { status: "MISSING", name: _metadataText(tool.name ?? "(unnamed)"), path: _metadataText(rawToolPath) };
   }
+  if (typeof tool.name === "string" && tool.name !== name) return { status: "RENAMED", name, path };
   const abs = scope.scriptAbs(path);
   if (!existsSync8(abs)) {
     return { status: "MISSING", name, path };
@@ -1847,6 +1863,7 @@ var STATUS_PAD = {
   OK: "OK       ",
   DRIFTED: "DRIFTED  ",
   MISSING: "MISSING  ",
+  RENAMED: "RENAMED  ",
   draft: "draft    ",
   retired: "retired  "
 };
@@ -1870,7 +1887,7 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
     return 1;
   }
   let tools = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
-  if (rawPath !== void 0) {
+  if (rawPath !== void 0 && rawPath !== "") {
     const requestedPath = scope.normalize(rawPath);
     if (!requestedPath) {
       process.stderr.write(`Error: invalid path "${rawPath}".
@@ -1893,8 +1910,10 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
   for (const tool of tools) {
     const line = _verifyTool(tool, scope);
     const migration = _replacementMigrationProblem(tool, userScope);
-    if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
+    if (line.status === "DRIFTED" || line.status === "MISSING" || line.status === "RENAMED") anyBad = true;
     process.stdout.write(`${STATUS_PAD[line.status]}${line.name}	${line.path}
+`);
+    if (line.status === "RENAMED") process.stderr.write(`Error: ${line.name} was renamed; revoke the approval and re-approve the new name.
 `);
     if (migration) process.stderr.write(`Warning: ${line.name}: ${migration}
 `);
@@ -2002,13 +2021,13 @@ function d3(drafts, state) {
   return drafts.some((d) => d.state === state);
 }
 function countByStatus(report) {
-  const counts = { OK: 0, DRIFTED: 0, MISSING: 0, draft: 0, retired: 0 };
+  const counts = { OK: 0, DRIFTED: 0, MISSING: 0, RENAMED: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
 function summaryLine(label, report) {
   const c = countByStatus(report);
-  return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
+  return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
 }
 function _runList() {
   const root = _projectRoot();
@@ -2051,7 +2070,7 @@ function _runList() {
   lines.push("");
   process.stdout.write(lines.join("\n"));
   const anyBad = reports.some(
-    (r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING")
+    (r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED")
   );
   return anyBad ? 1 : 0;
 }
@@ -3227,7 +3246,7 @@ Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
 re-running converges.
 `;
-var VERIFY_HELP = `toolfab verify \u2014 read-only integrity check of LIVE pins
+var VERIFY_HELP = `toolfab verify \u2014 integrity check of LIVE pins
 
 Usage:
   toolfab verify [--user] [<path>]
@@ -3237,11 +3256,13 @@ Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
+  RENAMED  an approved entry's name changed; revoke and re-approve it
   draft    not yet approved
   retired  revoked via \`toolfab revoke\` \u2014 no live file
            grant remains while another approved entry uses it
 
-Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
+Exit 0 when everything is OK/draft/retired; exit 1 for DRIFTED, MISSING or RENAMED.
+Before checking, toolfab may recover settings saved by an interrupted approval.
 An approved entry with covers but no replaces is reported as a warning.
 `;
 var LINT_HELP = `toolfab lint \u2014 the proposal gate for staged drafts
@@ -3319,7 +3340,7 @@ and no longer is. A registry that exists but won't parse is reported as a
 PARSE ERROR for that scope \u2014 the hook fails open on malformed JSON, so the
 redirect/tamper block is disarmed until fixed.
 
-Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING or a registry
+Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING/RENAMED or a registry
 fails to parse.
 `;
 var ANALYZE_HELP = `toolfab analyze \u2014 deterministic mining of the Bash history log

@@ -13,6 +13,7 @@ export declare function _registeredToolName(tool: {
     status?: unknown;
     approvedName?: unknown;
     permissionRule?: unknown;
+    path?: unknown;
     name?: unknown;
 }): unknown;
 ```
@@ -42,7 +43,7 @@ tool
 
 </td><td>
 
-{ status?: unknown; approvedName?: unknown; permissionRule?: unknown; name?: unknown; }
+{ status?: unknown; approvedName?: unknown; permissionRule?: unknown; path?: unknown; name?: unknown; }
 
 
 </td><td>

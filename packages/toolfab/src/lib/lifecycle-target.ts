@@ -107,6 +107,9 @@ export function _resolveLifecycleTarget(
     return { ok: true, path, index: found.index };
   }
   if (nameOnly) {
+    if (verb === "verify" && eligible.some((tool) => tool.name === name && _registeredToolName(tool) !== name)) {
+      return { ok: false, error: `Error: "${name}" is a renamed approval; revoke the approval and re-approve the new name.\n` };
+    }
     return { ok: false, error: `Error: no matching tool named "${name}" in the ${scope.kind} registry. Nothing written.\n` };
   }
   return { ok: true, path: requestedPath, index: requested.index };

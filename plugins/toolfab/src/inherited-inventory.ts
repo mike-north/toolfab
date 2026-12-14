@@ -21,7 +21,7 @@ export function readInventoryScope(stateDir: string, userScope = false): Invento
       if (!isRecord(value) || typeof value['name'] !== 'string' || typeof value['path'] !== 'string' || typeof value['status'] !== 'string') throw new Error('invalid entry');
       const toolPath = value['path'];
       if (userScope && !isUserToolPath(toolPath)) continue;
-      const identity = _registeredToolName({ name: value['name'], status: value['status'], approvedName: value['approvedName'], permissionRule: value['permissionRule'] });
+      const identity = _registeredToolName({ name: value['name'], status: value['status'], approvedName: value['approvedName'], permissionRule: value['permissionRule'], path: value['path'] });
       const name = typeof identity === 'string' ? identity : value['name'];
       entries.push({ name, path: userScope ? toolPath.trim() : toolPath, status: value['status'], purpose: typeof value['purpose'] === 'string' ? value['purpose'] : '', args: typeof value['args'] === 'string' ? value['args'] : '', permissionRule: typeof value['permissionRule'] === 'string' ? value['permissionRule'] : '' });
     }

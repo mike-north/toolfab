@@ -13,6 +13,7 @@ export declare function _wasRetiredAs(tool: {
     status?: unknown;
     approvedName?: unknown;
     permissionRule?: unknown;
+    path?: unknown;
 }, name: string): boolean;
 ```
 
@@ -41,7 +42,7 @@ tool
 
 </td><td>
 
-{ status?: unknown; approvedName?: unknown; permissionRule?: unknown; }
+{ status?: unknown; approvedName?: unknown; permissionRule?: unknown; path?: unknown; }
 
 
 </td><td>

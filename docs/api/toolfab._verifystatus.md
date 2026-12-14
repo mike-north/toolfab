@@ -9,5 +9,5 @@ Integrity states distinguish never-approved and retired tools from missing or mo
 **Signature:**
 
 ```typescript
-export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "RENAMED" | "draft" | "retired";
 ```

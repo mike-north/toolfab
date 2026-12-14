@@ -116,7 +116,7 @@ Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
 re-running converges.
 
-toolfab verify — read-only integrity check of LIVE pins
+toolfab verify — integrity check of LIVE pins
 
 Usage:
   toolfab verify [--user] [<path>]
@@ -126,11 +126,13 @@ Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
+  RENAMED  an approved entry's name changed; revoke and re-approve it
   draft    not yet approved
   retired  revoked via `toolfab revoke` — no live file
            grant remains while another approved entry uses it
 
-Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
+Exit 0 when everything is OK/draft/retired; exit 1 for DRIFTED, MISSING or RENAMED.
+Before checking, toolfab may recover settings saved by an interrupted approval.
 An approved entry with covers but no replaces is reported as a warning.
 
 toolfab draft — scaffold a staged draft and its registry entry
@@ -208,7 +210,7 @@ and no longer is. A registry that exists but won't parse is reported as a
 PARSE ERROR for that scope — the hook fails open on malformed JSON, so the
 redirect/tamper block is disarmed until fixed.
 
-Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING or a registry
+Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING/RENAMED or a registry
 fails to parse.
 
 toolfab analyze — deterministic mining of the Bash history log

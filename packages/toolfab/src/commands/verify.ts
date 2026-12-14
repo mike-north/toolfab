@@ -12,7 +12,7 @@ import { _registeredToolName } from "../lib/run-rule.js";
 import { _isLegacyUserRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
-export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "RENAMED" | "draft" | "retired";
 
 /** A single observed tool result supplies both CLI output and inventory reporting. @internal */
 export interface _VerifyLine {
@@ -43,8 +43,9 @@ export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope):
   // reported as MISSING and fails the run.
   const path = scope.normalizeRegistered(rawToolPath);
   if (!path) {
-    return { status: "MISSING", name, path: _metadataText(rawToolPath) };
+    return { status: "MISSING", name: _metadataText(tool.name ?? "(unnamed)"), path: _metadataText(rawToolPath) };
   }
+  if (typeof tool.name === "string" && tool.name !== name) return { status: "RENAMED", name, path };
   const abs = scope.scriptAbs(path);
   if (!existsSync(abs)) {
     return { status: "MISSING", name, path };
@@ -63,6 +64,7 @@ const STATUS_PAD: Record<_VerifyStatus, string> = {
   OK: "OK       ",
   DRIFTED: "DRIFTED  ",
   MISSING: "MISSING  ",
+  RENAMED: "RENAMED  ",
   draft: "draft    ",
   retired: "retired  ",
 };
@@ -95,7 +97,7 @@ export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): nu
   }
 
   let tools = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
-  if (rawPath !== undefined) {
+  if (rawPath !== undefined && rawPath !== "") {
     const requestedPath = scope.normalize(rawPath);
     if (!requestedPath) {
       process.stderr.write(`Error: invalid path "${rawPath}".\n`);
@@ -117,8 +119,9 @@ export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): nu
   for (const tool of tools) {
     const line = _verifyTool(tool, scope);
     const migration = _replacementMigrationProblem(tool, userScope);
-    if (line.status === "DRIFTED" || line.status === "MISSING") anyBad = true;
+    if (line.status === "DRIFTED" || line.status === "MISSING" || line.status === "RENAMED") anyBad = true;
     process.stdout.write(`${STATUS_PAD[line.status]}${line.name}\t${line.path}\n`);
+    if (line.status === "RENAMED") process.stderr.write(`Error: ${line.name} was renamed; revoke the approval and re-approve the new name.\n`);
     if (migration) process.stderr.write(`Warning: ${line.name}: ${migration}\n`);
   }
 

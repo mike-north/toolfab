@@ -276,6 +276,7 @@ export function _registeredToolName(tool: {
     status?: unknown;
     approvedName?: unknown;
     permissionRule?: unknown;
+    path?: unknown;
     name?: unknown;
 }): unknown;
 
@@ -581,7 +582,7 @@ export interface _VerifyOptions {
 }
 
 // @internal
-export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "RENAMED" | "draft" | "retired";
 
 // @internal
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
@@ -591,6 +592,7 @@ export function _wasRetiredAs(tool: {
     status?: unknown;
     approvedName?: unknown;
     permissionRule?: unknown;
+    path?: unknown;
 }, name: string): boolean;
 
 // @internal
