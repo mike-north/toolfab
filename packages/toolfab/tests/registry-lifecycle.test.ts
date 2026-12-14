@@ -77,6 +77,14 @@ describe("registry lifecycle", () => {
     if (exists) expect(readFileSync(target, "utf8")).toContain('"custom": true');
     expect(existsSync(incorrect)).toBe(false);
     expect(readlinkSync(settings)).toBe("alias/../local.json");
+    const before = readFileSync(target, "utf8");
+    const inode = statSync(target).ino;
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    const revision = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
+    expect(revision.status, revision.stderr).toBe(0);
+    expect(readFileSync(target, "utf8")).toBe(before);
+    expect(statSync(target).ino).toBe(inode);
+    expect(readlinkSync(settings)).toBe("alias/../local.json");
   });
 
   it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("restores a dangling settings link when publication fails", () => {

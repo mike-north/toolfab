@@ -67,9 +67,10 @@ export function _writeSettings(path: string, content: string | Buffer | null): v
     return;
   }
   const target = existing.isSymbolicLink() ? settingsTarget(path) : realpathSync(path);
-  // Resolve the parent after following links so `..` retains filesystem semantics.
+  // Native realpath follows each directory link before interpreting `..`;
+  // Node's JavaScript realpath can normalize those components prematurely.
   mkdirSync(dirname(target), { recursive: true });
-  const destination = join(realpathSync(dirname(target)), basename(target));
+  const destination = join(realpathSync.native(dirname(target)), basename(target));
   const targetStat = lstatSync(destination, { throwIfNoEntry: false });
   atomicWrite(destination, content, targetStat === undefined ? undefined : statSync(destination).mode & 0o7777);
 }

@@ -281,7 +281,7 @@ function _writeSettings(path, content) {
   }
   const target = existing.isSymbolicLink() ? settingsTarget(path) : realpathSync(path);
   mkdirSync(dirname(target), { recursive: true });
-  const destination = join2(realpathSync(dirname(target)), basename(target));
+  const destination = join2(realpathSync.native(dirname(target)), basename(target));
   const targetStat = lstatSync(destination, { throwIfNoEntry: false });
   atomicWrite(destination, content, targetStat === void 0 ? void 0 : statSync2(destination).mode & 4095);
 }
