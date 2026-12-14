@@ -152,7 +152,12 @@ toolfab release that has the `run` verb).
 SessionStart supplies a primary discovery inventory of inherited registry
 status. It does not verify pins or host permissions. If the inventory says it was
 truncated, inspect the project and user registries for the remaining entries.
-Project names shadow matching user names; all entries appear in project then user registry order. Duplicate, shadowed and malformed entries are marked, and no command is suggested for them. Entries whose identities cannot be resolved also withhold commands for potentially conflicting entries.
+Project names shadow matching user names. Approved entries with matching pins and
+run guidance appear first, followed by other entries with run guidance, then the
+remaining entries. Within each group, project entries precede user entries and
+registry order is preserved. Duplicate, shadowed and malformed entries are
+marked, and no command is suggested for them. Entries whose identities cannot be
+resolved also withhold commands for potentially conflicting entries.
 
 The 8192-byte output cap includes warnings and, for Cursor, JSON framing and
 escaping. Displayed fields are cleaned to one line and limited to names: 120 code points,

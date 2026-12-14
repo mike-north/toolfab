@@ -55,8 +55,8 @@ in project then user order when both are available. Each scope has:
   the descriptive `usage` text. `shadowed` identifies a user tool hidden by a
   same-named project entry. `duplicate` marks every entry with a repeated name in
   its scope; `malformed` marks entries with non-string required fields.
-  `identityUncertain` marks entries when a registry is unreadable or an identity
-  is unresolved. `malformedMatch` marks entries with a same-named malformed
+  `identityUncertain` marks entries when an identity is unresolved, or a user
+  entry depends on an unreadable project registry. `malformedMatch` marks entries with a same-named malformed
   entry. Both withhold run guidance. Integrity is `OK`,
   `DRIFTED`, `MISSING`, `RENAMED`, `draft`, or `retired`. Missing or non-string
   descriptive metadata is an empty string. User paths have surrounding

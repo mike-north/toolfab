@@ -468,10 +468,11 @@ function _collectList(root = _projectRoot()) {
       if (tool.duplicate) tool.run = null;
     }
   }
-  const unknown = reports.some((report) => report.parseError || report.tools.some((tool) => typeof tool.identity !== "string"));
+  const unknown = reports.some((report) => report.tools.some((tool) => typeof tool.identity !== "string"));
+  const projectParseError = reports.some((report) => report.label === "Project" && report.parseError);
   const malformedNames = new Set(reports.flatMap((report) => report.tools.filter((tool) => tool.malformed && typeof tool.identity === "string").map((tool) => tool.identity)));
   for (const report of reports) for (const tool of report.tools) {
-    tool.identityUncertain = unknown;
+    tool.identityUncertain = unknown || report.label === "User" && projectParseError;
     tool.malformedMatch = !tool.malformed && typeof tool.identity === "string" && malformedNames.has(tool.identity);
     if (tool.identityUncertain || tool.malformedMatch) tool.run = null;
   }
@@ -550,7 +551,10 @@ function main() {
   const userDir = home ? userStateDir(home, process.env, process.platform) : null;
   const { reports } = _collectList(root);
   const warnings = reports.filter((report) => report.parseError || report.malformed).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
-  const lines = reports.flatMap((report) => report.tools.map((tool) => {
+  const entries = reports.flatMap((report) => report.tools.map((tool) => ({ report, tool })));
+  const priority = (item) => item.tool.run === null ? 0 : item.tool.integrity === "OK" ? 2 : 1;
+  entries.sort((a, b) => priority(b) - priority(a));
+  const lines = entries.map(({ report, tool }) => {
     const userScope = report.label === "User";
     const scope = report.label.toLowerCase();
     const entry = { name: tool.name, path: tool.path, args: tool.usage, permissionRule: typeof tool.entry.permissionRule === "string" ? tool.entry.permissionRule : "" };
@@ -558,7 +562,7 @@ function main() {
     const call = tool.run === null ? null : invocation(entry, userScope ? userDir ?? void 0 : void 0);
     const guidance = tool.run === null ? "" : call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
     return `${clean(tool.name, 120)} [${scope}] \u2014 ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join("")}${guidance ? `; ${guidance}` : ""}`;
-  }));
+  });
   if (warnings.length === 0 && lines.length === 0) return;
   const result = [...warnings, ...lines.length ? ["Toolfab inherited registry entries (status only; not execution authorization):"] : []];
   const marker = "Inventory truncated; inspect registries for remaining entries.";

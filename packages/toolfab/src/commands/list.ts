@@ -363,10 +363,11 @@ export function _collectList(root = _projectRoot()): { reports: _ScopeReport[]; 
       if (tool.duplicate) tool.run = null;
     }
   }
-  const unknown = reports.some((report) => report.parseError || report.tools.some((tool) => typeof tool.identity !== "string"));
+  const unknown = reports.some((report) => report.tools.some((tool) => typeof tool.identity !== "string"));
+  const projectParseError = reports.some((report) => report.label === "Project" && report.parseError);
   const malformedNames = new Set(reports.flatMap((report) => report.tools.filter((tool) => tool.malformed && typeof tool.identity === "string").map((tool) => tool.identity)));
   for (const report of reports) for (const tool of report.tools) {
-    tool.identityUncertain = unknown;
+    tool.identityUncertain = unknown || (report.label === "User" && projectParseError);
     tool.malformedMatch = !tool.malformed && typeof tool.identity === "string" && malformedNames.has(tool.identity);
     if (tool.identityUncertain || tool.malformedMatch) tool.run = null;
   }
