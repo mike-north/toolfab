@@ -139,8 +139,12 @@ content-agnostic; it does not interpret tool content, Git, or toolfab's approval
 Owns: the lifecycle of agent-proposed tools, guidance, staging, review, registry, toolbox
 scaffolding and curation. A change set is a committed proposal containing pending versions of
 one or more tools. One human approval lands the whole set and mints a separate attest-it seal
-for each tool version. Approval can happen in a terminal or a pull request; a merge is approval
-only when it produces the seals. Early work targets user-level tools and terminal approval.
+for each tool version. In the target terminal experience the user runs toolfab approve on the
+change set, sees its tools and review findings, then gives one presence touch (YubiKey or Touch ID).
+Vaultkeeper signs with the user's pinned key and attest-it mints one seal per tool: one touch per
+change set, with no tool runnable without its own valid seal. This experience is not implemented.
+Approval can happen in a terminal or a pull request; a merge is approval only when it produces
+the seals. Early work targets user-level tools and terminal approval.
 
 The trusted signer public key and approval policy are pinned in user configuration outside the
 repository. Project-level tools and their policy location are deferred. Toolfab owns Git-aware

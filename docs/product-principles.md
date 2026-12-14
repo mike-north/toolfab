@@ -18,7 +18,12 @@ contract is not yet implemented: a committed change set contains pending version
 of one or more tools, and one approval lands the set together and produces an
 attest-it seal for each version. Approval may happen in a terminal or pull request;
 a merge counts only if it produces the seals. Terminal approval is the only
-surface being built now. The [seal contract](toolfab/approval-contract.md) defines
+surface being built now. In the target terminal experience, the user runs
+`toolfab approve` on the change set, sees its tools and review findings, and
+gives one presence touch (YubiKey or Touch ID). Vaultkeeper signs with the
+user's pinned key and attest-it mints one seal per tool. One touch authorizes
+the whole set; every tool needs its own valid seal to run. This experience is
+not implemented. The [seal contract](toolfab/approval-contract.md) defines
 the run conditions, trust boundary and open decisions.
 
 Toolfab owns submission rules over findings, including blocking submission on

@@ -178,9 +178,13 @@ and obtains fresh assessment. Review must make stale evidence recognizable.
 
 ## 5. Wait for the human, then record approval
 
-The human reviews the diff against each published version and the toolprep SARIF,
-including model-based findings, then authorizes the change set. Approval must
-produce an attest-it seal for every tool version, and all versions land together.
+In the target terminal experience, the user runs `toolfab approve` on the change
+set and sees its tools, the diff against each published version and toolprep
+SARIF, including model-based findings. The user gives one presence touch
+(YubiKey or Touch ID). Vaultkeeper signs with the user's pinned key; attest-it
+mints one seal per tool version, and all versions land together. One touch
+authorizes the whole change set, and no tool runs without its own valid seal.
+This experience is not implemented.
 A merge is approval only if it produces those seals. Terminal approval is being
 built now; pull request approval is later. A passing check, an open PR or a timer
 is not approval. While review is pending, the previous sealed version remains

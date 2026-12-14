@@ -7,7 +7,12 @@ approval policy lives are deferred.
 A change set is a committed proposal containing pending versions of one or more
 tools. A new tool is a change set of one. One human approval lands the entire set
 at once and mints a separate durable attest-it seal for each tool version. The
-human can approve in a terminal or, later, on a pull request. A merge counts as
+target terminal experience is: the user runs `toolfab approve` on the change
+set, sees its tools and review findings, then gives one presence touch (YubiKey
+or Touch ID). Vaultkeeper signs with the user's pinned key and attest-it mints
+one seal per tool. One touch authorizes the whole change set; no tool runs
+without its own valid seal. This experience is not implemented. The human can
+approve in a terminal or, later, on a pull request. A merge counts as
 approval only if it produces the seals. A pending fix lives beside the published
 sealed version, which remains usable until the replacement is approved. Approval
 shows the diff against the published version and toolprep's SARIF, including any
