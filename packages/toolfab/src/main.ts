@@ -23,7 +23,10 @@ import { _runLint } from "./commands/lint.js";
 import { _runDraft, type _DraftOptions } from "./commands/draft.js";
 import { _runCheck } from "./commands/check.js";
 import { _runTool } from "./commands/run.js";
-import { _projectRoot } from "./lib/scope.js";
+import { resolve } from "node:path";
+import { _projectRoot, _resolveHome, _resolveScope, _settingsPathFor, _userSettingsPath } from "./lib/scope.js";
+import { _hasSettingsBackups, _recoverSettingsBackups } from "./lib/settings-recovery.js";
+import { _withSettingsLock } from "./lib/settings-lock.js";
 import { _nodeVersionWarning } from "./lib/node-version.js";
 
 /** Injected at build time from the plugin manifest (never hand-typed — see
@@ -40,7 +43,7 @@ Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
   toolfab approve <path> [--user] [--dry-run]   Promote a staged draft to live (see below)
   toolfab revoke <path> [--user] [--dry-run]    Retire a live tool — the symmetric inverse of approve
-  toolfab verify [<path>] [--user]              Read-only integrity check of live pins
+  toolfab verify [<path>] [--user]              Integrity check of live pins
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
@@ -58,6 +61,7 @@ User state (<user-state-dir>) uses $XDG_CONFIG_HOME/toolfab when
 XDG_CONFIG_HOME is absolute. On Windows, %APPDATA%\\toolfab is the second
 choice, and overrides must use an absolute drive path or a UNC share.
 The fallback is ~/.config/toolfab.
+Grants are tracked per registry location, so revoke a tool before changing its location.
 
 Run \`toolfab <verb> --help\` for verb details.
 `;
@@ -75,6 +79,8 @@ Usage:
   toolfab approve <path> --dry-run      Preview the promotion — read the review surface; no writes
   toolfab approve <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
+  toolfab approve --name <approved-name> [--user] [--dry-run]
+                                          Select an approved entry by its fixed name
   toolfab approve --setup               One-time: scaffold the attest-it admission gate
                                           (project scope only — see below)
 
@@ -91,19 +97,23 @@ What to do:
   1. Run with --dry-run and READ the review surface — for a revision it is a
      diff against current live; for a new tool it is the full script text.
      What you review is exactly what is placed, byte for byte.
+     Pending settings recovery is reported but not performed in a dry run;
+     the preview may not reflect the saved settings.
   2. If you approve of the script AND of granting the printed Bash(...) rule,
      re-run without --dry-run.
 
 What the commit run does (deterministic, idempotent):
   - places the staged bytes at the live path (atomic write + rename)
   - sets the live file to mode 0555 (+ BSD immutable flag where available)
-  - recomputes sha256 from the placed bytes and pins it in the registry
-  - adds exactly one Bash(...) rule to the scope's settings.json allowlist
+  - recomputes sha256 from the placed bytes and ensures the execution grant
+  - publishes the pin, name and optional replacement prefixes in the registry
   - clears the entry's "staged" field and removes the staging file
 
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
+If a bare argument selects different entries by name and path, use --name
+or prefix the path with ./ to select one.
 
 Fail-closed: any validation failure before placement writes nothing. If
 interrupted mid-apply, live is refused-closed (its pin won't match) until you
@@ -122,10 +132,12 @@ Usage:
   toolfab revoke <path> --dry-run       Preview the revoke — no writes
   toolfab revoke <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
+  toolfab revoke --name <name> [--user] [--dry-run]
+                                          Select an entry by its registered name
 
 What the commit run does (deterministic, idempotent, in this order — the
 capability is always removed before the artifact):
-  1. removes the tool's Bash(...) rule from the scope's settings.json
+  1. removes the tool's Bash(...) rule unless another approved entry uses it
   2. marks the registry entry status: "retired" (this is also the
      de-registration — steering only honors "approved" entries)
   3. clears the BSD immutable flag where available and removes the live file
@@ -136,26 +148,33 @@ hash, the rule it held) stays auditable.
 <path> is a project-relative path naming a registry entry in
 .claude/toolfab/registry.json. With --user, pass a bare tool name or
 "use-only-toolfab-to-run/<name>", relative to the user state directory.
+If a bare argument selects different entries by name and path, use --name
+or prefix the path with ./ to select one.
 
 Fail-closed and idempotent: revoking an already-retired or unknown tool is a
 clean no-op, not an error; a kill mid-revoke never leaves a stale grant, and
 re-running converges.
 `;
 
-/** Integrity help exposes the read-only live-pin check and its failure exit status. */
-const VERIFY_HELP = `toolfab verify — read-only integrity check of LIVE pins
+/** Integrity help explains live-pin checks and the settings recovery performed before commands. */
+const VERIFY_HELP = `toolfab verify — integrity check of LIVE pins
 
 Usage:
   toolfab verify [--user] [<path>]
+  toolfab verify --name <approved-name> [--user]
 
 Prints one line per registry tool, prefixed with its status:
   OK       file present and sha256 matches the pinned approvedSha256
   DRIFTED  hash differs from the pinned value (the hook blocks invocation)
   MISSING  the file no longer exists (or its registry path is invalid)
+  RENAMED  an approved entry's name changed; revoke and re-approve it
   draft    not yet approved
-  retired  revoked via \`toolfab revoke\` — no live file, no grant
+  retired  revoked via \`toolfab revoke\` — no live file
+           grant remains while another approved entry uses it
 
-Exit 0 when everything is OK/draft/retired; exit 1 if anything DRIFTED or MISSING.
+Exit 0 when everything is OK/draft/retired; exit 1 for DRIFTED, MISSING or RENAMED.
+Before checking, toolfab may recover settings saved by an interrupted approval.
+An approved entry with covers but no replaces is reported as a warning.
 `;
 
 /** Proposal help explains the bounded syntax stopgap and its assessment boundary. */
@@ -183,6 +202,7 @@ const DRAFT_HELP = `toolfab draft — scaffold a staged draft and its registry e
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
                 [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--replaces "<prefix>"]...
                 [--note "<text>"]
 
 Creates the registry if it is missing and adds or updates the draft entry.
@@ -194,7 +214,7 @@ skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
 Re-running updates only the fields you pass. For an approved tool, draft
-only stages a script revision: its purpose, args, scope and covers are live
+stages a script revision and replacement prefixes: its purpose, args, scope and covers are live
 at once, so draft refuses to change them. --covers may be repeated and
 replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:
@@ -202,6 +222,8 @@ test one with \`toolfab check "<command>"\`. If it says "Watched: no", pass
 --watch "<regex>" to add a pattern to watchlist.add in the scope's
 config.json (.claude/toolfab/config.json, or <user-state-dir>/config.json
 with --user). See toolfab --help for the user state location.
+--replaces records one or more command prefixes with the staged draft. They
+are published on approval; the current hook continues to use covers.
 
 draft writes nothing live and grants nothing: the tool stays inert until a
 human runs \`toolfab approve\`.
@@ -218,8 +240,8 @@ defaults, then <user-state-dir>/config.json, then the project's
 .claude/toolfab/config.json), which registered tools' covers match it (both
 scopes, any status), and the result: redirected to an approved tool, will be
 redirected once a draft is approved, or passed through to the normal
-permission flow. Read-only. Quote the command so your shell passes it as one
-argument.
+permission flow. Toolfab may recover settings saved by an interrupted approval
+before checking. Quote the command so your shell passes it as one argument.
 `;
 
 /** Inventory help explains scope and drift reporting without mutating registry state. */
@@ -237,7 +259,7 @@ and no longer is. A registry that exists but won't parse is reported as a
 PARSE ERROR for that scope — the hook fails open on malformed JSON, so the
 redirect/tamper block is disarmed until fixed.
 
-Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING or a registry
+Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING/RENAMED or a registry
 fails to parse.
 `;
 
@@ -288,10 +310,11 @@ no tool of that name.
 
 /** Parse draft's flags; a string result is the usage error to print. */
 function parseDraftArgs(rest: string[]): _DraftOptions | string {
-  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--note"]);
+  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--replaces", "--note"]);
   const values: Record<string, string> = {};
   const covers: string[] = [];
   const watch: string[] = [];
+  const replaces: string[] = [];
   const names: string[] = [];
   let userScope = false;
   for (let i = 0; i < rest.length; i++) {
@@ -301,9 +324,11 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     } else if (valued.has(arg)) {
       const value = rest[i + 1];
       if (value === undefined) return `${arg} needs a value.`;
+      if (arg === "--replaces" && value.startsWith("-")) return "--replaces needs a command prefix.";
       i++;
       if (arg === "--covers") covers.push(value);
       else if (arg === "--watch") watch.push(value);
+      else if (arg === "--replaces") replaces.push(value);
       else values[arg] = value;
     } else if (arg.startsWith("--")) {
       return `unknown option "${arg}".`;
@@ -321,7 +346,24 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     note: values["--note"],
     covers: covers.length > 0 ? covers : undefined,
     watch: watch.length > 0 ? watch : undefined,
+    replaces: replaces.length > 0 ? replaces : undefined,
   };
+}
+
+/** Recover settings while their lock is held, reporting conflicts without changing the registry. */
+function recoverSettings(path: string): number {
+  const problem = _recoverSettingsBackups(path);
+  if (problem === null) return 0;
+  process.stderr.write(`Error: ${problem}\n`);
+  return 1;
+}
+
+/** Resolve and lock the scope before reading its registry or changing its grants. */
+function mutateScope(userScope: boolean, action: () => number): number {
+  const resolution = _resolveScope(userScope);
+  if (!resolution.ok) { process.stderr.write(resolution.error); return 1; }
+  const settings = resolution.scope.settingsFile;
+  return _withSettingsLock(settings, () => recoverSettings(settings) === 0 ? action() : 1);
 }
 
 /** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
@@ -338,6 +380,29 @@ function main(): void {
 
   const verb = argv[0];
   const rest = argv.slice(1);
+
+  // Recovery changes settings, so it takes the same lock as lifecycle writes.
+  // Mutation commands recover their own scope under the lock they keep for
+  // the transaction; previews only report that recovery is pending.
+  if (verb && !argv.includes("--help") && !argv.includes("-h")) {
+    const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve(rest[1]) : _projectRoot();
+    const home = _resolveHome();
+    const paths = new Set([_settingsPathFor(project), ...(home ? [_userSettingsPath(home)] : [])]);
+    const dryRun = (verb === "approve" || verb === "revoke") && rest.includes("--dry-run");
+    const mutation = verb === "draft" || ((verb === "approve" || verb === "revoke") && !dryRun && !rest.includes("--setup"));
+    if (!mutation) {
+      for (const path of paths) {
+        try {
+          if (!_hasSettingsBackups(path)) continue;
+          if (dryRun) process.stderr.write(`Warning: settings recovery is pending for ${path}; this preview may not reflect those settings.\n`);
+          else if (_withSettingsLock(path, () => recoverSettings(path)) !== 0) process.exit(1);
+        } catch (error) {
+          process.stderr.write(`Error: could not inspect settings recovery for ${path}: ${_errorMessage(error)}\n`);
+          process.exit(1);
+        }
+      }
+    }
+  }
 
   // Everything after a tool's name belongs to the tool, so run is routed
   // before any global flag is read from argv.
@@ -404,12 +469,15 @@ function main(): void {
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
-      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
+      const nameOnly = rest.includes("--name");
+      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run" && a !== "--name");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + APPROVE_HELP);
         process.exit(1);
       }
-      process.exit(_runApprove({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
+      const rawPath = pathArgs[0];
+      process.exit(dryRun ? _runApprove({ rawPath, nameOnly, commit: false, userScope })
+        : mutateScope(userScope, () => _runApprove({ rawPath, nameOnly, commit: true, userScope })));
       break;
     }
     case "revoke": {
@@ -419,12 +487,15 @@ function main(): void {
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
-      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
+      const nameOnly = rest.includes("--name");
+      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run" && a !== "--name");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + REVOKE_HELP);
         process.exit(1);
       }
-      process.exit(_runRevoke({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
+      const rawPath = pathArgs[0];
+      process.exit(dryRun ? _runRevoke({ rawPath, nameOnly, commit: false, userScope })
+        : mutateScope(userScope, () => _runRevoke({ rawPath, nameOnly, commit: true, userScope })));
       break;
     }
     case "verify": {
@@ -433,12 +504,13 @@ function main(): void {
         process.exit(0);
       }
       const userScope = rest.includes("--user");
-      const pathArgs = rest.filter((a) => a !== "--user");
-      if (pathArgs.length > 1) {
+      const nameOnly = rest.includes("--name");
+      const pathArgs = rest.filter((a) => a !== "--user" && a !== "--name");
+      if (pathArgs.length > 1 || (nameOnly && !pathArgs[0])) {
         process.stderr.write("Error: verify takes at most one <path> argument.\n\n" + VERIFY_HELP);
         process.exit(1);
       }
-      process.exit(_runVerify({ rawPath: pathArgs[0], userScope }));
+      process.exit(_runVerify({ rawPath: pathArgs[0], nameOnly, userScope }));
       break;
     }
     case "lint": {
@@ -463,7 +535,7 @@ function main(): void {
         process.stderr.write(`Error: ${parsed}\n\n` + DRAFT_HELP);
         process.exit(1);
       }
-      process.exit(_runDraft(parsed));
+      process.exit(mutateScope(parsed.userScope, () => _runDraft(parsed)));
       break;
     }
     case "check": {

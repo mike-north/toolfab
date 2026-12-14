@@ -176,6 +176,11 @@ export function _isLegacyUserRegistryPath(path: unknown): boolean {
   return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
 }
 
+/** Retired user paths are invisible to name lookup in user state and in the home project. @internal */
+export function _isQuarantinedRegistryPath(path: unknown, kind: "project" | "user", homeProject = false): boolean {
+  return (kind === "user" || homeProject) && _isLegacyUserRegistryPath(path);
+}
+
 /** User grants share the host's home settings document rather than a separate toolfab permission store.
  * @internal
  */

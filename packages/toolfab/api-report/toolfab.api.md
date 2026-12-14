@@ -27,6 +27,8 @@ export interface _ApproveOptions {
     // (undocumented)
     commit: boolean;
     // (undocumented)
+    nameOnly?: boolean;
+    // (undocumented)
     rawPath: string;
     // (undocumented)
     userScope: boolean;
@@ -92,6 +94,7 @@ export interface _DraftOptions {
     note?: string | undefined;
     // (undocumented)
     purpose?: string | undefined;
+    replaces?: readonly string[] | undefined;
     // (undocumented)
     scope?: string | undefined;
     // (undocumented)
@@ -118,7 +121,16 @@ export function _findToolEntry(tools: readonly (_ToolEntry | null)[], path: stri
 };
 
 // @internal
+export function _formatLifecyclePathArgument(path: string): string;
+
+// @internal
 export function _formatPathArgument(path: string): string;
+
+// @internal
+export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean;
+
+// @internal
+export function _hasSettingsBackups(path: string): boolean;
 
 // @internal
 export type _Interpreter = "bash" | "node";
@@ -142,10 +154,26 @@ export function _isPlainObject(value: unknown): value is Record<string, unknown>
 export function _isPresenceBackedKeyType(type: string): boolean;
 
 // @internal
+export function _isQuarantinedRegistryPath(path: unknown, kind: "project" | "user", homeProject?: boolean): boolean;
+
+// @internal
 export function _isRecord(value: unknown): value is Record<string, unknown>;
 
 // @internal
 export function _legacyUserStateDir(home: string): string;
+
+// @internal
+export type _LifecycleTarget = {
+    ok: true;
+    path: string;
+    index: number;
+} | {
+    ok: false;
+    error: string;
+};
+
+// @internal
+export type _LifecycleVerb = "approve" | "revoke" | "verify";
 
 // @internal
 export interface _LintFinding {
@@ -184,6 +212,9 @@ export function _metadataText(value: unknown): string;
 export const _MIN_NODE_VERSION: readonly [number, number];
 
 // @internal
+export function _nameReservationError(scope: _Scope, registry: _Registry, index: number, name: string): string | null;
+
+// @internal
 export function _needsInvocationPathQuoting(path: string): boolean;
 
 // @internal
@@ -211,6 +242,9 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 
 // @internal
+export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;
+
+// @internal
 export function _projectRoot(): string;
 
 // @internal
@@ -218,6 +252,9 @@ export function _readJsonOrNull(path: string): unknown;
 
 // @internal
 export function _readRegistry(path: string): _Registry | null;
+
+// @internal
+export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | null;
 
 // @internal
 export function _readSettingsStrict(path: string): _SettingsRead;
@@ -232,7 +269,19 @@ export function _readSignerPin(root: string): _SignerPin | null;
 export function _readStagedDraft(value: unknown): _StagedDraft | null;
 
 // @internal
+export function _recoverSettingsBackups(path: string): string | null;
+
+// @internal
 export function _redactSecrets(text: string): string;
+
+// @internal
+export function _registeredToolName(tool: {
+    status?: unknown;
+    approvedName?: unknown;
+    permissionRule?: unknown;
+    path?: unknown;
+    name?: unknown;
+}): unknown;
 
 // @internal
 export interface _Registry {
@@ -250,18 +299,37 @@ export function _registryPathFor(root: string): string;
 export function _renderLintReport(result: _LintResult): string;
 
 // @internal
+export function _replacementMigrationProblem(tool: _ToolEntry | null, userScope: boolean): string | null;
+
+// @internal
+export interface _ReplacementPrefix {
+    // (undocumented)
+    readonly text: string;
+    // (undocumented)
+    readonly words: readonly string[];
+}
+
+// @internal
 export function _required<T>(value: T): NonNullable<T>;
 
 // @internal
 export function _resolveHome(): string | null;
 
 // @internal
+export function _resolveLifecycleTarget(scope: _Scope, tools: readonly (_ToolEntry | null)[], verb: _LifecycleVerb, argument: string, requestedPath: string, nameOnly?: boolean): _LifecycleTarget;
+
+// @internal
 export function _resolveScope(userScope: boolean): _ScopeResolution;
+
+// @internal
+export function _revokeCommandFor(scope: _Scope, registry: _Registry, index: number, path: string): string;
 
 // @internal
 export interface _RevokeOptions {
     // (undocumented)
     commit: boolean;
+    // (undocumented)
+    nameOnly?: boolean;
     // (undocumented)
     rawPath: string;
     // (undocumented)
@@ -380,6 +448,9 @@ export type _SealCheckResult = _SealCheckOk | _SealCheckFail;
 export function _sessionProjectDir(): string | null;
 
 // @internal
+export function _settingsLockPath(settings: string): string;
+
+// @internal
 export function _settingsPathFor(root: string): string;
 
 // @internal
@@ -429,6 +500,7 @@ export interface _StagedDraft {
     note?: unknown;
     // (undocumented)
     path: string;
+    replaces?: unknown;
     // (undocumented)
     sha256?: unknown;
     // (undocumented)
@@ -448,6 +520,7 @@ export const _TOOL_NAME: RegExp;
 export interface _ToolEntry {
     // (undocumented)
     [key: string]: unknown;
+    approvedName?: unknown;
     // (undocumented)
     approvedSha256?: unknown;
     // (undocumented)
@@ -458,10 +531,10 @@ export interface _ToolEntry {
     name?: unknown;
     // (undocumented)
     path?: unknown;
-    // (undocumented)
     permissionRule?: unknown;
     // (undocumented)
     purpose?: unknown;
+    replaces?: unknown;
     // (undocumented)
     scope?: unknown;
     // (undocumented)
@@ -510,19 +583,32 @@ export interface _VerifyLine {
 // @internal
 export interface _VerifyOptions {
     // (undocumented)
+    nameOnly?: boolean;
+    // (undocumented)
     rawPath?: string | undefined;
     // (undocumented)
     userScope: boolean;
 }
 
 // @internal
-export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "RENAMED" | "draft" | "retired";
 
 // @internal
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
 
 // @internal
+export function _wasRetiredAs(tool: {
+    status?: unknown;
+    approvedName?: unknown;
+    permissionRule?: unknown;
+    path?: unknown;
+}, name: string): boolean;
+
+// @internal
 export type _WatchlistSource = "shipped default" | "user config" | "project config";
+
+// @internal
+export function _withSettingsLock(settings: string, action: () => number): number;
 
 // @internal
 export function _writeSignerPin(root: string, pin: _SignerPin): void;

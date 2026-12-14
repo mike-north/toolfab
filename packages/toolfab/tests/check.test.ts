@@ -4,7 +4,7 @@
  * covers match it, and whether it is redirected. Read-only.
  */
 import { spawnSync } from "node:child_process";
-import { linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -48,6 +48,65 @@ function watchInProject(proj: string, patterns: string[]): void {
 }
 
 describe("toolfab check", () => {
+  it("shows pending declarations from both scopes for drafts with the same name", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [{ name: "report", path: "scripts/agent-tools/report", status: "draft", staged: { path: ".claude/toolfab/staging/report", replaces: ["git status"] } }]);
+    writeUserRegistry(home, [{ name: "report", path: "use-only-toolfab-to-run/report", status: "draft", staged: { path: "staging/report", replaces: ["git branch"] } }]);
+    const result = runCli(["check", "git status"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("report (project): `git status`");
+    expect(result.stdout).toContain("report (user): `git branch`");
+    expect(result.stdout).not.toContain("would redirect");
+  });
+  it("keeps covers and the watchlist authoritative when a tool declares replaces", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, ["^git status$", "^git branch$"]);
+    writeProjectRegistry(proj, [{
+      name: "report", path: "scripts/agent-tools/report", status: "approved",
+      covers: ["^git status$"], replaces: ["git branch"],
+    }]);
+    const registryText = readFileSync(join(proj, ".claude/toolfab/registry.json"), "utf8");
+    const registry: unknown = JSON.parse(registryText);
+    expect(registry).toMatchObject({ tools: [{ replaces: ["git branch"] }] });
+    expect(hookRedirect("git status", proj, home)).not.toBeNull();
+    expect(checkRedirect("git status", proj, home)).not.toBeNull();
+    expect(hookRedirect("git branch", proj, home)).toBeNull();
+    expect(checkRedirect("git branch", proj, home)).toBeNull();
+  });
+
+  it("uses the approved name in redirect guidance after an editable name changes", () => {
+    const proj = newProj();
+    const home = newHome();
+    watchInProject(proj, [PR_LIST]);
+    writeProjectRegistry(proj, [{
+      name: "edited", approvedName: "report", path: "scripts/agent-tools/report", status: "approved",
+      covers: [PR_LIST], permissionRule: "Bash(toolfab run report:*)",
+    }]);
+    expect(readFileSync(join(proj, ".claude/toolfab/registry.json"), "utf8")).toContain('"approvedName": "report"');
+    expect(hookRedirect("gh pr list", proj, home)).toBe("toolfab run report <foo>");
+    expect(checkRedirect("gh pr list", proj, home)).toBe("toolfab run report <foo>");
+    const result = runCli(["check", "gh pr list"], { proj, home });
+    expect(result.stdout).toContain("approved report tool");
+    expect(result.stdout).toContain("report (project, approved)");
+    expect(result.stdout).not.toContain("edited (project, approved)");
+    expect(result.stderr).not.toContain("edited");
+    expect(result.stderr).toContain("report (project)");
+  });
+
+  it("reports migration for a personal approval hidden by a project entry", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeProjectRegistry(proj, [{ name: "report", path: "scripts/agent-tools/report", status: "draft" }]);
+    writeUserRegistry(home, [{ name: "report", path: "use-only-toolfab-to-run/report", status: "approved", covers: [PR_LIST] }]);
+    const result = runCli(["check", "gh pr list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toMatch(/warning: report \(user\):.*covers.*replaces/i);
+    expect(result.stdout).not.toMatch(/warning: report \(user\):.*covers.*replaces/i);
+    expect(result.stdout).not.toContain("user, approved");
+  });
+
   it("prints one legacy notice and discovers valid home project entries only", () => {
     const home = newHome();
     watchInProject(home, [PR_LIST]);
@@ -57,7 +116,7 @@ describe("toolfab check", () => {
     ]);
     const out = runCli(["check", "gh pr list"], { proj: home, home });
     expect(out.status).toBe(0);
-    expect(out.stderr.trim().split("\n")).toHaveLength(1);
+    expect(out.stderr.trim().split("\n").filter((line) => /re-draft.*approv.*--user/i.test(line))).toHaveLength(1);
     expect(out.stderr).toMatch(/re-draft.*approv.*--user/i);
     expect(out.stdout).not.toContain("old-user");
     expect(out.stdout).toContain("local (project, approved)");

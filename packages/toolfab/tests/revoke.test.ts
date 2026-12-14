@@ -21,12 +21,15 @@ import { _required } from '../src/lib/validation.js';
  * @see docs/toolfab/staged-live-split.md
  * @see docs/toolfab/attest-it-admission.md
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   cleanupTmpDirs,
+  CLI,
   fileMode,
+  makeTmpDir,
   newHome,
   newProj,
   type RegistryToolInit,
@@ -35,7 +38,9 @@ import {
   SINCE,
   sha256Hex,
   writeProjectRegistry,
+  writeStaged,
   writeUserRegistry,
+  writeUserStaged,
 } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
@@ -98,6 +103,163 @@ function seedLiveTool(proj: string, name = "mytool"): { sha: string } {
   writeGrantedSettings(proj, RULE(name));
   return { sha };
 }
+
+describe("lifecycle target disambiguation", () => {
+  it("prints ambiguity alternatives runnable with npx and no global toolfab", () => {
+    const proj = newProj();
+    const home = newHome();
+    const bin = makeTmpDir("toolfab-ambiguity-bin-");
+    writeFileSync(join(proj, "scripts/agent-tools/report"), LIVE);
+    writeFileSync(join(proj, "report"), LIVE);
+    writeProjectRegistry(proj, [
+      { ...liveApprovedTool("report", sha256Hex(LIVE)), approvedName: "report", permissionRule: "Bash(toolfab run report:*)" },
+      { ...liveApprovedTool("other", sha256Hex(LIVE)), path: "report", approvedName: "other", permissionRule: "Bash(toolfab run other:*)" },
+    ]);
+    mkdirSync(join(proj, "node_modules/.bin"), { recursive: true });
+    symlinkSync(CLI, join(proj, "node_modules/.bin/toolfab"));
+    symlinkSync(process.execPath, join(bin, "node"));
+    symlinkSync(realpathSync(execFileSync("which", ["npx"], { encoding: "utf8" }).trim()), join(bin, "npx"));
+    const env = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: proj, XDG_CONFIG_HOME: "", APPDATA: "", PATH: `${bin}:/usr/bin:/bin`, npm_config_offline: "true", npm_config_yes: "false" };
+    expect(spawnSync("/bin/sh", ["-c", "command -v toolfab"], { cwd: proj, env }).status).not.toBe(0);
+    const refused = runCli(["verify", "report"], { proj, home });
+    expect(refused.status).toBe(1);
+    const alternatives = [...refused.stderr.matchAll(/`(npx toolfab [^`]+)`/g)].map((match) => match[1] ?? "");
+    expect(alternatives).toHaveLength(2);
+    for (const command of alternatives) {
+      const result = spawnSync("/bin/sh", ["-c", command], { cwd: proj, env, encoding: "utf8" });
+      expect(result.status, `${command}\n${result.stderr}`).toBe(0);
+    }
+  });
+  it.each(["scripts", "docs", "test"])("selects the approved %s tool when a directory has the same name", (name) => {
+    const proj = newProj();
+    const home = newHome();
+    mkdirSync(join(proj, name), { recursive: true });
+    const path = `scripts/agent-tools/${name}`;
+    writeFileSync(join(proj, path), LIVE);
+    writeProjectRegistry(proj, [liveApprovedTool(name, sha256Hex(LIVE))]);
+    writeGrantedSettings(proj, `Bash(${name}:*)`);
+    const result = runCli(["revoke", name, "--dry-run"], { proj, home });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`Tool: ${name}\n`);
+    expect(result.stdout).toContain(`Live path: ${path}\n`);
+    expect(result.stderr).not.toContain(`./${name}`);
+  });
+  it.each(["file and grant", "file only", "grant only"] as const)(
+    "refuses a bare name that also selects an orphan with %s",
+    (orphanState) => {
+      const proj = newProj();
+      const opts = { proj, home: newHome() };
+      const name = "branch-report";
+      const registered = `scripts/agent-tools/${name}`;
+      const registeredFile = join(proj, registered);
+      const orphan = join(proj, name);
+      const legacyGrant = `Bash(${name}:*)`;
+      const approvedGrant = `Bash(toolfab run ${name}:*)`;
+      writeFileSync(registeredFile, LIVE);
+      writeProjectRegistry(proj, [{ ...liveApprovedTool(name, sha256Hex(LIVE)), permissionRule: approvedGrant }]);
+      if (orphanState !== "grant only") writeFileSync(orphan, LIVE, { mode: 0o755 });
+      writeFileSync(settingsPathOf(proj), JSON.stringify({
+        permissions: { allow: orphanState === "file only" ? [approvedGrant] : [approvedGrant, legacyGrant] },
+      }));
+      const statePaths = [regPathOf(proj), settingsPathOf(proj), registeredFile, orphan];
+      const snapshot = () => statePaths.map((path) => existsSync(path) ? readFileSync(path, "utf8") : null);
+      const before = snapshot();
+
+      for (const flags of [["--dry-run"], []]) {
+        const refused = runCli(["revoke", name, ...flags], opts);
+        expect.soft(refused.status, refused.stdout).toBe(1);
+        expect.soft(refused.stderr).toContain("toolfab revoke --name branch-report");
+        expect.soft(refused.stderr).toContain("toolfab revoke ./branch-report");
+        expect(snapshot()).toEqual(before);
+      }
+
+      const named = runCli(["revoke", "--name", name, "--dry-run"], opts);
+      expect(named.status, named.stderr).toBe(0);
+      expect(named.stdout).toContain(`Live path: ${registered}`);
+      const removed = runCli(["revoke", `./${name}`], opts);
+      expect(removed.status, removed.stderr).toBe(0);
+      expect(existsSync(orphan)).toBe(false);
+      expect(ruleCount(settingsPathOf(proj), legacyGrant)).toBe(0);
+      expect(readFileSync(registeredFile, "utf8")).toBe(LIVE);
+      expect(readRegistryFile(regPathOf(proj)).tools[0]?.["status"]).toBe("approved");
+      expect(ruleCount(settingsPathOf(proj), approvedGrant)).toBe(1);
+    },
+  );
+
+  it.each(["report.sh", "report"])("revokes an unambiguous bare path %s", (path) => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const name = "report";
+    writeProjectRegistry(proj, [{ ...liveApprovedTool(name, sha256Hex(LIVE)), path }]);
+    writeFileSync(join(proj, path), LIVE);
+    writeGrantedSettings(proj, RULE(name));
+
+    const preview = runCli(["revoke", path, "--dry-run"], opts);
+    expect.soft(preview.status, preview.stderr).toBe(0);
+    expect.soft(preview.stdout).toContain(`Tool: ${name}\n`);
+    expect.soft(preview.stdout).toContain(`Live path: ${path}\n`);
+    const revoked = runCli(["revoke", path], opts);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    expect(existsSync(join(proj, path))).toBe(false);
+    expect(ruleCount(settingsPathOf(proj), RULE(name))).toBe(0);
+    expect(readRegistryFile(regPathOf(proj)).tools[0]).toMatchObject({ name, path, status: "retired" });
+  });
+
+  it.each(["project", "user"] as const)("refuses a %s bare operand that names two approvals", (scope) => {
+    const proj = newProj();
+    const home = newHome();
+    const opts = { proj, home };
+    const user = scope === "user";
+    const flags = user ? ["--user"] : [];
+    const state = user ? join(home, ".config/toolfab") : proj;
+    const path = user ? "use-only-toolfab-to-run/report" : "report";
+    const nested = user ? "use-only-toolfab-to-run/nested/report" : "scripts/use-only-toolfab-to-run/report";
+    const stage = user ? "staging" : ".claude/toolfab/staging";
+    const registry = user ? join(state, "registry.json") : regPathOf(proj);
+    const settings = user ? settingsPathOf(home) : settingsPathOf(proj);
+    const entries = [
+      { name: "branch-report", path, status: "draft", replaces: ["git branch"], staged: { path: `${stage}/branch-report` } },
+      { name: "report", path: nested, status: "draft", replaces: ["git status"], staged: { path: `${stage}/report` } },
+    ];
+    if (user) writeUserRegistry(home, entries);
+    else writeProjectRegistry(proj, entries);
+    for (const entry of entries) {
+      if (user) writeUserStaged(home, entry.name, LIVE);
+      else writeStaged(proj, entry.name, LIVE);
+      const approved = runCli(["approve", `./${entry.path}`, ...flags], opts);
+      expect(approved.status, approved.stderr).toBe(0);
+      const drafted = runCli(["draft", entry.name, ...flags, "--replaces", entry.replaces[0] ?? ""], opts);
+      expect(drafted.status, drafted.stderr).toBe(0);
+    }
+    const targets = [registry, settings, join(state, path), join(state, nested)];
+    const before = targets.map((file) => readFileSync(file, "utf8"));
+    const scopeFlag = user ? " --user" : "";
+    for (const verb of ["approve", "revoke", "verify"] as const) {
+      const preview = verb === "verify" ? [] : ["--dry-run"];
+      const result = runCli([verb, "report", ...flags, ...preview], opts);
+      expect.soft(result.status, result.stdout).toBe(1);
+      expect.soft(result.stderr).toContain(`toolfab ${verb} --name report${scopeFlag}`);
+      expect.soft(result.stderr).toContain(`toolfab ${verb} ./${path}${scopeFlag}`);
+      expect.soft(result.stderr).toContain(scope);
+      for (const [target, name] of [[["--name", "report"], "report"], [[`./${path}`], "branch-report"]] as const) {
+        const selected = runCli([verb, ...target, ...flags, ...preview], opts);
+        expect.soft(selected.status, selected.stderr).toBe(0);
+        expect.soft(selected.stdout).toContain(verb === "verify" ? ` ${name}\t` : `Tool: ${name}\n`);
+      }
+    }
+    for (const verb of ["approve", "revoke"]) {
+      expect.soft(runCli([verb, "report", ...flags], opts).status).toBe(1);
+    }
+    expect(targets.map((file) => existsSync(file) ? readFileSync(file, "utf8") : null)).toEqual(before);
+    const removed = runCli(["revoke", `./${path}`, ...flags], opts);
+    expect(removed.status, removed.stderr).toBe(0);
+    expect(existsSync(join(state, path))).toBe(false);
+    expect(existsSync(join(state, nested))).toBe(true);
+    const named = runCli(["revoke", "--name", "report", ...flags], opts);
+    expect(named.status, named.stderr).toBe(0);
+    expect(existsSync(join(state, nested))).toBe(false);
+  });
+});
 
 // ============================================================================
 // AC1 (rule removed first): revoking a live, granted, approved tool removes
@@ -512,6 +674,7 @@ describe("revoke removes a live file protected by a real promotion (mode 0555 + 
       name: "mytool",
       path: "scripts/agent-tools/mytool",
       status: "draft",
+      replaces: ["printf mytool"],
       staged: { path: ".claude/toolfab/staging/mytool", since: SINCE },
     },
   ]);

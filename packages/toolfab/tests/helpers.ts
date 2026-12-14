@@ -99,10 +99,12 @@ export interface RegistryToolInit {
   name: string;
   path: string;
   status: string;
+  approvedName?: string;
   approvedSha256?: string;
   permissionRule?: string;
-  staged?: { path: string; sha256?: string; note?: string; since?: string } | undefined;
+  staged?: { path: string; sha256?: string; note?: string; since?: string; replaces?: unknown } | undefined;
   covers?: string[];
+  replaces?: unknown;
   purpose?: string;
   args?: string;
   scope?: string;
@@ -378,7 +380,9 @@ function registryJson(tools: RegistryToolInit[]): string {
           args: t.args ?? "<foo>",
           scope: t.scope ?? "repo (read-only)",
           covers: t.covers ?? ["some\\s+pattern"],
+          ...(t.replaces !== undefined ? { replaces: t.replaces } : {}),
           status: t.status,
+          ...(t.approvedName !== undefined ? { approvedName: t.approvedName } : {}),
           approvedSha256: t.approvedSha256 ?? "",
           permissionRule: t.permissionRule ?? "",
           ...(t.interpreter !== undefined ? { interpreter: t.interpreter } : {}),

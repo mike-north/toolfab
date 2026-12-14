@@ -130,6 +130,25 @@ _(Optional)_
 </td></tr>
 <tr><td>
 
+[replaces?](./toolfab._draftoptions.replaces.md)
+
+
+</td><td>
+
+
+</td><td>
+
+readonly string\[\] \| undefined
+
+
+</td><td>
+
+_(Optional)_ Commands the proposed version replaces, published only by approval.
+
+
+</td></tr>
+<tr><td>
+
 [scope?](./toolfab._draftoptions.scope.md)
 
 
@@ -179,7 +198,7 @@ string\[\] \| undefined
 
 </td><td>
 
-_(Optional)_ Patterns to add to the scope's watchlist (config.json watchlist.add); watching only narrows what passes.
+_(Optional)_ Patterns added to the scope's active watchlist.
 
 
 </td></tr>

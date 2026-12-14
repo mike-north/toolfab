@@ -127,6 +127,23 @@ describe("verify: draft entries report without failing", () => {
   });
 });
 
+it.each([false, true])("treats an empty optional filter as absent (user scope: %s)", (userScope) => {
+  const proj = newProj();
+  const home = newHome();
+  const flags = userScope ? ["--user"] : [];
+  const tools = [
+    { name: "first", path: userScope ? "use-only-toolfab-to-run/first" : "scripts/agent-tools/first", status: "draft" },
+    { name: "second", path: userScope ? "use-only-toolfab-to-run/second" : "scripts/agent-tools/second", status: "draft" },
+  ];
+  if (userScope) writeUserRegistry(home, tools);
+  else writeProjectRegistry(proj, tools);
+  const unfiltered = runCli(["verify", ...flags], { proj, home });
+  const empty = runCli(["verify", "", ...flags], { proj, home });
+  expect(empty.status).toBe(0);
+  expect(empty.stdout).toBe(unfiltered.stdout);
+  expect(empty.stderr).toBe(unfiltered.stderr);
+});
+
 // ============================================================================
 // verify: a revoked (retired) entry reports "retired", distinct from
 // "draft" — this one was live once and no longer is — and does not fail the
