@@ -3,11 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
 import { _collectList } from '../../../packages/toolfab/src/commands/list.ts';
-import { _sessionProjectDir } from '../../../packages/toolfab/src/commands/run.ts';
 import { _fencedCommand } from '../../../packages/toolfab/src/lib/command-markdown.ts';
-import { parseRecord } from './input.ts';
+import { parseInput } from './input.ts';
 import { resolveHome, userStateDir } from './user-state-dir.ts';
-import { sessionProject } from './session-project.ts';
 
 /** The complete host output, including JSON framing and warnings, never exceeds this many bytes. */
 const OUTPUT_LIMIT = 8192;
@@ -24,10 +22,10 @@ function warningPath(path: string): string {
  * Use the run rule or the user-path fallback when the host sets up the CLI.
  * Withhold direct spellings that the invocation matcher cannot check.
  */
-function invocation(entry: { name: string; path: string; args: string; permissionRule: string }, projectedProject: string | null, stateDir?: string): string | null {
+function invocation(entry: { name: string; path: string; args: string; permissionRule: string }, stateDir?: string): string | null {
   const directPath = stateDir ? join(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
-  const hostUsesRunRule = !process.argv.includes('--cursor') && (!!process.env['CLAUDE_PROJECT_DIR'] || projectedProject !== null);
+  const hostUsesRunRule = !process.argv.includes('--cursor') && !!process.env['CLAUDE_PROJECT_DIR'];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
   const byName = hostUsesRunRule && validName && (
     entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` ||
@@ -45,17 +43,12 @@ function output(text: string): string {
 /** Keep warnings ahead of entries, and drop whole entries deterministically when the cap is reached. */
 function main(): void {
   if (process.env['CLAUDE_TOOLFAB_HOOK'] === 'off') return;
-  const input = parseRecord(readFileSync(0, 'utf8'));
-  if (input['hook_event_name'] !== undefined && input['hook_event_name'] !== 'SessionStart' && input['hook_event_name'] !== 'sessionStart') return;
-  const projectedProject = sessionProject(input, process.env);
-  const previousProject = process.env['TOOLFAB_PROJECT_DIR'];
-  if (projectedProject) process.env['TOOLFAB_PROJECT_DIR'] = projectedProject;
-  const root = _sessionProjectDir() ?? ((typeof input['cwd'] === 'string' ? input['cwd'] : '') || process.cwd());
+  const input = parseInput(readFileSync(0, 'utf8'));
+  if (input.hook_event_name !== undefined && input.hook_event_name !== 'SessionStart' && input.hook_event_name !== 'sessionStart') return;
+  const root = process.env['CLAUDE_PROJECT_DIR'] || process.env['CURSOR_PROJECT_DIR'] || (typeof input.cwd === 'string' ? input.cwd : '') || process.cwd();
   const home = resolveHome();
   const userDir = home ? userStateDir(home, process.env, process.platform) : null;
-  const { reports } = _collectList(root);
-  if (previousProject === undefined) delete process.env['TOOLFAB_PROJECT_DIR'];
-  else process.env['TOOLFAB_PROJECT_DIR'] = previousProject;
+  const { reports } = _collectList(root, false);
   const warnings = reports.filter((report) => report.parseError || report.malformed).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
   // Keep registry order within each priority, giving pin-matching run guidance the most space.
   const entries = reports.flatMap((report) => report.tools.map((tool) => ({ report, tool })));
@@ -67,7 +60,7 @@ function main(): void {
     const entry = { name: tool.name, path: tool.path, args: tool.usage, permissionRule: typeof tool.entry.permissionRule === 'string' ? tool.entry.permissionRule : '' };
     const draft = report.drafts.find((item) => item.entry === tool.entry);
     const notes = [tool.status === 'approved' ? '' : `status: ${clean(tool.status, 120)}`, draft ? `pending draft: ${draft.state}` : '', tool.shadowed ? 'shadowed by project tool' : '', tool.duplicate ? 'duplicate name' : '', tool.malformed ? 'malformed' : '', tool.identityUncertain ? 'identity uncertain' : '', tool.malformedMatch ? 'malformed matching entry' : ''].filter(Boolean);
-    const call = tool.run === null ? null : invocation(entry, projectedProject, userScope ? userDir ?? undefined : undefined);
+    const call = tool.run === null ? null : invocation(entry, userScope ? userDir ?? undefined : undefined);
     const guidance = tool.run === null ? '' : call === null ? _unsupportedInvocationPathNote(userScope) : `run:\n\n${_fencedCommand(call)}`;
     return `${clean(tool.name, 120)} [${scope}] — ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join('')}${guidance ? `; ${guidance}` : ''}`;
   });

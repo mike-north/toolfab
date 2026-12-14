@@ -80,7 +80,7 @@ export type _ChflagsResult = {
 };
 
 // @internal
-export function _collectList(root?: string): {
+export function _collectList(root?: string, resolveForRun?: boolean): {
     reports: _ScopeReport[];
     conflated: boolean;
     extraInventory: _Inventory | null;

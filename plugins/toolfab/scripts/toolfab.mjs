@@ -2475,10 +2475,10 @@ function summaryLine(label, report) {
   const c = countByStatus(report);
   return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
 }
-function _collectList(root = _sessionProjectDir() ?? process.cwd()) {
+function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
-  const projectAvailable = _sessionProjectDir() !== null || !_hostNamesProject();
+  const projectAvailable = !resolveForRun || _sessionProjectDir() !== null || !_hostNamesProject();
   const conflated = projectAvailable && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
@@ -2509,24 +2509,38 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd()) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
     if (tool.shadowed) tool.run = null;
   }
-  if (home) for (const report of reports) for (const tool of report.tools) {
-    if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
+  if (resolveForRun && home) {
+    const project = reports.find((report) => report.label === "Project");
+    const user = reports.find((report) => report.label === "User");
+    const index = (report) => {
+      const result = /* @__PURE__ */ new Map();
+      for (const tool of report?.tools ?? []) if (typeof tool.identity === "string") {
+        const matches = result.get(tool.identity) ?? [];
+        matches.push(tool);
+        result.set(tool.identity, matches);
+      }
+      return result;
+    };
+    const projectIndex = index(project);
+    const userIndex = index(user);
     const sessionProject = _sessionProjectDir();
-    let selected = _selectRunTool(tool.identity, sessionProject, home, _userStateDir(home, process.env, process.platform));
-    if (!selected.ok && selected.notFound && !_hostNamesProject()) {
-      selected = _selectRunTool(tool.identity, root, home, _userStateDir(home, process.env, process.platform));
+    const projectScope = _resolveScope(false, root);
+    const userScope2 = _resolveScope(true);
+    for (const report of reports) for (const tool of report.tools) {
+      if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
+      const projectMatches = projectIndex.get(tool.identity) ?? [];
+      const userMatches = userIndex.get(tool.identity) ?? [];
+      const projectFirst = sessionProject !== null;
+      const first = projectFirst ? project : user;
+      const second = projectFirst ? user : !_hostNamesProject() ? project : void 0;
+      const firstMatches = projectFirst ? projectMatches : userMatches;
+      const secondMatches = projectFirst ? userMatches : projectMatches;
+      const selectedReport = first?.parseError || firstMatches.length ? first : second;
+      const selectedMatches = first?.parseError || firstMatches.length ? firstMatches : secondMatches;
+      if (report.label === "User") tool.shadowed = selectedReport === project && projectMatches.length > 0;
+      const scope = selectedReport === project ? projectScope : userScope2;
+      tool.run = !selectedReport || selectedReport.parseError || selectedMatches.length !== 1 || selectedMatches[0] !== tool || typeof tool.entry.name !== "string" || typeof tool.entry.path !== "string" || tool.entry.status !== "approved" || !scope.ok || scope.scope.normalizeRegistered(tool.entry.path) === null ? null : runLine(tool.identity, null);
     }
-    if (!selected.ok) {
-      tool.run = null;
-      continue;
-    }
-    if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
-    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) {
-      tool.run = null;
-      continue;
-    }
-    const scope = _resolveScope(selected.tool.scope === "user", root);
-    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join6(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -2577,9 +2591,13 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
     pathUnprintable ? "Project path cannot be shown as a command." : "",
     noExample ? "No example is recorded; arguments may be required." : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required."
   ].filter(Boolean).join(" ");
-  const inventory = _collectList().reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
+  const reports = _collectList().reports;
+  const inventory = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   const listed = inventory.length === 1 ? inventory[0] : void 0;
   const selectionDiffers = listed !== void 0 && (listed.report.label.toLowerCase() !== selected.scope || JSON.stringify(listed.t.entry) !== JSON.stringify(entry));
+  const selectedReport = reports.find((report) => report.label.toLowerCase() === selected.scope);
+  const selectedEntry = selectedReport?.tools.find((item) => item.identity === name && JSON.stringify(item.entry) === JSON.stringify(entry));
+  const draft = selectedReport?.drafts.find((item) => item.entry === selectedEntry?.entry);
   const tool = {
     name,
     scope: selected.scope,
@@ -2590,6 +2608,7 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
     usage: optionalText(entry.args),
     ...example ? { example } : {},
     ...exampleIssue ? { exampleIssue } : {},
+    ...draft ? { pendingDraft: { note: draft.note, since: draft.since, state: draft.state } } : {},
     toolScope: optionalText(entry.scope),
     run: example ?? null,
     shadowed: false,
@@ -2602,6 +2621,7 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
   if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
   else {
     const rows = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity]];
+    if (draft) rows.push(["pending draft", draft.state]);
     process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")} |`).join("\n") + "\n\n");
     if (selectionDiffers) process.stdout.write("Run selects a different tool than list shows.\n\n");
     if (refusal) process.stdout.write(`Not runnable: ${refusal}

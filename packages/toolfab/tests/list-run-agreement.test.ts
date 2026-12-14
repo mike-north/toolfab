@@ -1,9 +1,32 @@
 import { symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
-import { cleanupTmpDirs, newHome, newProj, revisionTool, runCli, writeLive, writeProjectRegistry, writeUserRegistry } from './helpers.js';
+import { cleanupTmpDirs, newHome, newProj, revisionTool, runCli, writeLive, writeProjectRegistry, writeStaged, writeUserRegistry } from './helpers.js';
 
 afterAll(cleanupTmpDirs);
+
+it('shows the selected entry pending draft state in text and JSON', () => {
+  const project = newProj(); const home = newHome();
+  const sha = writeLive(project, 'sample', '#!/bin/bash\necho live\n');
+  writeStaged(project, 'sample', '#!/bin/bash\necho pending\n');
+  writeProjectRegistry(project, [{ ...revisionTool('sample', sha), interpreter: 'bash' }]);
+  const json: unknown = JSON.parse(runCli(['show', 'sample', '--json'], { proj: project, home }).stdout);
+  expect(json).toMatchObject({ tool: { pendingDraft: { state: 'pending', note: 'proposed revision' } } });
+  expect(runCli(['show', 'sample'], { proj: project, home }).stdout).toContain('| pending draft | pending |');
+});
+
+it('lists and shows a large registry without repeated registry scans', () => {
+  const project = newProj(); const home = newHome();
+  writeProjectRegistry(project, Array.from({ length: 3000 }, (_, index) => ({ name: `draft-${String(index)}`, path: `scripts/agent-tools/draft-${String(index)}`, status: 'draft' })));
+  for (const args of [['list', '--json'], ['show', 'draft-2999', '--json']]) {
+    const start = performance.now();
+    const result = runCli(args, { proj: project, home });
+    const elapsed = performance.now() - start;
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('draft-2999');
+    expect(elapsed, `${args[0] ?? 'command'} took ${String(Math.round(elapsed))}ms`).toBeLessThan(2000);
+  }
+}, 20000);
 
 it('retains the original list command for approved entries regardless of file integrity', () => {
   const project = newProj(); const home = newHome();

@@ -21,7 +21,6 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { parseRecord } from './input.ts';
-import { sessionProject } from './session-project.ts';
 
 /** Quote a value for a POSIX shell, so any path reaches the variable unchanged. */
 function shellQuote(value: string): string {
@@ -34,10 +33,11 @@ function main(): void {
   const envFile = process.env['CLAUDE_ENV_FILE'];
   if (!envFile) return;
   const input = parseRecord(readFileSync(0, 'utf8'));
-  const project = sessionProject(input, process.env);
+  const startingCwd = input['source'] === 'startup' && typeof input['cwd'] === 'string' ? input['cwd'] : '';
+  const project = process.env['CLAUDE_PROJECT_DIR'] || startingCwd;
   const pluginRoot = process.env['CLAUDE_PLUGIN_ROOT'];
   const lines: string[] = [];
-  if (project) {
+  if (project && isAbsolute(project) && !project.includes('\n')) {
     lines.push(`export TOOLFAB_PROJECT_DIR=${shellQuote(project)}`);
   }
   if (pluginRoot && isAbsolute(pluginRoot) && !pluginRoot.includes('\n')) {

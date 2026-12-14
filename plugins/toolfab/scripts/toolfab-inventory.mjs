@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // plugins/toolfab/src/toolfab-inventory.ts
-import { readFileSync as readFileSync4 } from "node:fs";
+import { readFileSync as readFileSync3 } from "node:fs";
 import { join as join5 } from "node:path";
 
 // packages/toolfab/src/lib/invocation-path.ts
@@ -14,7 +14,7 @@ function _unsupportedInvocationPathNote(userScope) {
 }
 
 // packages/toolfab/src/commands/list.ts
-import { existsSync as existsSync4, lstatSync as lstatSync2, opendirSync, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync3, lstatSync, opendirSync, statSync as statSync2 } from "node:fs";
 import { join as join3, relative, resolve as resolve3 } from "node:path";
 
 // packages/toolfab/src/lib/run-rule.ts
@@ -298,19 +298,6 @@ function _verifyTool(tool, scope) {
 }
 
 // packages/toolfab/src/commands/run.ts
-import {
-  appendFileSync,
-  existsSync as existsSync3,
-  lstatSync,
-  mkdirSync as mkdirSync2,
-  mkdtempSync as mkdtempSync2,
-  readdirSync,
-  readFileSync as readFileSync3,
-  renameSync as renameSync2,
-  rmSync as rmSync2,
-  statSync as statSync2,
-  writeFileSync as writeFileSync2
-} from "node:fs";
 import { isAbsolute, join as join2, resolve as resolve2 } from "node:path";
 var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
 function _sessionProjectDir() {
@@ -322,63 +309,6 @@ function _sessionProjectDir() {
 }
 function _hostNamesProject() {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
-}
-function named(tools, name) {
-  return tools.filter((t) => t !== null && _registeredToolName(t) === name);
-}
-function _selectRunTool(name, projectDir, home, userStateDir2) {
-  const userRegPath = join2(userStateDir2, "registry.json");
-  if (projectDir) {
-    const regPath = _registryPathFor(projectDir);
-    const stateDir = join2(projectDir, ".claude", "toolfab");
-    const isUserRegistry = _sameFile(regPath, userRegPath);
-    if (!isUserRegistry && existsSync3(regPath)) {
-      const registry = _readRegistry(regPath);
-      if (!registry) {
-        return {
-          ok: false,
-          notFound: false,
-          error: `Error: the project registry ${regPath} is not valid JSON with a "tools" array, so no tool runs until it is fixed.
-`
-        };
-      }
-      const homeProject = _sameFile(projectDir, home);
-      const matches = named(registry.tools, name).filter((tool) => !_isQuarantinedRegistryPath(tool.path, "project", homeProject));
-      if (matches.length > 1) {
-        return { ok: false, notFound: false, error: `Error: more than one project registry entry is named "${name}". Edit ${regPath} so exactly one is.
-` };
-      }
-      const [entry] = matches;
-      if (entry) {
-        const path = _normalizePath(entry.path);
-        if (!path) return { ok: false, notFound: false, error: `Error: the project entry "${name}" has an invalid path, so it cannot run.
-` };
-        return { ok: true, tool: { entry, scope: "project", abs: join2(projectDir, path), stateDir } };
-      }
-    }
-  }
-  if (existsSync3(userRegPath)) {
-    const registry = _readRegistry(userRegPath);
-    if (!registry) {
-      return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.
-` };
-    }
-    const matches = named(registry.tools, name).filter((tool) => !_isQuarantinedRegistryPath(tool.path, "user"));
-    if (matches.length > 1) {
-      return { ok: false, notFound: false, error: `Error: more than one user registry entry is named "${name}". Edit ${userRegPath} so exactly one is.
-` };
-    }
-    const [entry] = matches;
-    if (entry) {
-      const path = _normalizeUserRegistryPath(entry.path);
-      if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.
-` };
-      return { ok: true, tool: { entry, scope: "user", abs: join2(userStateDir2, path), stateDir: userStateDir2 } };
-    }
-  }
-  const where = projectDir ? `the project registry (${_registryPathFor(projectDir)}) or the user registry` : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. When you run a tool yourself in a terminal, pass --project <dir> before the name`;
-  return { ok: false, notFound: true, error: `Error: no tool named "${name}" in ${where}.
-` };
 }
 var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
 
@@ -413,11 +343,11 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   for (const { path, top } of queue) {
     let info;
     try {
-      info = statSync3(path);
+      info = statSync2(path);
     } catch (error) {
       if (top && error instanceof Error && "code" in error && error.code === "ENOENT") {
         try {
-          lstatSync2(path);
+          lstatSync(path);
         } catch (linkError) {
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
@@ -485,7 +415,7 @@ function optionalText(value) {
 function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   try {
-    statSync3(regPath);
+    statSync2(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -528,7 +458,7 @@ function buildScopeReport(label, scope, budget) {
     const stagedRel = scope.normalizeStaged(staged.path);
     const stagedAbs = stagedRel ? scope.stagedAbs(stagedRel) : null;
     let state;
-    if (!stagedAbs || !existsSync4(stagedAbs)) {
+    if (!stagedAbs || !existsSync3(stagedAbs)) {
       state = "staged-missing";
     } else if (entry.status !== "approved") {
       state = "new";
@@ -545,10 +475,10 @@ function runLine(identity, _project) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
   return _suggestToolfabCommand(`run ${identity}`);
 }
-function _collectList(root = _sessionProjectDir() ?? process.cwd()) {
+function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
-  const projectAvailable = _sessionProjectDir() !== null || !_hostNamesProject();
+  const projectAvailable = !resolveForRun || _sessionProjectDir() !== null || !_hostNamesProject();
   const conflated = projectAvailable && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
@@ -579,24 +509,38 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd()) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
     if (tool.shadowed) tool.run = null;
   }
-  if (home) for (const report of reports) for (const tool of report.tools) {
-    if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
-    const sessionProject2 = _sessionProjectDir();
-    let selected = _selectRunTool(tool.identity, sessionProject2, home, _userStateDir(home, process.env, process.platform));
-    if (!selected.ok && selected.notFound && !_hostNamesProject()) {
-      selected = _selectRunTool(tool.identity, root, home, _userStateDir(home, process.env, process.platform));
+  if (resolveForRun && home) {
+    const project = reports.find((report) => report.label === "Project");
+    const user = reports.find((report) => report.label === "User");
+    const index = (report) => {
+      const result = /* @__PURE__ */ new Map();
+      for (const tool of report?.tools ?? []) if (typeof tool.identity === "string") {
+        const matches = result.get(tool.identity) ?? [];
+        matches.push(tool);
+        result.set(tool.identity, matches);
+      }
+      return result;
+    };
+    const projectIndex = index(project);
+    const userIndex = index(user);
+    const sessionProject = _sessionProjectDir();
+    const projectScope = _resolveScope(false, root);
+    const userScope2 = _resolveScope(true);
+    for (const report of reports) for (const tool of report.tools) {
+      if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
+      const projectMatches = projectIndex.get(tool.identity) ?? [];
+      const userMatches = userIndex.get(tool.identity) ?? [];
+      const projectFirst = sessionProject !== null;
+      const first = projectFirst ? project : user;
+      const second = projectFirst ? user : !_hostNamesProject() ? project : void 0;
+      const firstMatches = projectFirst ? projectMatches : userMatches;
+      const secondMatches = projectFirst ? userMatches : projectMatches;
+      const selectedReport = first?.parseError || firstMatches.length ? first : second;
+      const selectedMatches = first?.parseError || firstMatches.length ? firstMatches : secondMatches;
+      if (report.label === "User") tool.shadowed = selectedReport === project && projectMatches.length > 0;
+      const scope = selectedReport === project ? projectScope : userScope2;
+      tool.run = !selectedReport || selectedReport.parseError || selectedMatches.length !== 1 || selectedMatches[0] !== tool || typeof tool.entry.name !== "string" || typeof tool.entry.path !== "string" || tool.entry.status !== "approved" || !scope.ok || scope.scope.normalizeRegistered(tool.entry.path) === null ? null : runLine(tool.identity, null);
     }
-    if (!selected.ok) {
-      tool.run = null;
-      continue;
-    }
-    if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
-    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) {
-      tool.run = null;
-      continue;
-    }
-    const scope = _resolveScope(selected.tool.scope === "user", root);
-    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join3(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -610,6 +554,10 @@ function parseRecord(text) {
   const value = JSON.parse(text);
   if (!isRecord(value)) throw new Error("Expected a JSON object");
   return value;
+}
+function parseInput(text) {
+  const record = parseRecord(text);
+  return { tool_name: record["tool_name"], hook_event_name: record["hook_event_name"], cwd: record["cwd"], ...isRecord(record["tool_input"]) ? { tool_input: record["tool_input"] } : {} };
 }
 
 // plugins/toolfab/src/user-state-dir.ts
@@ -632,15 +580,6 @@ function resolveHome() {
   }
 }
 
-// plugins/toolfab/src/session-project.ts
-import { isAbsolute as isAbsolute3 } from "node:path";
-function sessionProject(input, env) {
-  if (!env["CLAUDE_ENV_FILE"]) return null;
-  const startingCwd = input.source === "startup" && typeof input.cwd === "string" ? input.cwd : "";
-  const project = env["CLAUDE_PROJECT_DIR"] || startingCwd;
-  return project && isAbsolute3(project) && !project.includes("\n") ? project : null;
-}
-
 // plugins/toolfab/src/toolfab-inventory.ts
 var OUTPUT_LIMIT = 8192;
 function clean(value, limit) {
@@ -650,10 +589,10 @@ function warningPath(path) {
   const chars = Array.from(clean(path, 1e5));
   return chars.length <= 500 ? chars.join("") : `${chars.slice(0, 240).join("")}...${chars.slice(-257).join("")}`;
 }
-function invocation(entry, projectedProject, stateDir) {
+function invocation(entry, stateDir) {
   const directPath = stateDir ? join5(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
-  const hostUsesRunRule = !process.argv.includes("--cursor") && (!!process.env["CLAUDE_PROJECT_DIR"] || projectedProject !== null);
+  const hostUsesRunRule = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
   const byName = hostUsesRunRule && validName && (entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` || stateDir !== void 0 && needsQuoting);
   if (!byName && needsQuoting) return null;
@@ -666,17 +605,12 @@ function output(text) {
 }
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
-  const input = parseRecord(readFileSync4(0, "utf8"));
-  if (input["hook_event_name"] !== void 0 && input["hook_event_name"] !== "SessionStart" && input["hook_event_name"] !== "sessionStart") return;
-  const projectedProject = sessionProject(input, process.env);
-  const previousProject = process.env["TOOLFAB_PROJECT_DIR"];
-  if (projectedProject) process.env["TOOLFAB_PROJECT_DIR"] = projectedProject;
-  const root = _sessionProjectDir() ?? ((typeof input["cwd"] === "string" ? input["cwd"] : "") || process.cwd());
+  const input = parseInput(readFileSync3(0, "utf8"));
+  if (input.hook_event_name !== void 0 && input.hook_event_name !== "SessionStart" && input.hook_event_name !== "sessionStart") return;
+  const root = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || (typeof input.cwd === "string" ? input.cwd : "") || process.cwd();
   const home = resolveHome();
   const userDir = home ? userStateDir(home, process.env, process.platform) : null;
-  const { reports } = _collectList(root);
-  if (previousProject === void 0) delete process.env["TOOLFAB_PROJECT_DIR"];
-  else process.env["TOOLFAB_PROJECT_DIR"] = previousProject;
+  const { reports } = _collectList(root, false);
   const warnings = reports.filter((report) => report.parseError || report.malformed).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
   const entries = reports.flatMap((report) => report.tools.map((tool) => ({ report, tool })));
   const priority = (item) => item.tool.run === null ? 0 : item.tool.integrity === "OK" ? 2 : 1;
@@ -687,7 +621,7 @@ function main() {
     const entry = { name: tool.name, path: tool.path, args: tool.usage, permissionRule: typeof tool.entry.permissionRule === "string" ? tool.entry.permissionRule : "" };
     const draft = report.drafts.find((item) => item.entry === tool.entry);
     const notes = [tool.status === "approved" ? "" : `status: ${clean(tool.status, 120)}`, draft ? `pending draft: ${draft.state}` : "", tool.shadowed ? "shadowed by project tool" : "", tool.duplicate ? "duplicate name" : "", tool.malformed ? "malformed" : "", tool.identityUncertain ? "identity uncertain" : "", tool.malformedMatch ? "malformed matching entry" : ""].filter(Boolean);
-    const call = tool.run === null ? null : invocation(entry, projectedProject, userScope ? userDir ?? void 0 : void 0);
+    const call = tool.run === null ? null : invocation(entry, userScope ? userDir ?? void 0 : void 0);
     const guidance = tool.run === null ? "" : call === null ? _unsupportedInvocationPathNote(userScope) : `run:
 
 ${_fencedCommand(call)}`;

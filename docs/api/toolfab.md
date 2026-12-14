@@ -78,7 +78,7 @@ Discover the optional BSD filesystem flag utility; other platforms keep the docu
 </td></tr>
 <tr><td>
 
-[\_collectList(root)](./toolfab._collectlist.md)
+[\_collectList(root, resolveForRun)](./toolfab._collectlist.md)
 
 
 </td><td>

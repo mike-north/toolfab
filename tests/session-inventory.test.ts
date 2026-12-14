@@ -1,7 +1,7 @@
 /** Session discovery exposes inherited registry status without modifying either scope. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -41,28 +41,30 @@ function approved(root: string, tool: ReturnType<typeof entry>, scope: 'project'
 }
 describe('SessionStart registry inventory', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-  it.each(['host project replaces an earlier export', 'startup cwd supplies the project'])('matches the command after the session export: %s', (scenario) => {
+  it.each(['resume', 'no trailing newline'])('uses the payload project and preserves the session export for %s', (scenario) => {
     const { project, home } = fixture();
     const prior = join(home, 'prior'); mkdirSync(prior);
-    const bytes = '#!/bin/bash\necho selected\n';
     mkdirSync(join(project, 'tools'));
-    writeFileSync(join(project, 'tools', 'chosen'), bytes);
-    registry(project, JSON.stringify({ tools: [{ ...entry('chosen'), args: '', interpreter: 'bash', approvedSha256: createHash('sha256').update(bytes).digest('hex'), permissionRule: 'Bash(toolfab run chosen:*)' }] }));
-    registry(prior, JSON.stringify({ tools: [{ ...entry('wrong'), status: 'draft' }] }));
-    const envFile = join(home, 'session-env'); writeFileSync(envFile, '');
+    writeFileSync(join(project, 'tools/chosen'), '#!/bin/bash\necho chosen\n');
+    chmodSync(join(project, 'tools/chosen'), 0o755);
+    registry(project, JSON.stringify({ tools: [{ ...entry('chosen'), permissionRule: 'Bash(toolfab run chosen:*)' }] }));
+    registry(prior, JSON.stringify({ tools: [entry('wrong')] }));
+    const envFile = join(home, 'session-env');
+    const initial = scenario === 'no trailing newline' ? 'export OTHER=1' : '';
+    writeFileSync(envFile, initial);
     const plugin = resolve('plugins/toolfab');
-    const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_ENV_FILE: envFile, TOOLFAB_PROJECT_DIR: scenario.startsWith('host') ? prior : '', CLAUDE_PROJECT_DIR: scenario.startsWith('host') ? project : '', CURSOR_PROJECT_DIR: '' };
-    const input = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', cwd: project });
+    const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_ENV_FILE: envFile, TOOLFAB_PROJECT_DIR: prior, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+    const input = JSON.stringify({ hook_event_name: 'SessionStart', source: 'resume', cwd: project });
     const inventory = spawnSync(process.execPath, [executable], { cwd: project, env, input, encoding: 'utf8' });
     expect(inventory.stdout).toContain('chosen [project]');
     expect(inventory.stdout).not.toContain('wrong [project]');
-    const command = /^```sh\n(toolfab run chosen)\n```$/m.exec(inventory.stdout)?.[1];
-    expect(command).toBeDefined();
+    expect(inventory.stdout).toContain('```sh\ntools/chosen --help\n```');
+    const result = spawnSync('/bin/sh', ['-c', 'tools/chosen --help'], { cwd: project, env, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe('chosen\n');
     const exported = spawnSync(process.execPath, [join(plugin, 'scripts/toolfab-session.mjs')], { cwd: project, env, input, encoding: 'utf8' });
     expect(exported.status, exported.stderr).toBe(0);
-    const result = spawnSync('/bin/sh', ['-c', '. "$1"; eval "$2"', 'sh', envFile, command ?? ''], { cwd: project, env, encoding: 'utf8' });
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toBe('selected\n');
+    expect(readFileSync(envFile, 'utf8')).toBe(`${initial}export PATH="$PATH":'${join(plugin, 'bin')}'\n`);
   });
   it('associates each pending draft with its own duplicate registry entry', () => {
     const { project, home } = fixture();
@@ -408,7 +410,7 @@ it('withholds commands when a malformed name leaves the matching identity unknow
     expect(session.stdout).toContain('Warning: project registry');
     expect(session.stdout).toContain('healthy [project]');
     expect(session.stdout).toContain('personal [user]');
-    expect(session.stdout).toContain('```sh\ntools/healthy --help\n```');
+    expect(session.stdout).not.toContain('run:');
     const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
       objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'healthy', identityUncertain: true, run: 'npx toolfab run healthy' })]) }),
@@ -417,7 +419,7 @@ it('withholds commands when a malformed name leaves the matching identity unknow
   } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });
 
-it('keeps project run guidance when a matching user entry is malformed', () => {
+it('keeps the session ambiguity notice and lists the selected project entry', () => {
   const { project, home } = fixture();
   try {
     registry(project, JSON.stringify({ tools: [approved(project, entry('same')), approved(project, entry('healthy'))] }));
@@ -426,7 +428,7 @@ it('keeps project run guidance when a matching user entry is malformed', () => {
     expect(session.stdout).toContain('same [project]');
     expect(session.stdout).toContain('same [user]');
     expect(session.stdout).toContain('malformed matching entry');
-    expect(session.stdout).toContain('```sh\ntools/same --help\n```');
+    expect(session.stdout).not.toContain('```sh\ntools/same --help\n```');
     expect(session.stdout).toContain('```sh\ntools/healthy --help\n```');
     const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
@@ -510,12 +512,7 @@ describe('session inventory priority and scope isolation', () => {
     const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
     expect(context).toContain('Warning: user registry');
     expect(context).toContain('working [project]');
-    if (host === 'codex') {
-      expect(context).not.toContain('run:');
-      expect(context).not.toContain('npx toolfab run working');
-    } else {
-      expect(context).toContain('```sh\ntools/working --help\n```');
-    }
+    expect(context).toContain('```sh\ntools/working --help\n```');
     const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(list.status).toBe(1);
     expect(JSON.parse(list.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
