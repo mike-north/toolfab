@@ -4,13 +4,50 @@
 
 ## \_runList() function
 
-Report registries and drift, with one user report for a registry shared by both scopes.
+Render the same observations for human and machine consumers.
 
 **Signature:**
 
 ```typescript
-export declare function _runList(): number;
+export declare function _runList(json?: boolean): number;
 ```
+
+## Parameters
+
+<table><thead><tr><th>
+
+Parameter
+
+
+</th><th>
+
+Type
+
+
+</th><th>
+
+Description
+
+
+</th></tr></thead>
+<tbody><tr><td>
+
+json
+
+
+</td><td>
+
+boolean
+
+
+</td><td>
+
+_(Optional)_
+
+
+</td></tr>
+</tbody></table>
+
 **Returns:**
 
 number

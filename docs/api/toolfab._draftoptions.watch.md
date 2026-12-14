@@ -4,7 +4,7 @@
 
 ## \_DraftOptions.watch property
 
-Patterns to add to the scope's watchlist (config.json watchlist.add); watching only narrows what passes.
+Patterns added to the scope's active watchlist.
 
 **Signature:**
 

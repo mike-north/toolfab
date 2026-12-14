@@ -5,6 +5,9 @@ import { mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+
+const objectContaining = (value: Record<string, unknown>): unknown => expect.objectContaining(value) as unknown;
+const arrayContaining = (value: unknown[]): unknown => expect.arrayContaining(value) as unknown;
 import { isArray, isRecord, parseRecord } from '../plugins/toolfab/src/input.ts';
 
 const executable = resolve('plugins/toolfab/scripts/toolfab-inventory.mjs');
@@ -32,12 +35,12 @@ const userEntry = (name: string) => ({ ...entry(name), path: `use-only-toolfab-t
 describe('SessionStart registry inventory', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
   it('is silent without state', () => { const { project, home } = fixture(); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
-  it('lists approved entries from both scopes and shadows before filtering status', () => {
+  it('lists all entries from both scopes and marks shadowed names', () => {
     const { project, home } = fixture();
     const p = registry(project, JSON.stringify({ tools: [entry('project'), entry('shadow', 'draft'), entry('retired', 'retired')] }));
     const u = registry(home, JSON.stringify({ tools: [userEntry('user'), userEntry('shadow')] }), 'user');
     const before = [readFileSync(p, 'utf8'), readFileSync(u, 'utf8')]; const result = run(project, home);
-    expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain('user'); expect(result.stdout).toContain('Purpose project'); expect(result.stdout).toContain('--help'); expect(result.stdout).not.toContain('shadow'); expect(result.stdout).not.toContain('retired');
+    expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain('user'); expect(result.stdout).toContain('Purpose project'); expect(result.stdout).toContain('--help'); expect(result.stdout).toContain('shadow [project]'); expect(result.stdout).toContain('shadow [user] — Purpose shadow; shadowed by project tool'); expect(result.stdout).toContain('retired [project] — Purpose retired; status: retired');
     expect([readFileSync(p, 'utf8'), readFileSync(u, 'utf8')]).toEqual(before);
   });
   it.each(['{', '{}', '{"tools":[42]}'])('warns once for invalid registry %s without failing', (content) => {
@@ -52,7 +55,7 @@ describe('SessionStart registry inventory', () => {
     expect(result.stdout).toContain('with-args [project] — Purpose with-args; run: tools/with-args --help');
     expect(result.stdout).toContain('no-args [project] — Purpose no-args; run: tools/no-args\n');
     expect(result.stdout).toContain(`mine [user] — Purpose mine; run: ${join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'mine')} --help`);
-    expect(result.stdout).not.toContain('legacy');
+    expect(result.stdout).toContain('legacy [user] — Purpose legacy'); expect(result.stdout).not.toContain('run: tools/legacy');
     expect(result.stdout).not.toMatch(/args: *$/m);
   });
   it('shows toolfab run <name> for a tool approved with that rule, in Claude Code only', () => {
@@ -65,6 +68,13 @@ describe('SessionStart registry inventory', () => {
     const cursor = spawnSync(process.execPath, [executable, '--cursor'], { input: JSON.stringify({ hook_event_name: 'sessionStart', cwd: project }), encoding: 'utf8', env: inventoryEnv(project, home) });
     expect(cursor.stdout).toContain('run: tools/fresh --help');
   });
+  it('uses the fixed approved name when an entry name has been edited', () => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [{ ...entry('edited'), approvedName: 'report', permissionRule: 'Bash(toolfab run report:*)' }] }));
+    const result = run(project, home);
+    expect(result.stdout).toContain('report [project]');
+    expect(result.stdout).toContain('run: toolfab run report --help');
+  });
   it('preserves usable entries when optional display metadata is malformed', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [{ ...entry('usable'), args: 42 }] })); const result = run(project, home); expect(result.stdout).toContain('usable'); expect(result.stdout).not.toMatch(/warning/i); });
   it('accepts inherited null slots silently', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [null] })); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
   it('preserves the registry filename in a long warning path', () => { const { project, home } = fixture(); const deep = join(project, ...Array.from({ length: 8 }, () => 'a'.repeat(80))); mkdirSync(deep, { recursive: true }); registry(deep, '{'); const result = run(deep, home); expect(result.stdout).toContain('registry.json'); expect(result.stdout).toContain('project'); });
@@ -72,7 +82,52 @@ describe('SessionStart registry inventory', () => {
   it('reports one warning for an unreadable registry path', () => { const { project, home } = fixture(); const path = join(project, '.claude', 'toolfab', 'registry.json'); mkdirSync(path, { recursive: true }); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toContain(path); expect(result.stdout.match(/warning/gi)).toHaveLength(1); });
   it('treats a registry shared by configuration as user scope once', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [userEntry('shared')] })); const result = run(project, home, join(project, '.claude')); expect(result.stdout.match(/^shared \[/gm)).toHaveLength(1); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
   it('recognizes two hard links to the same registry as one user scope', () => { const { project, home } = fixture(); const user = registry(home, JSON.stringify({ tools: [userEntry('shared')] }), 'user'); const dir = join(project, '.claude', 'toolfab'); mkdirSync(dir, { recursive: true }); linkSync(user, join(dir, 'registry.json')); const result = run(project, home); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
-  it('keeps the first duplicate name deterministically', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('same', 'draft'), entry('same')] })); expect(run(project, home).stdout).toBe(''); });
+  it('renders duplicate names without runnable guidance', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('same', 'draft'), entry('same')] })); const output = run(project, home).stdout; expect(output.match(/same \[project\]/g)).toHaveLength(2); expect(output.match(/duplicate name/g)).toHaveLength(2); expect(output).not.toContain('run:'); });
+  it.each([
+    ['missing path', { name: 'same', status: 'draft' }],
+    ['missing status', { name: 'same', path: 'tools/same' }],
+  ])('preserves project shadowing with %s', (_label, projectEntry) => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [projectEntry, entry('visible')] }));
+    registry(home, JSON.stringify({ tools: [userEntry('same'), userEntry('other')] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('visible [project]');
+    expect(session.stdout).toContain('other [user]');
+    expect(session.stdout).toContain('same [user] — Purpose same; shadowed by project tool'); expect(session.stdout).not.toContain('run: toolfab run same');
+    const table = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(table.stdout).toContain('same (shadowed by project tool)');
+    const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(JSON.parse(list.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', tools: arrayContaining([objectContaining({ name: 'same', shadowed: true, run: null })]) })]) }));
+  });
+  it('keeps other inventory when optional metadata cannot be converted to a string', () => {
+    const { project, home } = fixture();
+    const bad = { toString: null };
+    registry(project, JSON.stringify({ tools: [{ ...entry('malformed'), purpose: bad, args: bad, staged: { path: '.claude/toolfab/staging/malformed', note: bad, since: bad } }, entry('visible')] }));
+    registry(home, JSON.stringify({ tools: [userEntry('other')] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('malformed [project]');
+    expect(session.stdout).toContain('visible [project]');
+    expect(session.stdout).toContain('other [user]');
+    const table = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    const json = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(table.stdout).toContain('visible');
+    expect(table.stdout).toContain('other');
+    expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'malformed', purpose: '', usage: '' }), objectContaining({ name: 'visible' })]), drafts: [objectContaining({ name: 'malformed', note: '', since: '' })] }), objectContaining({ scope: 'user', tools: arrayContaining([objectContaining({ name: 'other' })]) })]) }));
+  });
+  it('normalizes surrounding whitespace in user paths for all inventory outputs', () => {
+    const { project, home } = fixture();
+    const tool = userEntry('trimmed');
+    const live = join(home, '.config', 'toolfab', tool.path);
+    const bytes = '#!/bin/sh\nexit 0\n';
+    mkdirSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run'), { recursive: true });
+    writeFileSync(live, bytes);
+    registry(home, JSON.stringify({ tools: [{ ...tool, path: `  ${tool.path}  `, approvedSha256: createHash('sha256').update(bytes).digest('hex') }] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain(`run: ${live} --help`);
+    expect(session.stdout).not.toContain('spaces or shell metacharacters');
+    const json = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', tools: [objectContaining({ name: 'trimmed', path: tool.path, integrity: 'OK' })] })]) }));
+  });
   it('bounds output and prevents metadata from adding lines', () => {
     const { project, home } = fixture(); registry(project, JSON.stringify({ tools: Array.from({ length: 200 }, (_, i) => ({ ...entry(`n${String(i)}`), purpose: 'bad\nline\u001b[31m\u202e' + 'x'.repeat(200) })) }));
     const result = run(project, home); expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(8192); expect(result.stdout).toMatch(/truncat/i); expect(result.stdout).not.toContain('\u001b'); expect(result.stdout).not.toContain('\u202e'); expect(result.stdout).not.toContain('\nline');
@@ -257,3 +312,171 @@ function cursorPreToolUse(plugin: string, project: string, env: NodeJS.ProcessEn
   expect(result.status, result.stderr).toBe(0);
   return parseRecord(result.stdout);
 }
+
+it('uses the same registered identity and purpose as the JSON inventory', () => {
+  const { project, home } = fixture();
+  try {
+    registry(project, JSON.stringify({ tools: [{ ...entry('edited'), approvedName: 'fixed', purpose: 'Shared purpose', permissionRule: 'Bash(toolfab run fixed:*)' }] }));
+    const env = inventoryEnv(project, home);
+    const json = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env, encoding: 'utf8' });
+    const data: unknown = JSON.parse(json.stdout);
+    expect(data).toEqual(objectContaining({ schemaVersion: 1, scopes: arrayContaining([objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'fixed', purpose: 'Shared purpose' })]) })]) }));
+    const session = run(project, home);
+    expect(session.stdout).toContain('fixed [project] — Shared purpose');
+  } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
+});
+
+describe('shared inventory in every session host', () => {
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it.each(['claude', 'codex', 'cursor'])('%s shows every duplicate and withholds ambiguous guidance', (host) => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [entry('same'), { ...entry('same', 'draft'), purpose: 'Second entry' }, entry('unique')] }));
+    const plugin = resolve('plugins/toolfab');
+    const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(result.status).toBe(0);
+    const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    expect(typeof context).toBe('string');
+    if (typeof context !== 'string') throw new Error('missing context');
+    expect(context.match(/same \[project\]/g)).toHaveLength(2);
+    expect(context.match(/duplicate name/g)).toHaveLength(2);
+    expect(context).toContain('Second entry');
+    expect(context).toContain('unique [project]');
+    expect(context).not.toMatch(/run: (?:toolfab run same|tools\/same)/);
+  });
+  it.each(['claude', 'codex', 'cursor'].flatMap((host) => ['name', 'path', 'status'].map((field) => [host, field])))('%s warns and renders malformed %s without making an ambiguous name runnable', (host, field) => {
+    const { project, home } = fixture();
+    if (!host || !field) throw new Error('missing host or field');
+    const malformed = { ...entry('same'), [field]: 42 };
+    registry(project, JSON.stringify({ tools: [entry('same'), malformed, entry('healthy')] }));
+    registry(home, JSON.stringify({ tools: [userEntry('personal')] }), 'user');
+    const plugin = resolve('plugins/toolfab');
+    const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    expect(context).toContain('Warning: project registry');
+    expect(context).toContain('malformed');
+    expect(context).toContain('healthy [project]');
+    expect(context).toContain('personal [user]');
+    expect(context).not.toMatch(/run: (?:toolfab run same|tools\/same)/);
+  });
+});
+
+it('withholds commands when a malformed name leaves the matching identity unknown', () => {
+  const { project, home } = fixture();
+  try {
+    registry(project, JSON.stringify({ tools: [entry('healthy'), { ...entry('same', 'draft'), name: 42 }] }));
+    registry(home, JSON.stringify({ tools: [userEntry('personal')] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('Warning: project registry');
+    expect(session.stdout).toContain('healthy [project]');
+    expect(session.stdout).toContain('personal [user]');
+    expect(session.stdout).not.toContain('run:');
+    const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'healthy', identityUncertain: true, run: null })]) }),
+      objectContaining({ scope: 'user', tools: arrayContaining([objectContaining({ name: 'personal', identityUncertain: true, run: null })]) }),
+    ]) }));
+  } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
+});
+
+it('withholds run guidance when a matching entry in the other scope is malformed', () => {
+  const { project, home } = fixture();
+  try {
+    registry(project, JSON.stringify({ tools: [entry('same'), entry('healthy')] }));
+    registry(home, JSON.stringify({ tools: [{ ...userEntry('same'), status: 42 }] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('same [project]');
+    expect(session.stdout).toContain('same [user]');
+    expect(session.stdout).toContain('malformed matching entry');
+    expect(session.stdout).not.toContain('run: tools/same');
+    expect(session.stdout).toContain('run: tools/healthy --help');
+    const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'same', malformedMatch: true, run: null }), objectContaining({ name: 'healthy', malformedMatch: false })]) }),
+    ]) }));
+  } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
+});
+
+describe('session inventory priority and scope isolation', () => {
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it.each(['claude', 'codex', 'cursor'])('%s keeps runnable approved tools ahead of drafts within the output cap', (host) => {
+    const { project, home } = fixture();
+    const drafts = Array.from({ length: 70 }, (_, index) => ({ ...entry(`draft-${String(index)}`, 'draft'), purpose: 'D'.repeat(220) }));
+    const projectTool = entry('project-ready');
+    const userTool = userEntry('user-ready');
+    const bytes = '#!/bin/bash\nexit 0\n';
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    mkdirSync(join(project, 'tools'));
+    mkdirSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run'), { recursive: true });
+    writeFileSync(join(project, projectTool.path), bytes);
+    writeFileSync(join(home, '.config', 'toolfab', userTool.path), bytes);
+    registry(project, JSON.stringify({ tools: [...drafts, { ...projectTool, approvedSha256: sha, interpreter: 'bash' }] }));
+    registry(home, JSON.stringify({ tools: [{ ...userTool, approvedSha256: sha, interpreter: 'bash' }] }), 'user');
+    for (const name of ['project-ready', 'user-ready']) {
+      const invocation = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'run', name], { env: inventoryEnv(project, home), encoding: 'utf8' });
+      expect(invocation.status, invocation.stderr).toBe(0);
+    }
+    const plugin = resolve('plugins/toolfab');
+    const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(result.status, result.stderr).toBe(0);
+    expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(8192);
+    const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    if (typeof context !== 'string') throw new Error('missing context');
+    expect(context).toContain('project-ready [project]');
+    expect(context).toContain('user-ready [user]');
+    expect(context.indexOf('project-ready [project]')).toBeLessThan(context.indexOf('user-ready [user]'));
+    expect(context.indexOf('user-ready [user]')).toBeLessThan(context.indexOf('draft-0 [project]'));
+    expect(context).toContain('Inventory truncated');
+  });
+  it('prioritizes a pin-matching approved entry over missing approved entries at the cap', () => {
+    const { project, home } = fixture();
+    const missing = Array.from({ length: 70 }, (_, index) => ({ ...entry(`missing-${String(index)}`), purpose: 'M'.repeat(220), approvedSha256: '0'.repeat(64) }));
+    const tool = entry('present');
+    const bytes = '#!/bin/bash\nexit 0\n';
+    mkdirSync(join(project, 'tools'));
+    writeFileSync(join(project, tool.path), bytes);
+    registry(project, JSON.stringify({ tools: [...missing, { ...tool, approvedSha256: createHash('sha256').update(bytes).digest('hex'), interpreter: 'bash' }] }));
+    const session = run(project, home);
+    expect(Buffer.byteLength(session.stdout)).toBeLessThanOrEqual(8192);
+    expect(session.stdout).toContain('present [project]');
+    expect(session.stdout).toContain('run: tools/present --help');
+    expect(session.stdout).toContain('Inventory truncated');
+    expect(session.stdout.indexOf('present [project]')).toBeLessThan(session.stdout.indexOf('missing-0 [project]'));
+  });
+  it('withholds user run guidance when the project registry cannot be parsed', () => {
+    const { project, home } = fixture();
+    registry(project, '{');
+    registry(home, JSON.stringify({ tools: [userEntry('personal')] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('Warning: project registry');
+    expect(session.stdout).toContain('personal [user]');
+    expect(session.stdout).toContain('identity uncertain');
+    expect(session.stdout).not.toContain('run:');
+    const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(list.status).toBe(1);
+    expect(JSON.parse(list.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+      objectContaining({ scope: 'user', tools: [objectContaining({ name: 'personal', identityUncertain: true, run: null })] }),
+    ]) }));
+  });
+  it.each(['claude', 'codex', 'cursor'])('%s keeps project run guidance when the user registry cannot be parsed', (host) => {
+    const { project, home } = fixture();
+    const tool = entry('working');
+    const bytes = '#!/bin/sh\nexit 0\n';
+    mkdirSync(join(project, 'tools'));
+    writeFileSync(join(project, tool.path), bytes);
+    registry(project, JSON.stringify({ tools: [{ ...tool, approvedSha256: createHash('sha256').update(bytes).digest('hex') }] }));
+    registry(home, '{', 'user');
+    const plugin = resolve('plugins/toolfab');
+    const result = spawnSync('/bin/sh', ['-c', sessionCommand(host, plugin)], { input: JSON.stringify({ cwd: project }), encoding: 'utf8', env: hostEnvironment(host, plugin, project, home) });
+    expect(result.status, result.stderr).toBe(0);
+    const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
+    expect(context).toContain('Warning: user registry');
+    expect(context).toContain('working [project]');
+    expect(context).toContain('run: tools/working --help');
+    const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(list.status).toBe(1);
+    expect(JSON.parse(list.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+      objectContaining({ scope: 'project', tools: [objectContaining({ name: 'working', integrity: 'OK', identityUncertain: false, run: 'npx toolfab run working' })] }),
+      objectContaining({ scope: 'user', registry: objectContaining({ status: 'error' }) }),
+    ]) }));
+  });
+});

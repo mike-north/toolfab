@@ -4,10 +4,15 @@
  * errors, per plugins/toolfab/commands/list.md and
  * docs/toolfab/cli-surface.md §Verbs.
  */
-import { writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+
+const objectContaining = (value: Record<string, unknown>): unknown => expect.objectContaining(value) as unknown;
+const arrayContaining = (value: unknown[]): unknown => expect.arrayContaining(value) as unknown;
 import {
+  CLI,
   cleanupTmpDirs,
   newHome,
   newProj,
@@ -30,6 +35,209 @@ describe("toolfab list", () => {
     expect(r.stdout).toContain("## User tools");
     expect(r.stdout).toContain("no project tools registered");
     expect(r.stdout).toContain("no user tools registered");
+  });
+
+  it("notices unregistered files in live and staging directories without making them runnable", () => {
+    const proj = newProj();
+    const home = newHome();
+    const live = join(proj, "scripts", "use-only-toolfab-to-run");
+    mkdirSync(join(live, "nested"), { recursive: true });
+    writeFileSync(join(live, "nested", "stray"), "#!/bin/sh\nexit 0\n");
+    writeLive(proj, "old-stray", "#!/bin/sh\nexit 0\n");
+    writeStaged(proj, "staged-stray", "#!/bin/sh\nexit 0\n");
+    writeFileSync(join(home, ".config", "toolfab", "use-only-toolfab-to-run", "user-stray"), "#!/bin/sh\nexit 0\n");
+    writeFileSync(join(home, ".config", "toolfab", "staging", "user-draft"), "#!/bin/sh\nexit 0\n");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Not registered");
+    expect(result.stdout).toContain("scripts/use-only-toolfab-to-run/nested/stray");
+    expect(result.stdout).toContain("scripts/agent-tools/old-stray");
+    expect(result.stdout).toContain(".claude/toolfab/staging/staged-stray");
+    expect(result.stdout).toContain(join(home, ".config", "toolfab", "use-only-toolfab-to-run", "user-stray"));
+    expect(result.stdout).toContain(join(home, ".config", "toolfab", "staging", "user-draft"));
+    expect(runCli(["run", "old-stray"], { proj, home }).status).toBe(127);
+  });
+
+  it("omits the notice when all artifacts are registered", () => {
+    const proj = newProj();
+    const home = newHome();
+    const sha = writeLive(proj, "registered", "#!/bin/sh\nexit 0\n");
+    writeStaged(proj, "registered", "#!/bin/sh\nexit 0\n");
+    writeProjectRegistry(proj, [revisionTool("registered", sha)]);
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain("Not registered");
+  });
+
+  it("flushes a large piped inventory before exiting", () => {
+    const proj = newProj();
+    for (let i = 0; i < 3000; i++) writeFileSync(join(proj, "scripts", "agent-tools", `file-${String(i).padStart(4, "0")}`), "x");
+    const result = spawnSync("/bin/sh", ["-c", '"$1" "$2" list | (sleep 1; cat)', "sh", process.execPath, CLI], {
+      env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: newHome(), XDG_CONFIG_HOME: "", APPDATA: "" }, encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("file-2999");
+    expect(result.stdout).toContain("## Summary");
+  });
+
+  it("inspects project folders when the registries share a file", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeUserRegistry(home, []);
+    symlinkSync(join(home, ".config", "toolfab", "registry.json"), join(proj, ".claude", "toolfab", "registry.json"));
+    writeLive(proj, "project-stray", "x");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("scripts/agent-tools/project-stray");
+  });
+
+  it("inspects folders despite a malformed registry", () => {
+    const proj = newProj();
+    writeFileSync(join(proj, ".claude", "toolfab", "registry.json"), "{");
+    writeLive(proj, "stray-after-error", "x");
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("PARSE ERROR");
+    expect(result.stdout).toContain("scripts/agent-tools/stray-after-error");
+    expect(result.stdout).toContain("registration could not be determined");
+  });
+
+  it("follows directory links while detecting cycles", () => {
+    const proj = newProj();
+    const target = join(proj, "target");
+    mkdirSync(target);
+    writeFileSync(join(target, "linked-script"), "x");
+    symlinkSync(target, join(proj, "scripts", "agent-tools", "linked"));
+    symlinkSync(join(proj, "scripts", "agent-tools"), join(target, "cycle"));
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("scripts/agent-tools/linked/linked-script");
+    expect(result.stdout).toContain("not inspected");
+  });
+
+  it("lists unregistered files with ordinary names and no shebang in every tool folder", () => {
+    const proj = newProj();
+    const home = newHome();
+    const dirs = [
+      join(proj, "scripts", "agent-tools"),
+      join(proj, "scripts", "use-only-toolfab-to-run"),
+      join(proj, ".claude", "toolfab", "staging"),
+      join(home, ".config", "toolfab", "use-only-toolfab-to-run"),
+      join(home, ".config", "toolfab", "staging"),
+    ];
+    for (const dir of dirs) {
+      mkdirSync(dir, { recursive: true });
+      for (const name of ["README.md", ".gitignore", ".gitkeep"]) writeFileSync(join(dir, name), "printf hello\n");
+    }
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    for (const dir of dirs) for (const name of ["README.md", ".gitignore", ".gitkeep"]) {
+      const path = join(dir, name);
+      expect(result.stdout).toContain(path.startsWith(proj + "/") ? path.slice(proj.length + 1) : path);
+    }
+  });
+
+  it("inspects housekeeping-named scripts, directories and links at tool-folder roots", () => {
+    const proj = newProj();
+    const home = newHome();
+    const live = join(proj, "scripts", "agent-tools");
+    const staged = join(proj, ".claude", "toolfab", "staging");
+    const user = join(home, ".config", "toolfab", "use-only-toolfab-to-run");
+    for (const name of ["README.md", ".gitignore", ".gitkeep"]) {
+      writeFileSync(join(live, name), "#!/bin/sh\nexit 0\n");
+      mkdirSync(join(staged, name));
+      writeFileSync(join(staged, name, "script"), "#!/bin/sh\n");
+      symlinkSync(join(proj, "ordinary"), join(user, name));
+    }
+    writeFileSync(join(proj, "ordinary"), "not a script");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    for (const name of ["README.md", ".gitignore", ".gitkeep"]) {
+      expect(result.stdout).toContain(`scripts/agent-tools/${name}`);
+      expect(result.stdout).toContain(`.claude/toolfab/staging/${name}/script`);
+      expect(result.stdout).toContain(join(user, name));
+    }
+  });
+
+  it("reports housekeeping-named special files it cannot inspect as regular files", () => {
+    const proj = newProj();
+    const path = join(proj, "scripts", "agent-tools", "README.md");
+    symlinkSync("/dev/null", path);
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("not inspected");
+    expect(result.stdout).toContain("scripts/agent-tools/README.md");
+  });
+
+  it("visits a real directory only once despite repeated directory links", () => {
+    const proj = newProj();
+    const dir = join(proj, "scripts", "agent-tools");
+    const target = join(proj, "shared");
+    mkdirSync(target);
+    writeFileSync(join(target, "unique-script"), "#!/bin/sh\n");
+    for (let i = 0; i < 12; i++) symlinkSync(target, join(dir, `alias-${String(i)}`));
+    const home = newHome();
+    symlinkSync(target, join(home, ".config", "toolfab", "use-only-toolfab-to-run", "shared"));
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout.match(/unique-script/g)).toHaveLength(1);
+    expect(result.stdout).toContain("already inspected");
+  });
+
+  it("reports an incomplete inspection when the entry limit is reached", () => {
+    const proj = newProj();
+    const dir = join(proj, "scripts", "agent-tools");
+    const home = newHome();
+    const userDir = join(home, ".config", "toolfab", "use-only-toolfab-to-run");
+    for (let i = 0; i < 6000; i++) writeFileSync(join(dir, `entry-${String(i)}`), "x");
+    for (let i = 0; i < 4010; i++) writeFileSync(join(userDir, `entry-${String(i)}`), "x");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("not fully inspected");
+    expect(result.stdout).toContain(userDir);
+  });
+
+  it("reports names used for housekeeping when nested inside tool folders", () => {
+    const proj = newProj();
+    const nested = join(proj, "scripts", "agent-tools", "nested");
+    mkdirSync(nested);
+    for (const name of ["README.md", "registry.json", ".gitignore", ".gitkeep"]) writeFileSync(join(nested, name), "x");
+    const result = runCli(["list"], { proj, home: newHome() });
+    for (const name of ["README.md", "registry.json", ".gitignore", ".gitkeep"]) expect(result.stdout).toContain(`nested/${name}`);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("reports a directory it cannot read", () => {
+    const proj = newProj();
+    const dir = join(proj, "scripts", "agent-tools", "private");
+    mkdirSync(dir);
+    chmodSync(dir, 0o000);
+    try {
+      const result = runCli(["list"], { proj, home: newHome() });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("not inspected");
+      expect(result.stdout).toContain("scripts/agent-tools/private");
+    } finally { chmodSync(dir, 0o700); }
+  });
+
+  it("escapes control characters and distinguishes literal escape sequences", () => {
+    const proj = newProj();
+    const dir = join(proj, "scripts", "agent-tools");
+    writeFileSync(join(dir, "line\nbreak"), "x");
+    writeFileSync(join(dir, "line\\nbreak"), "x");
+    writeFileSync(join(dir, "color\u001b[31m"), "x");
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.stdout).toContain(String.raw`line\nbreak`);
+    expect(result.stdout).toContain(String.raw`line\\nbreak`);
+    expect(result.stdout).toContain(String.raw`color\u001b[31m`);
+    expect(result.stdout).not.toContain("\u001b");
+  });
+
+  it("escapes controls in registry metadata as well as discovered paths", () => {
+    const proj = newProj();
+    writeProjectRegistry(proj, [{ name: "color\u001b[31m", path: "scripts/agent-tools/a\u001b[0m", status: "draft" }]);
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.stdout).not.toContain("\u001b");
+    expect(result.stdout).toContain(String.raw`\u001b`);
   });
 
   it("renders an OK approved tool with its integrity status", () => {
@@ -167,4 +375,115 @@ it('preserves inventory of inherited registry records with object-shaped covers'
   expect(result.status).toBe(0);
   expect(result.stdout).toContain('| object-cover |');
   expect(result.stdout).toContain('| OK |');
+});
+
+it('emits a versioned JSON inventory with the same tool and inspection facts as the table', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'sample', '#!/bin/sh\nexit 0\n');
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, purpose: 'Example purpose', args: '--help' }]);
+  writeLive(proj, 'stray', 'x');
+  symlinkSync('/dev/null', join(proj, 'scripts', 'agent-tools', 'special'));
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(json.status).toBe(table.status);
+  const inventory: unknown = JSON.parse(json.stdout);
+  expect(inventory).toEqual(objectContaining({ schemaVersion: 1, scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'present' }), tools: [objectContaining({ name: 'sample', scope: 'project', status: 'approved', integrity: 'OK', purpose: 'Example purpose', usage: '--help', run: expect.any(String) as unknown })], files: ['scripts/agent-tools/stray'], uninspected: [{ path: 'scripts/agent-tools/special', reason: 'unsupported file type' }] })]) }));
+  for (const fact of ['sample', 'approved', 'OK', 'Example purpose', '--help', 'npx toolfab run sample', 'scripts/agent-tools/stray', 'scripts/agent-tools/special']) expect(table.stdout).toContain(fact);
+});
+
+it('reports malformed registries in JSON with the table exit status', () => {
+  const proj = newProj();
+  const home = newHome();
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), '{');
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(json.status).toBe(table.status);
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }) })]) }));
+});
+
+it('preserves drift and uncertain registration in JSON', () => {
+  const proj = newProj();
+  const home = newHome();
+  writeLive(proj, 'changed', 'changed');
+  writeProjectRegistry(proj, [{ name: 'changed', path: 'scripts/agent-tools/changed', status: 'approved', approvedSha256: '0'.repeat(64) }]);
+  const table = runCli(['list'], { proj, home });
+  const result = runCli(['list', '--json'], { proj, home });
+  expect(result.status).toBe(1);
+  expect(result.status).toBe(table.status);
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ tools: [objectContaining({ name: 'changed', integrity: 'DRIFTED' })] })]) }));
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), '{');
+  const unknown = runCli(['list', '--json'], { proj, home });
+  expect(JSON.parse(unknown.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, files: ['scripts/agent-tools/changed'] })]) }));
+});
+
+it('reports a broken registry link as an error in both formats', () => {
+  const proj = newProj();
+  const home = newHome();
+  symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(table.status).toBe(1);
+  expect(table.stdout).toContain('PARSE ERROR');
+  expect(json.status).toBe(table.status);
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }) })]) }));
+});
+
+it('does not put usage text into the suggested command or suggest a shadowed user tool', () => {
+  const proj = newProj();
+  const home = newHome();
+  writeProjectRegistry(proj, [{ name: 'same', path: 'scripts/agent-tools/same', status: 'draft', args: '$(unexpected)' }]);
+  writeUserRegistry(home, [{ name: 'same', path: 'use-only-toolfab-to-run/same', status: 'draft' }]);
+  const result = runCli(['list', '--json'], { proj, home });
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+    objectContaining({ scope: 'project', tools: [objectContaining({ usage: '$(unexpected)', run: null })] }),
+    objectContaining({ scope: 'user', tools: [objectContaining({ name: 'same', shadowed: true, run: null })] }),
+  ]) }));
+});
+
+
+it('emits every documented JSON field with its documented shape', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'sample', '#!/bin/sh\nexit 0\n');
+  writeStaged(proj, 'sample', '#!/bin/sh\nexit 1\n');
+  writeLive(proj, 'stray', 'x');
+  symlinkSync('/dev/null', join(proj, 'scripts', 'agent-tools', 'special'));
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, purpose: 'Purpose', args: '--help', staged: { path: '.claude/toolfab/staging/sample', note: 'Revision', since: '2024-01-01' } }]);
+  const result = runCli(['list', '--json'], { proj, home });
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout) as unknown).toEqual({
+    schemaVersion: 1,
+    scopes: [
+      { scope: 'project', malformed: false, registry: { path: join(proj, '.claude', 'toolfab', 'registry.json'), status: 'present' }, tools: [{ name: 'sample', scope: 'project', path: 'scripts/agent-tools/sample', status: 'approved', integrity: 'OK', purpose: 'Purpose', usage: '--help', run: 'npx toolfab run sample', shadowed: false, duplicate: false, malformed: false, identityUncertain: false, malformedMatch: false }], drafts: [{ name: 'sample', note: 'Revision', since: '2024-01-01', state: 'pending' }], files: ['scripts/agent-tools/stray'], uninspected: [{ path: 'scripts/agent-tools/special', reason: 'unsupported file type' }], registrationKnown: true },
+      { scope: 'user', malformed: false, registry: { path: join(home, '.config', 'toolfab', 'registry.json'), status: 'absent' }, tools: [], drafts: [], files: [], uninspected: [], registrationKnown: true },
+    ],
+  });
+});
+
+it('marks duplicate names in both formats and withholds ambiguous run lines', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'same', '#!/bin/sh\nexit 0\n');
+  writeProjectRegistry(proj, [
+    { name: 'same', path: 'scripts/agent-tools/same', status: 'approved', approvedSha256: sha, purpose: 'first' },
+    { name: 'same', path: 'scripts/agent-tools/other', status: 'draft', purpose: 'second' },
+  ]);
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  const run = runCli(['run', 'same'], { proj, home });
+  expect(run.status).toBe(126);
+  expect(table.stdout.match(/same \(duplicate name\)/g)).toHaveLength(2);
+  expect(table.stdout).not.toContain('npx toolfab run same');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: [objectContaining({ name: 'same', purpose: 'first', duplicate: true, run: null }), objectContaining({ name: 'same', purpose: 'second', duplicate: true, run: null })] })]) }));
+});
+
+it('retains a non-string user path in table and JSON', () => {
+  const proj = newProj();
+  const home = newHome();
+  writeFileSync(join(home, '.config', 'toolfab', 'registry.json'), JSON.stringify({ tools: [{ name: 'broken', path: 42, status: 'draft' }] }));
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(table.stdout).toContain('| broken (malformed) | `42` |');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', malformed: true, tools: [objectContaining({ name: 'broken', path: '42', malformed: true, run: null })] })]) }));
 });

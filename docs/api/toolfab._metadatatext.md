@@ -4,7 +4,7 @@
 
 ## \_metadataText() function
 
-Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+Preserve JSON-to-text rendering when possible; malformed object coercion must not erase unrelated observations.
 
 **Signature:**
 

@@ -33,6 +33,8 @@ export interface Tool {
   args?: unknown;
   purpose?: unknown;
   approvedSha256?: unknown;
+  approvedName?: unknown;
+  permissionRule?: unknown;
 }
 /** Establish only the identity needed by invocation/pin guards; consumers narrow unrelated fields when used. */
 export function isTool(value: unknown): value is Tool {

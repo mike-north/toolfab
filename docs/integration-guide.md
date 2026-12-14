@@ -16,7 +16,7 @@ host evidence are collected in [Not yet settled](#not-yet-settled).
 
 | Surface | Current evidence and boundary |
 | --- | --- |
-| Extracted CLI | Local staged/live promotion, SHA-256 integrity pins, list/verify, shell-check stopgap and current-project history mining. See the generated [CLI reference](cli.md). |
+| Extracted CLI | Local staged/live promotion, SHA-256 integrity pins, list/verify, shell-check stopgap and current-project history mining. List reports registered tools, draft drift, unregistered files when known and paths not inspected, in Markdown or JSON. See the generated [CLI reference](cli.md). |
 | Extracted plugin | Preserved invocation hooks, local settings grants and textual matching. These are inherited debt, not command-steering's external registration integration. |
 | Internal source analysis | [Generated member pages](api/index.md) support implementation review. The package exports no programmatic library; these pages are not supported imports. |
 | Founding lifecycle | Toolbox scaffold, shell and TypeScript feedback, change-set approval and per-tool seals, toolprep readiness/drift and seal revocation are target contracts, not delivered by local promotion. |

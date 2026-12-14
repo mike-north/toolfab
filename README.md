@@ -308,7 +308,7 @@ The CLI, run by you:
 | `toolfab draft <name> [options]` | Create or update a draft: registry entry plus a skeleton script in staging |
 | `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool |
 | `toolfab lint <file>` | Basic checks on a draft: syntax, `shellcheck` when installed, missing shebang |
-| `toolfab list` | Show project and personal tools, their status and any drift |
+| `toolfab list [--json]` | Show project and personal tools, draft drift, unregistered files when known, and paths not inspected |
 | `toolfab analyze` | Suggest tools worth building from the agent's logged command history |
 
 Add `--user` to `draft`, `approve`, `revoke` and `verify` for personal tools. Agents may run

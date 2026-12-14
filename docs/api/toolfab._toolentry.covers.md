@@ -4,7 +4,7 @@
 
 ## \_ToolEntry.covers property
 
-Preserve inherited records verbatim; mining consumes string covers only, while hooks also accept objects.
+Existing redirect expressions remain active until the hook adopts replacement prefixes.
 
 **Signature:**
 

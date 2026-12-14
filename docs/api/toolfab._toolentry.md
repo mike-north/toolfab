@@ -37,6 +37,25 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
+[approvedName?](./toolfab._toolentry.approvedname.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ The fixed identity of the approved tool, independent of mutable registry edits.
+
+
+</td></tr>
+<tr><td>
+
 [approvedSha256?](./toolfab._toolentry.approvedsha256.md)
 
 
@@ -88,7 +107,7 @@ unknown
 
 </td><td>
 
-_(Optional)_ Preserve inherited records verbatim; mining consumes string covers only, while hooks also accept objects.
+_(Optional)_ Existing redirect expressions remain active until the hook adopts replacement prefixes.
 
 
 </td></tr>
@@ -164,7 +183,7 @@ unknown
 
 </td><td>
 
-_(Optional)_
+_(Optional)_ The exact execution grant recorded at approval.
 
 
 </td></tr>
@@ -184,6 +203,25 @@ unknown
 </td><td>
 
 _(Optional)_
+
+
+</td></tr>
+<tr><td>
+
+[replaces?](./toolfab._toolentry.replaces.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ Last published prefixes, retained as history after revocation.
 
 
 </td></tr>

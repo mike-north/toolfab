@@ -29,11 +29,48 @@ npx toolfab list                                           # project and persona
 | `toolfab draft <name> [--user] [options]` | Create or update a draft: the registry entry plus a skeleton script in staging. Grants nothing. |
 | `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool. |
 | `toolfab lint <file>` | Basic checks on a draft: syntax, `shellcheck` when installed, missing shebang. |
-| `toolfab list` | Project and personal tools with their status and drift. |
+| `toolfab list [--json]` | Project and personal tools with their status and drift, as a table or JSON. |
 | `toolfab analyze` | Suggest tools worth building from the agent's logged command history. |
 
 `toolfab <command> --help` explains each command. The full reference is in
 [docs/cli.md](https://github.com/mike-north/toolfab/blob/main/docs/cli.md).
+
+## JSON inventory
+
+`npx toolfab list --json` writes one JSON document to stdout. The integer
+`schemaVersion` is `1`. Consumers should check it before reading the fields;
+a breaking change will use a new version. The document has a `scopes` array,
+in project then user order when both are available. Each scope has:
+
+- `scope`: `project` or `user`. Scope-level `malformed` is true when an entry
+  has a non-string name, path, or status.
+- `registry`: `path` and `status`, where status is `present`, `absent`,
+  `error` (unreadable or malformed), or `shared` (the project registry is
+  reported as user scope because both paths identify the same registry).
+- `tools`: registry entries, each with string `name`, `scope`, `path`, `status`,
+  `integrity`, `purpose`, and `usage`; `run` is the suggested run line or null
+  when the name cannot be used safely, the entry is not approved, the path or
+  required fields are invalid, the name is duplicated in its scope, an unresolved
+  identity could match it, or a project entry shadows it. The run line excludes
+  the descriptive `usage` text. `shadowed` identifies a user tool hidden by a
+  same-named project entry. `duplicate` marks every entry with a repeated name in
+  its scope; `malformed` marks entries with non-string required fields.
+  `identityUncertain` marks entries when an identity is unresolved, or a user
+  entry depends on an unreadable project registry. `malformedMatch` marks entries with a same-named malformed
+  entry. Both withhold run guidance. Integrity is `OK`,
+  `DRIFTED`, `MISSING`, `RENAMED`, `draft`, or `retired`. Missing or non-string
+  descriptive metadata is an empty string. User paths have surrounding
+  whitespace removed.
+- `drafts`: pending entries with `name`, `note`, `since`, and `state`;
+  state is `pending`, `live-drifted-too`, `staged-missing`, or `new`.
+- `files`: discovered files not claimed by the registry, and `uninspected`:
+  objects with `path` and `reason`. Project paths are relative to the project;
+  user paths are absolute. When `registrationKnown` is false, the files may
+  be registered: the registry could not be read or is shared with user scope.
+
+The exit status matches the table: 1 for registry errors or DRIFTED, MISSING,
+or RENAMED entries, and 0 otherwise. The session-start inventory uses these
+same observations with host-specific invocation guidance.
 
 The package is CLI-only and has no importable API.
 

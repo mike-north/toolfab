@@ -24,8 +24,8 @@ describe.each([false, true])('empty slots in user scope %s', user => {
     expect(list.stdout).not.toContain('PARSE ERROR');
     const verify = runCli(['verify', path, ...(user ? ['--user'] : [])], {proj, home});
     expect(verify.status).toBe(1);
-    expect(verify.stdout).toContain('DRIFTED  protected');
-    expect(verify.stderr).toBe('');
+    expect(verify.stdout).toBe(`DRIFTED  protected\t${path}\n`);
+    expect(verify.stderr).toMatch(/Warning: protected:.*covers.*replaces/i);
     expect(_readRegistry(regPath)?.tools).toEqual([null, tool, null]);
     writeFileSync(join(proj, '.claude/toolfab/history.jsonl'), Array.from({length: 3}, () => JSON.stringify({command: 'git status', exitCode: 0})).join('\n'));
     const analyze = runCli(['analyze'], {proj, home});

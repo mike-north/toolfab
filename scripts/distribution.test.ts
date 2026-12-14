@@ -34,6 +34,13 @@ await test('approval guidance explains that apply rereads the staged file', () =
   }
 });
 
+await test('list help describes registered and unregistered inventory in both formats', () => {
+  const help = spawnSync(process.execPath, ['plugins/toolfab/scripts/toolfab.mjs', 'list', '--help'], { encoding: 'utf8' });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /unregistered/i);
+  assert.match(help.stdout, /--json/);
+});
+
 await test('validation covers feature pushes while release is main-only with environment OIDC', () => {
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.match(ci, /push:/);

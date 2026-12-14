@@ -33,6 +33,7 @@ import { isRecord, isArray, isTool, metadataText, parseInput, parseRecord } from
 import type { HookInput, JsonRecord, Tool } from './input.ts';
 import { isLegacyUserRegistryPath, isUserToolPath, legacyUserStateDir, resolveHome, sameFile, userStateDir, userStateSpellings } from './user-state-dir.ts';
 import { _formatPathArgument, _needsInvocationPathQuoting, _unsupportedInvocationPathNote } from '../../../packages/toolfab/src/lib/invocation-path.ts';
+import { _registeredToolName } from '../../../packages/toolfab/src/lib/run-rule.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, isAbsolute, basename, resolve, sep } from 'node:path';
@@ -188,8 +189,9 @@ function main() {
     // A run-rule approval delegates interpreter selection and pin checks to
     // the CLI where session setup provides it. Path-based hosts check the pin here.
     if (hostUsesRunRule && hasRunRule(invoked)) {
+      const name = _registeredToolName(invoked);
       deny(
-        `\`${metadataText(invoked.name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(invoked.name)}` +
+        `\`${metadataText(name)}\` is an approved toolfab tool. Run it as \`toolfab run ${String(name)}` +
           `${typeof invoked.args === 'string' && invoked.args ? ' ' + invoked.args : ''}\`, on its own, ` +
           'not by its file path or through bash, sh, source, . or node. toolfab run checks the file before running it.',
         isCursor,
@@ -223,22 +225,23 @@ function main() {
     // User tools can fall back to a known CLI name where the host provides it.
     // A covering approval still governs the raw command if its path is withheld.
     const path = displayPath(tool);
+    const name = _registeredToolName(tool);
     const userScope = tool._scope === 'user';
     const needsQuoting = _needsInvocationPathQuoting(path);
-    const byName = hostUsesRunRule && (hasRunRule(tool) || (userScope && needsQuoting && validToolName(tool.name)));
+    const byName = hostUsesRunRule && (hasRunRule(tool) || (userScope && needsQuoting && validToolName(name)));
     if (!byName && needsQuoting) {
       deny(
-        `The approved tool \`${metadataText(tool.name)}\` covers this command — ${metadataText(tool.purpose || 'see the registry')}. ` +
+        `The approved tool \`${metadataText(name)}\` covers this command — ${metadataText(tool.purpose || 'see the registry')}. ` +
           _unsupportedInvocationPathNote(userScope),
         isCursor,
       );
       return;
     }
-    const runnable = byName ? `toolfab run ${String(tool.name)}` : path;
+    const runnable = byName ? `toolfab run ${String(name)}` : path;
     const call = `${runnable}${typeof tool.args === 'string' && tool.args ? ' ' + tool.args : ''}`;
     deny(
       `A purpose-built, pre-approved tool already covers this. Run \`${call}\` (the approved ` +
-        `\`${metadataText(tool.name)}\` tool) instead of a one-off command — ${metadataText(tool.purpose || 'see the registry')}. ` +
+        `\`${metadataText(name)}\` tool) instead of a one-off command — ${metadataText(tool.purpose || 'see the registry')}. ` +
         `It exists precisely so this narrow operation is allowlisted while the broad ` +
         `command stays gated. ` +
         `If it genuinely does not fit, tell the user why and ask them to run the raw command.`,
@@ -255,8 +258,9 @@ function validToolName(name: unknown): name is string {
 }
 
 /** The run rule delegates interpreter selection and pin verification to the CLI. */
-function hasRunRule(tool: { name?: unknown; permissionRule?: unknown }) {
-  return validToolName(tool.name) && tool.permissionRule === `Bash(toolfab run ${tool.name}:*)`;
+function hasRunRule(tool: Tool) {
+  const name = _registeredToolName(tool);
+  return validToolName(name) && tool.permissionRule === `Bash(toolfab run ${name}:*)`;
 }
 
 /** The toolfab CLI as an executable token: `toolfab`, a path ending in it, or its `.mjs` bundle. */
