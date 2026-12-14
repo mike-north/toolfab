@@ -55,14 +55,12 @@ describe("toolfab list", () => {
     expect(runCli(["run", "old-stray"], { proj, home }).status).toBe(127);
   });
 
-  it("omits the notice for registered artifacts and directory housekeeping files", () => {
+  it("omits the notice when all artifacts are registered", () => {
     const proj = newProj();
     const home = newHome();
     const sha = writeLive(proj, "registered", "#!/bin/sh\nexit 0\n");
     writeStaged(proj, "registered", "#!/bin/sh\nexit 0\n");
     writeProjectRegistry(proj, [revisionTool("registered", sha)]);
-    writeFileSync(join(proj, "scripts", "agent-tools", ".gitkeep"), "");
-    writeFileSync(join(proj, ".claude", "toolfab", "staging", ".gitignore"), "*");
     const result = runCli(["list"], { proj, home });
     expect(result.status).toBe(0);
     expect(result.stdout).not.toContain("Not registered");
@@ -112,6 +110,28 @@ describe("toolfab list", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("scripts/agent-tools/linked/linked-script");
     expect(result.stdout).toContain("not inspected");
+  });
+
+  it("lists unregistered files with ordinary names and no shebang in every tool folder", () => {
+    const proj = newProj();
+    const home = newHome();
+    const dirs = [
+      join(proj, "scripts", "agent-tools"),
+      join(proj, "scripts", "use-only-toolfab-to-run"),
+      join(proj, ".claude", "toolfab", "staging"),
+      join(home, ".config", "toolfab", "use-only-toolfab-to-run"),
+      join(home, ".config", "toolfab", "staging"),
+    ];
+    for (const dir of dirs) {
+      mkdirSync(dir, { recursive: true });
+      for (const name of ["README.md", ".gitignore", ".gitkeep"]) writeFileSync(join(dir, name), "printf hello\n");
+    }
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    for (const dir of dirs) for (const name of ["README.md", ".gitignore", ".gitkeep"]) {
+      const path = join(dir, name);
+      expect(result.stdout).toContain(path.startsWith(proj + "/") ? path.slice(proj.length + 1) : path);
+    }
   });
 
   it("inspects housekeeping-named scripts, directories and links at tool-folder roots", () => {

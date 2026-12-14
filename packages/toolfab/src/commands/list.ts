@@ -4,7 +4,7 @@
  * relay-markdown (docs/toolfab/cli-surface.md §Output model): the agent
  * copies this verbatim into chat; nothing here is composed per-run in prose.
  */
-import { closeSync, constants, existsSync, lstatSync, openSync, opendirSync, readSync, statSync } from "node:fs";
+import { existsSync, lstatSync, opendirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
@@ -76,8 +76,8 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
     inventory.uninspected.push({ path: display(path), reason });
   };
-  const queue = directories.map((path) => ({ path, top: true, housekeeping: false }));
-  for (const { path, top, housekeeping } of queue) {
+  const queue = directories.map((path) => ({ path, top: true }));
+  for (const { path, top } of queue) {
     let info;
     try { info = statSync(path); } catch (error: unknown) {
       // A missing lifecycle directory is normal; a broken link is not.
@@ -93,19 +93,6 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
       if (top) {
         inventory.uninspected.push({ path: display(path), reason: "not a directory" });
       } else if (info.isFile() && !claimed.has(resolve(path))) {
-        if (housekeeping) {
-          try {
-            if (lstatSync(path).isFile()) {
-              const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-              let shebang: boolean;
-              try {
-                const prefix = Buffer.alloc(2);
-                shebang = readSync(fd, prefix, 0, 2, 0) === 2 && prefix[0] === 35 && prefix[1] === 33;
-              } finally { closeSync(fd); }
-              if (!shebang) continue;
-            }
-          } catch (error: unknown) { failure(path, error); continue; }
-        }
         inventory.files.push(display(path));
       } else if (!info.isFile()) {
         inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
@@ -133,7 +120,6 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
         queue.push({
           path: join(path, entry.name),
           top: false,
-          housekeeping: top && [".gitkeep", ".gitignore", "README.md"].includes(entry.name),
         });
       }
       if (budget.examined >= MAX_INVENTORY_ENTRIES) {

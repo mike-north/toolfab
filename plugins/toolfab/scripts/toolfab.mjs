@@ -1579,7 +1579,7 @@ function _runVerify({ rawPath, userScope }) {
 }
 
 // src/commands/list.ts
-import { closeSync, constants, existsSync as existsSync8, lstatSync, openSync, opendirSync, readSync, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync8, lstatSync, opendirSync, statSync as statSync3 } from "node:fs";
 import { join as join4, relative, resolve as resolve2 } from "node:path";
 
 // src/lib/suggested-command.ts
@@ -1605,8 +1605,8 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
     inventory.uninspected.push({ path: display(path), reason });
   };
-  const queue = directories.map((path) => ({ path, top: true, housekeeping: false }));
-  for (const { path, top, housekeeping } of queue) {
+  const queue = directories.map((path) => ({ path, top: true }));
+  for (const { path, top } of queue) {
     let info;
     try {
       info = statSync3(path);
@@ -1625,24 +1625,6 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
       if (top) {
         inventory.uninspected.push({ path: display(path), reason: "not a directory" });
       } else if (info.isFile() && !claimed.has(resolve2(path))) {
-        if (housekeeping) {
-          try {
-            if (lstatSync(path).isFile()) {
-              const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-              let shebang;
-              try {
-                const prefix = Buffer.alloc(2);
-                shebang = readSync(fd, prefix, 0, 2, 0) === 2 && prefix[0] === 35 && prefix[1] === 33;
-              } finally {
-                closeSync(fd);
-              }
-              if (!shebang) continue;
-            }
-          } catch (error) {
-            failure(path, error);
-            continue;
-          }
-        }
         inventory.files.push(display(path));
       } else if (!info.isFile()) {
         inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
@@ -1674,8 +1656,7 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
         budget.examined++;
         queue.push({
           path: join4(path, entry.name),
-          top: false,
-          housekeeping: top && [".gitkeep", ".gitignore", "README.md"].includes(entry.name)
+          top: false
         });
       }
       if (budget.examined >= MAX_INVENTORY_ENTRIES) {
@@ -2509,7 +2490,7 @@ import {
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { isAbsolute, join as join9, resolve as resolve3 } from "node:path";
-import { constants as constants2 } from "node:os";
+import { constants } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
 var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
@@ -2698,7 +2679,7 @@ function runInterpreter(program, file, args) {
     };
     child.once("error", finish);
     child.once("close", (status, signal) => {
-      const signo = signal ? constants2.signals[signal] : void 0;
+      const signo = signal ? constants.signals[signal] : void 0;
       finish(status ?? (signo !== void 0 ? 128 + signo : 1));
     });
   });
