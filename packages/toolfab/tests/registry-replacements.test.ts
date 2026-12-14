@@ -1,5 +1,5 @@
 /** Replacement declarations remain staged until approval while existing redirects stay active. */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
 import { cleanupTmpDirs, newHome, newProj, runCli, writeLive, writeProjectRegistry } from "./helpers.js";
@@ -32,6 +32,7 @@ it.each([[], null])("does not report migration for empty covers %s", (covers) =>
   expect(verify.stderr).not.toMatch(/covers.*replaces/i);
   expect(verify.stdout).not.toMatch(/covers.*replaces/i);
   expect(check.stdout).not.toMatch(/covers.*replaces/i);
+  expect(check.stderr).not.toMatch(/covers.*replaces/i);
 });
 
 it("stages optional prefixes alongside covers and publishes them on approval", () => {
@@ -60,7 +61,8 @@ it("reports legacy covers as a warning while retaining the redirect and successf
   writeFileSync(join(proj, ".claude/toolfab/config.json"), JSON.stringify({ watchlist: { add: ["gh pr list"] } }));
   const check = runCli(["check", "gh pr list"], { proj, home });
   expect(check.status).toBe(0);
-  expect(check.stdout).toMatch(/warning.*covers.*replaces/i);
+  expect(check.stderr).toMatch(/warning.*covers.*replaces/i);
+  expect(check.stdout).not.toMatch(/warning.*covers.*replaces/i);
   expect(check.stdout).toContain("would redirect");
   const verify = runCli(["verify"], { proj, home });
   expect(verify.status).toBe(0);
@@ -72,6 +74,16 @@ it("rejects invalid prefixes without writing a draft", () => {
   const result = runCli(["draft", "report", "--replaces", "\n"], { proj, home: newHome() });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("--replaces");
+});
+
+it.each(["--user", "-x"])("rejects %s as a missing replacement prefix without writing either scope", (flag) => {
+  const proj = newProj();
+  const home = newHome();
+  const result = runCli(["draft", "report", "--replaces", flag], { proj, home });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/--replaces.*(?:prefix|value)/i);
+  expect(existsSync(join(proj, ".claude/toolfab/registry.json"))).toBe(false);
+  expect(existsSync(join(home, ".config/toolfab/registry.json"))).toBe(false);
 });
 
 it("keeps a revised declaration pending until approval and preserves active covers", () => {

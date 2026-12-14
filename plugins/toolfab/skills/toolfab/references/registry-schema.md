@@ -40,9 +40,10 @@ promotion apply manifest, rollout):
 **An edit to a live tool never touches live.** The agent always authors into
 staging; `/toolfab:approve <path>` is the only path that moves bytes from
 staging to live (the promotion apply manifest: place → mode+flag → recompute
-+ pin the hash from the placed bytes → grant the rule → clear `staged` →
-remove the staging file). The last-approved live version keeps running the
-whole time a revision is pending, so there is no re-sign lockout.
+the hash from the placed bytes → grant the rule → publish the pin and clear
+`staged` together → remove the staging file). The grant is rolled back if
+publication fails. The last-approved live version keeps running while a
+revision is pending.
 
 ### Revoke: demotion/retirement
 
@@ -82,6 +83,8 @@ ceremony; a revoked tool's seal is not deleted... the registry state and
 live placement are what change." Its live placement is removed, and its
 standing grant is removed when no other approved entry in the consulted
 registries uses it.
+
+Renaming a retired entry and drafting a new tool under its old name can carry the retired entry's declarations into the new draft.
 
 Each step is independently idempotent: it inspects the current state and
 only acts if something remains to do. Revoking an already-retired tool, or a

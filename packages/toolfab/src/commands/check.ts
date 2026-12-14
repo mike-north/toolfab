@@ -95,6 +95,7 @@ export function _runCheck(command: string): number {
 
   const hits: CoverHit[] = [];
   const invalid: string[] = [];
+  const migrations: string[] = [];
   const pending: string[] = [];
   const projectNames = new Set<unknown>();
   for (const s of scopes) {
@@ -131,7 +132,7 @@ export function _runCheck(command: string): number {
         projectNames.add(tool.name);
       }
       const migration = _replacementMigrationProblem(tool, s.userScope);
-      if (migration) invalid.push(`${_metadataText(tool.name)} (${s.label}): ${migration}`);
+      if (migration) migrations.push(`${_metadataText(tool.name)} (${s.label}): ${migration}`);
       const staged = _readStagedDraft(tool.staged);
       if (staged) {
         const declaration = _pendingReplaces(tool, staged);
@@ -214,6 +215,7 @@ export function _runCheck(command: string): number {
   } else {
     lines.push("Result: passes through to the normal permission flow.");
   }
+  for (const note of migrations) process.stderr.write(`Warning: ${note}\n`);
   process.stdout.write(lines.join("\n") + "\n");
   return 0;
 }

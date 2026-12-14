@@ -76,7 +76,7 @@ describe("registry lifecycle", () => {
     expect(readFileSync(join(proj, "shared/settings.json"), "utf8")).not.toContain("Bash(toolfab run report:*)");
   });
 
-  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("removes settings created over a dangling link when publication fails", () => {
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("restores a dangling settings link when publication fails", () => {
     const proj = newProj();
     const opts = { proj, home: newHome() };
     const settings = join(proj, ".claude/settings.json");
@@ -89,7 +89,7 @@ describe("registry lifecycle", () => {
       const approved = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
       expect(approved.status).toBe(1);
       expect(approved.stderr).toMatch(/could not publish the approval/);
-      expect(existsSync(settings)).toBe(false);
+      expect(readlinkSync(settings)).toBe("local-settings.json");
       expect(existsSync(target)).toBe(false);
     } finally {
       chmodSync(registryDir, 0o755);
@@ -311,7 +311,7 @@ describe("registry lifecycle", () => {
   );
 
   it.skipIf(process.getuid?.() === 0 || process.platform === "win32").each(["0600 file", "symlink"])(
-    "restores settings contents from a %s after registry publication fails", (kind) => {
+    "restores the settings entry from a %s after registry publication fails", (kind) => {
       const proj = newProj();
       const home = newHome();
       const opts = { proj, home };
@@ -331,7 +331,8 @@ describe("registry lifecycle", () => {
         expect(failed.stderr).toMatch(/could not publish the approval .*EACCES/);
         expect.soft(readFileSync(settings, "utf8")).toBe(before);
         expect.soft(readFileSync(target, "utf8")).toBe(before);
-        expect.soft(lstatSync(settings).isFile()).toBe(true);
+        if (kind === "symlink") expect.soft(readlinkSync(settings)).toBe("actual-settings.json");
+        else expect.soft(statSync(settings).mode & 0o777).toBe(0o600);
       } finally {
         chmodSync(registryDir, 0o755);
       }

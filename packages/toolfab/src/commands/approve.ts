@@ -16,7 +16,8 @@ import { _required } from '../lib/validation.js';
  * and restore completed writes. An interrupted process can leave unpinned
  * bytes, which the run path rejects until a retry completes the approval.
  */
-import { chmodSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   _atomicWrite,
@@ -114,15 +115,28 @@ function restoreLive(path: string, placed: Buffer, previous: LiveSnapshot | null
   if (previous.mode === 0o555) _tryChflags("uchg", path);
 }
 
-/** Reverse only this approval's grant changes if shared settings were edited after our write. */
+/** Preserve the original directory entry, including a dangling link, until publication succeeds. */
+function preserveSettings(path: string): { backup: string | null; discard: () => void } {
+  mkdirSync(dirname(path), { recursive: true });
+  const dir = mkdtempSync(join(dirname(path), ".toolfab-settings-"));
+  const backup = lstatSync(path, { throwIfNoEntry: false }) === undefined ? null : join(dir, "original");
+  try {
+    if (backup !== null) renameSync(path, backup);
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+  return { backup, discard: () => { rmSync(dir, { recursive: true, force: true }); } };
+}
+
+/** Restore the original entry unless shared settings were edited after our write. */
 function restoreGrant(
-  path: string, before: Buffer | null, written: string, added: string | null, removed: string | null,
+  path: string, backup: string | null, written: string, added: string | null, removed: string | null,
 ): void {
-  if (before?.equals(Buffer.from(written))) return;
-  if (!existsSync(path)) return;
-  if (readFileSync(path, "utf8") === written) {
-    if (before === null) unlinkSync(path);
-    else _atomicWrite(path, before);
+  const currentEntry = lstatSync(path, { throwIfNoEntry: false });
+  if (currentEntry === undefined || (currentEntry.isFile() && readFileSync(path, "utf8") === written)) {
+    if (backup !== null) renameSync(backup, path);
+    else if (currentEntry !== undefined) unlinkSync(path);
     return;
   }
   if (added === null && removed === null) return;
@@ -491,6 +505,7 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
   let placedInterpreter: ReturnType<typeof _readShebang>["interpreter"];
   let uchgResult: ReturnType<typeof _tryChflags>;
   let staleRegistryNote: string | null = null;
+  let savedSettings: ReturnType<typeof preserveSettings> | null = null;
   try {
     const previousLive = isRevision
       ? { bytes: readFileSync(liveAbs), mode: statSync(liveAbs).mode & 0o7777 }
@@ -543,7 +558,6 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
     const freshSettings = _readSettingsStrict(settingsFile);
     if (!freshSettings.ok) throw new Error(freshSettings.reason);
     const { value: settingsBefore } = freshSettings;
-    const settingsBeforeBytes = existsSync(settingsFile) ? readFileSync(settingsFile) : null;
     const permissions = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
     const allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
     const previousGrant = previousRule !== null && allowBefore.includes(previousRule) ? previousRule : null;
@@ -553,13 +567,17 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
     if (added !== null || removed !== null) {
-      _atomicWrite(settingsFile, settingsWritten);
+      const saved = preserveSettings(settingsFile);
+      savedSettings = saved;
       rollback.push({
         path: settingsFile,
         undo() {
-          restoreGrant(settingsFile, settingsBeforeBytes, settingsWritten, added, removed);
+          restoreGrant(settingsFile, saved.backup, settingsWritten, added, removed);
+          saved.discard();
+          savedSettings = null;
         },
       });
+      _atomicWrite(settingsFile, settingsWritten);
     }
     grantNotes = [added === null
       ? `Rule already present in ${settingsFile} (no-op).`
@@ -606,6 +624,14 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
     process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged. Re-run approve after fixing the issue.\n`);
     restoreApproval(rollback);
     return 1;
+  }
+
+  if (savedSettings !== null) {
+    try {
+      savedSettings.discard();
+    } catch (error) {
+      process.stderr.write(`Warning: could not remove saved settings: ${_errorMessage(error)}\n`);
+    }
   }
 
   // The successful approval can now migrate other approved artifacts.

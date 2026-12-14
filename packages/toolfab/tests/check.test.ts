@@ -96,7 +96,8 @@ describe("toolfab check", () => {
     writeUserRegistry(home, [{ name: "report", path: "use-only-toolfab-to-run/report", status: "approved", covers: [PR_LIST] }]);
     const result = runCli(["check", "gh pr list"], { proj, home });
     expect(result.status).toBe(0);
-    expect(result.stdout).toMatch(/warning: report \(user\):.*covers.*replaces/i);
+    expect(result.stderr).toMatch(/warning: report \(user\):.*covers.*replaces/i);
+    expect(result.stdout).not.toMatch(/warning: report \(user\):.*covers.*replaces/i);
     expect(result.stdout).not.toContain("user, approved");
   });
 
@@ -109,7 +110,7 @@ describe("toolfab check", () => {
     ]);
     const out = runCli(["check", "gh pr list"], { proj: home, home });
     expect(out.status).toBe(0);
-    expect(out.stderr.trim().split("\n")).toHaveLength(1);
+    expect(out.stderr.trim().split("\n").filter((line) => /re-draft.*approv.*--user/i.test(line))).toHaveLength(1);
     expect(out.stderr).toMatch(/re-draft.*approv.*--user/i);
     expect(out.stdout).not.toContain("old-user");
     expect(out.stdout).toContain("local (project, approved)");

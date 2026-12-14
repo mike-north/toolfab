@@ -316,6 +316,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     } else if (valued.has(arg)) {
       const value = rest[i + 1];
       if (value === undefined) return `${arg} needs a value.`;
+      if (arg === "--replaces" && value.startsWith("-")) return "--replaces needs a command prefix.";
       i++;
       if (arg === "--covers") covers.push(value);
       else if (arg === "--watch") watch.push(value);
