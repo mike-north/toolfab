@@ -4,7 +4,7 @@
  * Schema reference:
  * plugins/toolfab/skills/toolfab/references/registry-schema.md
  */
-import { _readRegularFile } from "./read-regular.js";
+import { readFileSync } from "node:fs";
 import { _normalizePath } from "./scope.js";
 
 /** A pending artifact is distinct from live approval; its advisory hash is never an approval pin.
@@ -55,7 +55,7 @@ export interface _Registry {
 /** Optional registry/config reads return unknown data and leave failure policy to their consumers. @internal */
 export function _readJsonOrNull(path: string): unknown {
   try {
-    return JSON.parse(_readRegularFile(path).toString("utf8")) as unknown;
+    return JSON.parse(readFileSync(path, "utf8")) as unknown;
   } catch {
     return null;
   }
@@ -76,11 +76,7 @@ export function _isPlainObject(value: unknown): value is Record<string, unknown>
  * @internal
  */
 export function _readRegistry(path: string): _Registry | null {
-  return _parseRegistry(_readJsonOrNull(path));
-}
-
-/** Interpret a registry envelope independently of file access. @internal */
-export function _parseRegistry(parsed: unknown): _Registry | null {
+  const parsed = _readJsonOrNull(path);
   if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools: unknown[] = parsed['tools'];
   if (!tools.every((tool): tool is _ToolEntry | null => tool === null || _isPlainObject(tool))) return null;

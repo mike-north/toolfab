@@ -226,7 +226,7 @@ True when the host has named a project in any form, usable or not; --project is 
 
 </td><td>
 
-Preserve operating-system errors and identify the bounded-read limit.
+Preserve operating-system errors and identify unsupported file types.
 
 
 </td></tr>
@@ -474,17 +474,6 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
-[\_parseRegistry(parsed)](./toolfab._parseregistry.md)
-
-
-</td><td>
-
-Interpret a registry envelope independently of file access.
-
-
-</td></tr>
-<tr><td>
-
 [\_pendingReplaces(entry, staged)](./toolfab._pendingreplaces.md)
 
 
@@ -534,7 +523,7 @@ Read the registry envelope and record entries without validating optional metada
 
 </td><td>
 
-Read only regular files without waiting for a FIFO writer or allocating without a bound.
+Read regular files without waiting for a FIFO writer.
 
 
 </td></tr>

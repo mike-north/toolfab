@@ -7,7 +7,7 @@
 import { existsSync, lstatSync, opendirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { _registeredToolName, _TOOL_NAME } from "../lib/run-rule.js";
-import { _readRegistry, _parseRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
+import { _readRegistry, _isPlainObject, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
   _isLegacyUserRegistryPath,
   _USER_LIVE_DIR,
@@ -21,12 +21,16 @@ import {
   type _Scope,
 } from "../lib/scope.js";
 import { _inspectionReason, _readRegularFile } from "../lib/read-regular.js";
-import { _verifyTool, type _VerifyStatus } from "./verify.js";
+import { _sha256OfBytes } from "../lib/fsutil.js";
+import { _verifyTool, type _VerifyLine, type _VerifyStatus } from "./verify.js";
 import { _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _fencedCommand } from "../lib/command-markdown.js";
 import { _validExample } from "../lib/example.js";
+
+/** List distinguishes an unreadable approved file from a missing file. */
+type ListVerifyStatus = _VerifyStatus | "UNINSPECTED";
 
 /** Pending draft state compares staged bytes with the existing live artifact and its recorded pin. */
 /** @internal */
@@ -43,12 +47,12 @@ export interface _ScopeReport {
   tools: {
     entry: _ToolEntry;
     identity: unknown;
-    verify: _VerifyStatus;
+    verify: _VerifyStatus | "UNINSPECTED";
     verifiedPath: string;
     name: string;
     path: string;
     status: string;
-    integrity: _VerifyStatus;
+    integrity: _VerifyStatus | "UNINSPECTED";
     purpose: string;
     usage: string;
     run: string | null;
@@ -198,6 +202,29 @@ function optionalText(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** Parse the registry envelope after the list-specific nonblocking read. */
+function parseRegistry(parsed: unknown): _Registry | null {
+  if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
+  const tools: unknown[] = parsed["tools"];
+  if (!tools.every((tool): tool is _ToolEntry | null => tool === null || _isPlainObject(tool))) return null;
+  return { ...parsed, tools };
+}
+
+/** Inspect approved bytes without allowing a special file to block the inventory. */
+function verifyForList(entry: _ToolEntry, scope: _Scope): Omit<_VerifyLine, "status"> & { status: ListVerifyStatus; reason?: string } {
+  const path = scope.normalizeRegistered(entry.path);
+  const identity = _registeredToolName(entry);
+  if (entry.status !== "approved" || !path || (typeof entry.name === "string" && entry.name !== identity)) return _verifyTool(entry, scope);
+  const name = _metadataText(identity ?? "(unnamed)");
+  try {
+    const sha = _sha256OfBytes(_readRegularFile(scope.scriptAbs(path)));
+    return { status: sha === entry.approvedSha256 ? "OK" : "DRIFTED", name, path };
+  } catch (error: unknown) {
+    const reason = _inspectionReason(error);
+    return reason === "ENOENT" ? { status: "MISSING", name, path } : { status: "UNINSPECTED", name, path, reason };
+  }
+}
+
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
 function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _ScopeReport {
   const regPath = scope.regPath;
@@ -229,7 +256,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
     const bytes = _readRegularFile(regPath);
     let parsed: unknown;
     try { parsed = JSON.parse(bytes.toString("utf8")); } catch { parsed = null; }
-    registry = _parseRegistry(parsed);
+    registry = parseRegistry(parsed);
   } catch (error: unknown) {
     const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
     inventory.uninspected.push({ path: regPath, reason: _inspectionReason(error) });
@@ -246,7 +273,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
   const tools = entries
     .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
-      const line = _verifyTool(entry, scope);
+      const line = verifyForList(entry, scope);
       const identity = _registeredToolName(entry);
       return {
         entry, identity, verify: line.status, verifiedPath: line.path, inspectionReason: line.reason,
@@ -276,7 +303,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
       } else if (entry.status !== "approved") {
         state = "new";
       } else {
-        const line = _verifyTool(entry, scope);
+        const line = verifyForList(entry, scope);
         state = line.status === "OK" ? "pending" : "live-drifted-too";
       }
       const identity = _registeredToolName(entry);
@@ -415,8 +442,8 @@ function d3(drafts: _ScopeReport["drafts"], state: _DriftState): boolean {
 }
 
 /** Count each live entry once under its observed integrity state. */
-function countByStatus(report: _ScopeReport): Record<_VerifyStatus, number> {
-  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, UNINSPECTED: 0, RENAMED: 0, draft: 0, retired: 0 };
+function countByStatus(report: _ScopeReport): Record<ListVerifyStatus, number> {
+  const counts: Record<ListVerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, UNINSPECTED: 0, RENAMED: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }

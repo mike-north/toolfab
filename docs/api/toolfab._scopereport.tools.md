@@ -10,12 +10,12 @@
 tools: {
         entry: _ToolEntry;
         identity: unknown;
-        verify: _VerifyStatus;
+        verify: _VerifyStatus | "UNINSPECTED";
         verifiedPath: string;
         name: string;
         path: string;
         status: string;
-        integrity: _VerifyStatus;
+        integrity: _VerifyStatus | "UNINSPECTED";
         purpose: string;
         usage: string;
         run: string | null;

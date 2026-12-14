@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // plugins/toolfab/src/toolfab-inventory.ts
-import { readFileSync } from "node:fs";
+import { readFileSync as readFileSync3 } from "node:fs";
 import { join as join4 } from "node:path";
 
 // packages/toolfab/src/lib/invocation-path.ts
@@ -14,7 +14,7 @@ function _unsupportedInvocationPathNote(userScope) {
 }
 
 // packages/toolfab/src/commands/list.ts
-import { existsSync, lstatSync, opendirSync, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync3, lstatSync, opendirSync, statSync as statSync2 } from "node:fs";
 import { join as join2, relative, resolve as resolve2 } from "node:path";
 
 // packages/toolfab/src/lib/run-rule.ts
@@ -209,49 +209,9 @@ function _registeredToolName(tool) {
   return tool.status === "approved" ? recordedApprovalName(tool) ?? tool.name : tool.name;
 }
 
-// packages/toolfab/src/lib/read-regular.ts
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
-var MAX_INSPECTION_BYTES = 16 * 1024 * 1024;
-function _readRegularFile(path) {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-  try {
-    const info = fstatSync(fd);
-    if (!info.isFile()) throw Object.assign(new Error("unsupported file type"), { code: "EFTYPE" });
-    const tooLarge = () => Object.assign(new Error("too large to inspect (16 MiB limit)"), { code: "EFBIG" });
-    if (info.size > MAX_INSPECTION_BYTES) throw tooLarge();
-    const chunks = [];
-    let size = 0;
-    for (; ; ) {
-      const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, MAX_INSPECTION_BYTES + 1 - size));
-      const read = readSync(fd, chunk, 0, chunk.length, null);
-      if (read === 0) break;
-      size += read;
-      if (size > MAX_INSPECTION_BYTES) throw tooLarge();
-      chunks.push(chunk.subarray(0, read));
-    }
-    return Buffer.concat(chunks, size);
-  } finally {
-    closeSync(fd);
-  }
-}
-function _inspectionReason(error) {
-  if (error instanceof Error && "code" in error && typeof error.code === "string") {
-    if (error.code === "EFBIG") return "too large to inspect (16 MiB limit)";
-    if (error.code === "EFTYPE") return "unsupported file type";
-    return error.code;
-  }
-  return "unreadable";
-}
-
 // packages/toolfab/src/lib/registry.ts
 function _isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function _parseRegistry(parsed) {
-  if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
-  const tools = parsed["tools"];
-  if (!tools.every((tool) => tool === null || _isPlainObject(tool))) return null;
-  return { ...parsed, tools };
 }
 function _readStagedDraft(value) {
   if (!_isPlainObject(value) || typeof value["path"] !== "string") return null;
@@ -265,14 +225,45 @@ function _metadataText(value) {
   }
 }
 
+// packages/toolfab/src/lib/read-regular.ts
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+function _readRegularFile(path) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw Object.assign(new Error("unsupported file type"), { code: "EFTYPE" });
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+function _inspectionReason(error) {
+  if (error instanceof Error && "code" in error && typeof error.code === "string") {
+    if (error.code === "EFTYPE") return "unsupported file type";
+    return error.code;
+  }
+  return "unreadable";
+}
+
 // packages/toolfab/src/lib/fsutil.ts
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync as readFileSync2,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { createHash } from "node:crypto";
 function _sha256OfBytes(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 function _sha256OfFile(absPath) {
-  return _sha256OfBytes(_readRegularFile(absPath));
+  return _sha256OfBytes(readFileSync2(absPath));
 }
+
+// packages/toolfab/src/commands/verify.ts
+import { existsSync as existsSync2 } from "node:fs";
 
 // packages/toolfab/src/lib/suggested-command.ts
 function _suggestToolfabCommand(argumentsText) {
@@ -295,12 +286,14 @@ function _verifyTool(tool, scope) {
   }
   if (typeof tool.name === "string" && tool.name !== name) return { status: "RENAMED", name, path };
   const abs = scope.scriptAbs(path);
+  if (!existsSync2(abs)) {
+    return { status: "MISSING", name, path };
+  }
   let sha;
   try {
     sha = _sha256OfFile(abs);
-  } catch (error) {
-    const reason = _inspectionReason(error);
-    return reason === "ENOENT" ? { status: "MISSING", name, path } : { status: "UNINSPECTED", name, path, reason };
+  } catch {
+    return { status: "MISSING", name, path };
   }
   return sha === tool.approvedSha256 ? { status: "OK", name, path } : { status: "DRIFTED", name, path };
 }
@@ -426,6 +419,25 @@ function displayPath(path) {
 function optionalText(value) {
   return typeof value === "string" ? value : "";
 }
+function parseRegistry(parsed) {
+  if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
+  const tools = parsed["tools"];
+  if (!tools.every((tool) => tool === null || _isPlainObject(tool))) return null;
+  return { ...parsed, tools };
+}
+function verifyForList(entry, scope) {
+  const path = scope.normalizeRegistered(entry.path);
+  const identity = _registeredToolName(entry);
+  if (entry.status !== "approved" || !path || typeof entry.name === "string" && entry.name !== identity) return _verifyTool(entry, scope);
+  const name = _metadataText(identity ?? "(unnamed)");
+  try {
+    const sha = _sha256OfBytes(_readRegularFile(scope.scriptAbs(path)));
+    return { status: sha === entry.approvedSha256 ? "OK" : "DRIFTED", name, path };
+  } catch (error) {
+    const reason = _inspectionReason(error);
+    return reason === "ENOENT" ? { status: "MISSING", name, path } : { status: "UNINSPECTED", name, path, reason };
+  }
+}
 function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   try {
@@ -460,7 +472,7 @@ function buildScopeReport(label, scope, budget) {
     } catch {
       parsed = null;
     }
-    registry = _parseRegistry(parsed);
+    registry = parseRegistry(parsed);
   } catch (error) {
     const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
     inventory2.uninspected.push({ path: regPath, reason: _inspectionReason(error) });
@@ -471,7 +483,7 @@ function buildScopeReport(label, scope, budget) {
   }
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
-    const line = _verifyTool(entry, scope);
+    const line = verifyForList(entry, scope);
     const identity = _registeredToolName(entry);
     return {
       entry,
@@ -502,12 +514,12 @@ function buildScopeReport(label, scope, budget) {
     const stagedRel = scope.normalizeStaged(staged.path);
     const stagedAbs = stagedRel ? scope.stagedAbs(stagedRel) : null;
     let state;
-    if (!stagedAbs || !existsSync(stagedAbs)) {
+    if (!stagedAbs || !existsSync3(stagedAbs)) {
       state = "staged-missing";
     } else if (entry.status !== "approved") {
       state = "new";
     } else {
-      const line = _verifyTool(entry, scope);
+      const line = verifyForList(entry, scope);
       state = line.status === "OK" ? "pending" : "live-drifted-too";
     }
     const identity = _registeredToolName(entry);
@@ -633,7 +645,7 @@ function output(text) {
 }
 function main() {
   if (process.env["CLAUDE_TOOLFAB_HOOK"] === "off") return;
-  const input = parseInput(readFileSync(0, "utf8"));
+  const input = parseInput(readFileSync3(0, "utf8"));
   if (input.hook_event_name !== void 0 && input.hook_event_name !== "SessionStart" && input.hook_event_name !== "sessionStart") return;
   const root = process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || (typeof input.cwd === "string" ? input.cwd : "") || process.cwd();
   const home = resolveHome();

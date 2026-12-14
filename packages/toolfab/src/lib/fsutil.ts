@@ -17,7 +17,6 @@ import {
 import { createHash } from "node:crypto";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { dirname, join } from "node:path";
-import { _readRegularFile } from "./read-regular.js";
 import { _isPlainObject } from "./registry.js";
 
 /** Hash the exact artifact bytes used for the inherited integrity pin. @internal */
@@ -27,7 +26,7 @@ export function _sha256OfBytes(bytes: Buffer | string): string {
 
 /** Read and hash the on-disk artifact; callers decide how missing or unreadable files affect their operation. @internal */
 export function _sha256OfFile(absPath: string): string {
-  return _sha256OfBytes(_readRegularFile(absPath));
+  return _sha256OfBytes(readFileSync(absPath));
 }
 
 /**

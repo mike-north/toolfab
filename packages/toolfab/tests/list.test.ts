@@ -604,19 +604,6 @@ it.skipIf(process.getuid?.() === 0).each([false, true])('reports an unreadable a
   } finally { chmodSync(path, 0o600); }
 });
 
-it.each([false, true])('reports an oversized registry and keeps the inventory under a limited heap (json=%s)', (json) => {
-  const proj = newProj();
-  const home = newHome();
-  writeLive(proj, 'visible', 'x');
-  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), '{"tools":[],"padding":"' + 'x'.repeat(35 * 1024 * 1024) + '"}');
-  const result = spawnSync(process.execPath, ['--max-old-space-size=32', CLI, 'list', ...(json ? ['--json'] : [])], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 10000 });
-  expect(result.error).toBeUndefined();
-  expect(result.stdout).toContain('visible');
-  expect(result.stdout).toContain('registry.json');
-  expect(result.stdout).toContain('too large');
-  expect(result.stdout).not.toContain('malformed JSON');
-});
-
 it.skipIf(process.getuid?.() === 0)('reports an approved file behind an inaccessible parent directory', () => {
   const proj = newProj();
   const home = newHome();
@@ -629,4 +616,29 @@ it.skipIf(process.getuid?.() === 0)('reports an approved file behind an inaccess
     const result = runCli(['list', '--json'], { proj, home });
     expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: [objectContaining({ integrity: 'UNINSPECTED' })], uninspected: arrayContaining([objectContaining({ path: 'restricted/tool', reason: 'EACCES' })]) })]) }));
   } finally { chmodSync(dir, 0o700); }
+});
+
+
+it.each(["list", "run", "verify"])('accepts a registry larger than 16 MiB for %s', (command) => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'large-registry', '#!/bin/bash\necho success\n');
+  const tool = { name: 'large-registry', path: 'scripts/agent-tools/large-registry', status: 'approved', approvedSha256: sha, interpreter: 'bash' };
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), JSON.stringify({ tools: [tool], padding: 'x'.repeat(16 * 1024 * 1024 + 1) }));
+  const args = command === 'run' ? ['run', 'large-registry'] : [command];
+  const result = runCli(args, { proj, home });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain(command === 'run' ? 'success' : 'OK');
+});
+
+it.each(["list", "run", "verify"])('accepts an approved tool larger than 16 MiB for %s', (command) => {
+  const proj = newProj();
+  const home = newHome();
+  const content = '#!/bin/bash\n#' + 'x'.repeat(16 * 1024 * 1024 + 1) + '\necho success\n';
+  const sha = writeLive(proj, 'large-tool', content);
+  writeProjectRegistry(proj, [{ name: 'large-tool', path: 'scripts/agent-tools/large-tool', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
+  const args = command === 'run' ? ['run', 'large-tool'] : [command];
+  const result = runCli(args, { proj, home });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain(command === 'run' ? 'success' : 'OK');
 });

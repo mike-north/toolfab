@@ -4,7 +4,7 @@
 
 ## \_inspectionReason() function
 
-Preserve operating-system errors and identify the bounded-read limit.
+Preserve operating-system errors and identify unsupported file types.
 
 **Signature:**
 

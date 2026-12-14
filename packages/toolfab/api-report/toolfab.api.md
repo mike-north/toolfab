@@ -274,9 +274,6 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
 
 // @internal
-export function _parseRegistry(parsed: unknown): _Registry | null;
-
-// @internal
 export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;
 
 // @internal
@@ -495,12 +492,12 @@ export interface _ScopeReport {
     tools: {
         entry: _ToolEntry;
         identity: unknown;
-        verify: _VerifyStatus;
+        verify: _VerifyStatus | "UNINSPECTED";
         verifiedPath: string;
         name: string;
         path: string;
         status: string;
-        integrity: _VerifyStatus;
+        integrity: _VerifyStatus | "UNINSPECTED";
         purpose: string;
         usage: string;
         run: string | null;
@@ -693,8 +690,6 @@ export interface _VerifyLine {
     // (undocumented)
     path: string;
     // (undocumented)
-    reason?: string;
-    // (undocumented)
     status: _VerifyStatus;
 }
 
@@ -709,7 +704,7 @@ export interface _VerifyOptions {
 }
 
 // @internal
-export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "UNINSPECTED" | "RENAMED" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "RENAMED" | "draft" | "retired";
 
 // @internal
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;
