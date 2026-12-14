@@ -19,6 +19,7 @@ tools: {
         purpose: string;
         usage: string;
         run: string | null;
+        refusal: string | null;
         shadowed: boolean;
         duplicate: boolean;
         malformed: boolean;

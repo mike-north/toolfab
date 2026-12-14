@@ -2329,7 +2329,7 @@ function optionalText(value) {
 function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   try {
-    lstatSync4(regPath);
+    statSync5(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -2340,7 +2340,7 @@ function buildScopeReport(label, scope, budget) {
   if (!registry) {
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
-  const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  const entries = registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject));
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = _verifyTool(entry, scope);
     const identity = _registeredToolName(entry);
@@ -2355,7 +2355,8 @@ function buildScopeReport(label, scope, budget) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
-      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
+      run: null,
+      refusal: null,
       shadowed: false,
       duplicate: false,
       identityUncertain: false,
@@ -2388,9 +2389,10 @@ function buildScopeReport(label, scope, budget) {
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
-function runLine(identity, _project) {
+function runLine(identity, project) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _suggestToolfabCommand(`run ${identity}`);
+  if (project !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(project.replaceAll("\n", ""))) return null;
+  return _suggestToolfabCommand(project === null ? `run ${identity}` : `run --project ${_formatPathArgument(project)} ${identity}`);
 }
 function renderScope(report) {
   const lines = [];
@@ -2427,10 +2429,8 @@ function renderScope(report) {
   for (const t of report.tools) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const command = t.run ?? "";
-    const needsFence = /[`|\r\n]/.test(command);
-    if (needsFence) commandsBelow.push({ name: t.name, command });
-    const commandCell = command ? needsFence ? "see below" : `\`${command}\`` : "";
-    const runCell = commandCell || "``";
+    if (command) commandsBelow.push({ name: t.name, command });
+    const runCell = command ? "see below" : t.refusal ? `Not runnable: ${mdEscape(t.refusal)}` : "``";
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${runCell} |`
     );
@@ -2477,13 +2477,14 @@ function summaryLine(label, report) {
   const c = countByStatus(report);
   return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
 }
-function _collectList(root = _projectRoot()) {
+function _collectList(root = _sessionProjectDir() ?? process.cwd()) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
-  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
+  const projectAvailable = _sessionProjectDir() !== null || !_hostNamesProject();
+  const conflated = projectAvailable && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
-  if (!conflated) {
+  if (!conflated && projectAvailable) {
     const projectScope = _resolveScope(false, root);
     if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
@@ -2509,6 +2510,24 @@ function _collectList(root = _projectRoot()) {
   for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
     if (tool.shadowed) tool.run = null;
+  }
+  if (home) for (const report of reports) for (const tool of report.tools) {
+    if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
+    const sessionProject = _sessionProjectDir();
+    let selected = _selectRunTool(tool.identity, sessionProject, home, _userStateDir(home, process.env, process.platform));
+    let explicitProject = null;
+    if (!selected.ok && selected.notFound && !_hostNamesProject()) {
+      explicitProject = root;
+      selected = _selectRunTool(tool.identity, root, home, _userStateDir(home, process.env, process.platform));
+    }
+    if (!selected.ok) {
+      tool.refusal = selected.error.trim();
+      continue;
+    }
+    if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
+    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) continue;
+    tool.refusal = _runRefusal(selected.tool, tool.identity);
+    if (!tool.refusal) tool.run = runLine(tool.identity, explicitProject);
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join6(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -2616,6 +2635,7 @@ function _runList(json = false) {
         usage: t.usage,
         toolScope: optionalText(t.entry.scope),
         run: t.run,
+        ...t.refusal ? { refusal: t.refusal } : {},
         shadowed: t.shadowed,
         duplicate: t.duplicate,
         malformed: t.malformed,
@@ -2627,7 +2647,7 @@ function _runList(json = false) {
       uninspected: report.inventory.uninspected,
       registrationKnown: !report.parseError
     }));
-    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
+    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_sessionProjectDir() ?? process.cwd()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
     process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
     return anyBad ? 1 : 0;
   }

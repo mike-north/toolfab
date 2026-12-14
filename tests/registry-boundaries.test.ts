@@ -80,8 +80,19 @@ const mutations: {label: string; fields: Record<string, unknown>; failure: 'stat
 /** Exact row formatting makes empty/nullish display behavior visible without depending on a long report footer. */
 function inventoryRow(state: ReturnType<typeof fixture>, control: InventoryControl, malformed = false): string {
   const name = malformed ? 'protected (malformed)' : 'protected';
-  const run = control.status === 'approved' ? 'npx toolfab run protected' : '';
-  return `| ${name} | \`${state.entry.path}\` | ${control.status} | ${control.integrity} | ${control.purpose} | \`\` | \`${run}\` |`;
+  return `| ${name} | \`${state.entry.path}\` | ${control.status} | ${control.integrity} | ${control.purpose} | \`\` | `;
+}
+
+function assertInventory(output: string, state: ReturnType<typeof fixture>, control: InventoryControl, malformed = false): void {
+  const row = output.split('\n').find(line => line.startsWith('| protected'));
+  expect(row).toContain(inventoryRow(state, control, malformed));
+  if (control.integrity === 'OK' && control.status === 'approved') {
+    expect(row).toContain('see below');
+    expect(output).toContain('```sh\nnpx toolfab run protected\n```');
+  } else {
+    expect(row).toContain('Not runnable:');
+    expect(output).not.toContain('```sh\nnpx toolfab run protected\n```');
+  }
 }
 
 for (const scope of ['project', 'user'] as const) {
@@ -105,8 +116,7 @@ for (const scope of ['project', 'user'] as const) {
         const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab.mjs'), state, ['list']);
         expect(after.status).toBe(mutation.inventory.integrity === 'DRIFTED' ? 1 : 0);
         expect(after.stderr).toBe('');
-        const row = after.stdout.split('\n').find(line => line.startsWith('| protected'));
-        expect(row).toBe(inventoryRow(state, mutation.inventory, mutation.label === 'null status'));
+        assertInventory(after.stdout, state, mutation.inventory, mutation.label === 'null status');
       });
     }
     for (const fields of [{purpose: 42}, {covers: 'unused'}, {status: null}, {approvedSha256: null}]) {
@@ -117,7 +127,7 @@ for (const scope of ['project', 'user'] as const) {
           const after = invoke(join(root, 'plugins/toolfab/scripts/toolfab.mjs'), state, ['list']);
           expect(after.status).toBe(drifted ? 1 : 0);
           expect(after.stderr).toBe('');
-          expect(after.stdout).toContain(inventoryRow(state, {integrity: drifted ? 'DRIFTED' : 'OK', status: 'approved', purpose: ''}));
+          assertInventory(after.stdout, state, {integrity: drifted ? 'DRIFTED' : 'OK', status: 'approved', purpose: ''});
           expect(after.stdout).not.toContain('lists no tools');
         });
       }

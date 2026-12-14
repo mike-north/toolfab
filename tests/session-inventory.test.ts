@@ -32,15 +32,30 @@ function run(project: string, home: string, xdg = '') {
 const entry = (name: string, status = 'approved') => ({ name, status, path: `tools/${name}`, purpose: `Purpose ${name}`, args: '--help' });
 /** User entries explicitly name the user live namespace. */
 const userEntry = (name: string) => ({ ...entry(name), path: `use-only-toolfab-to-run/${name}` });
+function approved(root: string, tool: ReturnType<typeof entry>, scope: 'project' | 'user' = 'project') {
+  const path = join(root, scope === 'user' ? '.config/toolfab' : '', tool.path);
+  mkdirSync(join(path, '..'), { recursive: true });
+  const bytes = '#!/bin/bash\nexit 0\n';
+  writeFileSync(path, bytes);
+  return { ...tool, approvedSha256: createHash('sha256').update(bytes).digest('hex'), interpreter: 'bash' };
+}
 describe('SessionStart registry inventory', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it('reports pending state and explains a missing approved file without a run command', () => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [{ ...entry('missing'), interpreter: 'bash', staged: { path: '.claude/toolfab/staging/missing', note: 'revision' } }] }));
+    const result = run(project, home);
+    expect(result.stdout).toContain('pending draft: staged-missing');
+    expect(result.stdout).toContain('Not runnable:');
+    expect(result.stdout).not.toContain('run:');
+  });
   it('is silent without state', () => { const { project, home } = fixture(); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
   it('lists all entries from both scopes and marks shadowed names', () => {
     const { project, home } = fixture();
     const p = registry(project, JSON.stringify({ tools: [entry('project'), entry('shadow', 'draft'), entry('retired', 'retired')] }));
     const u = registry(home, JSON.stringify({ tools: [userEntry('user'), userEntry('shadow')] }), 'user');
     const before = [readFileSync(p, 'utf8'), readFileSync(u, 'utf8')]; const result = run(project, home);
-    expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain('user'); expect(result.stdout).toContain('Purpose project'); expect(result.stdout).toContain('--help'); expect(result.stdout).toContain('shadow [project]'); expect(result.stdout).toContain('shadow [user] — Purpose shadow; shadowed by project tool'); expect(result.stdout).toContain('retired [project] — Purpose retired; status: retired');
+    expect(result.status).toBe(0); expect(result.stdout).toContain('project'); expect(result.stdout).toContain('user'); expect(result.stdout).toContain('Purpose project'); expect(result.stdout).toContain('--help'); expect(result.stdout).toContain('shadow [project]'); expect(result.stdout).toContain('shadow [user] — Purpose shadow; args: --help; shadowed by project tool'); expect(result.stdout).toContain('retired [project] — Purpose retired; status: retired');
     expect([readFileSync(p, 'utf8'), readFileSync(u, 'utf8')]).toEqual(before);
   });
   it.each(['{', '{}', '{"tools":[42]}'])('warns once for invalid registry %s without failing', (content) => {
@@ -49,31 +64,31 @@ describe('SessionStart registry inventory', () => {
   });
   it('shows the exact command to run, with no empty argument summary', () => {
     const { project, home } = fixture();
-    registry(project, JSON.stringify({ tools: [entry('with-args'), { ...entry('no-args'), args: '' }] }));
-    registry(home, JSON.stringify({ tools: [userEntry('mine'), entry('legacy')] }), 'user');
+    registry(project, JSON.stringify({ tools: [approved(project, entry('with-args')), { ...approved(project, entry('no-args')), args: '' }] }));
+    registry(home, JSON.stringify({ tools: [approved(home, userEntry('mine'), 'user'), entry('legacy')] }), 'user');
     const result = run(project, home);
-    expect(result.stdout).toContain('with-args [project] — Purpose with-args; run: tools/with-args --help');
-    expect(result.stdout).toContain('no-args [project] — Purpose no-args; run: tools/no-args\n');
-    expect(result.stdout).toContain(`mine [user] — Purpose mine; run: ${join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'mine')} --help`);
-    expect(result.stdout).toContain('legacy [user] — Purpose legacy'); expect(result.stdout).not.toContain('run: tools/legacy');
+    expect(result.stdout).toContain('with-args [project] — Purpose with-args; args: --help; run:\n\n```sh\nnpx toolfab run with-args\n```');
+    expect(result.stdout).toContain('no-args [project] — Purpose no-args; run:\n\n```sh\nnpx toolfab run no-args\n```');
+    expect(result.stdout).toContain('mine [user] — Purpose mine; args: --help; run:\n\n```sh\nnpx toolfab run mine\n```');
+    expect(result.stdout).not.toContain('legacy [user]');
     expect(result.stdout).not.toMatch(/args: *$/m);
   });
-  it('shows toolfab run <name> for a tool approved with that rule, in Claude Code only', () => {
+  it('shows the selected run command across hosts and permission rules', () => {
     const { project, home } = fixture();
-    const byName = { ...entry('fresh'), permissionRule: 'Bash(toolfab run fresh:*)' };
-    registry(project, JSON.stringify({ tools: [byName, { ...entry('older'), permissionRule: 'Bash(tools/older:*)' }] }));
+    const byName = { ...approved(project, entry('fresh')), permissionRule: 'Bash(toolfab run fresh:*)' };
+    registry(project, JSON.stringify({ tools: [byName, { ...approved(project, entry('older')), permissionRule: 'Bash(tools/older:*)' }] }));
     const result = run(project, home);
-    expect(result.stdout).toContain('fresh [project] — Purpose fresh; run: toolfab run fresh --help');
-    expect(result.stdout).toContain('older [project] — Purpose older; run: tools/older --help');
+    expect(result.stdout).toContain('```sh\nnpx toolfab run fresh\n```');
+    expect(result.stdout).toContain('```sh\nnpx toolfab run older\n```');
     const cursor = spawnSync(process.execPath, [executable, '--cursor'], { input: JSON.stringify({ hook_event_name: 'sessionStart', cwd: project }), encoding: 'utf8', env: inventoryEnv(project, home) });
-    expect(cursor.stdout).toContain('run: tools/fresh --help');
+    expect(parseRecord(cursor.stdout)['additional_context']).toContain('```sh\nnpx toolfab run fresh\n```');
   });
   it('uses the fixed approved name when an entry name has been edited', () => {
     const { project, home } = fixture();
-    registry(project, JSON.stringify({ tools: [{ ...entry('edited'), approvedName: 'report', permissionRule: 'Bash(toolfab run report:*)' }] }));
+    registry(project, JSON.stringify({ tools: [{ ...approved(project, entry('edited')), approvedName: 'report', permissionRule: 'Bash(toolfab run report:*)' }] }));
     const result = run(project, home);
     expect(result.stdout).toContain('report [project]');
-    expect(result.stdout).toContain('run: toolfab run report --help');
+    expect(result.stdout).toContain('```sh\nnpx toolfab run report\n```');
   });
   it('preserves usable entries when optional display metadata is malformed', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [{ ...entry('usable'), args: 42 }] })); const result = run(project, home); expect(result.stdout).toContain('usable'); expect(result.stdout).not.toMatch(/warning/i); });
   it('accepts inherited null slots silently', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [null] })); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
@@ -93,7 +108,7 @@ describe('SessionStart registry inventory', () => {
     const session = run(project, home);
     expect(session.stdout).toContain('visible [project]');
     expect(session.stdout).toContain('other [user]');
-    expect(session.stdout).toContain('same [user] — Purpose same; shadowed by project tool'); expect(session.stdout).not.toContain('run: toolfab run same');
+    expect(session.stdout).toContain('same [user] — Purpose same; args: --help; shadowed by project tool'); expect(session.stdout).not.toContain('npx toolfab run same');
     const table = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(table.stdout).toContain('same (shadowed by project tool)');
     const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
@@ -123,7 +138,8 @@ describe('SessionStart registry inventory', () => {
     writeFileSync(live, bytes);
     registry(home, JSON.stringify({ tools: [{ ...tool, path: `  ${tool.path}  `, approvedSha256: createHash('sha256').update(bytes).digest('hex') }] }), 'user');
     const session = run(project, home);
-    expect(session.stdout).toContain(`run: ${live} --help`);
+    expect(session.stdout).toContain('no pinned interpreter');
+    expect(session.stdout).not.toContain('run:');
     expect(session.stdout).not.toContain('spaces or shell metacharacters');
     const json = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', tools: [objectContaining({ name: 'trimmed', path: tool.path, integrity: 'OK' })] })]) }));
@@ -236,20 +252,16 @@ describe('host installation paths', () => {
       redirectReason = decision['permissionDecisionReason'];
     }
 
+    expect(inventory).toContain('```sh\nnpx toolfab run personal\n```');
+    expect(inventory).not.toContain(live);
     if (host === 'claude') {
-      const invocation = 'toolfab run personal --help';
-      expect(inventory).toContain(`run: ${invocation}`);
-      expect(check.stdout).toContain(invocation);
-      expect(redirectReason).toContain(`Run \`${invocation}\``);
+      expect(check.stdout).toContain('toolfab run personal --help');
+      expect(redirectReason).toContain('toolfab run personal --help');
     } else {
-      for (const output of [inventory, check.stdout, redirectReason]) {
-        expect.soft(output).toContain('personal');
-        expect.soft(output).toContain('Purpose personal');
-        expect.soft(output).toContain('XDG_CONFIG_HOME/APPDATA');
-        expect.soft(output).toContain('spaces or shell metacharacters');
-        expect.soft(output).not.toContain(live);
-        expect.soft(output).not.toContain('--help');
-        expect.soft(output).not.toContain('toolfab run personal');
+      for (const output of [check.stdout, redirectReason]) {
+        expect(output).toContain('XDG_CONFIG_HOME/APPDATA');
+        expect(output).toContain('spaces or shell metacharacters');
+        expect(output).not.toContain(live);
       }
       expect(check.stdout).toContain('the hook would deny this command');
     }
@@ -316,7 +328,7 @@ function cursorPreToolUse(plugin: string, project: string, env: NodeJS.ProcessEn
 it('uses the same registered identity and purpose as the JSON inventory', () => {
   const { project, home } = fixture();
   try {
-    registry(project, JSON.stringify({ tools: [{ ...entry('edited'), approvedName: 'fixed', purpose: 'Shared purpose', permissionRule: 'Bash(toolfab run fixed:*)' }] }));
+    registry(project, JSON.stringify({ tools: [{ ...approved(project, entry('edited')), approvedName: 'fixed', purpose: 'Shared purpose', permissionRule: 'Bash(toolfab run fixed:*)' }] }));
     const env = inventoryEnv(project, home);
     const json = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env, encoding: 'utf8' });
     const data: unknown = JSON.parse(json.stdout);
@@ -378,20 +390,20 @@ it('withholds commands when a malformed name leaves the matching identity unknow
   } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });
 
-it('withholds run guidance when a matching entry in the other scope is malformed', () => {
+it('keeps project run guidance when a matching user entry is malformed', () => {
   const { project, home } = fixture();
   try {
-    registry(project, JSON.stringify({ tools: [entry('same'), entry('healthy')] }));
+    registry(project, JSON.stringify({ tools: [approved(project, entry('same')), approved(project, entry('healthy'))] }));
     registry(home, JSON.stringify({ tools: [{ ...userEntry('same'), status: 42 }] }), 'user');
     const session = run(project, home);
     expect(session.stdout).toContain('same [project]');
     expect(session.stdout).toContain('same [user]');
     expect(session.stdout).toContain('malformed matching entry');
-    expect(session.stdout).not.toContain('run: tools/same');
-    expect(session.stdout).toContain('run: tools/healthy --help');
+    expect(session.stdout).toContain('```sh\nnpx toolfab run same\n```');
+    expect(session.stdout).toContain('```sh\nnpx toolfab run healthy\n```');
     const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
-      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'same', malformedMatch: true, run: null }), objectContaining({ name: 'healthy', malformedMatch: false })]) }),
+      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'same', malformedMatch: true, run: 'npx toolfab run same' }), objectContaining({ name: 'healthy', malformedMatch: false, run: 'npx toolfab run healthy' })]) }),
     ]) }));
   } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });
@@ -438,7 +450,7 @@ describe('session inventory priority and scope isolation', () => {
     const session = run(project, home);
     expect(Buffer.byteLength(session.stdout)).toBeLessThanOrEqual(8192);
     expect(session.stdout).toContain('present [project]');
-    expect(session.stdout).toContain('run: tools/present --help');
+    expect(session.stdout).toContain('```sh\nnpx toolfab run present\n```');
     expect(session.stdout).toContain('Inventory truncated');
     expect(session.stdout.indexOf('present [project]')).toBeLessThan(session.stdout.indexOf('missing-0 [project]'));
   });
@@ -471,7 +483,12 @@ describe('session inventory priority and scope isolation', () => {
     const context = host === 'cursor' ? parseRecord(result.stdout)['additional_context'] : result.stdout;
     expect(context).toContain('Warning: user registry');
     expect(context).toContain('working [project]');
-    expect(context).toContain('run: tools/working --help');
+    if (host === 'codex') {
+      expect(context).toContain('Not runnable:');
+      expect(context).not.toContain('npx toolfab run working');
+    } else {
+      expect(context).toContain('```sh\nnpx toolfab run working\n```');
+    }
     const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(list.status).toBe(1);
     expect(JSON.parse(list.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
@@ -485,6 +502,6 @@ it('points to show for details about one tool', () => {
   const { project, home } = fixture();
   try {
     registry(project, JSON.stringify({ tools: [entry('report')] }));
-    expect(run(project, home).stdout).toContain('npx toolfab show <name>');
+    expect(run(project, home).stdout).not.toContain('npx toolfab show <name>');
   } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });
