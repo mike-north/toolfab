@@ -1,11 +1,42 @@
 /** Inventory remains usable throughout a local-only repository's first tool lifecycle. */
-import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { cleanupTmpDirs, makeTmpDir, runCli } from "./helpers.js";
+import { cleanupTmpDirs, ensureDistCliBuilt, makeTmpDir, REPO_ROOT, runCli } from "./helpers.js";
 
 afterAll(cleanupTmpDirs);
+
+it.each(["absent", "empty"])("runs the printed next step with no global toolfab when the registry is %s", (state) => {
+  const proj = makeTmpDir("toolfab-hint-repo-");
+  const home = makeTmpDir("toolfab-hint-home-");
+  const bin = makeTmpDir("toolfab-hint-bin-");
+  execFileSync("git", ["init", "-q"], { cwd: proj });
+  if (state === "empty") {
+    mkdirSync(join(proj, ".claude", "toolfab"), { recursive: true });
+    writeFileSync(join(proj, ".claude", "toolfab", "registry.json"), '{"version":1,"tools":[]}\n');
+  }
+  ensureDistCliBuilt();
+  mkdirSync(join(proj, "node_modules", ".bin"), { recursive: true });
+  symlinkSync(join(REPO_ROOT, "packages", "toolfab", "dist", "toolfab.mjs"), join(proj, "node_modules", ".bin", "toolfab"));
+  symlinkSync(process.execPath, join(bin, "node"));
+  symlinkSync(realpathSync(execFileSync("which", ["npx"], { encoding: "utf8" }).trim()), join(bin, "npx"));
+
+  const listed = runCli(["list"], { cwd: proj, home });
+  expect(listed.status, listed.stderr).toBe(0);
+  const hint = /Create one with `([^`]+)`\./.exec(listed.stdout)?.[1];
+  expect(hint).toBeDefined();
+  const path = `${bin}:/usr/bin:/bin`;
+  expect(spawnSync("/bin/sh", ["-c", "command -v toolfab"], { env: { PATH: path } }).status).not.toBe(0);
+  const result = spawnSync("/bin/sh", ["-c", hint ?? ""], {
+    cwd: proj,
+    env: { HOME: home, PATH: path, npm_config_offline: "true", npm_config_yes: "false" },
+    encoding: "utf8",
+  });
+  expect(result.status, result.stderr + result.stdout).toBe(0);
+  const inventory = runCli(["list"], { cwd: proj, home });
+  expect(inventory.stdout).toMatch(/\| my-tool \|[^\n]*\| draft \|/);
+});
 
 it("lists empty, draft and approved tools in a new repository without a remote", () => {
   const proj = makeTmpDir("toolfab-local-repo-");
