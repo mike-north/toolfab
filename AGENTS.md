@@ -1,7 +1,7 @@
 <!-- ecosystem-map:begin -->
 # Ecosystem map
 
-Map version: 4. This file is kept verbatim, byte for byte, in every repository of the ecosystem. It
+Map version: 5. This file is kept verbatim, byte for byte, in every repository of the ecosystem. It
 changes only with the version number raised, and the new text is then copied to every repository in
 one pass. A copy that differs from the others is a defect in that repository, not a local variant.
 Nothing in this file names a branch, a commit, a terminal, a date, or a person, so that it never has
@@ -11,10 +11,10 @@ to change for operational reasons.
 
 Agents propose tools (small programs) for their own autonomous use. While proposing, the agent
 gets fast feedback on what the tool reaches and whether that fits policy. A human reviews and
-approves quickly, on GitHub. Approved tools become eligible for unattended use, and the human is
+approves through a review surface that produces a seal. Approved tools become eligible for unattended use, and the human is
 told when an approved tool changes in a way that warrants another look.
 
-Six layers each own one concern, and one delivery component (sarif-to-comment) carries
+Eight layers each own one concern, and one delivery component (sarif-to-comment) carries
 results into code review. Work that belongs to another layer goes there, even when
 it would be quicker to do it here. When a needed capability sits in another layer and does not
 exist yet, add it there, or record the gap in that repository, rather than approximating it here.
@@ -100,6 +100,7 @@ preset cannot express. Findings for two audiences, the author iterating (fast lo
 and the human reviewer (SARIF on GitHub), each result carrying provenance (deterministic,
 model-backed, or human attestation). Merging SARIF from any evaluator, so a security agent is
 just another evaluator; sarif-to-comment carries the merged SARIF into the pull request review.
+Model-based review of a change set belongs here; its findings are SARIF for toolfab to show during approval.
 A readiness record per subject with two parts: the capability summary (what the subject
 reaches, in policy terms) and coverage (which policy statements the evaluators could actually
 check for this subject's language, so the reviewer knows what was not looked at). Exceptions
@@ -123,24 +124,41 @@ implemented inside toolprep instead of in the language's lint plugin; a classifi
 catalog of commands maintained inside toolprep; a model-backed answer being the only thing that
 passes a subject; a check that applies only when the author is an agent.
 
+### vaultkeeper
+
+Owns: the key-store facade for access to signing keys, including 1Password with a per-access
+prompt, YubiKey and passkey providers. It does not decide what a claim means or approve a tool.
+
+### attest-it
+
+Owns: authorized signers and seals: it signs and verifies claims over digests. It is
+content-agnostic; it does not interpret tool content, Git, or toolfab's approval policy.
+
 ### toolfab
 
-Owns: the lifecycle of agent-proposed tools, and the agent guidance around it: the skills and
-instructions by which an agent identifies a need, authors a tool, and curates its toolbox. The
-proposal path an agent walks, staging, the human review and approval handshake, the registry with its pins and capability
-summaries, the toolbox scaffold, and curation: deciding whether a need is met by an existing
-tool, a native command, an extension, a consolidation, a new tool, or a retirement, and mining
-command history for candidates. A toolbox is a scaffolded project (lint, typecheck, tests) with
-a default language and an allowed set. A proposal is a branch and a pull request on the toolbox
-repository; approval is the merge; the registry pin is a commit; revocation is a revert.
-Submit rules over results (for example, a proposal with error-level deterministic results
-cannot be submitted) are toolfab's. toolfab calls toolprep at proposal time for results and the
-readiness record, attaches the record to the approval, and calls toolprep again on
-re-assessment to learn that an approved tool has drifted. toolfab registers rule instances
-("when you see this shape, suggest this tool") through command-steering's rule format, as any
-power user would; the only difference is that its use results in new command-line tools
-appearing. Where allw is present, a steering "ask" may offer "approve for now, and build a tool
-for this" as a single answer, which toolfab turns into a proposal.
+Owns: the lifecycle of agent-proposed tools, guidance, staging, review, registry, toolbox
+scaffolding and curation. A change set is a committed proposal containing pending versions of
+one or more tools. One human approval lands the whole set and mints a separate attest-it seal
+for each tool version. Approval can happen in a terminal or a pull request; a merge is approval
+only when it produces the seals. Early work targets user-level tools and terminal approval.
+
+The trusted signer public key and approval policy are pinned in user configuration outside the
+repository. Project-level tools and their policy location are deferred. Toolfab owns Git-aware
+hashing and verifies the seal against the pinned trust and policy before running a tool; it
+refuses unsealed, invalid, mismatched or revoked versions. A pending fix lives beside the sealed
+version, which keeps working until approval; review shows the diff against the published version.
+A sealed version must be revocable. Host permissions remain separate from approval. Guards prevent
+accidents and are not a defense against a determined agent until approval is unforgeable.
+
+For a later pull request surface, pre-merge approval is a short-lived EdDSA JWS over the whole
+patch and base commit with expiry. A separate durable seal is minted over resulting files after
+merge; it may reference that approval and never expires. The seal contract, implementation status
+and open decisions are documented in this repository's approval design.
+
+Submit rules over results belong to toolfab. It calls toolprep for findings, readiness and drift,
+shows toolprep's SARIF at approval, and records capability summaries from readiness. Toolprep
+owns model-based review; toolfab never sends tool text to an outside provider. Toolfab registers
+ordinary rule instances through command-steering's format.
 
 Must not: assess, fingerprint, or compute readiness itself; grow its own checker; match or
 steer commands at invocation time; define its own rule or matcher format.
@@ -169,7 +187,9 @@ Must not: evaluate, filter by policy, or decide; it renders what it is given.
 | toolprep | ESLint, typescript-eslint, sh-ast | the TypeScript evaluator; sh-ast parses spawn and exec strings |
 | toolprep | any evaluator | SARIF to merge, with provenance |
 | sarif-to-comment | toolprep, any evaluator | merged SARIF rendered as pull request review comments |
-| toolfab | toolprep | results, readiness record, re-assessment and drift against toolfab's baseline |
+| toolfab | toolprep | SARIF, results, readiness record, re-assessment and drift against toolfab's baseline |
+| toolfab | attest-it | claims over tool digests and seal verification against pinned trust |
+| attest-it | vaultkeeper | signing key access |
 | toolfab | command-steering | rule instances registered in steering's external rule format |
 | command-steering, toolfab | celscript | type-safe authoring of predicates, CEL evaluation at runtime |
 | command-steering, toolfab | allw | human-in-the-loop answers for "ask" and approval, optional |
@@ -205,7 +225,10 @@ with a tool in toolfab's sense.
 - rule (steering): a predicate and an action in command-steering's format; the predicate is CEL, authored with celscript, and matches shape only.
 - rule instance: one registered rule, for example toolfab's "suggest this tool for this shape".
 - toolbox: a toolfab-scaffolded project holding tools, with a default language and an allowed set.
-- proposal, approval, pin, revocation: a pull request on the toolbox, its merge, the merge commit recorded in the registry, and a revert.
+- change set: a committed proposal containing one or more pending tool versions, approved and landed together.
+- approval: a human authorization that mints one durable seal per tool version in a change set.
+- seal: an attest-it signature over a claim binding a tool version to its digest; verified against pinned trust and policy.
+- revocation: withdrawal of a sealed version so it can no longer run.
 - judge: the human. No layer decides; layers inform. allw is the optional primitive that puts the question in front of the judge with richer answers than yes or no.
 <!-- ecosystem-map:end -->
 
