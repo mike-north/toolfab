@@ -2222,6 +2222,15 @@ async function _runTool({ name, args, projectDir }) {
   return result;
 }
 
+// src/lib/command-markdown.ts
+function _fencedCommand(command) {
+  const longest = Math.max(2, ...Array.from(command.matchAll(/`+/g), (match) => match[0].length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}sh
+${command}
+${fence}`;
+}
+
 // src/lib/example.ts
 function _validExample(name, value) {
   if (typeof value !== "string" || value.includes("!") || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) return false;
@@ -2402,11 +2411,7 @@ function renderScope(report) {
       lines.push("Project path cannot be shown as a command.");
       return;
     }
-    if (/[`|\n]/.test(hint)) {
-      const longest = Math.max(2, ...Array.from(hint.matchAll(/`+/g), (match) => match[0].length));
-      const fence = "`".repeat(longest + 1);
-      lines.push("Create one:", "", `${fence}sh`, hint, fence);
-    } else lines.push(`Create one with \`${hint}\`.`);
+    lines.push("Create one:", "", _fencedCommand(hint));
   };
   lines.push(`## ${report.label} tools`);
   lines.push("");
@@ -2439,8 +2444,7 @@ function renderScope(report) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const shown = inventoryTool(report, t);
     const command = shown.run ?? "";
-    const invalidNotice = shown.exampleIssue?.startsWith("Invalid example") ? shown.exampleIssue : "";
-    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : command ? invalidNotice : shown.exampleIssue ?? "";
+    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : "";
     const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
     const commandCell = command ? needsFence ? "see below" : `\`${command}\`` : "";
@@ -2451,9 +2455,7 @@ function renderScope(report) {
   }
   lines.push("");
   for (const { name, command } of commandsBelow) {
-    const longest = Math.max(2, ...Array.from(command.matchAll(/`+/g), (match) => match[0].length));
-    const fence = "`".repeat(longest + 1);
-    lines.push(`Run ${mdEscape(name)}:`, "", `${fence}sh`, command, fence, "");
+    lines.push(`Run ${mdEscape(name)}:`, "", _fencedCommand(command), "");
   }
   if (report.drafts.length > 0) {
     lines.push(`### Pending drafts (${report.label.toLowerCase()} scope)`);
@@ -2539,8 +2541,10 @@ function inventoryTool(report, t) {
   const valid = typeof t.identity === "string" && _validExample(t.identity, stored);
   const example = !t.refusal && t.run && t.invocation && canonical && valid && !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch ? t.invocation + stored.slice(canonical.length) : void 0;
   const noExample = stored === void 0 || stored === null || stored === "";
-  const bare = !valid && !t.usage.trim() && !t.refusal && t.run ? t.run : null;
-  const exampleIssue = t.pathUnprintable ? "Project path cannot be shown as a command." : noExample ? "No example is recorded; arguments may be required." : valid ? void 0 : "Invalid example; arguments may be required.";
+  const exampleIssue = [
+    t.pathUnprintable ? "Project path cannot be shown as a command." : "",
+    noExample ? "No example is recorded; arguments may be required." : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required."
+  ].filter(Boolean).join(" ");
   return {
     name: t.name,
     scope: report.label.toLowerCase(),
@@ -2552,7 +2556,7 @@ function inventoryTool(report, t) {
     ...example ? { example } : {},
     ...exampleIssue ? { exampleIssue } : {},
     toolScope: optionalText(t.entry.scope),
-    run: example ?? bare,
+    run: t.run,
     shadowed: t.shadowed,
     duplicate: t.duplicate,
     malformed: t.malformed,
@@ -2565,19 +2569,28 @@ function _runShow(name, json) {
   const matches = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   if (matches.length === 0) {
     if (reports.some((r) => r.parseError || r.tools.some((t) => t.identityUncertain))) {
-      process.stderr.write("Error: registry identity is uncertain; inspect " + _suggestToolfabCommand("list") + ".\n");
+      process.stderr.write(`Error: registry identity is uncertain; inspect:
+
+${_fencedCommand(_suggestToolfabCommand("list"))}
+`);
       return 1;
     }
-    process.stderr.write(`Error: no tool named "${name}". See ${_suggestToolfabCommand("list")}.
+    process.stderr.write(`Error: no tool named "${name}". See:
+
+${_fencedCommand(_suggestToolfabCommand("list"))}
 `);
     return 127;
   }
   const match = matches[0];
   if (!match || matches.length !== 1 || match.t.duplicate || match.t.malformed || match.t.identityUncertain || match.t.malformedMatch) {
-    process.stderr.write("Error: tool identity is ambiguous or malformed; inspect " + _suggestToolfabCommand("list") + ".\n");
+    process.stderr.write(`Error: tool identity is ambiguous or malformed; inspect:
+
+${_fencedCommand(_suggestToolfabCommand("list"))}
+`);
     return 1;
   }
-  const tool = inventoryTool(match.report, match.t);
+  const inventory = inventoryTool(match.report, match.t);
+  const tool = { ...inventory, run: inventory.example ?? null };
   if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
   else {
     const rows = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity]];
@@ -2595,17 +2608,14 @@ function _runShow(name, json) {
 `);
         return;
       }
-      let fence = "~~~";
-      while (value.includes(fence)) fence += "~";
       process.stdout.write(`${label}:
 
-${fence}sh
-${value}
-${fence}
+${_fencedCommand(value)}
 
 `);
     };
-    if (match.t.pathUnprintable) process.stdout.write("Project path cannot be shown as a command.\n");
+    if (match.t.pathUnprintable) process.stdout.write(`${tool.exampleIssue ?? "Project path cannot be shown as a command."}
+`);
     else if (match.t.refusal) {
       process.stdout.write(`Not runnable: ${match.t.refusal}
 `);
@@ -2626,7 +2636,10 @@ function _runList(json = false) {
       scope: report.label.toLowerCase(),
       malformed: report.malformed,
       registry: { path: report.regPath, status: report.parseError ? "error" : report.absent ? "absent" : "present" },
-      tools: report.tools.map((t) => inventoryTool(report, t)),
+      tools: report.tools.map((t) => {
+        const { example: _example, exampleIssue, ...inventory } = inventoryTool(report, t);
+        return t.pathUnprintable ? { ...inventory, exampleIssue } : inventory;
+      }),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files,
       uninspected: report.inventory.uninspected,
@@ -3202,26 +3215,17 @@ function _runDraft(opts) {
   const lintTarget = scope.kind === "user" || outsideProject ? scope.stagedAbs(stagedPath) : stagedPath;
   const projectPrefix = outsideProject ? `CLAUDE_PROJECT_DIR=${_formatPathArgument(scope.root)} ` : "";
   const pathUnprintable = /[\p{Cc}\p{Cf}\u2028\u2029]/u.test((lintTarget + projectPrefix).replaceAll("\n", ""));
-  const fenceCommand = (command) => {
-    const longest = Math.max(2, ...Array.from(command.matchAll(/`+/g), (match) => match[0].length));
-    const fence = "`".repeat(longest + 1);
-    return `${fence}sh
-${command}
-${fence}`;
-  };
-  const special = (command) => /[`|\n\r]/.test(command);
   const step = (number, command) => pathUnprintable ? `  ${String(number)}. Path cannot be shown as a command.
-` : special(command) ? `  ${String(number)}. See below.
+` : `  ${String(number)}. Run:
 
-${fenceCommand(command)}
+${_fencedCommand(command)}
 
-` : `  ${String(number)}. ${command}
 `;
-  const hint = (command) => pathUnprintable ? "(path cannot be shown as a command)" : special(command) ? `
+  const hint = (command) => pathUnprintable ? "(path cannot be shown as a command)" : `
 
-${fenceCommand(command)}
+${_fencedCommand(command)}
 
-` : `\`${command}\``;
+`;
   const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.

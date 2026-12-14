@@ -144,6 +144,17 @@ Extract `team.<slug>.publicKey` from the config.yaml text with a narrow, line-or
 </td></tr>
 <tr><td>
 
+[\_fencedCommand(command)](./toolfab._fencedcommand.md)
+
+
+</td><td>
+
+Render a command without allowing its contents to terminate the code block.
+
+
+</td></tr>
+<tr><td>
+
 [\_findToolEntry(tools, path)](./toolfab._findtoolentry.md)
 
 

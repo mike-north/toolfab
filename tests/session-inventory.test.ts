@@ -475,7 +475,7 @@ describe('session inventory priority and scope isolation', () => {
     const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(list.status).toBe(1);
     expect(JSON.parse(list.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
-      objectContaining({ scope: 'project', tools: [objectContaining({ name: 'working', integrity: 'OK', identityUncertain: false, run: 'npx toolfab run working --help' })] }),
+      objectContaining({ scope: 'project', tools: [objectContaining({ name: 'working', integrity: 'OK', identityUncertain: false, run: 'npx toolfab run working' })] }),
       objectContaining({ scope: 'user', registry: objectContaining({ status: 'error' }) }),
     ]) }));
   });

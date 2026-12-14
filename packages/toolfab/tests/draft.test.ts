@@ -169,7 +169,7 @@ describe("toolfab draft", () => {
       const staged = join(xdg, "toolfab", "staging", "whoami-gh");
       const draft = runCli(["draft", "whoami-gh", "--example", "npx toolfab run whoami-gh --help", "--user"], { proj, home, env: { XDG_CONFIG_HOME: xdg } });
       expect(draft.status, draft.stderr).toBe(0);
-      const command = /^  2\. (npx toolfab lint .+)$/m.exec(draft.stdout)?.[1];
+      const command = /^(`{3,})sh\n(npx toolfab lint .+)\n\1$/m.exec(draft.stdout)?.[2];
       if (!command) throw new Error("draft did not print a lint command");
       mkdirSync(join(proj, "node_modules", ".bin"), { recursive: true });
       symlinkSync(CLI, join(proj, "node_modules", ".bin", "toolfab"));

@@ -14,6 +14,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
 import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
+import { _fencedCommand } from "../lib/command-markdown.js";
 import { _validExample } from "../lib/example.js";
 import { _revokeCommandFor } from "./revoke.js";
 import { _ambiguousEntryMessage, _findToolEntry, _isPlainObject, _metadataText, _readJsonOrNull, _readRegistry, type _Registry, type _ToolEntry } from "../lib/registry.js";
@@ -321,18 +322,11 @@ export function _runDraft(opts: _DraftOptions): number {
   const lintTarget = scope.kind === "user" || outsideProject ? scope.stagedAbs(stagedPath) : stagedPath;
   const projectPrefix = outsideProject ? `CLAUDE_PROJECT_DIR=${_formatPathArgument(scope.root)} ` : "";
   const pathUnprintable = /[\p{Cc}\p{Cf}\u2028\u2029]/u.test((lintTarget + projectPrefix).replaceAll("\n", ""));
-  const fenceCommand = (command: string): string => {
-    const longest = Math.max(2, ...Array.from(command.matchAll(/`+/g), (match) => match[0].length));
-    const fence = "`".repeat(longest + 1);
-    return `${fence}sh\n${command}\n${fence}`;
-  };
-  const special = (command: string): boolean => /[`|\n\r]/.test(command);
   const step = (number: number, command: string): string => pathUnprintable
     ? `  ${String(number)}. Path cannot be shown as a command.\n`
-    : special(command) ? `  ${String(number)}. See below.\n\n${fenceCommand(command)}\n\n`
-      : `  ${String(number)}. ${command}\n`;
+    : `  ${String(number)}. Run:\n\n${_fencedCommand(command)}\n\n`;
   const hint = (command: string): string => pathUnprintable ? "(path cannot be shown as a command)"
-    : special(command) ? `\n\n${fenceCommand(command)}\n\n` : `\`${command}\``;
+    : `\n\n${_fencedCommand(command)}\n\n`;
   const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +

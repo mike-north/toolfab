@@ -48,10 +48,9 @@ in project then user order when both are available. Each scope has:
   `error` (unreadable or malformed), or `shared` (the project registry is
   reported as user scope because both paths identify the same registry).
 - `tools`: registry entries, each with string `name`, `scope`, `path`, `status`,
-  `integrity`, `purpose`, `usage`, and `toolScope`; optional `example` is a complete
-  invocation and is absent when no usable example is recorded; `run` is the same
-  complete invocation, a bare run line when no arguments or usable example are recorded, or null when no command can be shown. `exampleIssue` explains
-  a missing or invalid example. `shadowed` identifies a user tool hidden by a
+  `integrity`, `purpose`, `usage`, and `toolScope`. `run` is the command prefix
+  or null when the name cannot be selected safely. The prefix does not include
+  arguments and may not be a complete invocation. `shadowed` identifies a user tool hidden by a
   same-named project entry. `duplicate` marks every entry with a repeated name in
   its scope; `malformed` marks entries with non-string required fields.
   `identityUncertain` marks entries when an identity is unresolved, or a user
@@ -67,8 +66,9 @@ in project then user order when both are available. Each scope has:
   user paths are absolute. When `registrationKnown` is false, the files may
   be registered: the registry could not be read or is shared with user scope.
 
-`npx toolfab show <name> --json` writes `{ "schemaVersion": 1, "tool": ... }`,
-where `tool` is the same object as in the list inventory. Without `--json`,
+`npx toolfab show <name> --json` writes `{ "schemaVersion": 1, "tool": ... }`.
+A usable `example` is a complete invocation, and `run` repeats it; otherwise
+`run` is null and `exampleIssue` explains why no invocation is shown. Without `--json`,
 show renders the fields as a table. Unknown names exit 127 and point to list;
 ambiguous or malformed identities exit 1. List and show use the same session project as `run`; without a host project,
 they inspect the current directory and include `--project` in run lines. A usable example is printed in a copyable code block. New drafts require `--example`

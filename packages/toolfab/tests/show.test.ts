@@ -16,7 +16,7 @@ it('shows the same documented tool fields in JSON and a table', () => {
   expect(show.status).toBe(0);
   const inventory: unknown = JSON.parse(list.stdout);
   const detail: unknown = JSON.parse(show.stdout);
-  expect(inventory).toMatchObject({ schemaVersion: 1, scopes: expect.arrayContaining([expect.objectContaining({ tools: [expect.objectContaining({ example: "npx toolfab run sample example" }) as unknown] }) as unknown]) as unknown });
+  expect(inventory).toMatchObject({ schemaVersion: 1, scopes: expect.arrayContaining([expect.objectContaining({ tools: [expect.objectContaining({ run: "npx toolfab run sample" }) as unknown] }) as unknown]) as unknown });
   expect(detail).toMatchObject({ schemaVersion: 1, tool: { name: 'sample', purpose: 'Print a result', usage: '<item>', example: 'npx toolfab run sample example', toolScope: 'local files', scope: 'project', status: 'approved', run: 'npx toolfab run sample example' } });
   const table = runCli(['show', 'sample'], { proj, home });
   expect(table.status).toBe(0);
@@ -179,9 +179,9 @@ it('executes the displayed example in the selected project when a user tool has 
   const detail = runCli(['show', 'shared', '--json'], { cwd, home, env }).stdout;
   const inventory = runCli(['list', '--json'], { cwd, home, env }).stdout;
   const example = table.stdout.split('\n').find((line) => line.startsWith('npx toolfab run '));
-  const listed = jsonField(inventory, 'example');
-  expect(example).toBeDefined();
-  for (const command of [example, jsonField(detail, 'example'), listed]) {
+  const listed = jsonField(inventory, 'run');
+  expect(example).toBe(`${listed} argument`);
+  for (const command of [example, jsonField(detail, 'example')]) {
     if (!command) throw new Error('example missing');
     const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
     expect(result.status, result.stderr).toBe(0);
@@ -275,7 +275,7 @@ it('creates the suggested draft in the selected host project', () => {
   const host = newProj(); const cwd = newProj(); const home = newHome();
   const env = { TOOLFAB_PROJECT_DIR: host, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   const list = runCli(['list'], { cwd, home, env });
-  const command = /Create one with `([^`]+)`/.exec(list.stdout)?.[1];
+  const command = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(list.stdout)?.[2];
   if (!command) throw new Error('missing draft command');
   mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
@@ -311,11 +311,10 @@ it('does not present a bare run command when no example exists', () => {
   expect(out).toMatch(/arguments may be required/i);
   expect(out).toContain('&lt;item&gt;');
   expect(out).not.toContain('npx toolfab run sample');
-  for (const args of [['list'], ['show', 'sample', '--json'], ['list', '--json']]) {
-    const output = runCli(args, { proj, home }).stdout;
-    expect(output).toMatch(/no example.*arguments may be required/i);
-    expect(output).not.toContain('npx toolfab run sample');
-  }
+  const detail = runCli(['show', 'sample', '--json'], { proj, home }).stdout;
+  expect(detail).toMatch(/no example.*arguments may be required/i);
+  expect(detail).not.toContain('npx toolfab run sample');
+  expect(runCli(['list'], { proj, home }).stdout).toContain('`npx toolfab run sample`');
 });
 
 it.each(['\t', '\r', '\u001b', '\u007f'])('withholds commands for control characters in project paths: %j', (control) => {
@@ -343,7 +342,8 @@ it('falls back to a personal tool when the project registry is a dangling symlin
   expect(show.status, show.stderr).toBe(0);
   expect(show.stdout).toContain('npx toolfab run sample ok');
   const list = runCli(['list', '--json'], { proj, home });
-  expect(list.stdout).toContain('npx toolfab run sample ok');
+  expect(list.stdout).toContain('npx toolfab run sample');
+  expect(list.stdout).not.toContain('npx toolfab run sample ok');
 });
 
 it.each(['npx toolfab run sample café', "npx toolfab run sample 'literal $HOME'", 'npx toolfab run sample "two words"'])('accepts literal example arguments: %s', (example) => {
@@ -358,6 +358,7 @@ it.each(["npx toolfab run sample 'hello!'", 'npx toolfab run sample "hello!"', '
   writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example }]);
   const show = runCli(['show', 'sample'], { proj, home });
   expect(show.stdout).toMatch(/invalid example/i);
+  expect(show.stdout).toMatch(/no usable example/i);
   expect(show.stdout).not.toContain(example);
   expect(runCli(['list', '--json'], { proj, home }).stdout).not.toContain(example);
 });
@@ -386,15 +387,16 @@ it('runs draft follow-up commands from the original directory for the selected p
   mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
   const listed = runCli(['list'], { cwd, home, env: { TOOLFAB_PROJECT_DIR: host, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' } });
-  const create = /Create one with `([^`]+)`/.exec(listed.stdout)?.[1];
+  const create = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(listed.stdout)?.[2];
   if (!create) throw new Error('missing draft command');
   const draft = spawnSync('/bin/sh', ['-c', create], { cwd, encoding: 'utf8', env });
   expect(draft.status, draft.stderr).toBe(0);
   const projectPrefix = create.slice(0, create.indexOf('npx toolfab draft'));
   expect(draft.stdout).toContain(`${projectPrefix}npx toolfab draft my-tool --covers`);
   expect(draft.stdout).toContain(`${projectPrefix}npx toolfab check`);
-  const lint = /^  2\. (.+)$/m.exec(draft.stdout)?.[1];
-  const approve = /^  3\. (.+)$/m.exec(draft.stdout)?.[1];
+  const commands = Array.from(draft.stdout.matchAll(/^(`{3,})sh\n([\s\S]*?)\n\1$/gm), (match) => match[2] ?? '');
+  const lint = commands.find((command) => command.includes('npx toolfab lint '));
+  const approve = commands.find((command) => command.includes('npx toolfab approve '));
   if (!lint || !approve) throw new Error('missing follow-up commands');
   writeFileSync(join(host, '.claude', 'toolfab', 'staging', 'my-tool'), '#!/bin/bash\nprintf "ok\\n"\n');
   const checked = spawnSync('/bin/sh', ['-c', lint], { cwd, encoding: 'utf8', env });
@@ -428,9 +430,9 @@ it('keeps the bare list command for an unusable example when no arguments are de
   writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', args: '', example: 'npx toolfab run sample "bad!"' }]);
   const table = runCli(['list'], { proj, home }).stdout;
   const json: unknown = JSON.parse(runCli(['list', '--json'], { proj, home }).stdout);
-  expect(table).toMatch(/invalid example/i);
   expect(table).toContain('`npx toolfab run sample`');
-  expect(json).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ tools: [expect.objectContaining({ run: 'npx toolfab run sample', exampleIssue: expect.stringMatching(/invalid example/i) as unknown }) as unknown] }) as unknown]) as unknown });
+  expect(json).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ tools: [expect.objectContaining({ run: 'npx toolfab run sample' }) as unknown] }) as unknown]) as unknown });
+  expect(runCli(['show', 'sample'], { proj, home }).stdout).toMatch(/invalid example/i);
 });
 
 it.each(['project`tick', 'project\nnext'])('prints runnable fenced draft follow-ups for %s', (directory) => {
@@ -463,4 +465,75 @@ it('withholds draft follow-up commands when the selected project path contains a
   expect(result.stdout).toMatch(/path cannot be shown as a command/i);
   expect(result.stdout).not.toContain('npx toolfab lint');
   expect(result.stdout).not.toContain('npx toolfab approve');
+});
+
+it('preserves the list run prefix regardless of example, usage, or integrity', () => {
+  const proj = newProj(); const home = newHome();
+  const good = writeLive(proj, 'with-example', '#!/bin/bash\necho good\n');
+  const other = writeLive(proj, 'without-example', '#!/bin/bash\necho good\n');
+  writeLive(proj, 'drifted', '#!/bin/bash\necho changed\n');
+  writeProjectRegistry(proj, [
+    { name: 'with-example', path: 'scripts/agent-tools/with-example', status: 'approved', approvedSha256: good, interpreter: 'bash', args: '<item>', example: 'npx toolfab run with-example item' },
+    { name: 'without-example', path: 'scripts/agent-tools/without-example', status: 'approved', approvedSha256: other, interpreter: 'bash', args: '<item>' },
+    { name: 'drifted', path: 'scripts/agent-tools/drifted', status: 'approved', approvedSha256: '0'.repeat(64), interpreter: 'bash' },
+  ]);
+  const result = runCli(['list', '--json'], { proj, home });
+  const data: unknown = JSON.parse(result.stdout);
+  expect(result.stdout).not.toContain('npx toolfab run with-example item');
+  expect(data).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ tools: [
+    expect.objectContaining({ name: 'with-example', run: 'npx toolfab run with-example' }) as unknown,
+    expect.objectContaining({ name: 'without-example', run: 'npx toolfab run without-example' }) as unknown,
+    expect.objectContaining({ name: 'drifted', run: 'npx toolfab run drifted' }) as unknown,
+  ] }) as unknown]) as unknown });
+  const table = runCli(['list'], { proj, home }).stdout;
+  for (const name of ['with-example', 'without-example', 'drifted']) expect(table).toContain(`\`npx toolfab run ${name}\``);
+});
+
+it('runs fenced guidance from rendered output for a project path with underscores, spaces and an apostrophe', () => {
+  const host = join(newProj(), "__tests__ folder's project"); const cwd = newProj(); const home = newHome();
+  mkdirSync(join(host, '.claude', 'toolfab'), { recursive: true });
+  const env = { ...process.env, TOOLFAB_PROJECT_DIR: host, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '', HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' };
+  mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
+  symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
+  const fences = (text: string): string[] => Array.from(text.matchAll(/^(`{3,}|~{3,})sh\n([\s\S]*?)\n\1$/gm), (match) => match[2] ?? '');
+  const listed = runCli(['list'], { cwd, home, env: { TOOLFAB_PROJECT_DIR: host, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' } });
+  const create = fences(listed.stdout).find((line) => line.includes('toolfab draft my-tool'));
+  if (!create) throw new Error('missing fenced create command');
+  const draft = spawnSync('/bin/sh', ['-c', create], { cwd, encoding: 'utf8', env });
+  expect(draft.status, draft.stderr).toBe(0);
+  const commands = fences(draft.stdout);
+  expect(commands).toHaveLength(4);
+  expect(draft.stdout.replace(/^(`{3,}|~{3,})sh\n[\s\S]*?\n\1$/gm, '')).not.toContain('npx toolfab ');
+  writeFileSync(join(host, '.claude', 'toolfab', 'staging', 'my-tool'), '#!/bin/bash\nprintf "ok\\n"\n');
+  for (const command of commands) {
+    const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env });
+    expect(result.status, command + '\n' + result.stderr + result.stdout).toBe(0);
+  }
+  mkdirSync(join(host, 'scripts', 'agent-tools'), { recursive: true });
+  const sha = writeLive(host, 'sample', '#!/bin/bash\necho selected\n');
+  writeProjectRegistry(host, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run sample item' }]);
+  const show = runCli(['show', 'sample'], { cwd, home, env: { TOOLFAB_PROJECT_DIR: host, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' } });
+  const example = fences(show.stdout)[0];
+  if (!example) throw new Error('missing fenced example');
+  const execution = spawnSync('/bin/sh', ['-c', example], { cwd, encoding: 'utf8', env });
+  expect(execution.status, execution.stderr).toBe(0);
+  expect(execution.stdout).toBe('selected\n');
+  const unknown = runCli(['show', 'missing'], { cwd, home, env: { TOOLFAB_PROJECT_DIR: host, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' } });
+  expect(unknown.status).toBe(127);
+  const guidance = fences(unknown.stderr)[0];
+  if (!guidance) throw new Error('missing fenced list guidance');
+  const listing = spawnSync('/bin/sh', ['-c', guidance], { cwd, encoding: 'utf8', env });
+  expect(listing.status, listing.stderr).toBe(0);
+});
+
+it('reports an invalid example even when the project path cannot be shown', () => {
+  const cwd = join(newProj(), 'project\tpart'); const home = newHome();
+  mkdirSync(join(cwd, '.claude', 'toolfab'), { recursive: true });
+  mkdirSync(join(cwd, 'scripts', 'agent-tools'), { recursive: true });
+  const sha = writeLive(cwd, 'sample', '#!/bin/bash\necho selected\n');
+  writeProjectRegistry(cwd, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run sample "bad!"' }]);
+  const result = runCli(['show', 'sample'], { cwd, home, env: { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' } });
+  expect(result.stdout).toMatch(/path cannot be shown/i);
+  expect(result.stdout).toMatch(/invalid example/i);
+  expect(result.stdout).not.toContain('npx toolfab run sample "bad!"');
 });

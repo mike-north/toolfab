@@ -80,7 +80,7 @@ const mutations: {label: string; fields: Record<string, unknown>; failure: 'stat
 /** Exact row formatting makes empty/nullish display behavior visible without depending on a long report footer. */
 function inventoryRow(state: ReturnType<typeof fixture>, control: InventoryControl, malformed = false): string {
   const name = malformed ? 'protected (malformed)' : 'protected';
-  const run = control.status === 'approved' && control.integrity === 'OK' ? 'npx toolfab run protected' : '';
+  const run = control.status === 'approved' ? 'npx toolfab run protected' : '';
   return `| ${name} | \`${state.entry.path}\` | ${control.status} | ${control.integrity} | ${control.purpose} | \`\` | \`${run}\` |`;
 }
 

@@ -25,6 +25,7 @@ import { _verifyTool, type _VerifyStatus } from "./verify.js";
 import { _runRefusal } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
+import { _fencedCommand } from "../lib/command-markdown.js";
 import { _validExample } from "../lib/example.js";
 
 /** Pending draft state compares staged bytes with the existing live artifact and its recorded pin. */
@@ -268,11 +269,7 @@ function renderScope(report: _ScopeReport): string[] {
     ? null : `${explicit ? `CLAUDE_PROJECT_DIR=${_formatPathArgument(explicit)} ` : ""}${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}`;
   const addHint = (): void => {
     if (!hint) { lines.push("Project path cannot be shown as a command."); return; }
-    if (/[`|\n]/.test(hint)) {
-      const longest = Math.max(2, ...Array.from(hint.matchAll(/`+/g), (match) => match[0].length));
-      const fence = "`".repeat(longest + 1);
-      lines.push("Create one:", "", `${fence}sh`, hint, fence);
-    } else lines.push(`Create one with \`${hint}\`.`);
+    lines.push("Create one:", "", _fencedCommand(hint));
   };
   lines.push(`## ${report.label} tools`);
   lines.push("");
@@ -308,8 +305,7 @@ function renderScope(report: _ScopeReport): string[] {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const shown = inventoryTool(report, t);
     const command = shown.run ?? "";
-    const invalidNotice = shown.exampleIssue?.startsWith("Invalid example") ? shown.exampleIssue : "";
-    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : command ? invalidNotice : shown.exampleIssue ?? "";
+    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : "";
     const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
     const commandCell = command ? (needsFence ? "see below" : `\`${command}\``) : "";
@@ -321,9 +317,7 @@ function renderScope(report: _ScopeReport): string[] {
   }
   lines.push("");
   for (const { name, command } of commandsBelow) {
-    const longest = Math.max(2, ...Array.from(command.matchAll(/`+/g), (match) => match[0].length));
-    const fence = "`".repeat(longest + 1);
-    lines.push(`Run ${mdEscape(name)}:`, "", `${fence}sh`, command, fence, "");
+    lines.push(`Run ${mdEscape(name)}:`, "", _fencedCommand(command), "");
   }
   if (report.drafts.length > 0) {
     lines.push(`### Pending drafts (${report.label.toLowerCase()} scope)`);
@@ -434,17 +428,17 @@ function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
     !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch
     ? t.invocation + stored.slice(canonical.length) : undefined;
   const noExample = stored === undefined || stored === null || stored === "";
-  const bare = !valid && !t.usage.trim() && !t.refusal && t.run ? t.run : null;
-  const exampleIssue = t.pathUnprintable ? "Project path cannot be shown as a command."
-    : noExample
-      ? "No example is recorded; arguments may be required."
-      : valid ? undefined : "Invalid example; arguments may be required.";
+  const exampleIssue = [
+    t.pathUnprintable ? "Project path cannot be shown as a command." : "",
+    noExample ? "No example is recorded; arguments may be required."
+      : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required.",
+  ].filter(Boolean).join(" ");
   return {
     name: t.name, scope: report.label.toLowerCase(), path: t.path,
     status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage,
     ...(example ? { example } : {}),
     ...(exampleIssue ? { exampleIssue } : {}),
-    toolScope: optionalText(t.entry.scope), run: example ?? bare,
+    toolScope: optionalText(t.entry.scope), run: t.run,
     shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
   };
 }
@@ -455,18 +449,19 @@ export function _runShow(name: string, json: boolean): number {
   const matches = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   if (matches.length === 0) {
     if (reports.some((r) => r.parseError || r.tools.some((t) => t.identityUncertain))) {
-      process.stderr.write("Error: registry identity is uncertain; inspect " + _suggestToolfabCommand("list") + ".\n");
+      process.stderr.write(`Error: registry identity is uncertain; inspect:\n\n${_fencedCommand(_suggestToolfabCommand("list"))}\n`);
       return 1;
     }
-    process.stderr.write(`Error: no tool named "${name}". See ${_suggestToolfabCommand("list")}.\n`);
+    process.stderr.write(`Error: no tool named "${name}". See:\n\n${_fencedCommand(_suggestToolfabCommand("list"))}\n`);
     return 127;
   }
   const match = matches[0];
   if (!match || matches.length !== 1 || match.t.duplicate || match.t.malformed || match.t.identityUncertain || match.t.malformedMatch) {
-    process.stderr.write("Error: tool identity is ambiguous or malformed; inspect " + _suggestToolfabCommand("list") + ".\n");
+    process.stderr.write(`Error: tool identity is ambiguous or malformed; inspect:\n\n${_fencedCommand(_suggestToolfabCommand("list"))}\n`);
     return 1;
   }
-  const tool = inventoryTool(match.report, match.t);
+  const inventory = inventoryTool(match.report, match.t);
+  const tool = { ...inventory, run: inventory.example ?? null };
   if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
   else {
     const rows: [string, string][] = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity]];
@@ -474,11 +469,9 @@ export function _runShow(name: string, json: boolean): number {
     const renderCommand = (label: string, value: string | null | undefined): void => {
       if (!value) { process.stdout.write(`${label}: (absent)\n\n`); return; }
       if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value.replaceAll("\n", ""))) { process.stdout.write(`${label}: (contains control characters)\n\n`); return; }
-      let fence = "~~~";
-      while (value.includes(fence)) fence += "~";
-      process.stdout.write(`${label}:\n\n${fence}sh\n${value}\n${fence}\n\n`);
+      process.stdout.write(`${label}:\n\n${_fencedCommand(value)}\n\n`);
     };
-    if (match.t.pathUnprintable) process.stdout.write("Project path cannot be shown as a command.\n");
+    if (match.t.pathUnprintable) process.stdout.write(`${tool.exampleIssue ?? "Project path cannot be shown as a command."}\n`);
     else if (match.t.refusal) {
       process.stdout.write(`Not runnable: ${match.t.refusal}\n`);
       if (tool.exampleIssue) process.stdout.write(`${tool.exampleIssue}\n`);
@@ -499,7 +492,10 @@ export function _runList(json = false): number {
     const scopes = reports.map((report) => ({
       scope: report.label.toLowerCase(), malformed: report.malformed,
       registry: { path: report.regPath, status: report.parseError ? "error" : report.absent ? "absent" : "present" },
-      tools: report.tools.map((t) => inventoryTool(report, t)),
+      tools: report.tools.map((t) => {
+        const { example: _example, exampleIssue, ...inventory } = inventoryTool(report, t);
+        return t.pathUnprintable ? { ...inventory, exampleIssue } : inventory;
+      }),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files, uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
     }));

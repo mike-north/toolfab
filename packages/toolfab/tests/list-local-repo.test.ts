@@ -25,13 +25,13 @@ it("runs the quick-start suggestions without a global installation", () => {
     return result.stdout;
   };
   const empty = run("npx toolfab list");
-  const initial = /Create one with `([^`]+)`\./.exec(empty)?.[1];
+  const initial = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(empty)?.[2];
   expect(initial).toBeDefined();
   const draft = run(initial ?? "");
   const next = draft.split("Next:\n")[1];
   expect(next).toBeDefined();
   expect(next).not.toMatch(/(?<!npx )\btoolfab\s+\S+/);
-  const commands = [...(next ?? "").matchAll(/^\s*\d+\. ((?:npx )?toolfab .+)$/gm)].map((match) => match[1] ?? "");
+  const commands = [...(next ?? "").matchAll(/^(`{3,})sh\n([\s\S]*?)\n\1$/gm)].map((match) => match[2] ?? "").filter((command) => /npx toolfab (?:lint|approve)\b/.test(command));
   expect(commands).toHaveLength(2);
   expect(next).toContain("npx toolfab check");
   expect(next).toContain("npx toolfab draft my-tool");
@@ -62,7 +62,7 @@ it.each(["absent", "empty"])("runs the printed next step with no global toolfab 
 
   const listed = runCli(["list"], { cwd: proj, home });
   expect(listed.status, listed.stderr).toBe(0);
-  const hint = /Create one with `([^`]+)`\./.exec(listed.stdout)?.[1];
+  const hint = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(listed.stdout)?.[2];
   expect(hint).toBeDefined();
   const path = `${bin}:/usr/bin:/bin`;
   expect(spawnSync("/bin/sh", ["-c", "command -v toolfab"], { env: { PATH: path } }).status).not.toBe(0);
