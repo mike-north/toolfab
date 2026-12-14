@@ -74,6 +74,32 @@ directory. You can also install it with `npm install --global toolfab` or as a d
 There is nothing else to set up. The agent creates `.claude/toolfab/` when it drafts the first
 tool.
 
+## Quick start in a local repository
+
+From a new empty directory, initialize Git and inspect the empty inventory. No remote is needed.
+
+```sh
+git init
+npx toolfab list
+npx toolfab draft hello --purpose "Print a greeting" --args "<name>"
+npx toolfab list
+```
+
+Replace `.claude/toolfab/staging/hello` with the tool's script, for example:
+
+```bash
+#!/usr/bin/env bash
+printf 'Hello %s\n' "$1"
+```
+
+Review and approve the draft, then inspect its approved status and integrity:
+
+```sh
+npx toolfab approve scripts/use-only-toolfab-to-run/hello --dry-run
+npx toolfab approve scripts/use-only-toolfab-to-run/hello
+npx toolfab list
+```
+
 ## Your first tool
 
 Say your agent keeps reading pull request review comments with `gh api`. Here is the whole loop.

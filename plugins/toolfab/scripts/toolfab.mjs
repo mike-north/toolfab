@@ -1631,11 +1631,13 @@ function renderScope(report, shadowedNames) {
   }
   if (report.absent) {
     lines.push(`No registry at \`${report.regPath}\` \u2014 no ${report.label.toLowerCase()} tools registered.`);
+    if (report.label === "Project") lines.push("Create one with `toolfab draft <name>`.");
     lines.push("");
     return lines;
   }
   if (report.tools.length === 0) {
     lines.push(`Registry present at \`${report.regPath}\` but it lists no tools.`);
+    if (report.label === "Project") lines.push("Create one with `toolfab draft <name>`.");
     lines.push("");
     return lines;
   }
