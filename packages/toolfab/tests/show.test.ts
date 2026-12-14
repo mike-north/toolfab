@@ -17,7 +17,7 @@ it('shows the same documented tool fields in JSON and a table', () => {
   const inventory: unknown = JSON.parse(list.stdout);
   const detail: unknown = JSON.parse(show.stdout);
   expect(inventory).toMatchObject({ schemaVersion: 1, scopes: expect.arrayContaining([expect.objectContaining({ tools: [expect.objectContaining({ example: "npx toolfab run sample example" }) as unknown] }) as unknown]) as unknown });
-  expect(detail).toMatchObject({ schemaVersion: 1, tool: { name: 'sample', purpose: 'Print a result', usage: '<item>', example: 'npx toolfab run sample example', toolScope: 'local files', scope: 'project', status: 'approved', run: 'npx toolfab run sample' } });
+  expect(detail).toMatchObject({ schemaVersion: 1, tool: { name: 'sample', purpose: 'Print a result', usage: '<item>', example: 'npx toolfab run sample example', toolScope: 'local files', scope: 'project', status: 'approved', run: 'npx toolfab run sample example' } });
   const table = runCli(['show', 'sample'], { proj, home });
   expect(table.status).toBe(0);
   for (const field of ['Print a result', '&lt;item&gt;', 'local files', 'approved', 'npx toolfab run sample example', 'npx toolfab run sample']) expect(table.stdout).toContain(field);
@@ -53,7 +53,9 @@ it('shows inherited entries without inventing an example', () => {
   const show = runCli(['show', 'old', '--json'], { proj, home });
   expect(show.status).toBe(0);
   expect(show.stdout).not.toContain('"example"');
-  expect(runCli(['show', 'old'], { proj, home }).stdout).toContain('Not runnable');
+  const text = runCli(['show', 'old'], { proj, home }).stdout;
+  expect(text).toContain('Not runnable');
+  expect(text).toMatch(/no example.*arguments may be required/i);
 });
 
 it('refuses duplicate or malformed matching identities', () => {
@@ -83,14 +85,13 @@ it('selects the session project exactly as run does', () => {
   expect(runCli(['show', 'chosen'], { cwd: host, home, env: noHost }).status).toBe(0);
 });
 
-it('prints example and run lines without escaping shell characters', () => {
+it('prints literal quoted example arguments without escaping shell characters', () => {
   const proj = newProj(); const home = newHome();
   const sha = writeLive(proj, 'quoted', '#!/bin/bash\necho ok\n');
-  const example = 'npx toolfab run quoted "a|b" `printf word`';
+  const example = 'npx toolfab run quoted "a|b" "two words"';
   writeProjectRegistry(proj, [{ name: 'quoted', path: 'scripts/agent-tools/quoted', status: 'approved', approvedSha256: sha, interpreter: 'bash', example }]);
   const output = runCli(['show', 'quoted'], { proj, home }).stdout;
   expect(output.split('\n')).toContain(example);
-  expect(output.split('\n')).toContain('npx toolfab run quoted');
   mkdirSync(join(proj, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(proj, 'node_modules', '.bin', 'toolfab'));
   const copied = output.split('\n').find((line) => line === example);
@@ -111,7 +112,7 @@ it('lists and shows the current project without host variables and runs the prin
   mkdirSync(join(cwd, '.claude', 'toolfab'), { recursive: true });
   mkdirSync(join(cwd, 'scripts', 'agent-tools'), { recursive: true });
   const sha = writeLive(cwd, 'cwd-only', '#!/bin/bash\nprintf "cwd selected\\n"\n');
-  writeProjectRegistry(cwd, [{ name: 'cwd-only', path: 'scripts/agent-tools/cwd-only', status: 'approved', approvedSha256: sha, interpreter: 'bash', purpose: 'cwd tool' }]);
+  writeProjectRegistry(cwd, [{ name: 'cwd-only', path: 'scripts/agent-tools/cwd-only', status: 'approved', approvedSha256: sha, interpreter: 'bash', purpose: 'cwd tool', example: 'npx toolfab run cwd-only' }]);
   const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   const list = runCli(['list', '--json'], { cwd, home, env });
   const show = runCli(['show', 'cwd-only'], { cwd, home, env });
@@ -185,7 +186,7 @@ it('executes the displayed example in the selected project when a user tool has 
     const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe('project:argument\n');
-    expect(command).toBe(`${jsonField(detail, 'run')} argument`);
+    expect(command).toBe(jsonField(detail, 'run'));
   }
 });
 
@@ -194,7 +195,7 @@ it.each(['project`tick', 'project|pipe', 'project`````ticks|pipe'])( 'renders an
   mkdirSync(join(cwd, '.claude', 'toolfab'), { recursive: true });
   mkdirSync(join(cwd, 'scripts', 'agent-tools'), { recursive: true });
   const sha = writeLive(cwd, 'sample', '#!/bin/bash\necho selected\n');
-  writeProjectRegistry(cwd, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
+  writeProjectRegistry(cwd, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run sample' }]);
   mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
   const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
@@ -260,7 +261,7 @@ it('selects the personal approval when a quarantined legacy entry has the same n
   writeFileSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'same'), content);
   writeUserRegistry(home, [
     { name: 'same', path: 'tools/same', status: 'retired' },
-    { name: 'same', path: 'use-only-toolfab-to-run/same', status: 'approved', approvedSha256: createHash('sha256').update(content).digest('hex'), interpreter: 'bash' },
+    { name: 'same', path: 'use-only-toolfab-to-run/same', status: 'approved', approvedSha256: createHash('sha256').update(content).digest('hex'), interpreter: 'bash', example: 'npx toolfab run same' },
   ]);
   const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   expect(runCli(['run', 'same'], { cwd, home, env }).stdout).toBe('selected\n');
@@ -286,4 +287,66 @@ it('creates the suggested draft in the selected host project', () => {
 it.each(['npx toolfab run sample #ignored', 'npx toolfab run sample | cat', 'npx toolfab run sample > output'])('rejects non-word shell syntax in an example: %s', (example) => {
   const result = runCli(['draft', 'sample', '--example', example], { proj: newProj(), home: newHome() });
   expect(result.status).toBe(1);
+});
+
+it.each(['npx toolfab run sample $HOME', 'npx toolfab run sample $(printf x)', 'npx toolfab run sample `printf x`', 'npx toolfab run sample "hello $HOME"', 'npx toolfab run sample a\\ b', 'npx toolfab run sample >x', 'npx toolfab run sample | cat'])('rejects unsafe example in draft and discovery: %s', (example) => {
+  const proj = newProj(); const home = newHome();
+  const draft = runCli(['draft', 'sample', '--example', example], { proj, home });
+  expect(draft.status).toBe(1);
+  const sha = writeLive(proj, 'sample', '#!/bin/bash\necho selected\n');
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example }]);
+  const show = runCli(['show', 'sample'], { proj, home });
+  expect(show.stdout).not.toContain(example);
+  expect(show.stdout).toMatch(/invalid example/i);
+  expect(runCli(['show', 'sample', '--json'], { proj, home }).stdout).not.toContain(example);
+  expect(runCli(['list', '--json'], { proj, home }).stdout).not.toContain(example);
+});
+
+it('does not present a bare run command when no example exists', () => {
+  const proj = newProj(); const home = newHome();
+  const sha = writeLive(proj, 'sample', '#!/bin/bash\nexit 64\n');
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', args: '<item>' }]);
+  const out = runCli(['show', 'sample'], { proj, home }).stdout;
+  expect(out).toMatch(/no example/i);
+  expect(out).toMatch(/arguments may be required/i);
+  expect(out).toContain('&lt;item&gt;');
+  expect(out).not.toContain('npx toolfab run sample');
+  for (const args of [['list'], ['show', 'sample', '--json'], ['list', '--json']]) {
+    const output = runCli(args, { proj, home }).stdout;
+    expect(output).toMatch(/no example.*arguments may be required/i);
+    expect(output).not.toContain('npx toolfab run sample');
+  }
+});
+
+it.each(['\t', '\r', '\u001b', '\u007f'])('withholds commands for control characters in project paths: %j', (control) => {
+  const cwd = join(newProj(), `project${control}part`); const home = newHome();
+  mkdirSync(join(cwd, '.claude', 'toolfab'), { recursive: true });
+  mkdirSync(join(cwd, 'scripts', 'agent-tools'), { recursive: true });
+  const sha = writeLive(cwd, 'sample', '#!/bin/bash\necho selected\n');
+  writeProjectRegistry(cwd, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run sample value' }]);
+  const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+  for (const args of [['show', 'sample'], ['list'], ['show', 'sample', '--json'], ['list', '--json']]) {
+    const out = runCli(args, { cwd, home, env }).stdout;
+    expect(out).toMatch(/path cannot be shown as a command/i);
+    expect(out).not.toContain('npx toolfab run --project');
+  }
+});
+
+it('falls back to a personal tool when the project registry is a dangling symlink', () => {
+  const proj = newProj(); const home = newHome();
+  symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
+  const content = '#!/bin/bash\necho personal\n';
+  writeFileSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'sample'), content);
+  writeUserRegistry(home, [{ name: 'sample', path: 'use-only-toolfab-to-run/sample', status: 'approved', approvedSha256: createHash('sha256').update(content).digest('hex'), interpreter: 'bash', example: 'npx toolfab run sample ok' }]);
+  expect(runCli(['run', 'sample'], { proj, home }).stdout).toBe('personal\n');
+  const show = runCli(['show', 'sample'], { proj, home });
+  expect(show.status, show.stderr).toBe(0);
+  expect(show.stdout).toContain('npx toolfab run sample ok');
+  const list = runCli(['list', '--json'], { proj, home });
+  expect(list.stdout).toContain('npx toolfab run sample ok');
+});
+
+it.each(['npx toolfab run sample café', "npx toolfab run sample 'literal $HOME'", 'npx toolfab run sample "two words"'])('accepts literal example arguments: %s', (example) => {
+  const result = runCli(['draft', 'sample', '--example', example], { proj: newProj(), home: newHome() });
+  expect(result.status, result.stderr).toBe(0);
 });

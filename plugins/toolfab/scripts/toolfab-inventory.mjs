@@ -93,7 +93,7 @@ function _hostNamesProject() {
   return SESSION_PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function _projectRoot() {
-  return _sessionProjectDir() ?? process.cwd();
+  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
 }
 function _resolveHome() {
   try {
@@ -494,7 +494,7 @@ function optionalText(value) {
 function buildScopeReport(label, scope, budget, runProject) {
   const regPath = scope.regPath;
   try {
-    lstatSync2(regPath);
+    statSync3(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -522,6 +522,7 @@ function buildScopeReport(label, scope, budget, runProject) {
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
       invocation: runLine(identity, runProject),
+      pathUnprintable: runProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
       refusal,
       run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
       shadowed: false,
@@ -554,7 +555,7 @@ function buildScopeReport(label, scope, budget, runProject) {
   return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
 function runLine(identity, project) {
-  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
+  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity) || project !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(project.replaceAll("\n", ""))) return null;
   const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
   return _suggestToolfabCommand(`run${projectArg} ${identity}`);
 }

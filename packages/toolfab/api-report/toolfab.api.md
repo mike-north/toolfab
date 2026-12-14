@@ -483,6 +483,7 @@ export interface _ScopeReport {
         usage: string;
         run: string | null;
         invocation: string | null;
+        pathUnprintable: boolean;
         refusal: string | null;
         shadowed: boolean;
         duplicate: boolean;
@@ -645,6 +646,9 @@ export function _userSettingsPath(home: string): string;
 
 // @internal
 export function _userStateDir(home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string;
+
+// @internal
+export function _validExample(name: string, value: unknown): value is string;
 
 // @internal
 export function _verifyAdmissionSeal(root: string, pin: _SignerPin): _SealCheckResult;

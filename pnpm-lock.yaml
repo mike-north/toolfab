@@ -80,9 +80,6 @@ importers:
       attest-it:
         specifier: ^0.10.1
         version: 0.10.1(@types/node@24.19.2)(supports-color@7.2.0)
-      sh-ast:
-        specifier: 0.17.0
-        version: 0.17.0
     devDependencies:
       '@types/node':
         specifier: 24.19.2
@@ -1854,10 +1851,6 @@ packages:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
-
-  sh-ast@0.17.0:
-    resolution: {integrity: sha512-9DGtw6trys+2etkJvH8hg3yEc19aC9kzSJi2fYDKjQhG2gKYfA4CKO7thHpuCNYhbSeDYpqGb/Z8oCvJOdwhvA==}
-    engines: {node: ^22.14.0 || >=24}
 
   shebang-command@2.0.0:
     resolution: {integrity: sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==}
@@ -3906,8 +3899,6 @@ snapshots:
   semver@7.7.4: {}
 
   semver@7.8.6: {}
-
-  sh-ast@0.17.0: {}
 
   shebang-command@2.0.0:
     dependencies:

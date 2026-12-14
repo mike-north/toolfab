@@ -25,6 +25,7 @@ import { _verifyTool, type _VerifyStatus } from "./verify.js";
 import { _runRefusal } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
+import { _validExample } from "../lib/example.js";
 
 /** Pending draft state compares staged bytes with the existing live artifact and its recorded pin. */
 /** @internal */
@@ -51,6 +52,7 @@ export interface _ScopeReport {
     usage: string;
     run: string | null;
     invocation: string | null;
+    pathUnprintable: boolean;
     refusal: string | null;
     shadowed: boolean;
     duplicate: boolean;
@@ -174,7 +176,7 @@ function optionalText(value: unknown): string {
 function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, runProject: string | null): _ScopeReport {
   const regPath = scope.regPath;
   try {
-    lstatSync(regPath);
+    statSync(regPath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -201,6 +203,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, runP
         name: _metadataText(identity ?? ""), path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
         integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
         invocation: runLine(identity, runProject),
+        pathUnprintable: runProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
         refusal,
         run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
         shadowed: false, duplicate: false, identityUncertain: false, malformedMatch: false,
@@ -251,7 +254,7 @@ function mdEscape(value: unknown): string {
 
 /** Form an invocation only from a shell-safe registered identity; usage is descriptive metadata. */
 function runLine(identity: unknown, project: string | null): string | null {
-  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
+  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity) || (project !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(project.replaceAll("\n", "")))) return null;
   const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
   return _suggestToolfabCommand(`run${projectArg} ${identity}`);
 }
@@ -259,6 +262,18 @@ function runLine(identity: unknown, project: string | null): string | null {
 /** Render already-observed scope facts as escaped relay markdown for the author and reviewer. */
 function renderScope(report: _ScopeReport): string[] {
   const lines: string[] = [];
+  const session = _sessionProjectDir();
+  const explicit = session && session !== _projectRoot() ? session : null;
+  const hint = explicit && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(explicit.replaceAll("\n", ""))
+    ? null : `${explicit ? `CLAUDE_PROJECT_DIR=${_formatPathArgument(explicit)} ` : ""}${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}`;
+  const addHint = (): void => {
+    if (!hint) { lines.push("Project path cannot be shown as a command."); return; }
+    if (/[`|\n]/.test(hint)) {
+      const longest = Math.max(2, ...Array.from(hint.matchAll(/`+/g), (match) => match[0].length));
+      const fence = "`".repeat(longest + 1);
+      lines.push("Create one:", "", `${fence}sh`, hint, fence);
+    } else lines.push(`Create one with \`${hint}\`.`);
+  };
   lines.push(`## ${report.label} tools`);
   lines.push("");
   if (report.parseError) {
@@ -273,7 +288,7 @@ function renderScope(report: _ScopeReport): string[] {
   }
   if (report.absent) {
     lines.push(`No registry at \`${displayPath(report.regPath)}\` — no ${report.label.toLowerCase()} tools registered.`);
-    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}\`.`);
+    if (report.label === "Project") addHint();
     lines.push("");
     return lines;
   }
@@ -282,7 +297,7 @@ function renderScope(report: _ScopeReport): string[] {
   }
   if (report.tools.length === 0) {
     lines.push(`Registry present at \`${displayPath(report.regPath)}\` but it lists no tools.`);
-    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}\`.`);
+    if (report.label === "Project") addHint();
     lines.push("");
     return lines;
   }
@@ -291,12 +306,14 @@ function renderScope(report: _ScopeReport): string[] {
   const commandsBelow: { name: string; command: string }[] = [];
   for (const t of report.tools) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
-    const command = t.refusal ? "" : (t.run ?? "");
+    const shown = inventoryTool(report, t);
+    const command = shown.run ?? "";
+    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : shown.exampleIssue ?? "";
     const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
-        `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${needsFence ? "see below" : `\`${command}\``} |`,
+        `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${notice ? mdEscape(notice) : needsFence ? "see below" : `\`${command}\``} |`,
     );
   }
   lines.push("");
@@ -409,16 +426,20 @@ export function _collectList(root: string | null = inventoryProject()): { report
 function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
   const canonical = typeof t.identity === "string" ? _suggestToolfabCommand(`run ${t.identity}`) : null;
   const stored = t.entry.example;
-  const example = !t.refusal && t.run && t.invocation && canonical && typeof stored === "string" &&
-    !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(stored) &&
-    (stored === canonical || stored.startsWith(`${canonical} `)) &&
+  const valid = typeof t.identity === "string" && _validExample(t.identity, stored);
+  const example = !t.refusal && t.run && t.invocation && canonical && valid &&
     !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch
     ? t.invocation + stored.slice(canonical.length) : undefined;
+  const exampleIssue = t.pathUnprintable ? "Project path cannot be shown as a command."
+    : stored === undefined || stored === null || stored === ""
+      ? "No example is recorded; arguments may be required."
+      : valid ? undefined : "Invalid example; arguments may be required.";
   return {
     name: t.name, scope: report.label.toLowerCase(), path: t.path,
     status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage,
     ...(example ? { example } : {}),
-    toolScope: optionalText(t.entry.scope), run: t.refusal ? null : t.run,
+    ...(exampleIssue ? { exampleIssue } : {}),
+    toolScope: optionalText(t.entry.scope), run: example ?? null,
     shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
   };
 }
@@ -452,11 +473,13 @@ export function _runShow(name: string, json: boolean): number {
       while (value.includes(fence)) fence += "~";
       process.stdout.write(`${label}:\n\n${fence}sh\n${value}\n${fence}\n\n`);
     };
-    if (match.t.refusal) process.stdout.write(`Not runnable: ${match.t.refusal}\n`);
-    else {
-      renderCommand("example", tool.example);
-      renderCommand("run", tool.run);
+    if (match.t.pathUnprintable) process.stdout.write("Project path cannot be shown as a command.\n");
+    else if (match.t.refusal) {
+      process.stdout.write(`Not runnable: ${match.t.refusal}\n`);
+      if (tool.exampleIssue) process.stdout.write(`${tool.exampleIssue}\n`);
     }
+    else if (tool.exampleIssue) process.stdout.write(`${tool.exampleIssue}\n`);
+    else renderCommand("example", tool.example);
 
   }
   return 0;

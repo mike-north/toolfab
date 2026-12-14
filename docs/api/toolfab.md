@@ -1002,6 +1002,17 @@ Locate user state independently of the host. Relative overrides cannot move stat
 </td></tr>
 <tr><td>
 
+[\_validExample(name, value)](./toolfab._validexample.md)
+
+
+</td><td>
+
+Accept a canonical invocation followed by literal, individually quoted or unquoted arguments.
+
+
+</td></tr>
+<tr><td>
+
 [\_verifyAdmissionSeal(root, pin)](./toolfab._verifyadmissionseal.md)
 
 

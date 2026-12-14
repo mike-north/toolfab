@@ -49,11 +49,9 @@ in project then user order when both are available. Each scope has:
   reported as user scope because both paths identify the same registry).
 - `tools`: registry entries, each with string `name`, `scope`, `path`, `status`,
   `integrity`, `purpose`, `usage`, and `toolScope`; optional `example` is a complete
-  invocation and is absent when the registry has no non-empty example; `run` is the suggested run line or null
-  when the name cannot be used safely, the entry is not approved, the path or
-  required fields are invalid, the name is duplicated in its scope, an unresolved
-  identity could match it, or a project entry shadows it. The run line excludes
-  the descriptive `usage` text. `shadowed` identifies a user tool hidden by a
+  invocation and is absent when no usable example is recorded; `run` is the same
+  complete invocation or null when it cannot be shown. `exampleIssue` explains
+  a missing or invalid example. `shadowed` identifies a user tool hidden by a
   same-named project entry. `duplicate` marks every entry with a repeated name in
   its scope; `malformed` marks entries with non-string required fields.
   `identityUncertain` marks entries when an identity is unresolved, or a user
@@ -73,9 +71,13 @@ in project then user order when both are available. Each scope has:
 where `tool` is the same object as in the list inventory. Without `--json`,
 show renders the fields as a table. Unknown names exit 127 and point to list;
 ambiguous or malformed identities exit 1. List and show use the same session project as `run`; without a host project,
-they inspect the current directory and include `--project` in run lines. The example
-and run line are printed in copyable code blocks. New drafts require `--example`
-in the form `npx toolfab run <name> [args]` and containing no control characters; existing entries without one remain readable.
+they inspect the current directory and include `--project` in run lines. A usable example is printed in a copyable code block. New drafts require `--example`
+in the form `npx toolfab run <name> [args]`. Each argument must be a plain word,
+a single-quoted string, or a double-quoted string without `$`, backticks, or
+backslashes. Plain words may contain letters, numbers, `_`, `.`, `/`, `,`, `:`,
+`=`, `@`, `%`, `+`, and `-`. Control characters, expansions, substitutions,
+redirections, and operators are not accepted. Existing entries without a usable
+example remain readable and show their usage.
 
 The list exit status matches the table: 1 for registry errors or DRIFTED, MISSING,
 or RENAMED entries, and 0 otherwise. The session-start inventory uses these

@@ -926,3 +926,15 @@ describe("approving under the run rule cleans up and keeps names unique", () => 
     expect(existsSync(settingsPathOf(proj))).toBe(false);
   });
 });
+
+it('uses the Claude project for approval when both project variables are set', () => {
+  const claude = newProj(); const toolfab = newProj(); const home = newHome();
+  for (const [project, marker] of [[claude, 'claude-selected'], [toolfab, 'toolfab-selected']] as const) {
+    writeStaged(project, 'mytool', `#!/bin/bash\necho ${marker}\n`);
+    writeProjectRegistry(project, [newDraftTool('mytool')]);
+  }
+  const result = runCli(['approve', 'scripts/agent-tools/mytool', '--dry-run'], { cwd: claude, home, env: { CLAUDE_PROJECT_DIR: claude, TOOLFAB_PROJECT_DIR: toolfab, CURSOR_PROJECT_DIR: '' } });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('claude-selected');
+  expect(result.stdout).not.toContain('toolfab-selected');
+});

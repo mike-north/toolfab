@@ -1,7 +1,7 @@
 {
   "name": "toolfab",
   "version": "0.3.0",
-  "description": "Deterministic lifecycle CLI for toolfab purpose-built agent tools: approve (staged→live promotion), verify (hash-pin integrity), lint (proposal gate), list, analyze",
+  "description": "Deterministic lifecycle CLI for toolfab purpose-built agent tools: approve (staged\u2192live promotion), verify (hash-pin integrity), lint (proposal gate), list, analyze",
   "license": "MIT",
   "author": "Mike North",
   "type": "module",
@@ -22,8 +22,7 @@
     "build:types": "tsc -p tsconfig.api.json"
   },
   "dependencies": {
-    "attest-it": "^0.10.1",
-    "sh-ast": "0.17.0"
+    "attest-it": "^0.10.1"
   },
   "repository": {
     "type": "git",

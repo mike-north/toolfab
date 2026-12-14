@@ -33,7 +33,7 @@ the user can read once, approve, and never be asked about again. The script
    and `<user-state-dir>/registry.json` (user/global). If an
    approved tool in either covers what you need, use it — that is why it
    exists. Run `npx toolfab show <name>` for its usage, example, scope, status,
-   and run line. (The PreToolUse hook will block a watched command and name the
+   and invocation. (The PreToolUse hook will block a watched command and name the
    tool if one covers it, but reach for the tool first rather than getting
    redirected.) A project tool shadows a same-named user tool.
 2. **If nothing covers it, dispatch the `tool-curator` agent — don't forge
@@ -157,7 +157,7 @@ npx toolfab draft pr-comments \
 ```
 
 Each new draft requires `--example` in the form `npx toolfab run <name> [args]`,
-with no control characters.
+followed by plain words, single-quoted strings, or double-quoted strings without `$`, backticks, or backslashes. Control characters, expansions, substitutions, redirections, and operators are not accepted.
 
 It creates the registry if needed, writes the draft entry, and puts a skeleton
 script at `.claude/toolfab/staging/pr-comments` (it never overwrites an

@@ -25,7 +25,7 @@
  *   node scripts/build.ts --out <path>    build a single bundle to <path>
  */
 import { build } from 'esbuild';
-import { chmodSync, copyFileSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -76,15 +76,6 @@ for (const outfile of outfiles) {
     platform: 'node',
     format: 'esm',
     target: 'node22',
-    plugins: [{
-      name: 'sh-ast-wasm-location',
-      setup(buildContext) {
-        buildContext.onLoad({ filter: /sh-ast[/\\]dist[/\\]wasm-instance\.js$/ }, (args) => ({
-          contents: readFileSync(args.path, 'utf8').replace("path.join(here, '..', 'shim', 'sh-ast.wasm')", "path.join(here, 'sh-ast.wasm')"),
-          loader: 'js',
-        }));
-      },
-    }],
     // `attest-it` (approve --setup only, a rare human-run one-time command)
     // is dynamically imported rather than inlined: its @attest-it/core
     // dependency ships a `yaml` build with a dynamic `require('process')`
@@ -105,10 +96,6 @@ for (const outfile of outfiles) {
     // No minification: the plugin copy is a committed, reviewable artifact.
     minify: false,
   });
-  const parserRoot = dirname(dirname(fileURLToPath(import.meta.resolve('sh-ast'))));
-  copyFileSync(join(parserRoot, 'shim', 'sh-ast.wasm'), join(dirname(outfile), 'sh-ast.wasm'));
-  copyFileSync(join(parserRoot, 'LICENSE'), join(dirname(outfile), 'sh-ast-LICENSE'));
-  copyFileSync(join(parserRoot, 'THIRD_PARTY_NOTICES.md'), join(dirname(outfile), 'sh-ast-NOTICES.md'));
   chmodSync(outfile, 0o755);
   console.log(`built ${outfile} (toolfab ${manifest.version})`);
 }

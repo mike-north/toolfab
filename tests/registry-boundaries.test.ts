@@ -23,7 +23,7 @@ function fixture(scope: 'project' | 'user') {
   writeFileSync(live, bytes);
   const pin = createHash('sha256').update(bytes).digest('hex');
   const registry = scope === 'project' ? join(project, '.claude/toolfab/registry.json') : join(home, '.config/toolfab/registry.json');
-  const entry = {name: 'protected', path, status: 'approved', approvedSha256: pin, interpreter: 'bash'};
+  const entry = {name: 'protected', path, status: 'approved', approvedSha256: pin, interpreter: 'bash', example: 'npx toolfab run protected'};
   return {scope, project, home, live, pin, registry, entry};
 }
 

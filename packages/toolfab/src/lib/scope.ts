@@ -133,7 +133,7 @@ export function _hostNamesProject(): boolean {
 
 /** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal*/
 export function _projectRoot(): string {
-  return _sessionProjectDir() ?? process.cwd();
+  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
 }
 
 /**

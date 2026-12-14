@@ -44,13 +44,13 @@ import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
 var _USER_LIVE_DIR = "use-only-toolfab-to-run";
 function _userStateDir(home, env, platform) {
-  const path2 = platform === "win32" ? win32 : posix;
+  const path = platform === "win32" ? win32 : posix;
   const xdg = env["XDG_CONFIG_HOME"];
-  const qualified = (value) => platform === "win32" ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/.test(value) : path2.isAbsolute(value);
-  if (xdg && qualified(xdg)) return path2.join(xdg, "toolfab");
+  const qualified = (value) => platform === "win32" ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)/.test(value) : path.isAbsolute(value);
+  if (xdg && qualified(xdg)) return path.join(xdg, "toolfab");
   const appData = env["APPDATA"];
-  if (platform === "win32" && appData && qualified(appData)) return path2.join(appData, "toolfab");
-  return path2.join(home, ".config", "toolfab");
+  if (platform === "win32" && appData && qualified(appData)) return path.join(appData, "toolfab");
+  return path.join(home, ".config", "toolfab");
 }
 function _normalizePath(rawPath) {
   if (typeof rawPath !== "string") return null;
@@ -81,8 +81,8 @@ function _normalizeUserPath(rawPath) {
   return _normalizeUserScopedPath(rawPath, _USER_LIVE_DIR);
 }
 function _normalizeUserRegistryPath(rawPath) {
-  const path2 = _normalizePath(rawPath);
-  return path2?.startsWith(_USER_LIVE_DIR + "/") ? path2 : null;
+  const path = _normalizePath(rawPath);
+  return path?.startsWith(_USER_LIVE_DIR + "/") ? path : null;
 }
 function _normalizeUserStagedPath(rawPath) {
   return _normalizeUserScopedPath(rawPath, "staging");
@@ -107,7 +107,7 @@ function _hostNamesProject() {
   return SESSION_PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function _projectRoot() {
-  return _sessionProjectDir() ?? process.cwd();
+  return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
 }
 function _resolveHome() {
   try {
@@ -138,11 +138,11 @@ function _userRegistryPath(home) {
 function _legacyUserStateDir(home) {
   return join(home, ".claude", "toolfab");
 }
-function _isLegacyUserRegistryPath(path2) {
-  return typeof path2 === "string" && path2.trim().replace(/^\.\//, "").startsWith("tools/");
+function _isLegacyUserRegistryPath(path) {
+  return typeof path === "string" && path.trim().replace(/^\.\//, "").startsWith("tools/");
 }
-function _isQuarantinedRegistryPath(path2, kind, homeProject = false) {
-  return (kind === "user" || homeProject) && _isLegacyUserRegistryPath(path2);
+function _isQuarantinedRegistryPath(path, kind, homeProject = false) {
+  return (kind === "user" || homeProject) && _isLegacyUserRegistryPath(path);
 }
 function _userSettingsPath(home) {
   return join(home, ".claude", "settings.json");
@@ -154,7 +154,7 @@ function _resolveScope(userScope, projectRoot = _projectRoot()) {
     const regPath = _registryPathFor(root);
     const home2 = _resolveHome();
     const homeProject = home2 !== null && _sameFile(root, home2);
-    const normalize = (path2) => homeProject && _isLegacyUserRegistryPath(path2) ? null : _normalizePath(path2);
+    const normalize = (path) => homeProject && _isLegacyUserRegistryPath(path) ? null : _normalizePath(path);
     const userRegistry = home2 ? _userRegistryPath(home2) : null;
     if (userRegistry && _sameFile(regPath, userRegistry)) {
       return {
@@ -175,10 +175,10 @@ function _resolveScope(userScope, projectRoot = _projectRoot()) {
         normalizeStaged: _normalizeStagedProjectPath,
         regPath,
         settingsFile: _settingsPathFor(root),
-        scriptAbs: (path2) => join(root, path2),
+        scriptAbs: (path) => join(root, path),
         stagedAbs: (stagedPath) => join(root, stagedPath),
-        legacyRuleFor: (path2) => `Bash(${path2}:*)`,
-        displayPath: (path2) => path2,
+        legacyRuleFor: (path) => `Bash(${path}:*)`,
+        displayPath: (path) => path,
         invalidPathMessage: (rawPath) => `Error: invalid path "${rawPath}". Paths must be project-relative, contain no ".." segments, and use forward slashes only. Nothing written.
 `,
         invalidStagedPathMessage: (rawPath) => `Error: invalid staged.path "${rawPath}" in the registry entry. It must be project-relative, under ".claude/toolfab/staging/", with no ".." segments. Nothing written.
@@ -204,7 +204,7 @@ function _resolveScope(userScope, projectRoot = _projectRoot()) {
       normalizeStaged: _normalizeUserStagedPath,
       regPath: join(stateDir, "registry.json"),
       settingsFile: _userSettingsPath(home),
-      scriptAbs: (path2) => resolve(stateDir, path2),
+      scriptAbs: (path) => resolve(stateDir, path),
       stagedAbs: (stagedPath) => resolve(stateDir, stagedPath),
       legacyRuleFor: (_path, scriptAbs) => `Bash(${scriptAbs}:*)`,
       displayPath: (_path, scriptAbs) => scriptAbs,
@@ -217,9 +217,9 @@ function _resolveScope(userScope, projectRoot = _projectRoot()) {
 }
 
 // src/lib/registry.ts
-function _readJsonOrNull(path2) {
+function _readJsonOrNull(path) {
   try {
-    return JSON.parse(readFileSync(path2, "utf8"));
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return null;
   }
@@ -227,8 +227,8 @@ function _readJsonOrNull(path2) {
 function _isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function _readRegistry(path2) {
-  const parsed = _readJsonOrNull(path2);
+function _readRegistry(path) {
+  const parsed = _readJsonOrNull(path);
   if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools = parsed["tools"];
   if (!tools.every((tool) => tool === null || _isPlainObject(tool))) return null;
@@ -248,19 +248,19 @@ function _metadataText(value) {
     return "";
   }
 }
-function _findToolEntry(tools, path2) {
-  const byNormalForm = path2.includes("/");
+function _findToolEntry(tools, path) {
+  const byNormalForm = path.includes("/");
   const matches = [];
   tools.forEach((t, i) => {
     if (!t) return;
-    if (t.path === path2 || byNormalForm && _normalizePath(t.path) === path2) matches.push(i);
+    if (t.path === path || byNormalForm && _normalizePath(t.path) === path) matches.push(i);
   });
   const [only] = matches;
   if (matches.length === 1 && only !== void 0) return { index: only, ambiguous: false };
   return { index: -1, ambiguous: matches.length > 1 };
 }
-function _ambiguousEntryMessage(path2) {
-  return `Error: more than one registry entry has a path that names "${path2}". Edit the registry so exactly one entry names it. Nothing written.
+function _ambiguousEntryMessage(path) {
+  return `Error: more than one registry entry has a path that names "${path}". Edit the registry so exactly one entry names it. Nothing written.
 `;
 }
 
@@ -271,15 +271,15 @@ function _sha256OfBytes(bytes) {
 function _sha256OfFile(absPath) {
   return _sha256OfBytes(readFileSync2(absPath));
 }
-function _atomicWrite(path2, content) {
-  const dir = dirname(path2);
+function _atomicWrite(path, content) {
+  const dir = dirname(path);
   mkdirSync(dir, { recursive: true });
   const tmpDir = mkdtempSync(join2(dir, ".toolfab-approve-"));
   const tmpFile = join2(tmpDir, "tmp");
   try {
     if (Buffer.isBuffer(content)) writeFileSync(tmpFile, content);
     else writeFileSync(tmpFile, content, "utf8");
-    renameSync(tmpFile, path2);
+    renameSync(tmpFile, path);
   } finally {
     try {
       rmSync(tmpDir, { recursive: true, force: true });
@@ -290,13 +290,13 @@ function _atomicWrite(path2, content) {
 function _toJsonFile(obj) {
   return JSON.stringify(obj, null, 2) + "\n";
 }
-function _readSettingsStrict(path2) {
-  if (!existsSync(path2)) return { ok: true, value: {} };
+function _readSettingsStrict(path) {
+  if (!existsSync(path)) return { ok: true, value: {} };
   let raw;
   try {
-    raw = readFileSync2(path2, "utf8");
+    raw = readFileSync2(path, "utf8");
   } catch (err) {
-    return { ok: false, reason: `could not read ${path2}: ${_errorMessage(err)}` };
+    return { ok: false, reason: `could not read ${path}: ${_errorMessage(err)}` };
   }
   let parsed;
   try {
@@ -304,26 +304,26 @@ function _readSettingsStrict(path2) {
   } catch {
     return {
       ok: false,
-      reason: `${path2} exists but is not valid JSON; refusing to overwrite it \u2014 fix the JSON and re-run.`
+      reason: `${path} exists but is not valid JSON; refusing to overwrite it \u2014 fix the JSON and re-run.`
     };
   }
   if (!_isPlainObject(parsed)) {
     return {
       ok: false,
-      reason: `${path2} exists but its top level is not a JSON object; refusing to overwrite it \u2014 fix the JSON and re-run.`
+      reason: `${path} exists but its top level is not a JSON object; refusing to overwrite it \u2014 fix the JSON and re-run.`
     };
   }
   if ("permissions" in parsed && !_isPlainObject(parsed["permissions"])) {
     return {
       ok: false,
-      reason: `${path2} has a "permissions" field that is not a JSON object; refusing to overwrite it \u2014 fix the JSON and re-run.`
+      reason: `${path} has a "permissions" field that is not a JSON object; refusing to overwrite it \u2014 fix the JSON and re-run.`
     };
   }
   const permissions = parsed["permissions"];
   if (_isPlainObject(permissions) && "allow" in permissions && !Array.isArray(permissions["allow"])) {
     return {
       ok: false,
-      reason: `${path2} has a "permissions.allow" field that is not a JSON array; refusing to overwrite it \u2014 fix the JSON and re-run.`
+      reason: `${path} has a "permissions.allow" field that is not a JSON array; refusing to overwrite it \u2014 fix the JSON and re-run.`
     };
   }
   return { ok: true, value: parsed };
@@ -398,14 +398,14 @@ function _unifiedLineDiff(oldText, newText) {
 }
 
 // src/lib/invocation-path.ts
-function _needsInvocationPathQuoting(path2) {
-  return path2.length === 0 || /[^A-Za-z0-9._/+-]/.test(path2);
+function _needsInvocationPathQuoting(path) {
+  return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
 }
-function _formatPathArgument(path2) {
-  return _needsInvocationPathQuoting(path2) ? "'" + path2.replaceAll("'", "'\\''") + "'" : path2;
+function _formatPathArgument(path) {
+  return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
 }
-function _formatLifecyclePathArgument(path2) {
-  return _formatPathArgument(path2.includes("/") ? path2 : `./${path2}`);
+function _formatLifecyclePathArgument(path) {
+  return _formatPathArgument(path.includes("/") ? path : `./${path}`);
 }
 function _unsupportedInvocationPathNote(userScope) {
   const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
@@ -441,13 +441,13 @@ function grantWriters(scope) {
 function approvalGrant(tool, writer) {
   if (typeof tool.permissionRule === "string" && tool.permissionRule) return tool.permissionRule;
   if (writer.kind === "project") {
-    const path3 = _normalizePath(tool.path);
-    return path3 === null ? null : `Bash(${path3}:*)`;
+    const path2 = _normalizePath(tool.path);
+    return path2 === null ? null : `Bash(${path2}:*)`;
   }
-  const path2 = _normalizeUserRegistryPath(tool.path);
-  return path2 === null ? null : `Bash(${resolve2(dirname2(writer.registry), path2)}:*)`;
+  const path = _normalizeUserRegistryPath(tool.path);
+  return path === null ? null : `Bash(${resolve2(dirname2(writer.registry), path)}:*)`;
 }
-function _hasOtherGrantOwner(scope, path2, rule) {
+function _hasOtherGrantOwner(scope, path, rule) {
   const seen = [];
   for (const writer of grantWriters(scope)) {
     if (!_sameFile(writer.settings, scope.settingsFile) || seen.some((registry) => _sameFile(registry, writer.registry))) continue;
@@ -465,7 +465,7 @@ function _hasOtherGrantOwner(scope, path2, rule) {
 `);
       continue;
     }
-    const selected = _sameFile(writer.registry, scope.regPath) ? _findToolEntry(current.tools, path2).index : -1;
+    const selected = _sameFile(writer.registry, scope.regPath) ? _findToolEntry(current.tools, path).index : -1;
     if (current.tools.some((tool, index) => index !== selected && tool?.status === "approved" && !_isQuarantinedRegistryPath(tool.path, writer.kind, writer.homeProject) && approvalGrant(tool, writer) === rule)) {
       return true;
     }
@@ -487,15 +487,15 @@ function recordedApprovalName(tool) {
   if (typeof tool.permissionRule === "string") {
     const name = /^Bash\(toolfab run ([^:]+):\*\)$/.exec(tool.permissionRule)?.[1];
     if (name && _TOOL_NAME.test(name) && _runRuleFor(name) === tool.permissionRule) return name;
-    const path3 = /^Bash\((.+):\*\)$/.exec(tool.permissionRule)?.[1];
-    if (path3 !== void 0) {
-      const legacyName = posix2.basename(path3.replaceAll("\\", "/"));
+    const path2 = /^Bash\((.+):\*\)$/.exec(tool.permissionRule)?.[1];
+    if (path2 !== void 0) {
+      const legacyName = posix2.basename(path2.replaceAll("\\", "/"));
       if (_TOOL_NAME.test(legacyName)) return legacyName;
     }
   }
-  const path2 = _normalizePath(tool.path);
-  if (path2 !== null) {
-    const name = posix2.basename(path2);
+  const path = _normalizePath(tool.path);
+  if (path !== null) {
+    const name = posix2.basename(path);
     if (_TOOL_NAME.test(name)) return name;
   }
   return null;
@@ -513,19 +513,19 @@ function _suggestToolfabCommand(argumentsText) {
 }
 
 // src/lib/lifecycle-target.ts
-function conflictingTargets(scope, verb, name, path2, orphan) {
+function conflictingTargets(scope, verb, name, path, orphan) {
   const user = scope.kind === "user" ? " --user" : "";
   const preview = verb === "verify" ? "" : " --dry-run";
   return {
     ok: false,
     error: `Error: "${name}" selects both a name and a different ${orphan ? "unregistered path" : "entry"} in ${scope.kind} scope. Nothing written.
 By name: \`${_suggestToolfabCommand(`${verb} --name ${name}${user}${preview}`)}\`
-By path: \`${_suggestToolfabCommand(`${verb} ${_formatPathArgument(`./${path2}`)}${user}${preview}`)}\`
+By path: \`${_suggestToolfabCommand(`${verb} ${_formatPathArgument(`./${path}`)}${user}${preview}`)}\`
 `
   };
 }
-function hasOrphanTarget(scope, path2) {
-  const live = scope.scriptAbs(path2);
+function hasOrphanTarget(scope, path) {
+  const live = scope.scriptAbs(path);
   if (existsSync2(live)) {
     try {
       return statSync2(live).isFile();
@@ -538,8 +538,8 @@ function hasOrphanTarget(scope, path2) {
     return false;
   }
   const allow = settings.value["permissions"]["allow"];
-  const rule = scope.legacyRuleFor(path2, live);
-  return _isArray(allow) && allow.includes(rule) && !_hasOtherGrantOwner(scope, path2, rule);
+  const rule = scope.legacyRuleFor(path, live);
+  return _isArray(allow) && allow.includes(rule) && !_hasOtherGrantOwner(scope, path, rule);
 }
 function _resolveLifecycleTarget(scope, tools, verb, argument, requestedPath, nameOnly = false) {
   const name = argument.trim();
@@ -556,8 +556,8 @@ function _resolveLifecycleTarget(scope, tools, verb, argument, requestedPath, na
   if (verb === "revoke" && matches.length === 0) {
     matches = eligible.filter((tool) => {
       if (!_wasRetiredAs(tool, name)) return false;
-      const path2 = scope.normalizeRegistered(tool.path);
-      return path2 !== null && existsSync2(scope.scriptAbs(path2));
+      const path = scope.normalizeRegistered(tool.path);
+      return path !== null && existsSync2(scope.scriptAbs(path));
     });
   }
   const named2 = matches[0];
@@ -570,18 +570,18 @@ function _resolveLifecycleTarget(scope, tools, verb, argument, requestedPath, na
   }
   if (collides || orphan) return conflictingTargets(scope, verb, name, requestedPath, orphan);
   if (selectName && named2 !== void 0) {
-    const path2 = scope.normalizeRegistered(named2.path);
-    if (path2 === null) {
+    const path = scope.normalizeRegistered(named2.path);
+    if (path === null) {
       return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" has an invalid live path. Nothing written.
 ` };
     }
-    const found = _findToolEntry(tools, path2);
-    if (found.ambiguous) return { ok: false, error: _ambiguousEntryMessage(path2) };
+    const found = _findToolEntry(tools, path);
+    if (found.ambiguous) return { ok: false, error: _ambiguousEntryMessage(path) };
     if (tools[found.index] !== named2) {
       return { ok: false, error: `Error: the ${scope.kind} registry entry "${name}" does not have a unique recorded path. Nothing written.
 ` };
     }
-    return { ok: true, path: path2, index: found.index };
+    return { ok: true, path, index: found.index };
   }
   if (nameOnly) {
     if (verb === "verify" && eligible.some((tool) => tool.name === name && _registeredToolName(tool) !== name)) {
@@ -815,15 +815,15 @@ function killAfter(step) {
     process.exit(9);
   }
 }
-function _revokeCommandFor(scope, registry, index, path2) {
+function _revokeCommandFor(scope, registry, index, path) {
   const entry = _required(registry.tools[index]);
   const name = _registeredToolName(entry);
-  let argument = _formatLifecyclePathArgument(path2);
+  let argument = _formatLifecyclePathArgument(path);
   if (typeof name === "string" && _TOOL_NAME.test(name)) {
     const requestedPath = scope.normalize(name);
     if (requestedPath !== null) {
       const selected = _resolveLifecycleTarget(scope, registry.tools, "revoke", name, requestedPath);
-      if (selected.ok && selected.index === index && selected.path === path2) argument = name;
+      if (selected.ok && selected.index === index && selected.path === path) argument = name;
     }
   }
   return _suggestToolfabCommand(`revoke ${argument}${scope.kind === "user" ? " --user" : ""}`);
@@ -857,13 +857,13 @@ function _runRevoke({ rawPath, nameOnly, commit, userScope }) {
     process.stderr.write(target.error);
     return 1;
   }
-  const { path: path2, index: idx } = target;
+  const { path, index: idx } = target;
   const entry = idx !== -1 ? _required(_required(registry).tools[idx]) : null;
   const identity = entry && _registeredToolName(entry);
-  const noRegistryEntryNote = registry ? `No registry entry found for "${path2}"` : `No registry found at ${regPath}`;
-  const liveAbs = scope.scriptAbs(path2);
+  const noRegistryEntryNote = registry ? `No registry entry found for "${path}"` : `No registry found at ${regPath}`;
+  const liveAbs = scope.scriptAbs(path);
   const liveExistsNow = existsSync4(liveAbs);
-  const rule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path2, liveAbs);
+  const rule = typeof entry?.permissionRule === "string" && entry.permissionRule ? entry.permissionRule : scope.legacyRuleFor(path, liveAbs);
   const settingsFile = scope.settingsFile;
   const alreadyRetired = entry?.status === "retired";
   if (!commit) {
@@ -876,14 +876,14 @@ function _runRevoke({ rawPath, nameOnly, commit, userScope }) {
       const allowList = _isArray(permissions["allow"]) ? permissions["allow"] : null;
       ruleGranted2 = allowList?.includes(rule) ?? false;
     }
-    const retained = ruleGranted2 === true && _hasOtherGrantOwner(scope, path2, rule);
+    const retained = ruleGranted2 === true && _hasOtherGrantOwner(scope, path, rule);
     const granted = retained ? "yes (would be kept for another approval)" : ruleGranted2 ? "yes (would be removed)" : "no (already absent)";
     const ruleLine = !settingsPreview.ok ? `Permission rule: cannot determine (settings.json is malformed; revoke would fail closed and write nothing)` : `Permission rule: ${rule}
 Rule currently granted: ${granted}`;
     process.stdout.write(
       [
         entry ? `Tool: ${_metadataText(identity ?? "(unnamed)")}` : `${noRegistryEntryNote} \u2014 checking for an orphaned grant/live file.`,
-        `Live path: ${scope.displayPath(path2, liveAbs)}`,
+        `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Current status: ${_metadataText(entry?.status ?? "(no registry entry)")}`,
         ruleLine,
         `Live file present: ${liveExistsNow ? "yes (would be removed)" : "no (already absent)"}`,
@@ -902,7 +902,7 @@ Rule currently granted: ${granted}`;
   const permissionsBefore = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
   const allowBefore = _isArray(permissionsBefore["allow"]) ? permissionsBefore["allow"] : [];
   const ruleGranted = allowBefore.includes(rule);
-  const ruleRetained = ruleGranted && _hasOtherGrantOwner(scope, path2, rule);
+  const ruleRetained = ruleGranted && _hasOtherGrantOwner(scope, path, rule);
   const ruleRemoved = ruleGranted && !ruleRetained;
   if (ruleRemoved) {
     const allowAfter = allowBefore.filter((r) => r !== rule);
@@ -960,7 +960,7 @@ Rule currently granted: ${granted}`;
   killAfter("revoke-live");
   if (!ruleRemoved && !statusChanged && !liveRemoved) {
     process.stdout.write(
-      entry ? `Already retired: ${_metadataText(identity ?? path2)} \u2014 nothing to do.
+      entry ? `Already retired: ${_metadataText(identity ?? path)} \u2014 nothing to do.
 ` : `${noRegistryEntryNote} \u2014 no stale grant or live file either. Nothing to do.
 `
     );
@@ -968,7 +968,7 @@ Rule currently granted: ${granted}`;
   }
   process.stdout.write(
     [
-      entry ? `Revoked ${_metadataText(identity ?? "(unnamed)")} (${scope.displayPath(path2, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path2, liveAbs)} (no registry entry for this path):`,
+      entry ? `Revoked ${_metadataText(identity ?? "(unnamed)")} (${scope.displayPath(path, liveAbs)}):` : `Tore down orphaned capability at ${scope.displayPath(path, liveAbs)} (no registry entry for this path):`,
       ruleRemoved ? `Removed rule from ${settingsFile} permissions.allow.` : ruleRetained ? `Kept the rule in ${settingsFile} for another approval.` : `Rule already absent from ${settingsFile} (no-op).`,
       entry ? statusChanged ? `Registry entry marked status: retired.` : `Registry entry already status: retired (no-op).` : `No registry entry to update.`,
       liveRemoved ? `Live file removed.` : `Live file already absent (no-op).`
@@ -1003,10 +1003,10 @@ function _signerPinPath(root) {
   return join3(root, ".attest-it", "toolfab-admission-signer.json");
 }
 function _readSignerPin(root) {
-  const path2 = _signerPinPath(root);
-  if (!existsSync5(path2)) return null;
+  const path = _signerPinPath(root);
+  if (!existsSync5(path)) return null;
   try {
-    const parsed = JSON.parse(readFileSync4(path2, "utf8"));
+    const parsed = JSON.parse(readFileSync4(path, "utf8"));
     if (_isRecord(parsed) && typeof parsed["slug"] === "string" && typeof parsed["publicKey"] === "string" && typeof parsed["pinnedAt"] === "string") {
       return { slug: parsed["slug"], publicKey: parsed["publicKey"], pinnedAt: parsed["pinnedAt"] };
     }
@@ -1016,9 +1016,9 @@ function _readSignerPin(root) {
   }
 }
 function _writeSignerPin(root, pin) {
-  const path2 = _signerPinPath(root);
-  mkdirSync2(dirname3(path2), { recursive: true });
-  writeFileSync2(path2, JSON.stringify(pin, null, 2) + "\n", "utf8");
+  const path = _signerPinPath(root);
+  mkdirSync2(dirname3(path), { recursive: true });
+  writeFileSync2(path, JSON.stringify(pin, null, 2) + "\n", "utf8");
 }
 function _extractTeamPublicKey(yamlText, slug) {
   const teamMatch = /^team:\s*$/m.exec(yamlText);
@@ -1180,71 +1180,71 @@ function maybeCorruptRegistryForTest(regPath) {
   }
 }
 function restoreApproval(rollback) {
-  for (const { path: path2, undo } of rollback.reverse()) {
+  for (const { path, undo } of rollback.reverse()) {
     try {
       undo();
     } catch (error) {
-      process.stderr.write(`Error: could not restore ${path2}: ${_errorMessage(error)}.
+      process.stderr.write(`Error: could not restore ${path}: ${_errorMessage(error)}.
 `);
     }
   }
 }
-function restoreLive(path2, placed, previous) {
-  if (!readFileSync5(path2).equals(placed)) return;
+function restoreLive(path, placed, previous) {
+  if (!readFileSync5(path).equals(placed)) return;
   if (_chflagsAvailable()) {
-    const cleared = _tryChflags("nouchg", path2);
+    const cleared = _tryChflags("nouchg", path);
     if (!cleared.ok) throw new Error(cleared.reason);
   }
   if (previous === null) {
-    unlinkSync2(path2);
+    unlinkSync2(path);
     return;
   }
-  _atomicWrite(path2, previous.bytes);
-  chmodSync(path2, previous.mode);
-  if (previous.mode === 365) _tryChflags("uchg", path2);
+  _atomicWrite(path, previous.bytes);
+  chmodSync(path, previous.mode);
+  if (previous.mode === 365) _tryChflags("uchg", path);
 }
-function snapshotSettings(path2) {
-  const entry = lstatSync2(path2, { throwIfNoEntry: false });
+function snapshotSettings(path) {
+  const entry = lstatSync2(path, { throwIfNoEntry: false });
   if (entry === void 0) return null;
-  if (entry.isSymbolicLink()) return { kind: "link", target: readlinkSync(path2) };
+  if (entry.isSymbolicLink()) return { kind: "link", target: readlinkSync(path) };
   if (!entry.isFile()) throw new Error("settings entry is not a regular file or symlink");
-  return { kind: "file", bytes: readFileSync5(path2), mode: entry.mode & 4095 };
+  return { kind: "file", bytes: readFileSync5(path), mode: entry.mode & 4095 };
 }
-function restoreSettings(path2, snapshot) {
+function restoreSettings(path, snapshot) {
   if (snapshot === null) {
-    unlinkSync2(path2);
+    unlinkSync2(path);
     return;
   }
   if (snapshot.kind === "file") {
-    _atomicWrite(path2, snapshot.bytes);
-    chmodSync(path2, snapshot.mode);
+    _atomicWrite(path, snapshot.bytes);
+    chmodSync(path, snapshot.mode);
     return;
   }
-  const dir = mkdtempSync2(join4(dirname4(path2), ".toolfab-restore-"));
+  const dir = mkdtempSync2(join4(dirname4(path), ".toolfab-restore-"));
   try {
     const link = join4(dir, "settings");
     symlinkSync(snapshot.target, link);
-    renameSync2(link, path2);
+    renameSync2(link, path);
   } finally {
     rmSync2(dir, { recursive: true, force: true });
   }
 }
-function restoreGrant(path2, snapshot, written, added, removed) {
-  const currentEntry = lstatSync2(path2, { throwIfNoEntry: false });
+function restoreGrant(path, snapshot, written, added, removed) {
+  const currentEntry = lstatSync2(path, { throwIfNoEntry: false });
   if (currentEntry === void 0) return;
-  if (currentEntry.isFile() && readFileSync5(path2, "utf8") === written) {
-    restoreSettings(path2, snapshot);
+  if (currentEntry.isFile() && readFileSync5(path, "utf8") === written) {
+    restoreSettings(path, snapshot);
     return;
   }
   if (added === null && removed === null) return;
-  const current = _readSettingsStrict(path2);
+  const current = _readSettingsStrict(path);
   if (!current.ok) throw new Error(current.reason);
   const permissions = _isRecord(current.value["permissions"]) ? current.value["permissions"] : {};
   const allow = _isArray(permissions["allow"]) ? permissions["allow"] : [];
   const restored = added === null ? [...allow] : allow.filter((grant) => grant !== added);
   if (removed !== null && !restored.includes(removed)) restored.push(removed);
   if (!isDeepStrictEqual(restored, allow)) {
-    _atomicWrite(path2, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
+    _atomicWrite(path, _toJsonFile({ ...current.value, permissions: { ...permissions, allow: restored } }));
   }
 }
 function migrateProtection(registry, scope) {
@@ -1308,10 +1308,10 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
     process.stderr.write(target.error);
     return 1;
   }
-  const { path: path2, index: idx } = target;
+  const { path, index: idx } = target;
   if (idx === -1) {
     process.stderr.write(
-      `Error: no registry entry found with path "${path2}". This tool only pins the hash and grants the permission \u2014 it does not invent name/purpose/args/scope/replaces. Author a draft entry first (see skills/toolfab/references/registry-schema.md). Nothing written.
+      `Error: no registry entry found with path "${path}". This tool only pins the hash and grants the permission \u2014 it does not invent name/purpose/args/scope/replaces. Author a draft entry first (see skills/toolfab/references/registry-schema.md). Nothing written.
 `
     );
     return 1;
@@ -1320,7 +1320,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
   const toolName = _registeredToolName(entry);
   const proposedName = entry.name;
   if (entry.status === "approved" && typeof toolName === "string" && proposedName !== toolName) {
-    const revoke = _revokeCommandFor(scope, registry, idx, path2);
+    const revoke = _revokeCommandFor(scope, registry, idx, path);
     process.stderr.write(
       `Error: "${_metadataText(proposedName)}" was approved as "${toolName}". Run \`${revoke}\` and re-draft. Nothing written.
 `
@@ -1330,7 +1330,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
   const staged = _readStagedDraft(entry.staged);
   if (!staged) {
     process.stderr.write(
-      `Error: registry entry "${path2}" has no "staged" draft to promote. Author the draft under the staging namespace and add a "staged" field to the entry first \u2014 see skills/toolfab/references/registry-schema.md. Nothing written.
+      `Error: registry entry "${path}" has no "staged" draft to promote. Author the draft under the staging namespace and add a "staged" field to the entry first \u2014 see skills/toolfab/references/registry-schema.md. Nothing written.
 `
     );
     return 1;
@@ -1371,7 +1371,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
 `);
     return 1;
   }
-  const liveAbs = scope.scriptAbs(path2);
+  const liveAbs = scope.scriptAbs(path);
   const isRevision = existsSync6(liveAbs);
   let liveTextBefore = "";
   if (isRevision) {
@@ -1383,7 +1383,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
   }
   if (typeof toolName !== "string" || !_TOOL_NAME.test(toolName)) {
     process.stderr.write(
-      `Error: registry entry "${path2}" needs a "name" of letters, digits, ".", "_" or "-" (not starting with "." or "-"): it is the name \`toolfab run\` runs the tool by. Nothing written.
+      `Error: registry entry "${path}" needs a "name" of letters, digits, ".", "_" or "-" (not starting with "." or "-"): it is the name \`toolfab run\` runs the tool by. Nothing written.
 `
     );
     return 1;
@@ -1414,13 +1414,13 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
       [
         `Tool: ${toolName}`,
         `Kind: ${isRevision ? "revision (diff against current live)" : "new tool (full text)"}`,
-        `Live path: ${scope.displayPath(path2, liveAbs)}`,
+        `Live path: ${scope.displayPath(path, liveAbs)}`,
         `Staged draft: ${staged.path}${staged.note ? ` \u2014 ${_metadataText(staged.note)}` : ""}`,
         `Computed sha256 (staged): ${stagedSha}`,
         `Interpreter: ${interpreter}`,
         `Permission rule: ${rule}`,
         ...replacements ? ["Replacement prefixes:", ...replacements.map(({ text }) => `  ${text}`)] : [],
-        ...previousRule !== null && allowList?.includes(previousRule) && !_hasOtherGrantOwner(scope, path2, previousRule) ? [`Previous rule to remove: ${_metadataText(previousRule)}`] : [],
+        ...previousRule !== null && allowList?.includes(previousRule) && !_hasOtherGrantOwner(scope, path, previousRule) ? [`Previous rule to remove: ${_metadataText(previousRule)}`] : [],
         `Already in settings.json: ${settingsMalformed ? "unknown (settings.json is not valid JSON \u2014 the commit run will refuse until it is fixed)" : alreadyGranted ? "yes" : "no"}`,
         ...lintNotes,
         "",
@@ -1569,7 +1569,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const permissions = _isRecord(settingsBefore["permissions"]) ? settingsBefore["permissions"] : {};
     const allowBefore = _isArray(permissions["allow"]) ? permissions["allow"] : [];
     const previousGrant = previousRule !== null && allowBefore.includes(previousRule) ? previousRule : null;
-    const removed = previousGrant !== null && !_hasOtherGrantOwner(scope, path2, previousGrant) ? previousGrant : null;
+    const removed = previousGrant !== null && !_hasOtherGrantOwner(scope, path, previousGrant) ? previousGrant : null;
     const allowKept = removed === null ? allowBefore : allowBefore.filter((grant) => grant !== removed);
     const added = allowKept.includes(rule) ? null : rule;
     const allowAfter = added === null ? allowKept : [...allowKept, added];
@@ -1598,7 +1598,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       staleRegistryNote = `Warning: ${regPath} could not be re-read as a valid registry after the grant write. Falling back to the registry read at the start of approval.`;
     }
     const publication = current ?? registry;
-    const selected = _findToolEntry(publication.tools, path2);
+    const selected = _findToolEntry(publication.tools, path);
     if (selected.ambiguous || !isDeepStrictEqual(publication.tools[selected.index], entry)) {
       throw new Error("the registry entry changed during approval");
     }
@@ -1609,7 +1609,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const approvedEntry = {
       ...withoutStaged,
       ...replacements ? { replaces: replacements.map(({ text }) => text) } : {},
-      path: path2,
+      path,
       status: "approved",
       approvedName: toolName,
       approvedSha256: placedSha,
@@ -1640,7 +1640,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
       ...migrationNotes,
       ...staleRegistryNote ? [staleRegistryNote] : [],
       ...lintNotes,
-      `Promoted ${staged.path} -> ${scope.displayPath(path2, liveAbs)}`,
+      `Promoted ${staged.path} -> ${scope.displayPath(path, liveAbs)}`,
       `Pinned: status=approved, approvedSha256=${placedSha}, interpreter=${placedInterpreter}`,
       `permissionRule set to: ${rule}`,
       ...grantNotes,
@@ -1650,9 +1650,9 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   );
   return 0;
 }
-function readRegistrylike(path2) {
+function readRegistrylike(path) {
   try {
-    return JSON.parse(readFileSync5(path2, "utf8"));
+    return JSON.parse(readFileSync5(path, "utf8"));
   } catch {
     return null;
   }
@@ -1862,22 +1862,22 @@ function _verifyTool(tool, scope) {
   if (tool?.status !== "approved") {
     return { status: "draft", name, path: _metadataText(rawToolPath) };
   }
-  const path2 = scope.normalizeRegistered(rawToolPath);
-  if (!path2) {
+  const path = scope.normalizeRegistered(rawToolPath);
+  if (!path) {
     return { status: "MISSING", name: _metadataText(tool.name ?? "(unnamed)"), path: _metadataText(rawToolPath) };
   }
-  if (typeof tool.name === "string" && tool.name !== name) return { status: "RENAMED", name, path: path2 };
-  const abs = scope.scriptAbs(path2);
+  if (typeof tool.name === "string" && tool.name !== name) return { status: "RENAMED", name, path };
+  const abs = scope.scriptAbs(path);
   if (!existsSync8(abs)) {
-    return { status: "MISSING", name, path: path2 };
+    return { status: "MISSING", name, path };
   }
   let sha;
   try {
     sha = _sha256OfFile(abs);
   } catch {
-    return { status: "MISSING", name, path: path2 };
+    return { status: "MISSING", name, path };
   }
-  return sha === tool.approvedSha256 ? { status: "OK", name, path: path2 } : { status: "DRIFTED", name, path: path2 };
+  return sha === tool.approvedSha256 ? { status: "OK", name, path } : { status: "DRIFTED", name, path };
 }
 var STATUS_PAD = {
   OK: "OK       ",
@@ -1991,10 +1991,10 @@ function select(name, projectDir, home, userStateDir) {
       }
       const [entry] = matches;
       if (entry) {
-        const path2 = _normalizePath(entry.path);
-        if (!path2) return { ok: false, notFound: false, error: `Error: the project entry "${name}" has an invalid path, so it cannot run.
+        const path = _normalizePath(entry.path);
+        if (!path) return { ok: false, notFound: false, error: `Error: the project entry "${name}" has an invalid path, so it cannot run.
 ` };
-        return { ok: true, tool: { entry, scope: "project", abs: join5(projectDir, path2), stateDir } };
+        return { ok: true, tool: { entry, scope: "project", abs: join5(projectDir, path), stateDir } };
       }
     }
   }
@@ -2011,10 +2011,10 @@ function select(name, projectDir, home, userStateDir) {
     }
     const [entry] = matches;
     if (entry) {
-      const path2 = _normalizeUserRegistryPath(entry.path);
-      if (!path2) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.
+      const path = _normalizeUserRegistryPath(entry.path);
+      if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.
 ` };
-      return { ok: true, tool: { entry, scope: "user", abs: join5(userStateDir, path2), stateDir: userStateDir } };
+      return { ok: true, tool: { entry, scope: "user", abs: join5(userStateDir, path), stateDir: userStateDir } };
     }
   }
   const where = projectDir ? `the project registry (${_registryPathFor(projectDir)}) or the user registry` : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. When you run a tool yourself in a terminal, pass --project <dir> before the name`;
@@ -2028,7 +2028,7 @@ function logRun(stateDir, line) {
     mkdirSync4(stateDir, { recursive: true });
     const gitignore = join5(stateDir, ".gitignore");
     const log = join5(stateDir, "runs.jsonl");
-    if ([gitignore, log].some((path2) => existsSync9(path2) && lstatSync3(path2).isSymbolicLink())) return;
+    if ([gitignore, log].some((path) => existsSync9(path) && lstatSync3(path).isSymbolicLink())) return;
     const ignored = existsSync9(gitignore) ? readFileSync7(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync5(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
@@ -2085,11 +2085,11 @@ function check(tool, name) {
   return { ok: true, bytes, interpreter: entry.interpreter, program, sha256 };
 }
 function _runRefusal(entry, scope) {
-  const path2 = scope.normalizeRegistered(entry.path);
-  if (!path2) return "invalid registered path";
+  const path = scope.normalizeRegistered(entry.path);
+  if (!path) return "invalid registered path";
   const name = _registeredToolName(entry);
   if (typeof name !== "string" || !_TOOL_NAME.test(name)) return "invalid tool name";
-  const result = check({ entry, scope: scope.kind, abs: scope.scriptAbs(path2), stateDir: scope.stateDir }, name);
+  const result = check({ entry, scope: scope.kind, abs: scope.scriptAbs(path), stateDir: scope.stateDir }, name);
   return result.ok ? null : result.error.trim();
 }
 var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
@@ -2123,16 +2123,16 @@ function sweepStaleCopies(root) {
   const now = Date.now();
   for (const entry of readdirSync(root)) {
     if (!entry.startsWith("r-")) continue;
-    const path2 = join5(root, entry);
+    const path = join5(root, entry);
     try {
-      if (now - statSync4(path2).mtimeMs > STALE_COPY_MS) rmSync3(path2, { recursive: true, force: true });
+      if (now - statSync4(path).mtimeMs > STALE_COPY_MS) rmSync3(path, { recursive: true, force: true });
     } catch {
     }
   }
 }
 var FORWARDED = ["SIGTERM", "SIGHUP", "SIGQUIT"];
 function runInterpreter(program, file, args) {
-  return new Promise((done2) => {
+  return new Promise((done) => {
     const child = spawn(program, [file, ...args], { stdio: "inherit" });
     const ignoreInterrupt = () => void 0;
     const forward = (signal) => {
@@ -2143,7 +2143,7 @@ function runInterpreter(program, file, args) {
     const finish = (result) => {
       process.off("SIGINT", ignoreInterrupt);
       for (const signal of FORWARDED) process.off(signal, forward);
-      done2(result);
+      done(result);
     };
     child.once("error", finish);
     child.once("close", (status, signal) => {
@@ -2222,6 +2222,14 @@ async function _runTool({ name, args, projectDir }) {
   return result;
 }
 
+// src/lib/example.ts
+function _validExample(name, value) {
+  if (typeof value !== "string" || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) return false;
+  const prefix = _suggestToolfabCommand(`run ${name}`);
+  if (!value.startsWith(prefix)) return false;
+  return /^(?: +(?:[\p{L}\p{N}_./,:=@%+\-]+|'[^']*'|"[^"$`\\]*"))*$/u.test(value.slice(prefix.length));
+}
+
 // src/commands/list.ts
 var MAX_INVENTORY_ENTRIES = 1e4;
 function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
@@ -2235,70 +2243,70 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   }
   const directories = kind === "project" ? [join6(root, "scripts", _USER_LIVE_DIR), join6(root, "scripts", "agent-tools"), join6(stateDir, "staging")] : [join6(stateDir, _USER_LIVE_DIR), join6(stateDir, "staging")];
   const inventory = { files: [], uninspected: [] };
-  const display = (path2) => kind === "project" ? relative(root, path2) : path2;
-  const failure = (path2, error) => {
+  const display = (path) => kind === "project" ? relative(root, path) : path;
+  const failure = (path, error) => {
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
-    inventory.uninspected.push({ path: display(path2), reason });
+    inventory.uninspected.push({ path: display(path), reason });
   };
-  const queue = directories.map((path2) => ({ path: path2, top: true }));
-  for (const { path: path2, top } of queue) {
+  const queue = directories.map((path) => ({ path, top: true }));
+  for (const { path, top } of queue) {
     let info;
     try {
-      info = statSync5(path2);
+      info = statSync5(path);
     } catch (error) {
       if (top && error instanceof Error && "code" in error && error.code === "ENOENT") {
         try {
-          lstatSync4(path2);
+          lstatSync4(path);
         } catch (linkError) {
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
       }
-      failure(path2, error);
+      failure(path, error);
       continue;
     }
     if (!info.isDirectory()) {
       if (top) {
-        inventory.uninspected.push({ path: display(path2), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(resolve4(path2))) {
-        inventory.files.push(display(path2));
+        inventory.uninspected.push({ path: display(path), reason: "not a directory" });
+      } else if (info.isFile() && !claimed.has(resolve4(path))) {
+        inventory.files.push(display(path));
       } else if (!info.isFile()) {
-        inventory.uninspected.push({ path: display(path2), reason: "unsupported file type" });
+        inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
       }
       continue;
     }
     if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-      inventory.uninspected.push({ path: display(path2), reason: "not fully inspected: entry limit reached" });
+      inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
       continue;
     }
     const id = `${String(info.dev)}:${String(info.ino)}`;
     const previous = budget.directories.get(id);
     if (previous !== void 0) {
-      inventory.uninspected.push({ path: display(path2), reason: `already inspected at ${displayPath(previous)}` });
+      inventory.uninspected.push({ path: display(path), reason: `already inspected at ${displayPath(previous)}` });
       continue;
     }
     let dir;
     try {
-      dir = opendirSync(path2);
+      dir = opendirSync(path);
     } catch (error) {
-      failure(path2, error);
+      failure(path, error);
       continue;
     }
-    budget.directories.set(id, path2);
+    budget.directories.set(id, path);
     try {
       while (budget.examined < MAX_INVENTORY_ENTRIES) {
         const entry = dir.readSync();
         if (!entry) break;
         budget.examined++;
         queue.push({
-          path: join6(path2, entry.name),
+          path: join6(path, entry.name),
           top: false
         });
       }
       if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-        inventory.uninspected.push({ path: display(path2), reason: "not fully inspected: entry limit reached" });
+        inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
       }
     } catch (error) {
-      failure(path2, error);
+      failure(path, error);
     } finally {
       dir.closeSync();
     }
@@ -2307,8 +2315,8 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
   return inventory;
 }
-function displayPath(path2) {
-  return JSON.stringify(path2).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+function displayPath(path) {
+  return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 function optionalText(value) {
   return typeof value === "string" ? value : "";
@@ -2316,7 +2324,7 @@ function optionalText(value) {
 function buildScopeReport(label, scope, budget, runProject) {
   const regPath = scope.regPath;
   try {
-    lstatSync4(regPath);
+    statSync5(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -2344,6 +2352,7 @@ function buildScopeReport(label, scope, budget, runProject) {
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
       invocation: runLine(identity, runProject),
+      pathUnprintable: runProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
       refusal,
       run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
       shadowed: false,
@@ -2379,12 +2388,26 @@ function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 function runLine(identity, project) {
-  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
+  if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity) || project !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(project.replaceAll("\n", ""))) return null;
   const projectArg = project === null ? "" : ` --project ${_formatPathArgument(project)}`;
   return _suggestToolfabCommand(`run${projectArg} ${identity}`);
 }
 function renderScope(report) {
   const lines = [];
+  const session = _sessionProjectDir();
+  const explicit = session && session !== _projectRoot() ? session : null;
+  const hint = explicit && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(explicit.replaceAll("\n", "")) ? null : `${explicit ? `CLAUDE_PROJECT_DIR=${_formatPathArgument(explicit)} ` : ""}${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}`;
+  const addHint = () => {
+    if (!hint) {
+      lines.push("Project path cannot be shown as a command.");
+      return;
+    }
+    if (/[`|\n]/.test(hint)) {
+      const longest = Math.max(2, ...Array.from(hint.matchAll(/`+/g), (match) => match[0].length));
+      const fence = "`".repeat(longest + 1);
+      lines.push("Create one:", "", `${fence}sh`, hint, fence);
+    } else lines.push(`Create one with \`${hint}\`.`);
+  };
   lines.push(`## ${report.label} tools`);
   lines.push("");
   if (report.parseError) {
@@ -2396,7 +2419,7 @@ function renderScope(report) {
   }
   if (report.absent) {
     lines.push(`No registry at \`${displayPath(report.regPath)}\` \u2014 no ${report.label.toLowerCase()} tools registered.`);
-    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}\`.`);
+    if (report.label === "Project") addHint();
     lines.push("");
     return lines;
   }
@@ -2405,7 +2428,7 @@ function renderScope(report) {
   }
   if (report.tools.length === 0) {
     lines.push(`Registry present at \`${displayPath(report.regPath)}\` but it lists no tools.`);
-    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}\`.`);
+    if (report.label === "Project") addHint();
     lines.push("");
     return lines;
   }
@@ -2414,11 +2437,13 @@ function renderScope(report) {
   const commandsBelow = [];
   for (const t of report.tools) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
-    const command = t.refusal ? "" : t.run ?? "";
+    const shown = inventoryTool(report, t);
+    const command = shown.run ?? "";
+    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : shown.exampleIssue ?? "";
     const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
     lines.push(
-      `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${needsFence ? "see below" : `\`${command}\``} |`
+      `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${notice ? mdEscape(notice) : needsFence ? "see below" : `\`${command}\``} |`
     );
   }
   lines.push("");
@@ -2508,7 +2533,9 @@ function _collectList(root = inventoryProject()) {
 function inventoryTool(report, t) {
   const canonical = typeof t.identity === "string" ? _suggestToolfabCommand(`run ${t.identity}`) : null;
   const stored = t.entry.example;
-  const example = !t.refusal && t.run && t.invocation && canonical && typeof stored === "string" && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(stored) && (stored === canonical || stored.startsWith(`${canonical} `)) && !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch ? t.invocation + stored.slice(canonical.length) : void 0;
+  const valid = typeof t.identity === "string" && _validExample(t.identity, stored);
+  const example = !t.refusal && t.run && t.invocation && canonical && valid && !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch ? t.invocation + stored.slice(canonical.length) : void 0;
+  const exampleIssue = t.pathUnprintable ? "Project path cannot be shown as a command." : stored === void 0 || stored === null || stored === "" ? "No example is recorded; arguments may be required." : valid ? void 0 : "Invalid example; arguments may be required.";
   return {
     name: t.name,
     scope: report.label.toLowerCase(),
@@ -2518,8 +2545,9 @@ function inventoryTool(report, t) {
     purpose: t.purpose,
     usage: t.usage,
     ...example ? { example } : {},
+    ...exampleIssue ? { exampleIssue } : {},
     toolScope: optionalText(t.entry.scope),
-    run: t.refusal ? null : t.run,
+    run: example ?? null,
     shadowed: t.shadowed,
     duplicate: t.duplicate,
     malformed: t.malformed,
@@ -2572,12 +2600,15 @@ ${fence}
 
 `);
     };
-    if (match.t.refusal) process.stdout.write(`Not runnable: ${match.t.refusal}
+    if (match.t.pathUnprintable) process.stdout.write("Project path cannot be shown as a command.\n");
+    else if (match.t.refusal) {
+      process.stdout.write(`Not runnable: ${match.t.refusal}
 `);
-    else {
-      renderCommand("example", tool.example);
-      renderCommand("run", tool.run);
-    }
+      if (tool.exampleIssue) process.stdout.write(`${tool.exampleIssue}
+`);
+    } else if (tool.exampleIssue) process.stdout.write(`${tool.exampleIssue}
+`);
+    else renderCommand("example", tool.example);
   }
   return 0;
 }
@@ -2610,7 +2641,7 @@ function _runList(json = false) {
   const renderInventory = (inventory, label, unknown) => {
     if (inventory.files.length > 0) {
       lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
-      for (const path2 of inventory.files) lines.push(`- \`${displayPath(path2)}\``);
+      for (const path of inventory.files) lines.push(`- \`${displayPath(path)}\``);
       lines.push("");
     }
     if (inventory.uninspected.length > 0) {
@@ -2928,2931 +2959,6 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
   return 0;
 }
 
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/generated/syntax-schema.js
-var SYNTAX_SCHEMA = {
-  ArithmCmd: {
-    node: true,
-    fields: {
-      Left: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Right: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Unsigned: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      }
-    }
-  },
-  ArithmExp: {
-    node: true,
-    fields: {
-      Bracket: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Left: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Right: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      RightEnd: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Unsigned: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      }
-    }
-  },
-  ArrayElem: {
-    node: true,
-    fields: {
-      Comments: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Index: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      },
-      Value: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      }
-    }
-  },
-  ArrayExpr: {
-    node: true,
-    fields: {
-      Elems: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "ArrayElem"
-      },
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Lparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Rparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  Assign: {
-    node: true,
-    fields: {
-      Append: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Array: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArrayExpr"
-      },
-      Index: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      },
-      Naked: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Name: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      },
-      Value: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      }
-    }
-  },
-  BinaryArithm: {
-    node: true,
-    fields: {
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "BinAritOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      },
-      Y: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      }
-    }
-  },
-  BinaryCmd: {
-    node: true,
-    fields: {
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "BinCmdOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Stmt"
-      },
-      Y: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Stmt"
-      }
-    }
-  },
-  BinaryTest: {
-    node: true,
-    fields: {
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "BinTestOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "TestExpr"
-      },
-      Y: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "TestExpr"
-      }
-    }
-  },
-  Block: {
-    node: true,
-    fields: {
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Lbrace: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Rbrace: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Stmts: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      }
-    }
-  },
-  BraceExp: {
-    node: true,
-    fields: {
-      Elems: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Word"
-      },
-      Sequence: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  CStyleLoop: {
-    node: true,
-    fields: {
-      Cond: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      },
-      Init: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      },
-      Lparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Post: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      },
-      Rparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  CallExpr: {
-    node: true,
-    fields: {
-      Args: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Word"
-      },
-      Assigns: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Assign"
-      }
-    }
-  },
-  CaseClause: {
-    node: true,
-    fields: {
-      Braces: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Case: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Esac: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      In: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Items: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "CaseItem"
-      },
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Word: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      }
-    }
-  },
-  CaseItem: {
-    node: true,
-    fields: {
-      Comments: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "CaseOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Patterns: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Word"
-      },
-      Stmts: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      }
-    }
-  },
-  CmdSubst: {
-    node: true,
-    fields: {
-      Backquotes: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Left: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      ReplyVar: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Right: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Stmts: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      },
-      TempFile: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  Comment: {
-    node: true,
-    fields: {
-      Hash: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Text: {
-        kind: "string",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  CoprocClause: {
-    node: true,
-    fields: {
-      Coproc: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Name: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      },
-      Stmt: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Stmt"
-      }
-    }
-  },
-  DblQuoted: {
-    node: true,
-    fields: {
-      Dollar: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Left: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Parts: {
-        kind: "interface",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "WordPart"
-      },
-      Right: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  DeclClause: {
-    node: true,
-    fields: {
-      Args: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Assign"
-      },
-      Variant: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      }
-    }
-  },
-  Expansion: {
-    node: false,
-    fields: {
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "ParExpOperator"
-      },
-      Word: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      }
-    }
-  },
-  ExtGlob: {
-    node: true,
-    fields: {
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "GlobOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Pattern: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      }
-    }
-  },
-  File: {
-    node: true,
-    fields: {
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Name: {
-        kind: "string",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Stmts: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      }
-    }
-  },
-  FlagsArithm: {
-    node: true,
-    fields: {
-      Flags: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      }
-    }
-  },
-  ForClause: {
-    node: true,
-    fields: {
-      Braces: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Do: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      },
-      DoLast: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      DoPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      DonePos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      ForPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Loop: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Loop"
-      },
-      Select: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  FuncDecl: {
-    node: true,
-    fields: {
-      Body: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Stmt"
-      },
-      Name: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      },
-      NameWords: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Word"
-      },
-      Names: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Lit"
-      },
-      Parens: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Position: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      RsrvWord: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  IfClause: {
-    node: true,
-    fields: {
-      Cond: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      },
-      CondLast: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Else: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "IfClause"
-      },
-      FiPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Position: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Then: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      },
-      ThenLast: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      ThenPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  LetClause: {
-    node: true,
-    fields: {
-      Exprs: {
-        kind: "interface",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "ArithmExpr"
-      },
-      Let: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  Lit: {
-    node: true,
-    fields: {
-      Value: {
-        kind: "string",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      ValueEnd: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      ValuePos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  ParamExp: {
-    node: true,
-    fields: {
-      Dollar: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Excl: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Exp: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Expansion"
-      },
-      Flags: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      },
-      GlobSubst: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "OptState"
-      },
-      Index: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      },
-      IsSet: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Length: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Modifiers: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Lit"
-      },
-      Names: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "ParNamesOperator"
-      },
-      NestedParam: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "WordPart"
-      },
-      Param: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      },
-      Rbrace: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      RcExpand: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "OptState"
-      },
-      Repl: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Replace"
-      },
-      Short: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Slice: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Slice"
-      },
-      Split: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "OptState"
-      },
-      Width: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  ParenArithm: {
-    node: true,
-    fields: {
-      Lparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Rparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      }
-    }
-  },
-  ParenTest: {
-    node: true,
-    fields: {
-      Lparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Rparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "TestExpr"
-      }
-    }
-  },
-  ProcSubst: {
-    node: true,
-    fields: {
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "ProcOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Rparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Stmts: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      }
-    }
-  },
-  Redirect: {
-    node: true,
-    fields: {
-      CloseEnd: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      ClosePos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Hdoc: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      },
-      N: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      },
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "RedirOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Word: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      }
-    }
-  },
-  Replace: {
-    node: false,
-    fields: {
-      All: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Orig: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      },
-      With: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      }
-    }
-  },
-  SglQuoted: {
-    node: true,
-    fields: {
-      Dollar: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Left: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Right: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Value: {
-        kind: "string",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  Slice: {
-    node: false,
-    fields: {
-      Length: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      },
-      Offset: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      }
-    }
-  },
-  Stmt: {
-    node: true,
-    fields: {
-      Background: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Cmd: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Command"
-      },
-      Comments: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Coprocess: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Disown: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Negated: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Position: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Redirs: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Redirect"
-      },
-      Semicolon: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  Subshell: {
-    node: true,
-    fields: {
-      Last: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Lparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Rparen: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Stmts: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      }
-    }
-  },
-  TestClause: {
-    node: true,
-    fields: {
-      Left: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Right: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "TestExpr"
-      }
-    }
-  },
-  TestDecl: {
-    node: true,
-    fields: {
-      Body: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Stmt"
-      },
-      Description: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Word"
-      },
-      Position: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  TimeClause: {
-    node: true,
-    fields: {
-      PosixFormat: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Stmt: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Stmt"
-      },
-      Time: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  UnaryArithm: {
-    node: true,
-    fields: {
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "UnAritOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Post: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "ArithmExpr"
-      }
-    }
-  },
-  UnaryTest: {
-    node: true,
-    fields: {
-      Op: {
-        kind: "operator",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: "UnTestOperator"
-      },
-      OpPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      X: {
-        kind: "interface",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "TestExpr"
-      }
-    }
-  },
-  WhileClause: {
-    node: true,
-    fields: {
-      Cond: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      },
-      CondLast: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      Do: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Stmt"
-      },
-      DoLast: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: false,
-        type: "Comment"
-      },
-      DoPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      DonePos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Until: {
-        kind: "boolean",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      WhilePos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      }
-    }
-  },
-  Word: {
-    node: true,
-    fields: {
-      Parts: {
-        kind: "interface",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "WordPart"
-      }
-    }
-  },
-  WordIter: {
-    node: true,
-    fields: {
-      InPos: {
-        kind: "position",
-        nullable: false,
-        slice: false,
-        elementNullable: false,
-        type: null
-      },
-      Items: {
-        kind: "struct",
-        nullable: true,
-        slice: true,
-        elementNullable: true,
-        type: "Word"
-      },
-      Name: {
-        kind: "struct",
-        nullable: true,
-        slice: false,
-        elementNullable: false,
-        type: "Lit"
-      }
-    }
-  }
-};
-var SYNTAX_INTERFACES = {
-  ArithmExpr: ["BinaryArithm", "FlagsArithm", "ParenArithm", "UnaryArithm", "Word"],
-  Command: [
-    "ArithmCmd",
-    "BinaryCmd",
-    "Block",
-    "CallExpr",
-    "CaseClause",
-    "CoprocClause",
-    "DeclClause",
-    "ForClause",
-    "FuncDecl",
-    "IfClause",
-    "LetClause",
-    "Subshell",
-    "TestClause",
-    "TestDecl",
-    "TimeClause",
-    "WhileClause"
-  ],
-  Loop: ["CStyleLoop", "WordIter"],
-  Node: [
-    "ArithmCmd",
-    "ArithmExp",
-    "ArrayElem",
-    "ArrayExpr",
-    "Assign",
-    "BinaryArithm",
-    "BinaryCmd",
-    "BinaryTest",
-    "Block",
-    "BraceExp",
-    "CStyleLoop",
-    "CallExpr",
-    "CaseClause",
-    "CaseItem",
-    "CmdSubst",
-    "Comment",
-    "CoprocClause",
-    "DblQuoted",
-    "DeclClause",
-    "ExtGlob",
-    "File",
-    "FlagsArithm",
-    "ForClause",
-    "FuncDecl",
-    "IfClause",
-    "LetClause",
-    "Lit",
-    "ParamExp",
-    "ParenArithm",
-    "ParenTest",
-    "ProcSubst",
-    "Redirect",
-    "SglQuoted",
-    "Stmt",
-    "Subshell",
-    "TestClause",
-    "TestDecl",
-    "TimeClause",
-    "UnaryArithm",
-    "UnaryTest",
-    "WhileClause",
-    "Word",
-    "WordIter"
-  ],
-  TestExpr: ["BinaryTest", "ParenTest", "UnaryTest", "Word"],
-  WordPart: [
-    "ArithmExp",
-    "BraceExp",
-    "CmdSubst",
-    "DblQuoted",
-    "ExtGlob",
-    "Lit",
-    "ParamExp",
-    "ProcSubst",
-    "SglQuoted"
-  ]
-};
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/deep-freeze.js
-function deepFreeze(value) {
-  if (value !== null && (typeof value === "object" || typeof value === "function")) {
-    for (const key of Object.getOwnPropertyNames(value)) {
-      const prop = value[key];
-      if (prop !== null && typeof prop === "object") {
-        deepFreeze(prop);
-      }
-    }
-    Object.freeze(value);
-  }
-  return value;
-}
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/errors.js
-var ShAstError = class extends Error {
-};
-var ShInternalError = class extends ShAstError {
-  code = "SH_AST_INTERNAL";
-  constructor(message) {
-    super(message);
-    this.name = "ShInternalError";
-  }
-};
-var ShParseMaxDepthError = class extends ShAstError {
-  code = "SH_AST_PARSE_MAX_DEPTH";
-  /** Fixed maximum native node-nesting units; not caller-configurable. */
-  maxDepth;
-  /**
-   * Native node work at the rejected entry, greater than {@link ShParseMaxDepthError.maxDepth}.
-   * Units describe native parser work, not a lexical estimate or a count of
-   * runtime stack frames.
-   */
-  estimatedDepth;
-  constructor(maxDepth, estimatedDepth) {
-    super(`parseSync: native parser node work (${String(estimatedDepth)} units) exceeds the maximum this bridge accepts (${String(maxDepth)}) \u2014 refusing this input without a partial result.`);
-    this.name = "ShParseMaxDepthError";
-    this.maxDepth = maxDepth;
-    this.estimatedDepth = estimatedDepth;
-  }
-};
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/syntax-errors.js
-var ParseError = class extends ShAstError {
-  Message;
-  Filename;
-  Pos;
-  Text;
-  Incomplete;
-  File;
-  /** Identifies a source grammar failure independently of its display text. */
-  code = "SH_AST_SYNTAX_PARSE";
-  /**
-   * Keeps the original Go fields. Message is the formatted upstream error;
-   * Text is its unformatted diagnostic, and File is the result returned with it.
-   */
-  constructor(Message, Filename, Pos, Text, Incomplete, File) {
-    super(displayMessage(Message));
-    this.Message = Message;
-    this.Filename = Filename;
-    this.Pos = Pos;
-    this.Text = Text;
-    this.Incomplete = Incomplete;
-    this.File = File;
-    this.name = "ParseError";
-  }
-};
-var LangError = class extends ShAstError {
-  Message;
-  Filename;
-  Pos;
-  Feature;
-  Langs;
-  LangUsed;
-  File;
-  /** Identifies a dialect-specific syntax failure. */
-  code = "SH_AST_SYNTAX_LANG";
-  /** Preserves the feature, permitted variants, actual variant and partial tree. */
-  constructor(Message, Filename, Pos, Feature, Langs, LangUsed, File) {
-    super(displayMessage(Message));
-    this.Message = Message;
-    this.Filename = Filename;
-    this.Pos = Pos;
-    this.Feature = Feature;
-    this.Langs = Langs;
-    this.LangUsed = LangUsed;
-    this.File = File;
-    this.name = "LangError";
-  }
-};
-var InputError = class extends ShAstError {
-  Message;
-  /** Identifies caller input that cannot be passed faithfully to the operation. */
-  code = "SH_AST_SYNTAX_INPUT";
-  /** Retains exact upstream message bytes even when Error.message needs text. */
-  constructor(Message) {
-    super(displayMessage(Message));
-    this.Message = Message;
-    this.name = "InputError";
-  }
-};
-function displayMessage(value) {
-  return typeof value === "string" ? value : new TextDecoder().decode(value);
-}
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/syntax-operator.js
-function operatorMaximum(family) {
-  return family === "OptState" ? 255 : 4294967295;
-}
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/syntax-wire.js
-var HEREDOC_FLAGS = "$HeredocFlags";
-function isHeredocFlags(value) {
-  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 3;
-}
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function assertUnicodeString(value) {
-  for (const character of value) {
-    const point = character.codePointAt(0);
-    if (point !== void 0 && point >= 55296 && point <= 57343) {
-      throw new InputError("A string contains an unpaired UTF-16 surrogate; supply exact bytes instead");
-    }
-  }
-}
-function encodeWire(value, copyBytes = (bytes) => Buffer.from(bytes)) {
-  const ancestors = /* @__PURE__ */ new Set();
-  const stack = [];
-  const begin = (item) => {
-    if (typeof item === "string") {
-      assertUnicodeString(item);
-      return JSON.stringify(item);
-    }
-    if (typeof item === "bigint")
-      return `{"Int":${JSON.stringify(item.toString())}}`;
-    if (item instanceof Uint8Array)
-      return `{"Bytes":${JSON.stringify(copyBytes(item).toString("base64"))}}`;
-    if (item === null)
-      return "null";
-    if (typeof item === "boolean")
-      return item ? "true" : "false";
-    if (typeof item === "number") {
-      if (!Number.isSafeInteger(item))
-        throw new InputError("Numeric values must be safe integers; use bigint for 64-bit arguments");
-      return JSON.stringify(item);
-    }
-    if (typeof item !== "object")
-      throw new InputError("Syntax wire values must be data records, arrays, bytes, or scalar values");
-    if (ancestors.has(item))
-      throw new InputError("Syntax records cannot contain cycles");
-    ancestors.add(item);
-    if (Array.isArray(item)) {
-      stack.push({
-        source: item,
-        entries: null,
-        length: item.length,
-        index: 0,
-        text: "["
-      });
-      return void 0;
-    }
-    if (!isRecord(item))
-      throw new InputError("Expected a syntax data record");
-    const entries = Object.entries(item);
-    stack.push({
-      source: item,
-      entries,
-      length: entries.length,
-      index: 0,
-      text: "{"
-    });
-    return void 0;
-  };
-  const root = begin(value);
-  if (root !== void 0)
-    return root;
-  let result = "";
-  while (stack.length > 0) {
-    const frame = stack[stack.length - 1];
-    if (frame.index === frame.length) {
-      stack.pop();
-      ancestors.delete(frame.source);
-      const text = frame.text + (frame.entries === null ? "]" : "}");
-      if (stack.length === 0) {
-        result = text;
-        break;
-      }
-      stack[stack.length - 1].text += text;
-      continue;
-    }
-    const slot = frame.index++;
-    const separator = slot === 0 ? "" : ",";
-    if (frame.entries === null) {
-      const items = frame.source;
-      frame.text += separator + (slot in items ? begin(items[slot]) ?? "" : "null");
-    } else {
-      const [key, child] = frame.entries[slot];
-      frame.text += separator + JSON.stringify(key) + ":" + (begin(child) ?? "");
-    }
-  }
-  return result;
-}
-function decodeWire(text) {
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch (cause) {
-    throw new ShInternalError(`Invalid syntax bridge JSON: ${String(cause)}`);
-  }
-  if (!mayContainBytesTag(text))
-    return parsed;
-  const stack = [];
-  const begin = (item) => {
-    if (Array.isArray(item)) {
-      stack.push({ container: item, keys: null, index: 0 });
-      return item;
-    }
-    if (!isRecord(item))
-      return item;
-    const keys = Object.keys(item);
-    if (keys.length === 1 && typeof item.Bytes === "string") {
-      const bytes = Buffer.from(item.Bytes, "base64");
-      if (bytes.toString("base64") !== item.Bytes)
-        throw new ShInternalError("Invalid base64 in syntax bridge response");
-      return new Uint8Array(bytes);
-    }
-    stack.push({ container: item, keys, index: 0 });
-    return item;
-  };
-  const root = begin(parsed);
-  while (stack.length > 0) {
-    const frame = stack[stack.length - 1];
-    if (frame.keys === null) {
-      const items = frame.container;
-      if (frame.index >= items.length) {
-        stack.pop();
-        continue;
-      }
-      const index = frame.index++;
-      const child = items[index];
-      const restored = begin(child);
-      if (restored !== child)
-        items[index] = restored;
-    } else {
-      if (frame.index >= frame.keys.length) {
-        stack.pop();
-        continue;
-      }
-      const record = frame.container;
-      const key = frame.keys[frame.index++];
-      const child = record[key];
-      const restored = begin(child);
-      if (restored !== child) {
-        Object.defineProperty(record, key, {
-          value: restored,
-          enumerable: true,
-          configurable: true,
-          writable: true
-        });
-      }
-    }
-  }
-  return root;
-}
-function mayContainBytesTag(text) {
-  return text.includes('"Bytes"');
-}
-function positionFromTuple(tuple) {
-  if (tuple.length !== 4)
-    return void 0;
-  const [Offset, Line, Col, flags] = tuple;
-  if (typeof Offset !== "number" || typeof Line !== "number" || typeof Col !== "number" || typeof flags !== "number" || !Number.isInteger(flags) || flags < 0 || flags > 7)
-    return void 0;
-  return {
-    Offset,
-    Line,
-    Col,
-    IsValid: (flags & 1) !== 0,
-    IsRecovered: (flags & 2) !== 0,
-    OffsetOverflow: (flags & 4) !== 0
-  };
-}
-function isGoString(value) {
-  return typeof value === "string" || value instanceof Uint8Array;
-}
-function isSyntaxPos(value) {
-  if (!isRecord(value))
-    return false;
-  const uint = (item, maximum) => typeof item === "number" && Number.isInteger(item) && item >= 0 && item <= maximum;
-  const shape = Object.keys(value).length === 6 && uint(value.Offset, 4294967295 - 11) && uint(value.Line, 262143) && uint(value.Col, 16383) && typeof value.IsValid === "boolean" && typeof value.IsRecovered === "boolean" && typeof value.OffsetOverflow === "boolean";
-  if (!shape)
-    return false;
-  if (value.IsRecovered) {
-    return value.OffsetOverflow === true && value.IsValid === false && value.Offset === 0 && value.Line === 0 && value.Col === 0;
-  }
-  if (value.OffsetOverflow)
-    return value.IsValid === false && value.Offset === 0;
-  return value.IsValid === (value.Line !== 0 || value.Col !== 0);
-}
-function isTypedNil(value, implementers) {
-  return isRecord(value) && value.Type === "TypedNil" && typeof value.Kind === "string" && Object.keys(value).length === 2 && implementers.includes(value.Kind);
-}
-var FIELD_ENTRIES = /* @__PURE__ */ new Map();
-function fieldEntries(type) {
-  let entries = FIELD_ENTRIES.get(type);
-  if (entries === void 0) {
-    entries = Object.entries(SYNTAX_SCHEMA[type].fields);
-    FIELD_ENTRIES.set(type, entries);
-  }
-  return entries;
-}
-function openRecord(value, check2, stack) {
-  if (!isRecord(value) || typeof value.Type !== "string" || check2.active?.has(value))
-    return false;
-  if (!Object.hasOwn(SYNTAX_SCHEMA, value.Type))
-    return false;
-  const fields = fieldEntries(value.Type);
-  const hasHeredocFlags = value.Type === "Redirect" && Object.hasOwn(value, HEREDOC_FLAGS);
-  if (hasHeredocFlags && !isHeredocFlags(value[HEREDOC_FLAGS]))
-    return false;
-  if (Object.keys(value).length !== fields.length + 1 + Number(hasHeredocFlags))
-    return false;
-  check2.active?.add(value);
-  stack.push({ value, fields, field: 0, items: null, item: 0 });
-  return true;
-}
-function checkScalar(value, field) {
-  switch (field.kind) {
-    case "boolean":
-      return typeof value === "boolean";
-    case "string":
-      return isGoString(value);
-    case "position":
-      return isSyntaxPos(value);
-    case "operator":
-      return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= operatorMaximum(field.type);
-    case "struct":
-      return isRecord(value) && value.Type === field.type ? value : false;
-    case "interface":
-      if (!(isRecord(value) && typeof value.Type === "string" && field.type !== null && Object.hasOwn(SYNTAX_INTERFACES, field.type)))
-        return false;
-      if (isTypedNil(value, SYNTAX_INTERFACES[field.type]))
-        return true;
-      return SYNTAX_INTERFACES[field.type].includes(value.Type) ? value : false;
-  }
-}
-function matchesRecord(root, check2) {
-  const stack = [];
-  if (!openRecord(root, check2, stack))
-    return false;
-  while (stack.length > 0) {
-    const frame = stack[stack.length - 1];
-    let descend;
-    if (frame.items !== null) {
-      const [, field] = frame.fields[frame.field];
-      if (frame.item >= frame.items.length) {
-        frame.items = null;
-        frame.field++;
-        continue;
-      }
-      const item = frame.items[frame.item++];
-      if (item === null) {
-        if (!field.elementNullable)
-          return false;
-        continue;
-      }
-      const outcome = checkScalar(item, field);
-      if (outcome === false)
-        return false;
-      if (outcome !== true)
-        descend = outcome;
-    } else if (frame.field === frame.fields.length) {
-      stack.pop();
-      check2.active?.delete(frame.value);
-      continue;
-    } else {
-      const [name, field] = frame.fields[frame.field];
-      if (!Object.hasOwn(frame.value, name))
-        return false;
-      let child = frame.value[name];
-      if (check2.restore && field.kind === "position" && Array.isArray(child)) {
-        const position = positionFromTuple(child);
-        if (position === void 0)
-          return false;
-        frame.value[name] = child = position;
-      }
-      if (child === null) {
-        if (!field.nullable)
-          return false;
-        frame.field++;
-        continue;
-      }
-      if (field.slice) {
-        if (!Array.isArray(child))
-          return false;
-        frame.items = child;
-        frame.item = 0;
-        continue;
-      }
-      const outcome = checkScalar(child, field);
-      if (outcome === false)
-        return false;
-      frame.field++;
-      if (outcome !== true)
-        descend = outcome;
-    }
-    if (descend !== void 0 && !openRecord(descend, check2, stack))
-      return false;
-  }
-  return true;
-}
-function restoreSyntaxFile(value) {
-  return isRecord(value) && value.Type === "File" && matchesRecord(value, RESTORING);
-}
-var RESTORING = { active: null, restore: true };
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/wasm-instance.js
-import fs2 from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/shim/wasm_exec.js
-(() => {
-  const enosys = () => {
-    const err = new Error("not implemented");
-    err.code = "ENOSYS";
-    return err;
-  };
-  if (!globalThis.fs) {
-    let outputBuf = "";
-    globalThis.fs = {
-      constants: {
-        O_WRONLY: -1,
-        O_RDWR: -1,
-        O_CREAT: -1,
-        O_TRUNC: -1,
-        O_APPEND: -1,
-        O_EXCL: -1,
-        O_DIRECTORY: -1
-      },
-      // unused
-      writeSync(fd, buf) {
-        outputBuf += decoder2.decode(buf);
-        const nl = outputBuf.lastIndexOf("\n");
-        if (nl != -1) {
-          console.log(outputBuf.substring(0, nl));
-          outputBuf = outputBuf.substring(nl + 1);
-        }
-        return buf.length;
-      },
-      write(fd, buf, offset, length, position, callback) {
-        if (offset !== 0 || length !== buf.length || position !== null) {
-          callback(enosys());
-          return;
-        }
-        const n = this.writeSync(fd, buf);
-        callback(null, n);
-      },
-      chmod(path2, mode, callback) {
-        callback(enosys());
-      },
-      chown(path2, uid, gid, callback) {
-        callback(enosys());
-      },
-      close(fd, callback) {
-        callback(enosys());
-      },
-      fchmod(fd, mode, callback) {
-        callback(enosys());
-      },
-      fchown(fd, uid, gid, callback) {
-        callback(enosys());
-      },
-      fstat(fd, callback) {
-        callback(enosys());
-      },
-      fsync(fd, callback) {
-        callback(null);
-      },
-      ftruncate(fd, length, callback) {
-        callback(enosys());
-      },
-      lchown(path2, uid, gid, callback) {
-        callback(enosys());
-      },
-      link(path2, link, callback) {
-        callback(enosys());
-      },
-      lstat(path2, callback) {
-        callback(enosys());
-      },
-      mkdir(path2, perm, callback) {
-        callback(enosys());
-      },
-      open(path2, flags, mode, callback) {
-        callback(enosys());
-      },
-      read(fd, buffer, offset, length, position, callback) {
-        callback(enosys());
-      },
-      readdir(path2, callback) {
-        callback(enosys());
-      },
-      readlink(path2, callback) {
-        callback(enosys());
-      },
-      rename(from, to, callback) {
-        callback(enosys());
-      },
-      rmdir(path2, callback) {
-        callback(enosys());
-      },
-      stat(path2, callback) {
-        callback(enosys());
-      },
-      symlink(path2, link, callback) {
-        callback(enosys());
-      },
-      truncate(path2, length, callback) {
-        callback(enosys());
-      },
-      unlink(path2, callback) {
-        callback(enosys());
-      },
-      utimes(path2, atime, mtime, callback) {
-        callback(enosys());
-      }
-    };
-  }
-  if (!globalThis.process) {
-    globalThis.process = {
-      getuid() {
-        return -1;
-      },
-      getgid() {
-        return -1;
-      },
-      geteuid() {
-        return -1;
-      },
-      getegid() {
-        return -1;
-      },
-      getgroups() {
-        throw enosys();
-      },
-      pid: -1,
-      ppid: -1,
-      umask() {
-        throw enosys();
-      },
-      cwd() {
-        throw enosys();
-      },
-      chdir() {
-        throw enosys();
-      }
-    };
-  }
-  if (!globalThis.path) {
-    globalThis.path = {
-      resolve(...pathSegments) {
-        return pathSegments.join("/");
-      }
-    };
-  }
-  if (!globalThis.crypto) {
-    throw new Error(
-      "globalThis.crypto is not available, polyfill required (crypto.getRandomValues only)"
-    );
-  }
-  if (!globalThis.performance) {
-    throw new Error(
-      "globalThis.performance is not available, polyfill required (performance.now only)"
-    );
-  }
-  if (!globalThis.TextEncoder) {
-    throw new Error("globalThis.TextEncoder is not available, polyfill required");
-  }
-  if (!globalThis.TextDecoder) {
-    throw new Error("globalThis.TextDecoder is not available, polyfill required");
-  }
-  const encoder3 = new TextEncoder("utf-8");
-  const decoder2 = new TextDecoder("utf-8");
-  globalThis.Go = class {
-    constructor() {
-      this.argv = ["js"];
-      this.env = {};
-      this.exit = (code) => {
-        if (code !== 0) {
-          console.warn("exit code:", code);
-        }
-      };
-      this._exitPromise = new Promise((resolve6) => {
-        this._resolveExitPromise = resolve6;
-      });
-      this._pendingEvent = null;
-      this._scheduledTimeouts = /* @__PURE__ */ new Map();
-      this._nextCallbackTimeoutID = 1;
-      const setInt64 = (addr, v) => {
-        this.mem.setUint32(addr + 0, v, true);
-        this.mem.setUint32(addr + 4, Math.floor(v / 4294967296), true);
-      };
-      const setInt32 = (addr, v) => {
-        this.mem.setUint32(addr + 0, v, true);
-      };
-      const getInt64 = (addr) => {
-        const low = this.mem.getUint32(addr + 0, true);
-        const high = this.mem.getInt32(addr + 4, true);
-        return low + high * 4294967296;
-      };
-      const loadValue = (addr) => {
-        const f = this.mem.getFloat64(addr, true);
-        if (f === 0) {
-          return void 0;
-        }
-        if (!isNaN(f)) {
-          return f;
-        }
-        const id = this.mem.getUint32(addr, true);
-        return this._values[id];
-      };
-      const storeValue = (addr, v) => {
-        const nanHead = 2146959360;
-        if (typeof v === "number" && v !== 0) {
-          if (isNaN(v)) {
-            this.mem.setUint32(addr + 4, nanHead, true);
-            this.mem.setUint32(addr, 0, true);
-            return;
-          }
-          this.mem.setFloat64(addr, v, true);
-          return;
-        }
-        if (v === void 0) {
-          this.mem.setFloat64(addr, 0, true);
-          return;
-        }
-        let id = this._ids.get(v);
-        if (id === void 0) {
-          id = this._idPool.pop();
-          if (id === void 0) {
-            id = this._values.length;
-          }
-          this._values[id] = v;
-          this._goRefCounts[id] = 0;
-          this._ids.set(v, id);
-        }
-        this._goRefCounts[id]++;
-        let typeFlag = 0;
-        switch (typeof v) {
-          case "object":
-            if (v !== null) {
-              typeFlag = 1;
-            }
-            break;
-          case "string":
-            typeFlag = 2;
-            break;
-          case "symbol":
-            typeFlag = 3;
-            break;
-          case "function":
-            typeFlag = 4;
-            break;
-        }
-        this.mem.setUint32(addr + 4, nanHead | typeFlag, true);
-        this.mem.setUint32(addr, id, true);
-      };
-      const loadSlice = (addr) => {
-        const array = getInt64(addr + 0);
-        const len = getInt64(addr + 8);
-        return new Uint8Array(this._inst.exports.mem.buffer, array, len);
-      };
-      const loadSliceOfValues = (addr) => {
-        const array = getInt64(addr + 0);
-        const len = getInt64(addr + 8);
-        const a = new Array(len);
-        for (let i = 0; i < len; i++) {
-          a[i] = loadValue(array + i * 8);
-        }
-        return a;
-      };
-      const loadString = (addr) => {
-        const saddr = getInt64(addr + 0);
-        const len = getInt64(addr + 8);
-        return decoder2.decode(new DataView(this._inst.exports.mem.buffer, saddr, len));
-      };
-      const testCallExport = (a, b) => {
-        this._inst.exports.testExport0();
-        return this._inst.exports.testExport(a, b);
-      };
-      const timeOrigin = Date.now() - performance.now();
-      this.importObject = {
-        _gotest: {
-          add: (a, b) => a + b,
-          callExport: testCallExport
-        },
-        gojs: {
-          // Go's SP does not change as long as no Go code is running. Some operations (e.g. calls, getters and setters)
-          // may synchronously trigger a Go event handler. This makes Go code get executed in the middle of the imported
-          // function. A goroutine can switch to a new stack if the current stack is too small (see morestack function).
-          // This changes the SP, thus we have to update the SP used by the imported function.
-          // func wasmExit(code int32)
-          "runtime.wasmExit": (sp) => {
-            sp >>>= 0;
-            const code = this.mem.getInt32(sp + 8, true);
-            this.exited = true;
-            delete this._inst;
-            delete this._values;
-            delete this._goRefCounts;
-            delete this._ids;
-            delete this._idPool;
-            this.exit(code);
-          },
-          // func wasmWrite(fd uintptr, p unsafe.Pointer, n int32)
-          "runtime.wasmWrite": (sp) => {
-            sp >>>= 0;
-            const fd = getInt64(sp + 8);
-            const p = getInt64(sp + 16);
-            const n = this.mem.getInt32(sp + 24, true);
-            fs.writeSync(fd, new Uint8Array(this._inst.exports.mem.buffer, p, n));
-          },
-          // func resetMemoryDataView()
-          "runtime.resetMemoryDataView": (sp) => {
-            sp >>>= 0;
-            this.mem = new DataView(this._inst.exports.mem.buffer);
-          },
-          // func nanotime1() int64
-          "runtime.nanotime1": (sp) => {
-            sp >>>= 0;
-            setInt64(sp + 8, (timeOrigin + performance.now()) * 1e6);
-          },
-          // func walltime() (sec int64, nsec int32)
-          "runtime.walltime": (sp) => {
-            sp >>>= 0;
-            const msec = (/* @__PURE__ */ new Date()).getTime();
-            setInt64(sp + 8, msec / 1e3);
-            this.mem.setInt32(sp + 16, msec % 1e3 * 1e6, true);
-          },
-          // func scheduleTimeoutEvent(delay int64) int32
-          "runtime.scheduleTimeoutEvent": (sp) => {
-            sp >>>= 0;
-            const id = this._nextCallbackTimeoutID;
-            this._nextCallbackTimeoutID++;
-            this._scheduledTimeouts.set(
-              id,
-              setTimeout(
-                () => {
-                  this._resume();
-                  while (this._scheduledTimeouts.has(id)) {
-                    console.warn("scheduleTimeoutEvent: missed timeout event");
-                    this._resume();
-                  }
-                },
-                getInt64(sp + 8)
-              )
-            );
-            this.mem.setInt32(sp + 16, id, true);
-          },
-          // func clearTimeoutEvent(id int32)
-          "runtime.clearTimeoutEvent": (sp) => {
-            sp >>>= 0;
-            const id = this.mem.getInt32(sp + 8, true);
-            clearTimeout(this._scheduledTimeouts.get(id));
-            this._scheduledTimeouts.delete(id);
-          },
-          // func getRandomData(r []byte)
-          "runtime.getRandomData": (sp) => {
-            sp >>>= 0;
-            crypto.getRandomValues(loadSlice(sp + 8));
-          },
-          // func finalizeRef(v ref)
-          "syscall/js.finalizeRef": (sp) => {
-            sp >>>= 0;
-            const id = this.mem.getUint32(sp + 8, true);
-            this._goRefCounts[id]--;
-            if (this._goRefCounts[id] === 0) {
-              const v = this._values[id];
-              this._values[id] = null;
-              this._ids.delete(v);
-              this._idPool.push(id);
-            }
-          },
-          // func stringVal(value string) ref
-          "syscall/js.stringVal": (sp) => {
-            sp >>>= 0;
-            storeValue(sp + 24, loadString(sp + 8));
-          },
-          // func valueGet(v ref, p string) ref
-          "syscall/js.valueGet": (sp) => {
-            sp >>>= 0;
-            const result = Reflect.get(loadValue(sp + 8), loadString(sp + 16));
-            sp = this._inst.exports.getsp() >>> 0;
-            storeValue(sp + 32, result);
-          },
-          // func valueSet(v ref, p string, x ref)
-          "syscall/js.valueSet": (sp) => {
-            sp >>>= 0;
-            Reflect.set(loadValue(sp + 8), loadString(sp + 16), loadValue(sp + 32));
-          },
-          // func valueDelete(v ref, p string)
-          "syscall/js.valueDelete": (sp) => {
-            sp >>>= 0;
-            Reflect.deleteProperty(loadValue(sp + 8), loadString(sp + 16));
-          },
-          // func valueIndex(v ref, i int) ref
-          "syscall/js.valueIndex": (sp) => {
-            sp >>>= 0;
-            storeValue(sp + 24, Reflect.get(loadValue(sp + 8), getInt64(sp + 16)));
-          },
-          // valueSetIndex(v ref, i int, x ref)
-          "syscall/js.valueSetIndex": (sp) => {
-            sp >>>= 0;
-            Reflect.set(loadValue(sp + 8), getInt64(sp + 16), loadValue(sp + 24));
-          },
-          // func valueCall(v ref, m string, args []ref) (ref, bool)
-          "syscall/js.valueCall": (sp) => {
-            sp >>>= 0;
-            try {
-              const v = loadValue(sp + 8);
-              const m = Reflect.get(v, loadString(sp + 16));
-              const args = loadSliceOfValues(sp + 32);
-              const result = Reflect.apply(m, v, args);
-              sp = this._inst.exports.getsp() >>> 0;
-              storeValue(sp + 56, result);
-              this.mem.setUint8(sp + 64, 1);
-            } catch (err) {
-              sp = this._inst.exports.getsp() >>> 0;
-              storeValue(sp + 56, err);
-              this.mem.setUint8(sp + 64, 0);
-            }
-          },
-          // func valueInvoke(v ref, args []ref) (ref, bool)
-          "syscall/js.valueInvoke": (sp) => {
-            sp >>>= 0;
-            try {
-              const v = loadValue(sp + 8);
-              const args = loadSliceOfValues(sp + 16);
-              const result = Reflect.apply(v, void 0, args);
-              sp = this._inst.exports.getsp() >>> 0;
-              storeValue(sp + 40, result);
-              this.mem.setUint8(sp + 48, 1);
-            } catch (err) {
-              sp = this._inst.exports.getsp() >>> 0;
-              storeValue(sp + 40, err);
-              this.mem.setUint8(sp + 48, 0);
-            }
-          },
-          // func valueNew(v ref, args []ref) (ref, bool)
-          "syscall/js.valueNew": (sp) => {
-            sp >>>= 0;
-            try {
-              const v = loadValue(sp + 8);
-              const args = loadSliceOfValues(sp + 16);
-              const result = Reflect.construct(v, args);
-              sp = this._inst.exports.getsp() >>> 0;
-              storeValue(sp + 40, result);
-              this.mem.setUint8(sp + 48, 1);
-            } catch (err) {
-              sp = this._inst.exports.getsp() >>> 0;
-              storeValue(sp + 40, err);
-              this.mem.setUint8(sp + 48, 0);
-            }
-          },
-          // func valueLength(v ref) int
-          "syscall/js.valueLength": (sp) => {
-            sp >>>= 0;
-            setInt64(sp + 16, parseInt(loadValue(sp + 8).length));
-          },
-          // valuePrepareString(v ref) (ref, int)
-          "syscall/js.valuePrepareString": (sp) => {
-            sp >>>= 0;
-            const str = encoder3.encode(String(loadValue(sp + 8)));
-            storeValue(sp + 16, str);
-            setInt64(sp + 24, str.length);
-          },
-          // valueLoadString(v ref, b []byte)
-          "syscall/js.valueLoadString": (sp) => {
-            sp >>>= 0;
-            const str = loadValue(sp + 8);
-            loadSlice(sp + 16).set(str);
-          },
-          // func valueInstanceOf(v ref, t ref) bool
-          "syscall/js.valueInstanceOf": (sp) => {
-            sp >>>= 0;
-            this.mem.setUint8(sp + 24, loadValue(sp + 8) instanceof loadValue(sp + 16) ? 1 : 0);
-          },
-          // func copyBytesToGo(dst []byte, src ref) (int, bool)
-          "syscall/js.copyBytesToGo": (sp) => {
-            sp >>>= 0;
-            const dst = loadSlice(sp + 8);
-            const src = loadValue(sp + 32);
-            if (!(src instanceof Uint8Array || src instanceof Uint8ClampedArray)) {
-              this.mem.setUint8(sp + 48, 0);
-              return;
-            }
-            const toCopy = src.subarray(0, dst.length);
-            dst.set(toCopy);
-            setInt64(sp + 40, toCopy.length);
-            this.mem.setUint8(sp + 48, 1);
-          },
-          // func copyBytesToJS(dst ref, src []byte) (int, bool)
-          "syscall/js.copyBytesToJS": (sp) => {
-            sp >>>= 0;
-            const dst = loadValue(sp + 8);
-            const src = loadSlice(sp + 16);
-            if (!(dst instanceof Uint8Array || dst instanceof Uint8ClampedArray)) {
-              this.mem.setUint8(sp + 48, 0);
-              return;
-            }
-            const toCopy = src.subarray(0, dst.length);
-            dst.set(toCopy);
-            setInt64(sp + 40, toCopy.length);
-            this.mem.setUint8(sp + 48, 1);
-          },
-          debug: (value) => {
-            console.log(value);
-          }
-        }
-      };
-    }
-    async run(instance) {
-      if (!(instance instanceof WebAssembly.Instance)) {
-        throw new Error("Go.run: WebAssembly.Instance expected");
-      }
-      this._inst = instance;
-      this.mem = new DataView(this._inst.exports.mem.buffer);
-      this._values = [
-        // JS values that Go currently has references to, indexed by reference id
-        NaN,
-        0,
-        null,
-        true,
-        false,
-        globalThis,
-        this
-      ];
-      this._goRefCounts = new Array(this._values.length).fill(Infinity);
-      this._ids = /* @__PURE__ */ new Map([
-        // mapping from JS values to reference ids
-        [0, 1],
-        [null, 2],
-        [true, 3],
-        [false, 4],
-        [globalThis, 5],
-        [this, 6]
-      ]);
-      this._idPool = [];
-      this.exited = false;
-      let offset = 4096;
-      const strPtr = (str) => {
-        const ptr = offset;
-        const bytes = encoder3.encode(str + "\0");
-        new Uint8Array(this.mem.buffer, offset, bytes.length).set(bytes);
-        offset += bytes.length;
-        if (offset % 8 !== 0) {
-          offset += 8 - offset % 8;
-        }
-        return ptr;
-      };
-      const argc = this.argv.length;
-      const argvPtrs = [];
-      this.argv.forEach((arg) => {
-        argvPtrs.push(strPtr(arg));
-      });
-      argvPtrs.push(0);
-      const keys = Object.keys(this.env).sort();
-      keys.forEach((key) => {
-        argvPtrs.push(strPtr(`${key}=${this.env[key]}`));
-      });
-      argvPtrs.push(0);
-      const argv = offset;
-      argvPtrs.forEach((ptr) => {
-        this.mem.setUint32(offset, ptr, true);
-        this.mem.setUint32(offset + 4, 0, true);
-        offset += 8;
-      });
-      const wasmMinDataAddr = 4096 + 8192;
-      if (offset >= wasmMinDataAddr) {
-        throw new Error("total length of command line and environment variables exceeds limit");
-      }
-      this._inst.exports.run(argc, argv);
-      if (this.exited) {
-        this._resolveExitPromise();
-      }
-      await this._exitPromise;
-    }
-    _resume() {
-      if (this.exited) {
-        throw new Error("Go program has already exited");
-      }
-      this._inst.exports.resume();
-      if (this.exited) {
-        this._resolveExitPromise();
-      }
-    }
-    _makeFuncWrapper(id) {
-      const go = this;
-      return function() {
-        const event = { id, this: this, args: arguments };
-        go._pendingEvent = event;
-        go._resume();
-        return event.result;
-      };
-    }
-  };
-})();
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/wasm-instance.js
-var here = path.dirname(fileURLToPath(import.meta.url));
-var wasmPath = path.join(here, "sh-ast.wasm");
-function isShimExports(value) {
-  const candidate = value;
-  return candidate.mem instanceof WebAssembly.Memory && typeof candidate.alloc === "function" && typeof candidate.free === "function";
-}
-var wasmModule;
-var shimExports;
-function ensureInstance() {
-  if (shimExports)
-    return shimExports;
-  wasmModule ??= new WebAssembly.Module(fs2.readFileSync(wasmPath));
-  const go = new Go();
-  const instance = new WebAssembly.Instance(wasmModule, go.importObject);
-  void go.run(instance);
-  if (!isShimExports(instance.exports)) {
-    throw new ShInternalError("bridge: WASM shim did not export the expected alloc/free/mem linear-memory ABI");
-  }
-  shimExports = instance.exports;
-  return shimExports;
-}
-function toAddress(raw) {
-  return raw >>> 0;
-}
-function viewMemory(memory, ptr, len) {
-  try {
-    return len === void 0 ? new Uint8Array(memory.buffer) : new Uint8Array(memory.buffer, ptr, len);
-  } catch (error) {
-    if (error instanceof RangeError) {
-      throw new ShInternalError(`The syntax bridge could not address WASM linear memory (address ${String(ptr)}, ${String(len ?? "whole buffer")} bytes); memory may be exhausted: ${error.message}`);
-    }
-    throw error;
-  }
-}
-var encoder = new TextEncoder();
-var decoder = new TextDecoder();
-function callSyntax(operation, payload, options = "{}") {
-  const exports = ensureInstance();
-  const process2 = exports.syntaxProcess;
-  if (typeof process2 !== "function") {
-    throw new ShInternalError("The installed WASM asset does not export the lossless syntax protocol");
-  }
-  const allocations = [];
-  const write = (bytes) => {
-    const ptr = toAddress(exports.alloc(bytes.length));
-    allocations.push(ptr);
-    if (ptr === 0)
-      throw new ShInternalError("The syntax bridge returned a null input allocation");
-    viewMemory(exports.mem, ptr, bytes.length).set(bytes);
-    return { ptr, len: bytes.length };
-  };
-  try {
-    const op = write(encoder.encode(operation));
-    const input = write(payload);
-    const opts = write(encoder.encode(options));
-    const result = toAddress(process2(op.ptr, op.len, input.ptr, input.len, opts.ptr, opts.len));
-    if (result === 0)
-      throw new ShInternalError("The syntax bridge returned a null result");
-    allocations.push(result);
-    const memory = viewMemory(exports.mem, result);
-    if (result >= memory.length)
-      throw new ShInternalError("The syntax bridge returned an out-of-bounds result");
-    const end = memory.indexOf(0, result);
-    if (end === -1)
-      throw new ShInternalError("The syntax bridge result has no terminator");
-    return decoder.decode(memory.subarray(result, end));
-  } finally {
-    for (const ptr of allocations)
-      exports.free(ptr);
-  }
-}
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/syntax.js
-function parseSync(source, options = {}) {
-  return invokeParse("parse", source, options).file;
-}
-function invokeParse(operation, source, options) {
-  if (typeof source !== "string" && !(source instanceof Uint8Array))
-    throw new InputError("Source must be a string or Uint8Array");
-  if (typeof source === "string")
-    assertUnicodeString(source);
-  const bytes = typeof source === "string" ? new TextEncoder().encode(source) : source;
-  validateOptions(options);
-  const result = decodeResponse(operation, bytes, encodeWire(options));
-  const file = result.File === null ? null : restoreSyntaxFile(result.File) ? result.File : void 0;
-  throwResponseError(result, file);
-  if (!file)
-    throw new ShInternalError("The syntax parser returned an incomplete or invalid File record");
-  return { file, response: result };
-}
-function validateOptions(options) {
-  if (!isRecord(options))
-    throw new InputError("Parser options must be a data record");
-  const allowed = /* @__PURE__ */ new Set(["Filename", "KeepComments", "Variant", "StopAt", "RecoverErrors"]);
-  for (const [name, value] of Object.entries(options)) {
-    if (!allowed.has(name))
-      throw new InputError(`Unknown parser option: ${name}`);
-    if ((name === "Filename" || name === "StopAt") && !isGoString(value))
-      throw new InputError(`${name} must be a string or byte array`);
-    if (name === "KeepComments" && typeof value !== "boolean")
-      throw new InputError("KeepComments must be boolean");
-    if ((name === "Variant" || name === "RecoverErrors") && typeof value !== "bigint" && (typeof value !== "number" || !Number.isSafeInteger(value))) {
-      throw new InputError(`${name} must be a safe integer or bigint`);
-    }
-  }
-}
-function decodeResponse(operation, payload, options) {
-  const result = decodeWire(callSyntax(operation, payload, options));
-  if (!isRecord(result))
-    throw new ShInternalError("The syntax bridge returned a non-record response");
-  return result;
-}
-function throwResponseError(result, file) {
-  if (result.Error !== void 0) {
-    const error = result.Error;
-    if (!isRecord(error) || !isGoString(error.Message))
-      throw new ShInternalError("The syntax bridge returned a malformed error");
-    if (error.Kind === "InputError")
-      throw new InputError(error.Message);
-    if (error.Kind === "ParseDepthError") {
-      if (typeof error.MaxDepth !== "number" || !Number.isSafeInteger(error.MaxDepth) || error.MaxDepth <= 0 || typeof error.Depth !== "number" || !Number.isSafeInteger(error.Depth) || error.Depth <= error.MaxDepth || Object.hasOwn(result, "File") || Object.hasOwn(result, "Positions") || Object.hasOwn(result, "PositionErrors")) {
-        throw new ShInternalError("The syntax bridge returned a malformed parser resource refusal");
-      }
-      throw new ShParseMaxDepthError(error.MaxDepth, error.Depth);
-    }
-    if (error.Kind === "InternalError")
-      throw new ShInternalError(typeof error.Message === "string" ? error.Message : new TextDecoder().decode(error.Message));
-    if (file === void 0 || !isGoString(error.Filename) || !isSyntaxPos(error.Pos))
-      throw new ShInternalError("The syntax bridge dropped a partial result or error position");
-    if (error.Kind === "ParseError" && isGoString(error.Text) && typeof error.Incomplete === "boolean") {
-      throw new ParseError(error.Message, error.Filename, error.Pos, error.Text, error.Incomplete, file);
-    }
-    if (error.Kind === "LangError" && isGoString(error.Feature) && Array.isArray(error.Langs) && error.Langs.every((lang) => typeof lang === "number" && Number.isSafeInteger(lang)) && typeof error.LangUsed === "number") {
-      throw new LangError(error.Message, error.Filename, error.Pos, error.Feature, error.Langs, error.LangUsed, file);
-    }
-    throw new ShInternalError("The syntax bridge returned an unknown or incomplete upstream error");
-  }
-}
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/syntax-print-wire.js
-var records = new Map(Object.keys(SYNTAX_SCHEMA).sort().map((type, index) => [
-  type,
-  { tag: index + 1, fields: Object.entries(SYNTAX_SCHEMA[type].fields) }
-]));
-var encoder2 = new TextEncoder();
-var typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
-function typedArrayGetter(name) {
-  const property = Object.getOwnPropertyDescriptor(typedArrayPrototype, name);
-  return property.get;
-}
-var byteLength = typedArrayGetter("byteLength");
-var arrayLength = typedArrayGetter("length");
-var defaultValueOf = Object.getOwnPropertyDescriptor(Object.prototype, "valueOf")?.value;
-var maximumRetainedBytes = 8 * 1024 ** 2;
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/syntax-walk.js
-var typedArrayPrototype2 = Object.getPrototypeOf(Uint8Array.prototype);
-var done = Symbol("walk-done");
-var stepping = Symbol("walk-stepping");
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/generated/syntax-constants.js
-var LangPOSIX = 2;
-
-// ../../node_modules/.pnpm/sh-ast@0.17.0/node_modules/sh-ast/dist/index.js
-var SYNTAX_SCHEMA2 = deepFreeze(SYNTAX_SCHEMA);
-var SYNTAX_INTERFACES2 = deepFreeze(SYNTAX_INTERFACES);
-
 // src/commands/draft.ts
 import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { basename as basename2, dirname as dirname7, join as join9, relative as relative2 } from "node:path";
@@ -5871,9 +2977,9 @@ echo "${name}: not implemented yet" >&2
 exit 1
 `;
 }
-function lstatExists(path2) {
+function lstatExists(path) {
   try {
-    lstatSync5(path2);
+    lstatSync5(path);
     return true;
   } catch {
     return false;
@@ -5909,15 +3015,6 @@ function draftTarget(registry, scope, name, defaultPath) {
 ` };
   }
   return { ok: true, index, existing, livePath };
-}
-function validExampleSyntax(example) {
-  try {
-    const file = parseSync(example, { Variant: LangPOSIX, KeepComments: true });
-    const statement = file.Stmts?.[0];
-    return file.Stmts?.length === 1 && statement != null && statement.Cmd?.Type === "CallExpr" && !statement.Background && !statement.Negated && !statement.Coprocess && !statement.Disown && !statement.Semicolon.IsValid && !statement.Comments?.length && !file.Last?.length && !statement.Redirs?.length && !statement.Cmd.Assigns?.length;
-  } catch {
-    return false;
-  }
 }
 function _runDraft(opts) {
   const { name } = opts;
@@ -6000,8 +3097,8 @@ function _runDraft(opts) {
   }
   const { index, existing, livePath } = target;
   const examplePrefix = _suggestToolfabCommand(`run ${name}`);
-  if (!existing && !opts.example || opts.example !== void 0 && (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(opts.example) || !validExampleSyntax(opts.example) || !(opts.example === examplePrefix || opts.example.startsWith(`${examplePrefix} `)))) {
-    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", as a complete POSIX shell word list on one line without control characters. Nothing written.
+  if (!existing && !opts.example || opts.example !== void 0 && !_validExample(name, opts.example)) {
+    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", followed by literal plain, single-quoted, or double-quoted arguments without expansions or operators. Nothing written.
 `);
     return 1;
   }
@@ -6132,10 +3229,10 @@ function hookRegistryEntries(regPath) {
   const tools = parsed["tools"];
   return Array.isArray(tools) ? tools : null;
 }
-function hookProjectDisplayPath(path2) {
-  if (!path2.startsWith("./")) return path2;
-  const rest = path2.slice(2);
-  return rest.includes("/") && !rest.startsWith("/") ? rest : path2;
+function hookProjectDisplayPath(path) {
+  if (!path.startsWith("./")) return path;
+  const rest = path.slice(2);
+  return rest.includes("/") && !rest.startsWith("/") ? rest : path;
 }
 function _runCheck(command) {
   const root = _projectRoot();
@@ -6274,14 +3371,14 @@ function _runCheck(command) {
 }
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const path2 = userToolsDir ? join10(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
+  const path = userToolsDir ? join10(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
   const hostUsesRunRule = !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"];
-  const needsQuoting = _needsInvocationPathQuoting(path2);
+  const needsQuoting = _needsInvocationPathQuoting(path);
   const identity = _registeredToolName(tool);
   const name = typeof identity === "string" && _TOOL_NAME.test(identity) ? identity : null;
   const byName = hostUsesRunRule && name !== null && (tool.permissionRule === _runRuleFor(name) || userToolsDir !== null && needsQuoting);
   if (!byName && needsQuoting) return null;
-  const shown = byName ? `toolfab run ${name}` : path2;
+  const shown = byName ? `toolfab run ${name}` : path;
   const args = typeof tool.args === "string" && tool.args ? ` ${tool.args}` : "";
   return `${shown}${args}`;
 }
@@ -6305,13 +3402,13 @@ function containsSettings(current, original) {
   }
   return isDeepStrictEqual2(current, original);
 }
-function _hasSettingsBackups(path2) {
-  const parent = dirname8(path2);
+function _hasSettingsBackups(path) {
+  const parent = dirname8(path);
   if (!existsSync14(parent)) return false;
   return readdirSync2(parent, { withFileTypes: true }).some((entry) => entry.isDirectory() && /^\.toolfab-settings-(?:p[1-9][0-9]*-)?[a-zA-Z0-9]{6}$/.test(entry.name));
 }
-function _recoverSettingsBackups(path2) {
-  const parent = dirname8(path2);
+function _recoverSettingsBackups(path) {
+  const parent = dirname8(path);
   if (!existsSync14(parent)) return null;
   try {
     for (const entry of readdirSync2(parent, { withFileTypes: true })) {
@@ -6338,15 +3435,15 @@ function _recoverSettingsBackups(path2) {
         rmdirSync(dir);
         continue;
       }
-      if (lstatSync6(path2, { throwIfNoEntry: false }) === void 0) {
-        renameSync4(backup, path2);
+      if (lstatSync6(path, { throwIfNoEntry: false }) === void 0) {
+        renameSync4(backup, path);
       } else {
         const backupEntry = lstatSync6(backup);
         const target = backupEntry.isSymbolicLink() ? readlinkSync2(backup) : null;
         const backupSource = target === null ? backup : isAbsolute2(target) ? target : `${parent}/${target}`;
         const original = JSON.parse(readFileSync10(backupSource, "utf8"));
-        const current = JSON.parse(readFileSync10(path2, "utf8"));
-        if (!containsSettings(current, original)) return `Settings at ${path2} differ from the saved entry at ${backup}; inspect both before continuing.`;
+        const current = JSON.parse(readFileSync10(path, "utf8"));
+        if (!containsSettings(current, original)) return `Settings at ${path} differ from the saved entry at ${backup}; inspect both before continuing.`;
         rmSync4(backup);
       }
       rmdirSync(dir);
@@ -6807,8 +3904,8 @@ function parseDraftArgs(rest) {
     replaces: replaces.length > 0 ? replaces : void 0
   };
 }
-function recoverSettings(path2) {
-  const problem = _recoverSettingsBackups(path2);
+function recoverSettings(path) {
+  const problem = _recoverSettingsBackups(path);
   if (problem === null) return 0;
   process.stderr.write(`Error: ${problem}
 `);
@@ -6841,14 +3938,14 @@ async function main() {
     const dryRun = (verb === "approve" || verb === "revoke") && rest.includes("--dry-run");
     const mutation = verb === "draft" || (verb === "approve" || verb === "revoke") && !dryRun && !rest.includes("--setup");
     if (!mutation) {
-      for (const path2 of paths) {
+      for (const path of paths) {
         try {
-          if (!_hasSettingsBackups(path2)) continue;
-          if (dryRun) process.stderr.write(`Warning: settings recovery is pending for ${path2}; this preview may not reflect those settings.
+          if (!_hasSettingsBackups(path)) continue;
+          if (dryRun) process.stderr.write(`Warning: settings recovery is pending for ${path}; this preview may not reflect those settings.
 `);
-          else if (_withSettingsLock(path2, () => recoverSettings(path2)) !== 0) process.exit(1);
+          else if (_withSettingsLock(path, () => recoverSettings(path)) !== 0) process.exit(1);
         } catch (error) {
-          process.stderr.write(`Error: could not inspect settings recovery for ${path2}: ${_errorMessage(error)}
+          process.stderr.write(`Error: could not inspect settings recovery for ${path}: ${_errorMessage(error)}
 `);
           process.exit(1);
         }
