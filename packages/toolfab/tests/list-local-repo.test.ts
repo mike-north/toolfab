@@ -88,7 +88,7 @@ it("lists empty, draft and approved tools in a new repository without a remote",
   expect(empty.stdout).toContain("no project tools registered");
   expect(empty.stdout).toContain("toolfab draft");
 
-  const draft = cli(["draft", "hello", "--purpose", "Print a greeting", "--args", "<name>"]);
+  const draft = cli(["draft", "hello", "--example", "npx toolfab run hello --help", "--purpose", "Print a greeting", "--args", "<name>"]);
   expect(draft.status, draft.stderr).toBe(0);
   const listedDraft = cli(["list"]);
   expect(listedDraft.status, listedDraft.stderr).toBe(0);
@@ -105,7 +105,7 @@ it("lists empty, draft and approved tools in a new repository without a remote",
   expect(listedApproved.stdout).toMatch(/\| hello \|[^\n]*\| approved \| OK \|[^\n]*Print a greeting[^\n]*<name>/);
   expect(listedApproved.stdout).not.toContain("Pending drafts (project scope)");
 
-  expect(cli(["draft", "goodbye", "--purpose", "Print a farewell"]).status).toBe(0);
+  expect(cli(["draft", "goodbye", "--example", "npx toolfab run goodbye --help", "--purpose", "Print a farewell"]).status).toBe(0);
   const mixed = cli(["list"]);
   expect(mixed.status, mixed.stderr).toBe(0);
   expect(mixed.stdout).toMatch(/\| hello \|[^\n]*\| approved \| OK \|/);

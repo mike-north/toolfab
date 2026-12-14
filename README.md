@@ -81,7 +81,7 @@ From a new empty directory, initialize Git and inspect the empty inventory. No r
 ```sh
 git init
 npx toolfab list
-npx toolfab draft hello --purpose "Print a greeting" --args "<name>"
+npx toolfab draft hello --purpose "Print a greeting" --args "<name>" --example "npx toolfab run hello world"
 npx toolfab list
 ```
 
@@ -140,6 +140,7 @@ To draft a tool yourself, let the CLI write both files and fill in the entry:
 npx toolfab draft pr-comments \
   --purpose "Read the review comments on one pull request in acme/widgets" \
   --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
+  --example "npx toolfab run pr-comments 123" \
   --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
 ```
 
@@ -297,6 +298,7 @@ The CLI, run by you:
 | `toolfab approve <path>` | Install a staged draft, pin its hash and allowlist it (human only) |
 | `toolfab revoke <path> [--dry-run]` | Remove the allowlist rule and the script, keeping the registry history (human only) |
 | `toolfab verify [<path>]` | Check that approved scripts still match their pinned hashes |
+| `toolfab show <name> [--json]` | Show invocation details for one tool |
 | `toolfab draft <name> [options]` | Create or update a draft: registry entry plus a skeleton script in staging |
 | `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool |
 | `toolfab lint <file>` | Basic checks on a draft: syntax, `shellcheck` when installed, missing shebang |

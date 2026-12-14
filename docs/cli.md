@@ -15,6 +15,7 @@ Usage:
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
+  toolfab show <name> [--json]                  Details for one tool
   toolfab list                                  Registry inventory + drift, both scopes (markdown)
   toolfab analyze                               Mine .claude/toolfab/history.jsonl (markdown)
   toolfab --help | --version
@@ -142,10 +143,11 @@ toolfab draft — scaffold a staged draft and its registry entry
 
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
-                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--example "<invocation>"] [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
                 [--replaces "<prefix>"]...
                 [--note "<text>"]
 
+A new draft requires --example with a complete invocation.
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
@@ -216,6 +218,8 @@ redirect/tamper block is disarmed until fixed.
 With --json, emit schema version 1 as a single JSON document. See the package
 README for its fields. Exit 0 when clean; exit 1 if anything is
 DRIFTED/MISSING/RENAMED or a registry fails to parse.
+
+Usage: toolfab show <name> [--json]
 
 toolfab analyze — deterministic mining of the Bash history log
 

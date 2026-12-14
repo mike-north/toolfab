@@ -25,6 +25,8 @@ export interface _ToolEntry {
   path?: unknown;
   purpose?: unknown;
   args?: unknown;
+  /** Complete invocation illustrating typical use. */
+  example?: unknown;
   scope?: unknown;
   /** Last published prefixes, retained as history after revocation. */
   replaces?: unknown;

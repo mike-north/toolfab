@@ -48,7 +48,8 @@ in project then user order when both are available. Each scope has:
   `error` (unreadable or malformed), or `shared` (the project registry is
   reported as user scope because both paths identify the same registry).
 - `tools`: registry entries, each with string `name`, `scope`, `path`, `status`,
-  `integrity`, `purpose`, and `usage`; `run` is the suggested run line or null
+  `integrity`, `purpose`, `usage`, and `toolScope`; optional `example` is a complete
+  invocation and is absent when the registry has no non-empty example; `run` is the suggested run line or null
   when the name cannot be used safely, the entry is not approved, the path or
   required fields are invalid, the name is duplicated in its scope, an unresolved
   identity could match it, or a project entry shadows it. The run line excludes
@@ -68,7 +69,13 @@ in project then user order when both are available. Each scope has:
   user paths are absolute. When `registrationKnown` is false, the files may
   be registered: the registry could not be read or is shared with user scope.
 
-The exit status matches the table: 1 for registry errors or DRIFTED, MISSING,
+`npx toolfab show <name> --json` writes `{ "schemaVersion": 1, "tool": ... }`,
+where `tool` is the same object as in the list inventory. Without `--json`,
+show renders the fields as a table. Unknown names exit 127 and point to list;
+ambiguous or malformed identities exit 1. New drafts require `--example` with
+a complete invocation; existing entries without one remain readable.
+
+The list exit status matches the table: 1 for registry errors or DRIFTED, MISSING,
 or RENAMED entries, and 0 otherwise. The session-start inventory uses these
 same observations with host-specific invocation guidance.
 

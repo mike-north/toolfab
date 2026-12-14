@@ -760,6 +760,17 @@ The allow rule for running one tool by name.
 </td></tr>
 <tr><td>
 
+[\_runShow(name, json)](./toolfab._runshow.md)
+
+
+</td><td>
+
+Show the effective registered identity using the same uncertainty rules as the inventory.
+
+
+</td></tr>
+<tr><td>
+
 [\_runTool({ name, args, projectDir }, input)](./toolfab._runtool.md)
 
 

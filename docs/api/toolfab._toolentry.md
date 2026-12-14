@@ -113,6 +113,25 @@ _(Optional)_ Existing redirect expressions remain active until the hook adopts r
 </td></tr>
 <tr><td>
 
+[example?](./toolfab._toolentry.example.md)
+
+
+</td><td>
+
+
+</td><td>
+
+unknown
+
+
+</td><td>
+
+_(Optional)_ Complete invocation illustrating typical use.
+
+
+</td></tr>
+<tr><td>
+
 [interpreter?](./toolfab._toolentry.interpreter.md)
 
 

@@ -263,7 +263,7 @@ function renderScope(report: _ScopeReport): string[] {
   }
   if (report.absent) {
     lines.push(`No registry at \`${displayPath(report.regPath)}\` — no ${report.label.toLowerCase()} tools registered.`);
-    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
+    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}\`.`);
     lines.push("");
     return lines;
   }
@@ -272,7 +272,7 @@ function renderScope(report: _ScopeReport): string[] {
   }
   if (report.tools.length === 0) {
     lines.push(`Registry present at \`${displayPath(report.regPath)}\` but it lists no tools.`);
-    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
+    if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool --example 'npx toolfab run my-tool --help'")}\`.`);
     lines.push("");
     return lines;
   }
@@ -380,6 +380,43 @@ export function _collectList(root = _projectRoot()): { reports: _ScopeReport[]; 
   return { reports, conflated, extraInventory };
 }
 
+/** The public inventory projection is shared by list and single-tool details. */
+function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
+  return {
+    name: t.name, scope: report.label.toLowerCase(), path: t.path,
+    status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage,
+    ...(typeof t.entry.example === "string" && t.entry.example.trim() ? { example: t.entry.example } : {}),
+    toolScope: optionalText(t.entry.scope), run: t.run,
+    shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
+  };
+}
+
+/** Show the effective registered identity using the same uncertainty rules as the inventory. @internal */
+export function _runShow(name: string, json: boolean): number {
+  const { reports } = _collectList();
+  const matches = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
+  if (matches.length === 0) {
+    if (reports.some((r) => r.parseError || r.tools.some((t) => t.identityUncertain))) {
+      process.stderr.write("Error: registry identity is uncertain; inspect " + _suggestToolfabCommand("list") + ".\n");
+      return 1;
+    }
+    process.stderr.write(`Error: no tool named "${name}". See ${_suggestToolfabCommand("list")}.\n`);
+    return 127;
+  }
+  const match = matches[0];
+  if (!match || matches.length !== 1 || match.t.duplicate || match.t.malformed || match.t.identityUncertain || match.t.malformedMatch) {
+    process.stderr.write("Error: tool identity is ambiguous or malformed; inspect " + _suggestToolfabCommand("list") + ".\n");
+    return 1;
+  }
+  const tool = inventoryTool(match.report, match.t);
+  if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
+  else {
+    const rows: [string, string][] = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["example", tool.example ?? "(absent)"], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity], ["run", tool.run ?? "(unavailable)"]];
+    process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value)} |`).join("\n") + "\n");
+  }
+  return 0;
+}
+
 /** Render the same observations for human and machine consumers. @internal */
 export function _runList(json = false): number {
   const { reports, conflated, extraInventory } = _collectList();
@@ -388,11 +425,7 @@ export function _runList(json = false): number {
     const scopes = reports.map((report) => ({
       scope: report.label.toLowerCase(), malformed: report.malformed,
       registry: { path: report.regPath, status: report.parseError ? "error" : report.absent ? "absent" : "present" },
-      tools: report.tools.map((t) => ({
-        name: t.name, scope: report.label.toLowerCase(), path: t.path,
-        status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage, run: t.run,
-        shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
-      })),
+      tools: report.tools.map((t) => inventoryTool(report, t)),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files, uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
     }));

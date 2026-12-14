@@ -120,6 +120,7 @@ with `staging` required as the first segment instead of `tools`.
       "path": "scripts/use-only-toolfab-to-run/gh-pr-reactions",
       "purpose": "Read emoji reactions on review comments for a PR in this repo",
       "args": "<pr-number>",
+      "example": "npx toolfab run pr-comments 123",
       "scope": "repo:mike-north/ai-plugins (read-only)",
       "covers": [
         { "pattern": "gh\\s+api\\b.*/pulls/\\d+/comments", "matcherVersion": "1.0.0" },

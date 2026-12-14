@@ -32,7 +32,8 @@ the user can read once, approve, and never be asked about again. The script
    `.claude/toolfab/registry.json` (project)
    and `<user-state-dir>/registry.json` (user/global). If an
    approved tool in either covers what you need, use it — that is why it
-   exists. (The PreToolUse hook will block a watched command and name the
+   exists. Run `npx toolfab show <name>` for its usage, example, scope, status,
+   and run line. (The PreToolUse hook will block a watched command and name the
    tool if one covers it, but reach for the tool first rather than getting
    redirected.) A project tool shadows a same-named user tool.
 2. **If nothing covers it, dispatch the `tool-curator` agent — don't forge

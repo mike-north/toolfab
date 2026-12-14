@@ -13,7 +13,7 @@ describe("registry lifecycle", () => {
   it("reports pending settings recovery without changing files during approval preview", () => {
     const proj = newProj();
     const opts = { proj, home: newHome() };
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     const settings = join(proj, ".claude/settings.json");
     const dir = join(proj, ".claude/.toolfab-settings-ABC123");
     mkdirSync(dir);
@@ -32,7 +32,7 @@ describe("registry lifecycle", () => {
     const original = { permissions: { allow: ["Bash(git status:*)"], deny: ["Bash(rm:*)"] }, env: { PROJECT: "daily" } };
     writeFileSync(settings, JSON.stringify(original));
     writeFileSync(preload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst rename = fs.renameSync;\nfs.renameSync = function (from, to) { rename(from, to); if ((String(from) === process.env.INTERRUPT_SETTINGS && String(to).includes('.toolfab-settings-')) || String(to) === process.env.INTERRUPT_SETTINGS) process.exit(93); };\nsyncBuiltinESMExports();\n`);
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     const live = "scripts/use-only-toolfab-to-run/report";
     const interrupted = runCli(["approve", live], { ...opts, env: { NODE_OPTIONS: `--require=${preload}`, INTERRUPT_SETTINGS: settings } });
     expect(interrupted.status, interrupted.stderr).toBe(93);
@@ -86,7 +86,7 @@ describe("registry lifecycle", () => {
     const proj = newProj();
     const home = newHome();
     const opts = { proj, home };
-    expect(runCli(["draft", "report", "--user"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help", "--user"], opts).status).toBe(0);
     expect(runCli(["approve", "report", "--user"], opts).status).toBe(0);
     const registry = join(home, ".claude/toolfab/registry.json");
     mkdirSync(join(home, ".claude/toolfab"), { recursive: true });
@@ -104,7 +104,7 @@ describe("registry lifecycle", () => {
     const opts = { proj, home: newHome() };
     const settingsDir = join(proj, ".claude");
     writeFileSync(join(settingsDir, "settings.json"), '{"custom":"private"}\n');
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     const live = "scripts/use-only-toolfab-to-run/report";
     const interrupted = runCli(["approve", live], { ...opts, env: { TOOLFAB_APPROVE_KILL_AFTER: "rule" } });
     expect(interrupted.status).toBe(9);
@@ -125,7 +125,7 @@ describe("registry lifecycle", () => {
     const settingsDir = join(proj, ".claude");
     const registryDir = join(settingsDir, "toolfab");
     writeFileSync(join(settingsDir, "settings.json"), '{"custom":true}\n');
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     const live = "scripts/use-only-toolfab-to-run/report";
     expect(runCli(["approve", live], { ...opts, env: { TOOLFAB_APPROVE_KILL_AFTER: "rule" } }).status).toBe(9);
     chmodSync(registryDir, 0o555);
@@ -145,7 +145,7 @@ describe("registry lifecycle", () => {
     const settingsDir = join(proj, ".claude");
     const active = join(settingsDir, `.toolfab-settings-p${String(process.pid)}-ABC123`);
     const target = join(proj, "unrelated");
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     mkdirSync(active);
     mkdirSync(target);
     writeFileSync(join(active, "original"), "active");
@@ -172,7 +172,7 @@ describe("registry lifecycle", () => {
     symlinkSync("../shared-settings/local.json", settings);
     const live = "scripts/use-only-toolfab-to-run/report";
     const staged = join(proj, ".claude/toolfab/staging/report");
-    const first = runCli(["draft", "report"], opts);
+    const first = runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts);
     expect(first.status, first.stderr).toBe(0);
     expect(runCli(["approve", live], opts).status).toBe(0);
     const revision = runCli(["draft", "report"], opts);
@@ -199,7 +199,7 @@ describe("registry lifecycle", () => {
     const settings = join(proj, ".claude/settings.json");
     const target = join(proj, ".claude/local-settings.json");
     symlinkSync("local-settings.json", settings);
-    const draft = runCli(["draft", "report"], opts);
+    const draft = runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts);
     expect(draft.status, draft.stderr).toBe(0);
     const approved = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
     expect(approved.status, approved.stderr).toBe(0);
@@ -212,7 +212,7 @@ describe("registry lifecycle", () => {
     const proj = newProj();
     const opts = { proj, home: newHome() };
     const settings = join(proj, ".claude/settings.json");
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     renameSync(join(proj, ".claude"), join(proj, "shared"));
     symlinkSync("shared", join(proj, ".claude"));
     const approved = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
@@ -231,7 +231,7 @@ describe("registry lifecycle", () => {
     const target = join(proj, ".claude/local-settings.json");
     const registryDir = join(proj, ".claude/toolfab");
     symlinkSync("local-settings.json", settings);
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     chmodSync(registryDir, 0o555);
     try {
       const approved = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
@@ -250,7 +250,7 @@ describe("registry lifecycle", () => {
     const targetDir = join(proj, "shared-settings");
     const target = join(targetDir, "settings.json");
     const live = "scripts/use-only-toolfab-to-run/report";
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    expect(runCli(["draft", "report", "--example", "npx toolfab run report --help"], opts).status).toBe(0);
     if (action === "revoke") expect(runCli(["approve", live], opts).status).toBe(0);
     mkdirSync(targetDir);
     const before = action === "revoke" ? readFileSync(settings, "utf8") : '{"custom":true}\n';
@@ -276,7 +276,7 @@ describe("registry lifecycle", () => {
     const registryPath = join(state, "registry.json");
     const settings = join(home, ".claude/settings.json");
     const live = "use-only-toolfab-to-run/custom-report";
-    const draft = runCli(["draft", "report", "--user", "--replaces", "git status"], opts);
+    const draft = runCli(["draft", "report", "--example", "npx toolfab run report --help", "--user", "--replaces", "git status"], opts);
     expect(draft.status, draft.stderr).toBe(0);
     writeFileSync(registryPath, readFileSync(registryPath, "utf8").replace('toolfab-to-run/report"', 'toolfab-to-run/custom-report"'));
     const approved = runCli(["approve", live, "--user"], opts);
@@ -304,12 +304,12 @@ describe("registry lifecycle", () => {
     const regPath = join(proj, ".claude/toolfab/registry.json");
     const settings = join(proj, ".claude/settings.json");
     const other = "scripts/use-only-toolfab-to-run/root-script";
-    const drafted = runCli(["draft", "report", "--replaces", "git status"], opts);
+    const drafted = runCli(["draft", "report", "--example", "npx toolfab run report --help", "--replaces", "git status"], opts);
     expect(drafted.status, drafted.stderr).toBe(0);
     writeFileSync(regPath, readFileSync(regPath, "utf8").replace('"path": "scripts/use-only-toolfab-to-run/report"', '"path": "root-script"'));
     for (const args of [
       ["approve", "./root-script"],
-      ["draft", "root-script", "--replaces", "git branch"],
+      ["draft", "root-script", "--example", "npx toolfab run root-script --help", "--replaces", "git branch"],
       ["approve", other],
     ]) {
       const result = runCli(args, opts);
@@ -339,7 +339,7 @@ describe("registry lifecycle", () => {
     const regPath = join(home, ".claude/toolfab/registry.json");
     const settings = join(home, ".claude/settings.json");
     const reportGrant = "Bash(toolfab run report:*)";
-    for (const args of [["draft", "report", "--replaces", "git status"], ["approve", projectLive]]) {
+    for (const args of [["draft", "report", "--example", "npx toolfab run report --help", "--replaces", "git status"], ["approve", projectLive]]) {
       const result = runCli(args, opts);
       expect(result.status, result.stderr).toBe(0);
     }
@@ -349,7 +349,7 @@ describe("registry lifecycle", () => {
     expect(advice).toBeDefined();
     for (const args of [
       (advice ?? "").split(" "),
-      ["draft", "report", "--user", "--replaces", "git branch"],
+      ["draft", "report", "--example", "npx toolfab run report --help", "--user", "--replaces", "git branch"],
       ["approve", personalLive, "--user"],
     ]) {
       const result = runCli(args, opts);
@@ -357,7 +357,7 @@ describe("registry lifecycle", () => {
     }
     expect(readFileSync(settings, "utf8")).toContain(reportGrant);
     if (operation === "approve") {
-      const revision = runCli(["draft", "renamed", "--replaces", "git status"], opts);
+      const revision = runCli(["draft", "renamed", "--example", "npx toolfab run renamed --help", "--replaces", "git status"], opts);
       expect(revision.status, revision.stderr).toBe(0);
     }
     const preview = runCli([operation, projectLive, "--dry-run"], opts);
@@ -383,7 +383,7 @@ describe("registry lifecycle", () => {
     const live = `scripts/use-only-toolfab-to-run/${original}`;
     const regPath = join(proj, ".claude/toolfab/registry.json");
     const settings = join(proj, ".claude/settings.json");
-    expect(runCli(["draft", original, "--replaces", "git status"], opts).status).toBe(0);
+    expect(runCli(["draft", original, "--example", `npx toolfab run ${original} --help`, "--replaces", "git status"], opts).status).toBe(0);
     expect(runCli(["approve", live], opts).status).toBe(0);
     expect(runCli(["draft", original, "--replaces", "git branch"], opts).status).toBe(0);
     writeFileSync(regPath, readFileSync(regPath, "utf8").replace(`"name": "${original}"`, `"name": "${renamed}"`));
@@ -442,7 +442,7 @@ describe("registry lifecycle", () => {
       const opts = { proj, home: newHome() };
       const registryDir = join(proj, ".claude", "toolfab");
       const settings = join(proj, ".claude", "settings.json");
-      const drafted = runCli(["draft", TOOL, "--replaces", "git status"], opts);
+      const drafted = runCli(["draft", TOOL, "--example", `npx toolfab run ${TOOL} --help`, "--replaces", "git status"], opts);
       expect(drafted.status, drafted.stderr).toBe(0);
       expect(existsSync(settings)).toBe(false);
 
@@ -469,7 +469,7 @@ describe("registry lifecycle", () => {
       const before = '{ "permissions": { "allow": ["Bash(git log:*)"] } }\n';
       writeFileSync(target, before, { mode: 0o600 });
       if (kind === "symlink") symlinkSync("actual-settings.json", settings);
-      const drafted = runCli(["draft", TOOL, "--replaces", "git status"], opts);
+      const drafted = runCli(["draft", TOOL, "--example", `npx toolfab run ${TOOL} --help`, "--replaces", "git status"], opts);
       expect(drafted.status, drafted.stderr).toBe(0);
 
       chmodSync(registryDir, 0o555);

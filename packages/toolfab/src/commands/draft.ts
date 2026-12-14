@@ -28,6 +28,7 @@ export interface _DraftOptions {
   userScope: boolean;
   purpose?: string | undefined;
   args?: string | undefined;
+  example?: string | undefined;
   scope?: string | undefined;
   covers?: string[] | undefined;
   /** Patterns added to the scope's active watchlist. */
@@ -192,6 +193,10 @@ export function _runDraft(opts: _DraftOptions): number {
     return 1;
   }
   const { index, existing, livePath } = target;
+  if ((!existing && !opts.example?.trim()) || (opts.example !== undefined && !opts.example.trim())) {
+    process.stderr.write("Error: a new draft requires a non-empty --example invocation. Nothing written.\n");
+    return 1;
+  }
   if (existing?.status === "approved") {
     const identity = _registeredToolName(existing);
     // Read the edited field only to catch a proposed rename of this approval.
@@ -215,6 +220,7 @@ export function _runDraft(opts: _DraftOptions): number {
     [
       ["--purpose", opts.purpose],
       ["--args", opts.args],
+      ["--example", opts.example],
       ["--scope", opts.scope],
       ["--covers", opts.covers],
     ] as const
@@ -249,6 +255,7 @@ export function _runDraft(opts: _DraftOptions): number {
     path: existing?.path ?? livePath,
     ...(opts.purpose !== undefined ? { purpose: opts.purpose } : existing?.purpose !== undefined ? {} : { purpose: "" }),
     ...(opts.args !== undefined ? { args: opts.args } : existing?.args !== undefined ? {} : { args: "" }),
+    ...(opts.example !== undefined ? { example: opts.example } : {}),
     ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
     ...(opts.covers !== undefined ? { covers: opts.covers } : existing?.covers !== undefined ? {} : { covers: [] }),
     ...(!isDraft && registeredReplaces !== undefined ? { replaces: registeredReplaces } : {}),

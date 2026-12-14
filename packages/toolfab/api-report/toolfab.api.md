@@ -96,6 +96,8 @@ export interface _DraftOptions {
     // (undocumented)
     covers?: string[] | undefined;
     // (undocumented)
+    example?: string | undefined;
+    // (undocumented)
     name: string;
     // (undocumented)
     note?: string | undefined;
@@ -395,6 +397,9 @@ export function _runRevoke(input: _RevokeOptions): number;
 export function _runRuleFor(name: string): string;
 
 // @internal
+export function _runShow(name: string, json: boolean): number;
+
+// @internal
 export function _runTool(input: _RunOptions): Promise<number>;
 
 // @internal
@@ -591,6 +596,7 @@ export interface _ToolEntry {
     // (undocumented)
     args?: unknown;
     covers?: unknown;
+    example?: unknown;
     interpreter?: unknown;
     // (undocumented)
     name?: unknown;

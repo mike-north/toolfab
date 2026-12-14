@@ -17,7 +17,7 @@ import { _runApprove } from "./commands/approve.js";
 import { _runApproveSetup } from "./commands/approve-setup.js";
 import { _runRevoke } from "./commands/revoke.js";
 import { _runVerify } from "./commands/verify.js";
-import { _runList } from "./commands/list.js";
+import { _runList, _runShow } from "./commands/list.js";
 import { _runAnalyze } from "./commands/analyze.js";
 import { _runLint } from "./commands/lint.js";
 import { _runDraft, type _DraftOptions } from "./commands/draft.js";
@@ -47,6 +47,7 @@ Usage:
   toolfab draft <name> [--user] [options]       Scaffold a staged draft + its registry entry
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
+  toolfab show <name> [--json]                  Details for one tool
   toolfab list                                  Registry inventory + drift, both scopes (markdown)
   toolfab analyze                               Mine .claude/toolfab/history.jsonl (markdown)
   toolfab --help | --version
@@ -201,10 +202,11 @@ const DRAFT_HELP = `toolfab draft — scaffold a staged draft and its registry e
 
 Usage:
   toolfab draft <name> [--user] [--purpose "<text>"] [--args "<text>"]
-                [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
+                [--example "<invocation>"] [--scope "<text>"] [--covers "<regex>"]... [--watch "<regex>"]...
                 [--replaces "<prefix>"]...
                 [--note "<text>"]
 
+A new draft requires --example with a complete invocation.
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
@@ -311,7 +313,7 @@ no tool of that name.
 
 /** Parse draft's flags; a string result is the usage error to print. */
 function parseDraftArgs(rest: string[]): _DraftOptions | string {
-  const valued = new Set(["--purpose", "--args", "--scope", "--covers", "--watch", "--replaces", "--note"]);
+  const valued = new Set(["--purpose", "--args", "--example", "--scope", "--covers", "--watch", "--replaces", "--note"]);
   const values: Record<string, string> = {};
   const covers: string[] = [];
   const watch: string[] = [];
@@ -343,6 +345,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
     userScope,
     purpose: values["--purpose"],
     args: values["--args"],
+    example: values["--example"],
     scope: values["--scope"],
     note: values["--note"],
     covers: covers.length > 0 ? covers : undefined,
@@ -441,7 +444,7 @@ async function main(): Promise<number> {
 
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
 
-  if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)))) {
+  if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|show|analyze|draft|check)$/.exec(verb)))) {
     process.stdout.write(HELP);
     return verb ? 0 : 1;
   }
@@ -542,6 +545,14 @@ async function main(): Promise<number> {
         return 1;
       }
       return _runCheck(rest[0]);
+    }
+    case "show": {
+      if (wantsHelp) { process.stdout.write("Usage: toolfab show <name> [--json]\n"); return 0; }
+      const names = rest.filter((arg) => arg !== "--json");
+      if (names.length !== 1 || !names[0] || names[0].startsWith("-") || rest.length > 2) {
+        process.stderr.write("Error: show requires one name and accepts --json.\n"); return 1;
+      }
+      return _runShow(names[0], rest.includes("--json"));
     }
     case "list": {
       if (wantsHelp) {
