@@ -155,6 +155,17 @@ Format one path argument for a POSIX shell, preserving literal single quotes.
 </td></tr>
 <tr><td>
 
+[\_hasInheritedDownloadExemption(argv)](./toolfab._hasinheriteddownloadexemption.md)
+
+
+</td><td>
+
+An exemption requires at least one explicit URL and loopback literal hosts in all URL operands. A runtime variable in the port position does not change the literal host decision. Unknown words or option grammars leave ordinary replacement matching in effect.
+
+
+</td></tr>
+<tr><td>
+
 [\_hasOtherGrantOwner(scope, path, rule)](./toolfab._hasothergrantowner.md)
 
 

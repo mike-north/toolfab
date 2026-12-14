@@ -30,7 +30,6 @@ interface CorpusRow {
   readonly legacy?: Decision;
   readonly argvPrefixDifference?: { readonly name: string; readonly current: Decision | Readonly<Record<Host, Decision>> };
   readonly parserLimit?: string;
-  readonly pendingDifference?: { readonly name: string; readonly current: Decision };
   readonly path?: "approved" | "symlink" | "other-first" | "alias";
   readonly drifted?: boolean;
   readonly advice?: boolean;
@@ -76,9 +75,6 @@ function decision(output: string): Decision {
   if (!/"(?:permissionDecision|permission)"\s*:\s*"deny"/.test(output)) return "allow";
   return output.includes("A purpose-built, pre-approved tool") ? "redirect" : "integrity-denial";
 }
-
-/** Download options need their own operand grammar to identify URLs. */
-const downloadPending = { name: "Download option operands and URL selectors", current: "redirect" } as const;
 
 /** Compare the original wrapper and option matrix. */
 function wrapperCorpus(): CorpusRow[] {
@@ -170,8 +166,8 @@ const corpus: CorpusRow[] = [
   })),
   ...downloadRows,
   { id: "curl basic flags", command: "curl -fsS http://localhost/health", prefix: "curl", watch: "defaults", legacy: "allow" },
-  { id: "curl URL selector", command: "curl --url=http://localhost/report", prefix: "curl", watch: "defaults", legacy: "allow", pendingDifference: downloadPending },
-  { id: "wget output operand", command: "wget --output-document report.json http://127.0.0.1/report", prefix: "wget", watch: "defaults", legacy: "allow", pendingDifference: downloadPending },
+  { id: "curl URL selector", command: "curl --url=http://localhost/report", prefix: "curl", watch: "defaults", legacy: "allow" },
+  { id: "wget output operand", command: "wget --output-document report.json http://127.0.0.1/report", prefix: "wget", watch: "defaults", legacy: "allow" },
   { id: "per-host advice", command: "git status --short", prefix: "git status", advice: true },
   { id: "word boundary", command: "git statusline", prefix: "git status", legacy: "allow" },
   ...["true # git status", "echo git status", "command -v git status", "command -V git status"].map((command): CorpusRow => ({
@@ -277,8 +273,8 @@ it.each(corpus)("$id matches the pinned hook on all three hosts", (row) => {
     const expected = direct ? "integrity-denial" : row.legacy ?? "redirect";
     expect.soft(decision(before), `${host}, pinned baseline`).toBe(expected);
     const difference = row.argvPrefixDifference;
-    const detail = `${host}, ${row.parserLimit ?? row.pendingDifference?.name ?? difference?.name ?? "shared decision"}`;
-    const current = row.parserLimit ? "allow" : row.pendingDifference?.current ?? difference?.current ?? decision(before);
+    const detail = `${host}, ${row.parserLimit ?? difference?.name ?? "shared decision"}`;
+    const current = row.parserLimit ? "allow" : difference?.current ?? decision(before);
     expect.soft(decision(after), detail).toBe(typeof current === "string" ? current : current[host]);
     if (row.advice) {
       const call = host === "claude" ? `toolfab run ${name}` : live;

@@ -551,6 +551,58 @@ describe("replacement prefixes inside wrappers", () => {
     expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
   });
   it.each([
+    ["curl", 'curl -fsS --output="$TMPDIR/health.json" http://localhost:3000/health', false],
+    ["curl", 'curl -fsS --output "$TMPDIR/health.json" http://localhost:3000/health', false],
+    ["curl", 'curl -fsS "http://localhost:$PORT/health"', false],
+    ["curl", 'curl --url="http://127.0.0.1:$PORT/$ENDPOINT"', false],
+    ["wget", 'wget --output-document="$TMPDIR/health.json" "http://localhost:3000/$ENDPOINT"', false],
+    ["curl", 'curl -fsS --output="$TMPDIR/health.json" "http://$HOST:3000/health"', true],
+    ["curl", 'curl -fsS "http://localhost:$USER@example.com/health"', true],
+    ["curl", 'curl -fsS "http://localhost$SUFFIX/health"', true],
+    ["curl", 'curl -fsS "http://localhost:$PORT/health" "http://$HOST/status"', true],
+    ["curl", "curl --noproxy '*' http://localhost:3000/health", false],
+    ["curl", 'curl --noproxy="$NO_PROXY" --retry-delay 1 --max-redirs 2 http://localhost:3000/health', false],
+    ["curl", 'curl -fsS -r0-7 --etag-save "$TMPDIR/etag" --url-query "name=value" http://127.0.0.1:3000/health', false],
+    ["curl", "curl -4I --http2 --no-buffer http://localhost:3000/health", false],
+    ["curl", "curl -fsS --no-location http://localhost:3000/health", false],
+    ["curl", "curl --no-progress-meter --no-compressed --no-proxy-insecure http://127.0.0.1/health", false],
+    ["curl", "curl --buffer --keepalive --progress-meter http://localhost:3000/health", false],
+    ["curl", "curl --no-location http://example.test/health", true],
+    ["curl", "curl --no-location http://localhost/health --next http://example.test/health", true],
+    ["curl", "curl --no-next http://localhost/health", true],
+    ["curl", "curl --no-output http://localhost/health", true],
+    ["curl", "curl 'http://localhost:3000/{health,ready}'", false],
+    ["curl", "curl 'http://127.0.0.1:3000/probe[1-3]?type={a,b}'", false],
+    ["curl", "curl 'localhost:3000?route={health,ready}'", false],
+    ["curl", "curl 'http://{localhost,example.test}:3000/health'", true],
+    ["curl", "curl 'http://localhost[1-3]/health'", true],
+    ["curl", "curl 'http://localhost:3000@example.test/{health,ready}'", true],
+    ["curl", "curl 'http://example.test/{localhost,ready}'", true],
+    ["curl", "curl --not-a-curl-option http://localhost:3000/health", true],
+    ["curl", "curl --config transfer.conf http://localhost:3000/health", true],
+    ["wget", "wget --no-proxy -qO- http://localhost:3000/health", false],
+    ["wget", "wget --proxy=off -qO- http://localhost:3000/health", false],
+    ["wget", "wget -nc -qO- http://localhost:3000/health", false],
+    ["wget", "wget --connect-timeout=5 -qO- http://localhost:3000/health", false],
+    ["wget", 'wget --read-timeout "$LIMIT" --dns-timeout 2 -qO- http://localhost:3000/health', false],
+    ["wget", 'wget -q --no-cache --retry-connrefused -w1 --bind-address=127.0.0.1 -- "http://127.0.0.1:3000/health?probe=[ready]"', false],
+    ["wget", 'wget --no-proxy "http://localhost:$PORT/health?checks={live,ready}"', false],
+    ["wget", "wget --no-proxy -qO- http://example.test/localhost", true],
+    ["wget", "wget --no-proxy http://localhost:3000@example.test/health", true],
+    ["wget", "wget --input-file=urls.txt http://localhost:3000/health", true],
+    ["wget", "wget -qiurls.txt http://localhost:3000/health", true],
+    ["wget", "wget --config=wgetrc http://localhost:3000/health", true],
+  ] as const)("limits the download exemption to loopback URL operands in %s", (prefix, command, redirect) => {
+    const proj = newProj();
+    const home = newHome();
+    registry(proj, [{ name: TOOL, path: LIVE, status: "approved", replaces: [prefix] }]);
+    for (const host of ["claude", "cursor", "codex"] as const) {
+      expect.soft(pre(host, command, proj, home).includes(':"deny"'), `${host}: ${command}`).toBe(redirect);
+    }
+    expect(runCli(["check", command], { proj, home }).stdout.includes("would redirect")).toBe(redirect);
+  });
+
+  it.each([
     ["repos/*/pulls/*/comments", "repos/acme/widgets/pulls/$PR/comments", true],
     ["repos/*/pulls", "repos/$OWNER/$REPO/pulls", true],
     ["repos/acme/*/pulls", 'repos/acme/"${REPO}"/pulls', true],
@@ -613,6 +665,20 @@ describe("replacement prefixes inside wrappers", () => {
     ["gh pr view *", 'env GH_PAGER="$(printf less)" gh pr view 1', true],
     ["gh pr view *", 'GH_PAGER="$PAGER" gh pr view 1', true],
     ["gh pr view *", 'env GH_PAGER "$PAGER" gh pr view 1', false],
+    ["curl", "curl http://localhost:8080/report -o report.json", false],
+    ["curl", "curl --url=http://localhost/report", false],
+    ["curl https://example.com/report", "curl https://example.com/report -o localhost-sample.json", true],
+    ["curl", 'curl -H "X-Reference: http://localhost/report" https://example.com/report', true],
+    ["curl", 'curl --header="X-Reference: http://127.0.0.1/report" https://example.com/report', true],
+    ["curl", "curl http://localhost/report --url https://example.com/report", true],
+    ["wget", "wget --output-document http://localhost/report https://example.com/report", true],
+    ["wget", "wget --output-document report.json http://127.0.0.1/report", false],
+    ["curl", "curl http://127.23.45.67/health", false],
+    ["wget", "wget -O report http://127.255.255.255/health", false],
+    ["curl", "curl 'http://[::1]:8080/health'", false],
+    ["wget", "wget 'http://[::1]/health'", false],
+    ["curl", "curl http://128.0.0.1/health", true],
+    ["curl", "curl 'http://[::2]/health'", true],
     ["curl", "curl http://127.0.0.1:8080/report", false],
     ["curl", "curl http://localhost.example.com/report", true],
     ["curl", "curl http://localhost@example.com/report", true],

@@ -136,6 +136,9 @@ export function _formatLifecyclePathArgument(path: string): string;
 export function _formatPathArgument(path: string): string;
 
 // @internal
+export function _hasInheritedDownloadExemption(argv: readonly (string | _RuntimeWord | null)[]): boolean;
+
+// @internal
 export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): boolean;
 
 // @internal

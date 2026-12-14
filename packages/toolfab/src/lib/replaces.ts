@@ -8,6 +8,7 @@ import { DEFAULT_EMBEDDED_COMMAND_INTERPRETERS, DEFAULT_TRANSPARENT_WRAPPERS, en
 import { ParseError, Pipe, PipeAll, parseSync, walk, type Node } from "sh-ast";
 
 import { _batchInvocations } from "./batch-launchers.js";
+import { _hasInheritedDownloadExemption } from "./download-exemption.js";
 import { _NODE_NON_SCRIPT_MODE, _NODE_SCRIPT_OPTION_OPERANDS } from "./node-script-options.js";
 import { _executableRealpath, _scriptRealpath } from "./invocation-path.js";
 import { _PACKAGE_RUNNERS } from "./package-runners.js";
@@ -565,20 +566,6 @@ function isCommandWord(word: ReturnType<typeof resolveArgv0>["effective"] | unde
   return word.static || (word.reason !== "embedded-command" && word.reason !== "unknown-flag" && word.reason !== "ambiguous-assignment");
 }
 
-/** A simple curl or wget invocation with one literal loopback destination. */
-function simpleLoopbackDownload([file, ...args]: _ReplacementArgv): boolean {
-  if (typeof file !== "string") return false;
-  const executable = basename(file);
-  if (executable !== "curl" && executable !== "wget") return false;
-  // These switches take no operands. Leave other options to their own grammar
-  // so a URL in option data cannot exempt a transfer to a different host.
-  const switches = executable === "curl" ? /^-[fsSLIiv46qN]+$/ : /^(?:-[qv46]+|-nv)$/;
-  const urls = args.filter((arg) => typeof arg !== "string" || !switches.test(arg));
-  const url = urls[0];
-  return urls.length === 1 && typeof url === "string" &&
-    /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1)(?::[0-9]+)?(?:[/?#][^\s]*)?$/.test(url);
-}
-
 /** A chain retains wrapper prefixes and the terminal argv used for interpreter or exemption rules. */
 interface InvocationChain {
   readonly invocations: _ReplacementArgv[];
@@ -684,7 +671,7 @@ function invocationPrefixes(
     const scripts = requests.flatMap((file) => fileInvocations(file, executable, cwd, operands.sourcePath, exclude));
     return scripts.length ? [...invocations, ...scripts] : null;
   }
-  if (exclude?.(literalArgv(argv)) || (!batched && simpleLoopbackDownload(argv))) return null;
+  if (exclude?.(literalArgv(argv)) || (!batched && _hasInheritedDownloadExemption(argv))) return null;
   const name = executable.startsWith("/") ? basename(executable) : executable;
   for (const { start, end, usesMatchedDirectory } of _batchInvocations(name, argv)) {
     const keep = (_word: unknown, index: number) => index >= terminal.start + start && index < terminal.start + end;
