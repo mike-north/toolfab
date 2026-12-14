@@ -157,7 +157,7 @@ npx toolfab draft pr-comments \
 ```
 
 Each new draft requires `--example` in the form `npx toolfab run <name> [args]`,
-followed by plain words, single-quoted strings, or double-quoted strings without `$`, backticks, or backslashes. Control characters, expansions, substitutions, redirections, and operators are not accepted.
+followed by plain words, single-quoted strings, or double-quoted strings without `$`, backticks, or backslashes. Exclamation marks, control characters, expansions, substitutions, redirections, and operators are not accepted.
 
 It creates the registry if needed, writes the draft entry, and puts a skeleton
 script at `.claude/toolfab/staging/pr-comments` (it never overwrites an

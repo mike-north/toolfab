@@ -2224,7 +2224,7 @@ async function _runTool({ name, args, projectDir }) {
 
 // src/lib/example.ts
 function _validExample(name, value) {
-  if (typeof value !== "string" || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) return false;
+  if (typeof value !== "string" || value.includes("!") || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) return false;
   const prefix = _suggestToolfabCommand(`run ${name}`);
   if (!value.startsWith(prefix)) return false;
   return /^(?: +(?:[\p{L}\p{N}_./,:=@%+\-]+|'[^']*'|"[^"$`\\]*"))*$/u.test(value.slice(prefix.length));
@@ -2439,11 +2439,14 @@ function renderScope(report) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const shown = inventoryTool(report, t);
     const command = shown.run ?? "";
-    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : shown.exampleIssue ?? "";
+    const invalidNotice = shown.exampleIssue?.startsWith("Invalid example") ? shown.exampleIssue : "";
+    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : command ? invalidNotice : shown.exampleIssue ?? "";
     const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
+    const commandCell = command ? needsFence ? "see below" : `\`${command}\`` : "";
+    const runCell = [notice ? mdEscape(notice) : "", commandCell].filter(Boolean).join(" ") || "``";
     lines.push(
-      `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${notice ? mdEscape(notice) : needsFence ? "see below" : `\`${command}\``} |`
+      `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${runCell} |`
     );
   }
   lines.push("");
@@ -2535,7 +2538,9 @@ function inventoryTool(report, t) {
   const stored = t.entry.example;
   const valid = typeof t.identity === "string" && _validExample(t.identity, stored);
   const example = !t.refusal && t.run && t.invocation && canonical && valid && !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch ? t.invocation + stored.slice(canonical.length) : void 0;
-  const exampleIssue = t.pathUnprintable ? "Project path cannot be shown as a command." : stored === void 0 || stored === null || stored === "" ? "No example is recorded; arguments may be required." : valid ? void 0 : "Invalid example; arguments may be required.";
+  const noExample = stored === void 0 || stored === null || stored === "";
+  const bare = !valid && !t.usage.trim() && !t.refusal && t.run ? t.run : null;
+  const exampleIssue = t.pathUnprintable ? "Project path cannot be shown as a command." : noExample ? "No example is recorded; arguments may be required." : valid ? void 0 : "Invalid example; arguments may be required.";
   return {
     name: t.name,
     scope: report.label.toLowerCase(),
@@ -2547,7 +2552,7 @@ function inventoryTool(report, t) {
     ...example ? { example } : {},
     ...exampleIssue ? { exampleIssue } : {},
     toolScope: optionalText(t.entry.scope),
-    run: example ?? null,
+    run: example ?? bare,
     shadowed: t.shadowed,
     duplicate: t.duplicate,
     malformed: t.malformed,
@@ -2961,7 +2966,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 
 // src/commands/draft.ts
 import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync3, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename as basename2, dirname as dirname7, join as join9, relative as relative2 } from "node:path";
+import { basename as basename2, dirname as dirname7, join as join9, relative as relative2, resolve as resolve5 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -3098,7 +3103,7 @@ function _runDraft(opts) {
   const { index, existing, livePath } = target;
   const examplePrefix = _suggestToolfabCommand(`run ${name}`);
   if (!existing && !opts.example || opts.example !== void 0 && !_validExample(name, opts.example)) {
-    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", followed by literal plain, single-quoted, or double-quoted arguments without expansions or operators. Nothing written.
+    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", followed by literal plain, single-quoted, or double-quoted arguments without exclamation marks, expansions, or operators. Nothing written.
 `);
     return 1;
   }
@@ -3193,7 +3198,30 @@ function _runDraft(opts) {
   _atomicWrite(scope.regPath, _toJsonFile({ ...registry, tools }));
   if (config) _atomicWrite(configPath, _toJsonFile(config));
   const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : _formatLifecyclePathArgument(livePath);
-  const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
+  const outsideProject = scope.kind === "project" && resolve5(scope.root) !== process.cwd();
+  const lintTarget = scope.kind === "user" || outsideProject ? scope.stagedAbs(stagedPath) : stagedPath;
+  const projectPrefix = outsideProject ? `CLAUDE_PROJECT_DIR=${_formatPathArgument(scope.root)} ` : "";
+  const pathUnprintable = /[\p{Cc}\p{Cf}\u2028\u2029]/u.test((lintTarget + projectPrefix).replaceAll("\n", ""));
+  const fenceCommand = (command) => {
+    const longest = Math.max(2, ...Array.from(command.matchAll(/`+/g), (match) => match[0].length));
+    const fence = "`".repeat(longest + 1);
+    return `${fence}sh
+${command}
+${fence}`;
+  };
+  const special = (command) => /[`|\n\r]/.test(command);
+  const step = (number, command) => pathUnprintable ? `  ${String(number)}. Path cannot be shown as a command.
+` : special(command) ? `  ${String(number)}. See below.
+
+${fenceCommand(command)}
+
+` : `  ${String(number)}. ${command}
+`;
+  const hint = (command) => pathUnprintable ? "(path cannot be shown as a command)" : special(command) ? `
+
+${fenceCommand(command)}
+
+` : `\`${command}\``;
   const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.
@@ -3204,13 +3232,11 @@ function _runDraft(opts) {
 
 `) + `Next:
   1. Write the script in ${lintTarget}.
-  2. ${_suggestToolfabCommand(`lint ${_formatPathArgument(lintTarget)}`)}
-` + (entryCovers.length > 0 ? `     Use the check command (\`${_suggestToolfabCommand('check "<a command this tool replaces>"')}\`); it must say "Watched: yes".
-     If not, re-run \`${_suggestToolfabCommand(`draft ${name}${userFlag} --watch '<regex>'`)}\` to add a watchlist pattern.
-` : `     If the tool replaces a broad command, re-run \`${_suggestToolfabCommand(`draft ${name}${userFlag} --covers '<regex>'`)}\`
-     and use the check command (\`${_suggestToolfabCommand('check "<that command>"')}\`); add --watch '<regex>' if it says "Watched: no".
-`) + `  3. ${_suggestToolfabCommand(`approve ${approveTarget}${userFlag} --dry-run`)}
-`
+` + step(2, _suggestToolfabCommand(`lint ${_formatPathArgument(lintTarget)}`)) + (entryCovers.length > 0 ? `     Use the check command (${hint(`${projectPrefix}${_suggestToolfabCommand('check "<a command this tool replaces>"')}`)}); it must say "Watched: yes".
+     If not, re-run ${hint(`${projectPrefix}${_suggestToolfabCommand(`draft ${name}${userFlag} --watch '<regex>'`)}`)} to add a watchlist pattern.
+` : `     If the tool replaces a broad command, re-run ${hint(`${projectPrefix}${_suggestToolfabCommand(`draft ${name}${userFlag} --covers '<regex>'`)}`)}
+     and use the check command (${hint(`${projectPrefix}${_suggestToolfabCommand('check "<that command>"')}`)}); add --watch '<regex>' if it says "Watched: no".
+`) + step(3, `${projectPrefix}${_suggestToolfabCommand(`approve ${approveTarget}${userFlag} --dry-run`)}`)
   );
   return 0;
 }
@@ -3384,7 +3410,7 @@ function callFor(tool, userToolsDir) {
 }
 
 // src/main.ts
-import { resolve as resolve5 } from "node:path";
+import { resolve as resolve6 } from "node:path";
 
 // src/lib/settings-recovery.ts
 import { existsSync as existsSync14, lstatSync as lstatSync6, readFileSync as readFileSync10, readdirSync as readdirSync2, readlinkSync as readlinkSync2, renameSync as renameSync4, rmdirSync, rmSync as rmSync4 } from "node:fs";
@@ -3765,7 +3791,8 @@ Usage:
                 [--note "<text>"]
 
 A new draft requires --example in the form \`npx toolfab run <name> [args]\`.
-Examples must be single-line text without control characters.
+Examples must be single-line text without exclamation marks or control characters.
+Arguments must be literal plain words or quoted strings without expansions.
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
@@ -3863,8 +3890,8 @@ without its arguments.
 Exit status: the tool's own; 126 when run refuses the tool; 127 when there is
 no tool of that name.
 `;
+var DRAFT_VALUE_OPTIONS = /* @__PURE__ */ new Set(["--purpose", "--args", "--example", "--scope", "--covers", "--watch", "--replaces", "--note"]);
 function parseDraftArgs(rest) {
-  const valued = /* @__PURE__ */ new Set(["--purpose", "--args", "--example", "--scope", "--covers", "--watch", "--replaces", "--note"]);
   const values = {};
   const covers = [];
   const watch = [];
@@ -3875,7 +3902,7 @@ function parseDraftArgs(rest) {
     const arg = rest[i] ?? "";
     if (arg === "--user") {
       userScope = true;
-    } else if (valued.has(arg)) {
+    } else if (DRAFT_VALUE_OPTIONS.has(arg)) {
       const value = rest[i + 1];
       if (value === void 0) return `${arg} needs a value.`;
       if (arg === "--replaces" && value.startsWith("-")) return "--replaces needs a command prefix.";
@@ -3924,15 +3951,24 @@ async function main() {
   const argv = process.argv.slice(2);
   const versionWarning = _nodeVersionWarning(process.versions.node);
   if (versionWarning && argv[0] !== "run") process.stderr.write(versionWarning);
-  if (argv[0] !== "run" && (argv.includes("--version") || argv[0] === "version")) {
+  const exampleValues = /* @__PURE__ */ new Set();
+  if (argv[0] === "draft") for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg !== void 0 && DRAFT_VALUE_OPTIONS.has(arg)) {
+      if (arg === "--example") exampleValues.add(i + 1);
+      i++;
+    }
+  }
+  const optionArgs = argv.filter((_, index) => !exampleValues.has(index));
+  if (argv[0] !== "run" && (optionArgs.includes("--version") || argv[0] === "version")) {
     process.stdout.write(`${VERSION}
 `);
     return 0;
   }
   const verb = argv[0];
   const rest = argv.slice(1);
-  if (verb && !argv.includes("--help") && !argv.includes("-h")) {
-    const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve5(rest[1]) : _projectRoot();
+  if (verb && !optionArgs.includes("--help") && !optionArgs.includes("-h")) {
+    const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve6(rest[1]) : _projectRoot();
     const home = _resolveHome();
     const paths = /* @__PURE__ */ new Set([_settingsPathFor(project), ...home ? [_userSettingsPath(home)] : []]);
     const dryRun = (verb === "approve" || verb === "revoke") && rest.includes("--dry-run");
@@ -3984,7 +4020,7 @@ async function main() {
       return 126;
     }
   }
-  const wantsHelp = argv.includes("--help") || argv.includes("-h");
+  const wantsHelp = optionArgs.includes("--help") || optionArgs.includes("-h");
   if (!verb || wantsHelp && !/^(approve|revoke|verify|lint|list|show|analyze|draft|check)$/.exec(verb)) {
     process.stdout.write(HELP);
     return verb ? 0 : 1;

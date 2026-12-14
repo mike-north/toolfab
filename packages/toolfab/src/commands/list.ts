@@ -308,12 +308,15 @@ function renderScope(report: _ScopeReport): string[] {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const shown = inventoryTool(report, t);
     const command = shown.run ?? "";
-    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : shown.exampleIssue ?? "";
+    const invalidNotice = shown.exampleIssue?.startsWith("Invalid example") ? shown.exampleIssue : "";
+    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : command ? invalidNotice : shown.exampleIssue ?? "";
     const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
+    const commandCell = command ? (needsFence ? "see below" : `\`${command}\``) : "";
+    const runCell = [notice ? mdEscape(notice) : "", commandCell].filter(Boolean).join(" ") || "``";
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
-        `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${notice ? mdEscape(notice) : needsFence ? "see below" : `\`${command}\``} |`,
+        `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${runCell} |`,
     );
   }
   lines.push("");
@@ -430,8 +433,10 @@ function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
   const example = !t.refusal && t.run && t.invocation && canonical && valid &&
     !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch
     ? t.invocation + stored.slice(canonical.length) : undefined;
+  const noExample = stored === undefined || stored === null || stored === "";
+  const bare = !valid && !t.usage.trim() && !t.refusal && t.run ? t.run : null;
   const exampleIssue = t.pathUnprintable ? "Project path cannot be shown as a command."
-    : stored === undefined || stored === null || stored === ""
+    : noExample
       ? "No example is recorded; arguments may be required."
       : valid ? undefined : "Invalid example; arguments may be required.";
   return {
@@ -439,7 +444,7 @@ function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
     status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage,
     ...(example ? { example } : {}),
     ...(exampleIssue ? { exampleIssue } : {}),
-    toolScope: optionalText(t.entry.scope), run: example ?? null,
+    toolScope: optionalText(t.entry.scope), run: example ?? bare,
     shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
   };
 }

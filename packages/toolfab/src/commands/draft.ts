@@ -10,7 +10,7 @@
  * trust boundary stays `toolfab approve`, run by a human.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { _atomicWrite, _toJsonFile } from "../lib/fsutil.js";
 import { _formatLifecyclePathArgument, _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
@@ -198,7 +198,7 @@ export function _runDraft(opts: _DraftOptions): number {
   if ((!existing && !opts.example) || (opts.example !== undefined && (
     !_validExample(name, opts.example)
   ))) {
-    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", followed by literal plain, single-quoted, or double-quoted arguments without expansions or operators. Nothing written.\n`);
+    process.stderr.write(`Error: --example must use the form npx toolfab run <name> [args], starting with "${examplePrefix}", followed by literal plain, single-quoted, or double-quoted arguments without exclamation marks, expansions, or operators. Nothing written.\n`);
     return 1;
   }
   if (existing?.status === "approved") {
@@ -317,7 +317,22 @@ export function _runDraft(opts: _DraftOptions): number {
   if (config) _atomicWrite(configPath, _toJsonFile(config));
 
   const approveTarget = scope.kind === "user" && livePath === defaultPath ? name : _formatLifecyclePathArgument(livePath);
-  const lintTarget = scope.kind === "user" ? scope.stagedAbs(stagedPath) : stagedPath;
+  const outsideProject = scope.kind === "project" && resolve(scope.root) !== process.cwd();
+  const lintTarget = scope.kind === "user" || outsideProject ? scope.stagedAbs(stagedPath) : stagedPath;
+  const projectPrefix = outsideProject ? `CLAUDE_PROJECT_DIR=${_formatPathArgument(scope.root)} ` : "";
+  const pathUnprintable = /[\p{Cc}\p{Cf}\u2028\u2029]/u.test((lintTarget + projectPrefix).replaceAll("\n", ""));
+  const fenceCommand = (command: string): string => {
+    const longest = Math.max(2, ...Array.from(command.matchAll(/`+/g), (match) => match[0].length));
+    const fence = "`".repeat(longest + 1);
+    return `${fence}sh\n${command}\n${fence}`;
+  };
+  const special = (command: string): boolean => /[`|\n\r]/.test(command);
+  const step = (number: number, command: string): string => pathUnprintable
+    ? `  ${String(number)}. Path cannot be shown as a command.\n`
+    : special(command) ? `  ${String(number)}. See below.\n\n${fenceCommand(command)}\n\n`
+      : `  ${String(number)}. ${command}\n`;
+  const hint = (command: string): string => pathUnprintable ? "(path cannot be shown as a command)"
+    : special(command) ? `\n\n${fenceCommand(command)}\n\n` : `\`${command}\``;
   const entryCovers = Array.isArray(entry.covers) ? entry.covers : [];
   process.stdout.write(
     `${existing ? "Updated" : "Added"} the ${isRevision ? "revision" : "draft"} entry for "${name}" in ${scope.regPath}; ${scriptNote}.\n` +
@@ -328,13 +343,13 @@ export function _runDraft(opts: _DraftOptions): number {
         : `Nothing is live or granted until the draft is approved.\n\n`) +
       `Next:\n` +
       `  1. Write the script in ${lintTarget}.\n` +
-      `  2. ${_suggestToolfabCommand(`lint ${_formatPathArgument(lintTarget)}`)}\n` +
+      step(2, _suggestToolfabCommand(`lint ${_formatPathArgument(lintTarget)}`)) +
       (entryCovers.length > 0
-        ? `     Use the check command (\`${_suggestToolfabCommand('check "<a command this tool replaces>"')}\`); it must say "Watched: yes".\n` +
-          `     If not, re-run \`${_suggestToolfabCommand(`draft ${name}${userFlag} --watch '<regex>'`)}\` to add a watchlist pattern.\n`
-        : `     If the tool replaces a broad command, re-run \`${_suggestToolfabCommand(`draft ${name}${userFlag} --covers '<regex>'`)}\`\n` +
-          `     and use the check command (\`${_suggestToolfabCommand('check "<that command>"')}\`); add --watch '<regex>' if it says "Watched: no".\n`) +
-      `  3. ${_suggestToolfabCommand(`approve ${approveTarget}${userFlag} --dry-run`)}\n`,
+        ? `     Use the check command (${hint(`${projectPrefix}${_suggestToolfabCommand('check "<a command this tool replaces>"')}`)}); it must say "Watched: yes".\n` +
+          `     If not, re-run ${hint(`${projectPrefix}${_suggestToolfabCommand(`draft ${name}${userFlag} --watch '<regex>'`)}`)} to add a watchlist pattern.\n`
+        : `     If the tool replaces a broad command, re-run ${hint(`${projectPrefix}${_suggestToolfabCommand(`draft ${name}${userFlag} --covers '<regex>'`)}`)}\n` +
+          `     and use the check command (${hint(`${projectPrefix}${_suggestToolfabCommand('check "<that command>"')}`)}); add --watch '<regex>' if it says "Watched: no".\n`) +
+      step(3, `${projectPrefix}${_suggestToolfabCommand(`approve ${approveTarget}${userFlag} --dry-run`)}`),
   );
   return 0;
 }

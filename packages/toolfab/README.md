@@ -50,7 +50,7 @@ in project then user order when both are available. Each scope has:
 - `tools`: registry entries, each with string `name`, `scope`, `path`, `status`,
   `integrity`, `purpose`, `usage`, and `toolScope`; optional `example` is a complete
   invocation and is absent when no usable example is recorded; `run` is the same
-  complete invocation or null when it cannot be shown. `exampleIssue` explains
+  complete invocation, a bare run line when no arguments or usable example are recorded, or null when no command can be shown. `exampleIssue` explains
   a missing or invalid example. `shadowed` identifies a user tool hidden by a
   same-named project entry. `duplicate` marks every entry with a repeated name in
   its scope; `malformed` marks entries with non-string required fields.
@@ -75,7 +75,7 @@ they inspect the current directory and include `--project` in run lines. A usabl
 in the form `npx toolfab run <name> [args]`. Each argument must be a plain word,
 a single-quoted string, or a double-quoted string without `$`, backticks, or
 backslashes. Plain words may contain letters, numbers, `_`, `.`, `/`, `,`, `:`,
-`=`, `@`, `%`, `+`, and `-`. Control characters, expansions, substitutions,
+`=`, `@`, `%`, `+`, and `-`. Exclamation marks, control characters, expansions, substitutions,
 redirections, and operators are not accepted. Existing entries without a usable
 example remain readable and show their usage.
 

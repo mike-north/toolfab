@@ -67,7 +67,7 @@ describe("toolfab draft", () => {
     expect(existsSync(join(proj, ".claude", "settings.json"))).toBe(false);
     expect(statSync(join(proj, ".claude", "toolfab", "staging", "pr-list")).mode & 0o111).toBe(0);
     // Next steps name the real commands.
-    expect(r.stdout).toContain("toolfab lint .claude/toolfab/staging/pr-list");
+    expect(r.stdout).toContain(`toolfab lint ${join(proj, ".claude", "toolfab", "staging", "pr-list")}`);
     expect(r.stdout).toContain("toolfab approve scripts/use-only-toolfab-to-run/pr-list --dry-run");
     expect(r.stdout).toContain("Use the check command");
   });

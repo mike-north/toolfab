@@ -149,7 +149,8 @@ Usage:
                 [--note "<text>"]
 
 A new draft requires --example in the form `npx toolfab run <name> [args]`.
-Examples must be single-line text without control characters.
+Examples must be single-line text without exclamation marks or control characters.
+Arguments must be literal plain words or quoted strings without expansions.
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and
