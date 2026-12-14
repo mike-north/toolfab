@@ -199,6 +199,17 @@ Detect whether recovery may need to mutate this settings directory.
 </td></tr>
 <tr><td>
 
+[\_hostNamesProject()](./toolfab._hostnamesproject.md)
+
+
+</td><td>
+
+An unusable host override still prevents an explicit project override.
+
+
+</td></tr>
+<tr><td>
+
 [\_isAdmissionConfigured(root)](./toolfab._isadmissionconfigured.md)
 
 
@@ -820,7 +831,7 @@ Detect project and user state reached through the same path or a link. A lexical
 
 </td><td>
 
-The project of the host session this command runs in. Claude Code gives its hooks the project dir but not the Bash commands an agent runs, so the toolfab SessionStart hook exports TOOLFAB\_PROJECT\_DIR into every Bash command of the session (through CLAUDE\_ENV\_FILE). An export in one command does not reach the next, and setting the variable inside a command changes the command text, which then no longer matches the allow rule for this tool, so the human is asked. The working directory is never consulted: after `cd ../other-project` it points at another project's folder, and that project's tools must not run, just as its skills and rules do not load.
+Resolve the host's absolute session project without consulting the current directory.
 
 
 </td></tr>

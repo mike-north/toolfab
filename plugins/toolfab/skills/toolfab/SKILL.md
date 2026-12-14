@@ -149,9 +149,10 @@ Start the draft with the CLI (how to run `toolfab` is under "Handing a draft
 to your operator" below):
 
 ```sh
-toolfab draft pr-comments \
+npx toolfab draft pr-comments \
   --purpose "Read the review comments on one pull request in acme/widgets" \
   --args "<pr-number>" --scope "repo:acme/widgets (read-only)" \
+  --example "npx toolfab run pr-comments 123" \
   --covers 'gh(_\w+)?\s+api\b.*repos/acme/widgets/pulls/\d+/comments'
 ```
 
@@ -164,7 +165,7 @@ If the command your tool replaces is not on the watchlist (for example
 Pass regexes with single backslashes; the CLI does the JSON escaping. For an
 approved tool, `toolfab draft <name>` (with no metadata flags) copies the live
 script into staging so you can revise it; an approved tool's purpose, args,
-scope and covers take effect immediately, so draft refuses to change them.
+scope, example and covers take effect immediately, so draft refuses to change them.
 
 The entry it writes looks like this; you can also add it by hand to the
 `tools` array of `.claude/toolfab/registry.json`, creating the file as

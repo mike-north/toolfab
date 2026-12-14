@@ -12,6 +12,7 @@ import {
   _isLegacyUserRegistryPath,
   _USER_LIVE_DIR,
   _projectRoot,
+  _sessionProjectDir,
   _registryPathFor,
   _resolveHome,
   _resolveScope,
@@ -339,16 +340,16 @@ function summaryLine(label: string, report: _ScopeReport): string {
 }
 
 /** Collect observations once, including a registry shared by both scopes. @internal */
-export function _collectList(root = _projectRoot()): { reports: _ScopeReport[]; conflated: boolean; extraInventory: _Inventory | null } {
+export function _collectList(root: string | null = _projectRoot()): { reports: _ScopeReport[]; conflated: boolean; extraInventory: _Inventory | null } {
   const home = _resolveHome();
 
   // A shared registry stores user-relative paths and belongs in the user report.
   const userRegistry = home ? _userRegistryPath(home) : null;
-  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
+  const conflated = root !== null && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
 
   const budget: ScanBudget = { examined: 0, directories: new Map() };
   const reports: _ScopeReport[] = [];
-  if (!conflated) {
+  if (root !== null && !conflated) {
     const projectScope = _resolveScope(false, root);
     if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
@@ -393,7 +394,7 @@ function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
 
 /** Show the effective registered identity using the same uncertainty rules as the inventory. @internal */
 export function _runShow(name: string, json: boolean): number {
-  const { reports } = _collectList();
+  const { reports } = _collectList(_sessionProjectDir());
   const matches = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   if (matches.length === 0) {
     if (reports.some((r) => r.parseError || r.tools.some((t) => t.identityUncertain))) {
@@ -411,8 +412,18 @@ export function _runShow(name: string, json: boolean): number {
   const tool = inventoryTool(match.report, match.t);
   if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
   else {
-    const rows: [string, string][] = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["example", tool.example ?? "(absent)"], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity], ["run", tool.run ?? "(unavailable)"]];
-    process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value)} |`).join("\n") + "\n");
+    const rows: [string, string][] = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity]];
+    process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value)} |`).join("\n") + "\n\n");
+    const renderCommand = (label: string, value: string | null | undefined): void => {
+      if (!value) { process.stdout.write(`${label}: (absent)\n\n`); return; }
+      if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) { process.stdout.write(`${label}: (contains control characters)\n\n`); return; }
+      let fence = "~~~";
+      while (value.includes(fence)) fence += "~";
+      process.stdout.write(`${label}:\n\n${fence}sh\n${value}\n${fence}\n\n`);
+    };
+    renderCommand("example", tool.example);
+    renderCommand("run", tool.run);
+
   }
   return 0;
 }

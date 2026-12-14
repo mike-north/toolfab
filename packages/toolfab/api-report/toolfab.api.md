@@ -80,7 +80,7 @@ export type _ChflagsResult = {
 };
 
 // @internal
-export function _collectList(root?: string): {
+export function _collectList(root?: string | null): {
     reports: _ScopeReport[];
     conflated: boolean;
     extraInventory: _Inventory | null;
@@ -143,6 +143,9 @@ export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): 
 
 // @internal
 export function _hasSettingsBackups(path: string): boolean;
+
+// @internal
+export function _hostNamesProject(): boolean;
 
 // @internal
 export type _Interpreter = "bash" | "node";

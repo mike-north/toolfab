@@ -64,3 +64,50 @@ it('refuses duplicate or malformed matching identities', () => {
   expect(show.status).toBe(1);
   expect(show.stderr).toContain('npx toolfab list');
 });
+
+it('selects the session project exactly as run does, including without host variables', () => {
+  const host = newProj(); const cwd = newProj(); const home = newHome();
+  const sha = writeLive(host, 'chosen', '#!/bin/bash\nprintf selected\\n\n');
+  writeProjectRegistry(host, [{ name: 'chosen', path: 'scripts/agent-tools/chosen', status: 'approved', approvedSha256: sha, interpreter: 'bash', purpose: 'selected project' }]);
+  writeProjectRegistry(cwd, [{ name: 'chosen', path: 'scripts/agent-tools/chosen', status: 'draft', purpose: 'wrong project' }]);
+  const env = { TOOLFAB_PROJECT_DIR: host, CLAUDE_PROJECT_DIR: cwd };
+  expect(runCli(['run', 'chosen'], { cwd, home, env }).status).toBe(0);
+  const show = runCli(['show', 'chosen'], { cwd, home, env });
+  expect(show.status).toBe(0);
+  expect(show.stdout).toContain('selected project');
+  expect(show.stdout).not.toContain('wrong project');
+  const noHost = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+  expect(runCli(['run', 'chosen'], { cwd: host, home, env: noHost }).status).toBe(127);
+  expect(runCli(['show', 'chosen'], { cwd: host, home, env: noHost }).status).toBe(127);
+});
+
+it('prints example and run lines without escaping shell characters', () => {
+  const proj = newProj(); const home = newHome();
+  const sha = writeLive(proj, 'quoted', '#!/bin/bash\necho ok\n');
+  const example = 'npx toolfab run quoted "a|b" `printf word`';
+  writeProjectRegistry(proj, [{ name: 'quoted', path: 'scripts/agent-tools/quoted', status: 'approved', approvedSha256: sha, interpreter: 'bash', example }]);
+  const output = runCli(['show', 'quoted'], { proj, home }).stdout;
+  expect(output.split('\n')).toContain(example);
+  expect(output.split('\n')).toContain('npx toolfab run quoted');
+  mkdirSync(join(proj, 'node_modules', '.bin'), { recursive: true });
+  symlinkSync(CLI, join(proj, 'node_modules', '.bin', 'toolfab'));
+  const copied = output.split('\n').find((line) => line === example);
+  if (!copied) throw new Error('example missing from output');
+  const result = spawnSync('/bin/sh', ['-c', copied], { cwd: proj, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', TOOLFAB_PROJECT_DIR: proj, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '', PATH: `${proj}${delimiter}${process.env['PATH'] ?? ''}`, npm_config_offline: 'true' } });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('ok');
+});
+
+it.each(['npx toolfab run different arg', 'echo npx toolfab run sample', 'npx toolfab run sample-other', 'npx toolfab run sample\nfalse', 'npx toolfab run sample\u001b[31m'])('rejects an invalid draft invocation %j', (example) => {
+  const result = runCli(['draft', 'sample', '--example', example], { proj: newProj(), home: newHome() });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/example/i);
+});
+
+it('does not select a cwd project when no host project is known', () => {
+  const cwd = newProj(); const home = newHome();
+  writeProjectRegistry(cwd, [{ name: 'cwd-only', path: 'scripts/agent-tools/cwd-only', status: 'draft' }]);
+  const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+  expect(runCli(['run', 'cwd-only'], { cwd, home, env }).status).toBe(127);
+  expect(runCli(['show', 'cwd-only'], { cwd, home, env }).status).toBe(127);
+});

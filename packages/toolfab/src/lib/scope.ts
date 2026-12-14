@@ -9,7 +9,7 @@
  */
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix, resolve, win32 } from "node:path";
+import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 
 /** Conservative safe character set for a project-relative path. Anything
  * outside this set (whitespace, `(`, `)`, `:`, shell metacharacters, …) is
@@ -112,6 +112,23 @@ export function _normalizeStagedProjectPath(rawPath: unknown): string | null {
   if (segments.length < 4 || !segments[3]) return null;
   if (segments[0] !== ".claude" || segments[1] !== "toolfab" || segments[2] !== "staging") return null;
   return normalized;
+}
+
+/** Host session project precedence is shared by discovery and execution. */
+const SESSION_PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"] as const;
+
+/** Resolve the host's absolute session project without consulting the current directory. @internal */
+export function _sessionProjectDir(): string | null {
+  for (const key of SESSION_PROJECT_VARIABLES) {
+    const dir = process.env[key];
+    if (dir && isAbsolute(dir)) return resolve(dir);
+  }
+  return null;
+}
+
+/** An unusable host override still prevents an explicit project override. @internal */
+export function _hostNamesProject(): boolean {
+  return SESSION_PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 
 /** Resolve the inherited host/project root precedence; an empty host override falls back to the current directory. @internal*/

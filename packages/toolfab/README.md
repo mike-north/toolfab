@@ -72,8 +72,10 @@ in project then user order when both are available. Each scope has:
 `npx toolfab show <name> --json` writes `{ "schemaVersion": 1, "tool": ... }`,
 where `tool` is the same object as in the list inventory. Without `--json`,
 show renders the fields as a table. Unknown names exit 127 and point to list;
-ambiguous or malformed identities exit 1. New drafts require `--example` with
-a complete invocation; existing entries without one remain readable.
+ambiguous or malformed identities exit 1. Show uses the same session project
+as `run`; without a host project it looks only in the user registry. The example
+and run line are printed in copyable code blocks. New drafts require `--example`
+starting with `npx toolfab run <name>` and containing no control characters; existing entries without one remain readable.
 
 The list exit status matches the table: 1 for registry errors or DRIFTED, MISSING,
 or RENAMED entries, and 0 otherwise. The session-start inventory uses these

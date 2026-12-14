@@ -23,7 +23,7 @@ import { posix as posix2 } from "node:path";
 // packages/toolfab/src/lib/scope.ts
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix, resolve, win32 } from "node:path";
+import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
 var _USER_LIVE_DIR = "use-only-toolfab-to-run";
 function _userStateDir(home, env, platform) {
@@ -451,10 +451,10 @@ function runLine(identity) {
 function _collectList(root = _projectRoot()) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
-  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
+  const conflated = root !== null && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
-  if (!conflated) {
+  if (root !== null && !conflated) {
     const projectScope = _resolveScope(false, root);
     if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
@@ -501,7 +501,7 @@ function parseInput(text) {
 
 // plugins/toolfab/src/user-state-dir.ts
 import { homedir as homedir2 } from "node:os";
-import { isAbsolute, join as join3, posix as posix3, relative as relative2, resolve as resolve3, sep, win32 as win322 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join3, posix as posix3, relative as relative2, resolve as resolve3, sep, win32 as win322 } from "node:path";
 function userStateDir(home, env, platform) {
   const path = platform === "win32" ? win322 : posix3;
   const xdg = env["XDG_CONFIG_HOME"];
@@ -564,7 +564,7 @@ function main() {
     return `${clean(tool.name, 120)} [${scope}] \u2014 ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join("")}${guidance ? `; ${guidance}` : ""}`;
   });
   if (warnings.length === 0 && lines.length === 0) return;
-  const result = [...warnings, ...lines.length ? ["Toolfab inherited registry entries (status only; not execution authorization):"] : []];
+  const result = [...warnings, ...lines.length ? ["Toolfab inherited registry entries (status only; not execution authorization):", "For details on one tool, run npx toolfab show <name>."] : []];
   const marker = "Inventory truncated; inspect registries for remaining entries.";
   for (const line of lines) {
     if (Buffer.byteLength(output([...result, line, marker].join("\n"))) > OUTPUT_LIMIT) {

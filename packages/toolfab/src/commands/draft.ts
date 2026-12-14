@@ -193,8 +193,12 @@ export function _runDraft(opts: _DraftOptions): number {
     return 1;
   }
   const { index, existing, livePath } = target;
-  if ((!existing && !opts.example?.trim()) || (opts.example !== undefined && !opts.example.trim())) {
-    process.stderr.write("Error: a new draft requires a non-empty --example invocation. Nothing written.\n");
+  const examplePrefix = _suggestToolfabCommand(`run ${name}`);
+  if ((!existing && !opts.example) || (opts.example !== undefined && (
+    /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(opts.example) ||
+    !(opts.example === examplePrefix || opts.example.startsWith(`${examplePrefix} `))
+  ))) {
+    process.stderr.write(`Error: --example must be a single-line invocation starting with "${examplePrefix}", without control characters. Nothing written.\n`);
     return 1;
   }
   if (existing?.status === "approved") {

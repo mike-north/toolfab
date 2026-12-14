@@ -40,7 +40,7 @@ import { readFileSync } from "node:fs";
 // src/lib/scope.ts
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, posix, resolve, win32 } from "node:path";
+import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 var SAFE_PATH_CHARS = /^[A-Za-z0-9._/-]+$/;
 var _USER_LIVE_DIR = "use-only-toolfab-to-run";
 function _userStateDir(home, env, platform) {
@@ -94,6 +94,17 @@ function _normalizeStagedProjectPath(rawPath) {
   if (segments.length < 4 || !segments[3]) return null;
   if (segments[0] !== ".claude" || segments[1] !== "toolfab" || segments[2] !== "staging") return null;
   return normalized;
+}
+var SESSION_PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
+function _sessionProjectDir() {
+  for (const key of SESSION_PROJECT_VARIABLES) {
+    const dir = process.env[key];
+    if (dir && isAbsolute(dir)) return resolve(dir);
+  }
+  return null;
+}
+function _hostNamesProject() {
+  return SESSION_PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function _projectRoot() {
   return process.env["CLAUDE_PROJECT_DIR"] || process.env["CURSOR_PROJECT_DIR"] || process.cwd();
@@ -2165,10 +2176,10 @@ function summaryLine(label, report) {
 function _collectList(root = _projectRoot()) {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
-  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
+  const conflated = root !== null && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
   const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
-  if (!conflated) {
+  if (root !== null && !conflated) {
     const projectScope = _resolveScope(false, root);
     if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
@@ -2218,7 +2229,7 @@ function inventoryTool(report, t) {
   };
 }
 function _runShow(name, json) {
-  const { reports } = _collectList();
+  const { reports } = _collectList(_sessionProjectDir());
   const matches = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   if (matches.length === 0) {
     if (reports.some((r) => r.parseError || r.tools.some((t) => t.identityUncertain))) {
@@ -2237,8 +2248,33 @@ function _runShow(name, json) {
   const tool = inventoryTool(match.report, match.t);
   if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
   else {
-    const rows = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["example", tool.example ?? "(absent)"], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity], ["run", tool.run ?? "(unavailable)"]];
-    process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value)} |`).join("\n") + "\n");
+    const rows = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity]];
+    process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value)} |`).join("\n") + "\n\n");
+    const renderCommand = (label, value) => {
+      if (!value) {
+        process.stdout.write(`${label}: (absent)
+
+`);
+        return;
+      }
+      if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) {
+        process.stdout.write(`${label}: (contains control characters)
+
+`);
+        return;
+      }
+      let fence = "~~~";
+      while (value.includes(fence)) fence += "~";
+      process.stdout.write(`${label}:
+
+${fence}sh
+${value}
+${fence}
+
+`);
+    };
+    renderCommand("example", tool.example);
+    renderCommand("run", tool.run);
   }
   return 0;
 }
@@ -2725,8 +2761,10 @@ function _runDraft(opts) {
     return 1;
   }
   const { index, existing, livePath } = target;
-  if (!existing && !opts.example?.trim() || opts.example !== void 0 && !opts.example.trim()) {
-    process.stderr.write("Error: a new draft requires a non-empty --example invocation. Nothing written.\n");
+  const examplePrefix = _suggestToolfabCommand(`run ${name}`);
+  if (!existing && !opts.example || opts.example !== void 0 && (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(opts.example) || !(opts.example === examplePrefix || opts.example.startsWith(`${examplePrefix} `)))) {
+    process.stderr.write(`Error: --example must be a single-line invocation starting with "${examplePrefix}", without control characters. Nothing written.
+`);
     return 1;
   }
   if (existing?.status === "approved") {
@@ -3025,21 +3063,10 @@ import {
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute, join as join10, resolve as resolve4 } from "node:path";
+import { join as join10, resolve as resolve4 } from "node:path";
 import { constants } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
-var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
-function _sessionProjectDir() {
-  for (const key of PROJECT_VARIABLES) {
-    const dir = process.env[key];
-    if (dir && isAbsolute(dir)) return resolve4(dir);
-  }
-  return null;
-}
-function hostNamesProject() {
-  return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
-}
 function named(tools, name) {
   return tools.filter((t) => t !== null && _registeredToolName(t) === name);
 }
@@ -3227,7 +3254,7 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && hostNamesProject()) {
+  if (projectDir && _hostNamesProject()) {
     process.stderr.write(
       `Error: this session's project is ${sessionProject ?? "named by the host"}, so --project is refused: an agent session runs only its own project's tools. --project is for running a tool yourself outside an agent session.
 `
@@ -3672,7 +3699,8 @@ Usage:
                 [--replaces "<prefix>"]...
                 [--note "<text>"]
 
-A new draft requires --example with a complete invocation.
+A new draft requires --example starting with \`npx toolfab run <name>\`.
+Examples must be single-line text without control characters.
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and

@@ -147,7 +147,8 @@ Usage:
                 [--replaces "<prefix>"]...
                 [--note "<text>"]
 
-A new draft requires --example with a complete invocation.
+A new draft requires --example starting with `npx toolfab run <name>`.
+Examples must be single-line text without control characters.
 Creates the registry if it is missing and adds or updates the draft entry.
 Project drafts are staged in .claude/toolfab/staging/<name> and are promoted
 to scripts/use-only-toolfab-to-run/<name>. With --user, staging/<name> and

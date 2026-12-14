@@ -480,3 +480,11 @@ describe('session inventory priority and scope isolation', () => {
     ]) }));
   });
 });
+
+it('points to show for details about one tool', () => {
+  const { project, home } = fixture();
+  try {
+    registry(project, JSON.stringify({ tools: [entry('report')] }));
+    expect(run(project, home).stdout).toContain('npx toolfab show <name>');
+  } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
+});
