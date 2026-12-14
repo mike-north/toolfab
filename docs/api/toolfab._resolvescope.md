@@ -9,7 +9,7 @@ Build the scope descriptor for project or user scope. Fail-closed on the two har
 **Signature:**
 
 ```typescript
-export declare function _resolveScope(userScope: boolean): _ScopeResolution;
+export declare function _resolveScope(userScope: boolean, projectRoot?: string): _ScopeResolution;
 ```
 
 ## Parameters
@@ -41,6 +41,22 @@ boolean
 
 
 </td><td>
+
+
+</td></tr>
+<tr><td>
+
+projectRoot
+
+
+</td><td>
+
+string
+
+
+</td><td>
+
+_(Optional)_
 
 
 </td></tr>

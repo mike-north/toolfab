@@ -227,9 +227,9 @@ export type _ScopeResolution = { ok: true; scope: _Scope } | { ok: false; error:
  * symlinks. The same entries cannot safely be interpreted in both scopes.
 
  * @internal*/
-export function _resolveScope(userScope: boolean): _ScopeResolution {
+export function _resolveScope(userScope: boolean, projectRoot = _projectRoot()): _ScopeResolution {
   if (!userScope) {
-    const root = _projectRoot();
+    const root = projectRoot;
     const stateDir = join(root, ".claude", "toolfab");
     const regPath = _registryPathFor(root);
     const home = _resolveHome();

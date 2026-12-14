@@ -92,9 +92,9 @@ export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unkno
   return staged.replaces === undefined ? entry.replaces : staged.replaces;
 }
 
-/** Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback. @internal */
+/** Preserve JSON-to-text rendering when possible; malformed object coercion must not erase unrelated observations. @internal */
 export function _metadataText(value: unknown): string {
-  return String(value);
+  try { return String(value); } catch { return ""; }
 }
 
 /**

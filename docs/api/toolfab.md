@@ -78,6 +78,17 @@ Discover the optional BSD filesystem flag utility; other platforms keep the docu
 </td></tr>
 <tr><td>
 
+[\_collectList(root)](./toolfab._collectlist.md)
+
+
+</td><td>
+
+Collect observations once, including a registry shared by both scopes.
+
+
+</td></tr>
+<tr><td>
+
 [\_defaultWatchlistPath()](./toolfab._defaultwatchlistpath.md)
 
 
@@ -314,7 +325,7 @@ Load the signer pin (and confirm the gate/suite are still present), fail-closed 
 
 </td><td>
 
-Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+Preserve JSON-to-text rendering when possible; malformed object coercion must not erase unrelated observations.
 
 
 </td></tr>
@@ -628,7 +639,7 @@ Revoke accepts a bare registered name or a live path, including an orphan path. 
 </td></tr>
 <tr><td>
 
-[\_resolveScope(userScope)](./toolfab._resolvescope.md)
+[\_resolveScope(userScope, projectRoot)](./toolfab._resolvescope.md)
 
 
 </td><td>
@@ -716,12 +727,12 @@ Create or update a draft; returns the process exit code.
 </td></tr>
 <tr><td>
 
-[\_runList()](./toolfab._runlist.md)
+[\_runList(json)](./toolfab._runlist.md)
 
 
 </td><td>
 
-Report registries and drift, with one user report for a registry shared by both scopes.
+Render the same observations for human and machine consumers.
 
 
 </td></tr>
@@ -1072,6 +1083,16 @@ Fields the caller may set; an omitted field keeps whatever the entry already has
 </td></tr>
 <tr><td>
 
+[\_Inventory](./toolfab._inventory.md)
+
+
+</td><td>
+
+
+
+</td></tr>
+<tr><td>
+
 [\_LintFinding](./toolfab._lintfinding.md)
 
 
@@ -1155,6 +1176,17 @@ Options for one run; `projectDir` is an explicit --project given before the name
 </td><td>
 
 A scope descriptor shared by approve/verify/list so project and user scope run through one implementation.
+
+
+</td></tr>
+<tr><td>
+
+[\_ScopeReport](./toolfab._scopereport.md)
+
+
+</td><td>
+
+One scope's inventory distinguishes absent registries, malformed registries, live integrity and staged drift.
 
 
 </td></tr>
@@ -1361,6 +1393,16 @@ Admission loading distinguishes an unused gate, a usable configuration and a ref
 </td><td>
 
 Best-effort filesystem protection reports failure without claiming the platform applied immutable flags.
+
+
+</td></tr>
+<tr><td>
+
+[\_DriftState](./toolfab._driftstate.md)
+
+
+</td><td>
+
 
 
 </td></tr>

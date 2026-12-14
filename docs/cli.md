@@ -202,7 +202,7 @@ Exit 0 on pass (warnings allowed), 1 on errors.
 toolfab list — deterministic registry inventory (relay-markdown)
 
 Usage:
-  toolfab list
+  toolfab list [--json]
 
 Reads both registries (.claude/toolfab/registry.json and
 <user-state-dir>/registry.json), verifies every live pin, and renders
@@ -213,8 +213,9 @@ and no longer is. A registry that exists but won't parse is reported as a
 PARSE ERROR for that scope — the hook fails open on malformed JSON, so the
 redirect/tamper block is disarmed until fixed.
 
-Exit 0 when clean; exit 1 if anything is DRIFTED/MISSING/RENAMED or a registry
-fails to parse.
+With --json, emit schema version 1 as a single JSON document. See the package
+README for its fields. Exit 0 when clean; exit 1 if anything is
+DRIFTED/MISSING/RENAMED or a registry fails to parse.
 
 toolfab analyze — deterministic mining of the Bash history log
 
