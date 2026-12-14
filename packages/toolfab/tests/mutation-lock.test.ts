@@ -96,11 +96,20 @@ it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("drafts when
 /** Wait for the stopped process before starting its competitor. */
 function paused(child: ChildProcess): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { reject(new Error("approval did not pause")); }, 10000);
+    let poll: ReturnType<typeof setInterval> | undefined;
+    const cleanup = (): void => { clearTimeout(timeout); clearInterval(poll); };
+    const timeout = setTimeout(() => { cleanup(); reject(new Error("process did not pause")); }, 10000);
     child.stdout?.on("data", (chunk: Buffer) => {
-      if (chunk.toString().includes("PAUSED")) { clearTimeout(timeout); resolve(); }
+      if (!chunk.toString().includes("PAUSED") || poll) return;
+      poll = setInterval(() => {
+        if (child.pid === undefined) return;
+        try {
+          const state = execFileSync("ps", ["-o", "stat=", "-p", String(child.pid)], { encoding: "utf8" }).trim();
+          if (state.startsWith("T")) { cleanup(); resolve(); }
+        } catch { /* The exit handler reports a process that disappears before stopping. */ }
+      }, 10);
     });
-    child.once("exit", () => { clearTimeout(timeout); reject(new Error("process exited before pause")); });
+    child.once("exit", () => { cleanup(); reject(new Error("process exited before pause")); });
   });
 }
 
@@ -166,7 +175,7 @@ it.skipIf(process.platform === "win32")("does not remove a newly acquired lock d
   const secondPreload = join(proj, "pause-open.cjs");
   writeFileSync(lock, JSON.stringify({ pid: 2147483647 }));
   writeFileSync(firstPreload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst unlink = fs.unlinkSync;\nlet once = true;\nfs.unlinkSync = function (path) { if (once && String(path) === process.env.LOCK_PATH) { once = false; fs.writeSync(1, 'PAUSED\\n'); process.kill(process.pid, 'SIGSTOP'); } return unlink(path); };\nsyncBuiltinESMExports();\n`);
-  writeFileSync(secondPreload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst open = fs.openSync;\nfs.openSync = function (path, flags, ...rest) { const fd = open(path, flags, ...rest); if (String(path) === process.env.LOCK_PATH && flags === 'wx') { fs.writeSync(1, 'PAUSED\\n'); process.kill(process.pid, 'SIGSTOP'); } return fd; };\nsyncBuiltinESMExports();\n`);
+  writeFileSync(secondPreload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst open = fs.openSync;\nfs.openSync = function (path, flags, ...rest) { const fd = open(path, flags, ...rest); if (String(path) === process.env.LOCK_PATH && flags === 'wx') { fs.writeSync(1, 'PAUSED\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); process.kill(process.pid, 'SIGSTOP'); } return fd; };\nsyncBuiltinESMExports();\n`);
   const first = launch(["draft", "first", "--example", "npx toolfab run first --help"], proj, home, { NODE_OPTIONS: `--require=${firstPreload}`, LOCK_PATH: lock });
   let second: ReturnType<typeof launch> | undefined;
   try {
