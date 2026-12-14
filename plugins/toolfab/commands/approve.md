@@ -47,9 +47,11 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
    staged draft and refuses if the draft has lint errors; fix those in
    staging first. Show its output to the user verbatim: the tool name,
    whether this is a new tool or a revision, the **review surface** (a diff
-   against current live for a revision, the full staged text for a new tool —
-   exactly what would be placed), the computed sha256 of the staged bytes,
+   against current live for a revision, the full staged text for a new tool),
+   the computed sha256 of the staged bytes,
    any lint warnings, and the exact `Bash(...:*)` rule that would be granted.
+   Apply rereads staging and is not bound to the preview; changes between the
+   two commands may be promoted without being shown.
 
 4. **Hand the promotion command to the user — never run it yourself.** The
    commit run is a human act performed in the user's own terminal (the
@@ -74,12 +76,10 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
    inert, and the previous live version (if any) keeps serving every
    invocation untouched.
 
-   Most projects have not set this up: skip the rest of this step unless
-   `.attest-it/` exists in the project.
-
-   **If this project has run `toolfab approve --setup`** (project scope
-   only — see "Setting up the attest-it admission gate" below), the commit
-   run additionally SEALS and VERIFIES an
+   **For project scope, admission is selected only when the config has the
+   recognized gate and suite and the signer-pin file exists.** If any is not
+   detected, promotion skips admission, even after `toolfab approve --setup`.
+   When selected, the commit run seals and verifies an
    [`attest-it`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md) admission
    before it places anything. What that looks like depends on where the
    promotion command is actually run:
@@ -97,8 +97,8 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
      rule). If you (the agent) ever see this message, tell the user to run
      that command in their own terminal, then re-run the promotion command.
 
-   A missing, stale (edited-since-sealed), or wrong-signer seal refuses the
-   whole promotion with a distinct message; nothing is written.
+   When admission is selected, a missing, stale (edited-since-sealed), or
+   wrong-signer seal refuses promotion before placement.
 
 5. **Verify and report.** Once the user says they've run it, confirm the
    promotion landed with the read-only check:
@@ -135,13 +135,14 @@ confirmation in this turn.
    ```
 
    (add `--user` for a user-scope tool). Read-only — writes nothing. Show
-   the user the tool's name, current status, the exact permission rule that
-   would be removed, and whether the live file would be removed. If the
+   the user the tool's name, current status, the exact permission rule, whether it would be removed or retained, and
+   whether the live file would be removed. If the
    entry is already retired (or doesn't exist), this reports that revoking
    it is already a no-op — nothing to confirm.
 
 3. **Confirm.** Ask the user to confirm they want this tool retired: the
-   permission rule removed and the live file deleted. If they decline, stop
+   permission rule removed if unshared and the live file deleted. If they
+   decline, stop
    — nothing changes.
 
 4. **On confirmation only, hand the revoke command to the user — never run
@@ -155,9 +156,8 @@ confirmation in this turn.
    ```
 
    (with `--user` for a user-scope tool). This removes the `Bash(...:*)`
-   rule from the scope's `settings.json` **first** (so there is never a
-   moment where a rule grants a path that's about to stop existing), then
-   marks the registry entry `status: "retired"` (this is also the steering
+   rule from the scope's `settings.json` **first**, unless another approved entry
+   in a consulted registry uses it, then marks the registry entry `status: "retired"` (this is also the steering
    de-registration — steering only honors `"approved"` entries), then clears
    the BSD immutable flag where available and removes the live file. The
    entry itself is kept (not deleted) so its history — what it was, its
@@ -166,7 +166,7 @@ confirmation in this turn.
    unknown tool is a clean no-op, not an error; a kill mid-revoke never
    leaves a stale grant, and re-running converges.
 
-5. **Report** what was removed (rule / registry status / live file), or that
+5. **Report** the rule outcome, registry status, and live file outcome, or that
    it was already fully retired. Confirm with `toolfab verify` (add
    `--user` for user scope) that the tool now reports `retired`.
 
@@ -175,9 +175,9 @@ confirmation in this turn.
 Optional. Skip this section unless the user asks for presence-backed approvals.
 
 Per [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md)
-a project may opt into
-requiring a cryptographic, presence-backed human seal before every promotion. This is entirely
-optional and additive — a project that skips it keeps today's pin-only ceremony forever.
+a project may scaffold optional attest-it admission. Promotion selects it only
+while the gate, suite and signer-pin file are detected; otherwise it skips admission,
+even if setup was run. Physical presence has not been verified by these checks.
 
 If the user asks to set this up: they must already have an `attest-it` identity
 (`attest-it identity create`) backed by 1Password or a YubiKey — **never** run `attest-it identity

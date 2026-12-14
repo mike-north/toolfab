@@ -38,8 +38,8 @@ a previous preview does not cryptographically bind changed bytes.
 
 The committing `approve` places the staged bytes, sets mode `0555` and, where available, a BSD
 immutable flag, hashes the bytes actually placed, updates the registry pin and status, and adds a
-settings grant before clearing staging. `revoke` removes the grant, retires the entry, and removes
-the live file. These are local operations. A registry entry is retained for a retired tool.
+settings grant before clearing staging. `revoke` removes the grant unless another approved entry
+in a consulted registry uses it, retires the entry, and removes the live file. These are local operations. A registry entry is retained for a retired tool.
 
 Project scope uses `scripts/use-only-toolfab-to-run/` (older tools: `scripts/agent-tools/`), `.claude/toolfab/registry.json`, and
 `.claude/settings.json`; user scope uses `<user-state-dir>/use-only-toolfab-to-run/`, its adjacent registry, and
@@ -58,7 +58,9 @@ calls; and the invocation hook checks registered pins. None covers every access 
 ## Admission and CLI
 
 Project `approve --setup` can scaffold optional attest-it admission and a signer pin. The admission
-check verifies a seal and signer against relevant project content. Synthetic-key and provider tests
+check is selected only if the recognized gate and suite and signer-pin file are
+detected; otherwise promotion skips admission, even after setup. When selected, it
+verifies a seal and signer against relevant project content. Synthetic-key and provider tests
 do not prove physical presence; the [manual presence procedure](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/manual-tests/attest-it-admission-presence.md)
 remains unrun. User scope does not implement the project attest-it admission gate; its
 local pin and settings workflow remains.

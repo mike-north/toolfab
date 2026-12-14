@@ -13,20 +13,35 @@ but it does not yet implement this complete journey.
 
 ## The human judges
 
-The agent authors and explains; the human decides whether to approve. A proposal
-is a branch and pull request on a toolbox repository. Approval is the human's
-merge, the registry pin is a commit, and revocation is a revert. Findings inform
-the decision; a readiness record is not an approval or host permission.
+The author explains; the human decides whether to approve. The target approval
+contract is not yet implemented: a committed change set contains pending versions
+of one or more tools, and one approval lands the set together and produces an
+attest-it seal for each version. Approval may happen in a terminal or pull request;
+a merge counts only if it produces the seals. Terminal approval is the first
+planned surface. In the target terminal experience, the user runs
+`toolfab approve` on the change set, sees its tools and review findings, and
+gives one presence touch (YubiKey or Touch ID). Vaultkeeper signs with the
+user's pinned key and attest-it mints one seal per tool. One touch authorizes
+the whole set; every tool needs its own valid seal to run. This experience is
+not implemented. Several new tools may share a change set; a single new tool is
+its smallest form. The review diff and findings, signed digests and sealed files
+must describe one immutable snapshot, and any change requires fresh approval.
+No version from the set may run until the whole set is published. Signed evidence
+must establish set membership and completed publication, not editable registry
+metadata. Run must execute the verified content; additional executable inputs
+remain an open boundary in the seal contract. The [seal contract](toolfab/approval-contract.md) defines
+the run conditions, trust boundary and open decisions.
 
 Toolfab owns submission rules over findings, including blocking submission on
-error-level deterministic findings. Passing that rule only makes a proposal
-eligible for review. Model-backed findings and human attestations retain their
-provenance rather than becoming indistinguishable from deterministic evidence.
-No evaluator silently becomes the judge.
+error-level deterministic findings. Findings inform the human; toolprep owns
+model-based review and emits SARIF for the approve step. Toolfab never sends tool
+text to an outside provider. A readiness record is neither approval nor host
+permission. A timeout or absent reviewer is never approval.
 
-A quiet reassessment means that toolprep observed unchanged semantic reach. It
-does not authorize new bytes. The registry stays pinned to the human-approved
-commit until a revision completes the proposal and merge handshake.
+A quiet reassessment reports unchanged semantic reach; it does not authorize new
+bytes. A pending fix sits beside the published sealed version, which remains
+usable until the new version is approved. Approval shows the diff against the
+published version, and a sealed version must be revocable.
 
 ## Find the smallest useful answer
 
@@ -87,8 +102,8 @@ The [CLI reference](cli.md) records extracted local staging, promotion, hash pin
 verification and current-project history mining. Its shell check using `bash -n`
 and optional shellcheck is a stopgap awaiting toolprep. Extracted invocation
 hooks and textual matching are debt, not the external steering integration.
-Local promotion and attest-it admission do not implement toolbox GitHub approval,
-commit pins or revert revocation. Automated signature checks do not demonstrate
+Local promotion and optional project attest-it admission do not implement the
+user-level per-tool seal contract or seal verification at run time. Automated signature checks do not demonstrate
 physical human presence or live host acceptance.
 
 The package is CLI-only. [Internal analysis pages](api/index.md) document source

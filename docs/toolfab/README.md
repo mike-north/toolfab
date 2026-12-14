@@ -1,6 +1,6 @@
 # Extracted design references
 
-The documents in this directory are historical references carried with the
+Except for the [approval contract](approval-contract.md), the documents in this directory are historical references carried with the
 extracted implementation. They are not current canon, even where their original
 text labels itself governing. References to former ecosystem documents are
 historical context; those source trees were deliberately not imported. Unavailable source-relative destinations
@@ -13,11 +13,11 @@ For available behavior, use the generated [CLI reference](../cli.md); generated
 [internal analysis pages](../api/index.md) do not establish supported imports.
 
 Toolfab's founding scope is proposal, review, approval and curation, registry
-commit pins and capability summaries, toolbox scaffolding, and history mining.
+seals and capability summaries, toolbox scaffolding, and history mining.
 A toolbox is a project with its own lint, typecheck, tests and check command,
 a default language and an allowed language set. The first usable version must
-support shell and TypeScript. A proposal is a toolbox branch/PR; approval is
-merge, a registry pin is a commit, and revocation is revert. These are target
+support shell and TypeScript. A proposal is a committed change set; approval produces per-tool seals, and
+sealed versions must be revocable. These are target
 contracts, not features delivered by this extraction.
 
 Toolprep supplies assessment findings/readiness at proposal and reassessment,
@@ -36,7 +36,7 @@ extraction debt, not authority to extend matching here.
 
 - Local staging, promotion to mode 0555 plus optional BSD immutable flags,
   SHA-256 pins and settings.json grants remain the extracted behavior. They do
-  not implement PR/merge approval, commit pins or revert revocation.
+  not implement change-set approval, per-tool seal verification or seal revocation.
 - Optional project attest-it admission and signer pins remain; tests of
   synthetic keys and provider types do not prove actual hardware presence.
   User admission is different from project admission. The historical
