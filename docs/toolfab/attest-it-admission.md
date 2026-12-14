@@ -169,7 +169,9 @@ deleted (history is the audit trail) — the registry state and live placement a
 - When admission is selected, a tool that fails seal verification is refused.
   Missing detection inputs cause promotion to skip admission.
 
-## Acceptance criteria
+## Historical acceptance criteria
+
+These were design goals, not evidence of current behavior or physical presence.
 
 1. **Agent cannot self-admit**: with the human identity's key unavailable to the agent, no
    sequence of agent actions (including editing `policy.yaml` and re-sealing with a
@@ -186,12 +188,10 @@ deleted (history is the audit trail) — the registry state and live placement a
    a touch/biometric-gated identity is accepted. This is what closes the pty-driver hole AC3
    alone leaves open — an agent that *can* drive interactive input still cannot supply a
    hardware presence action.
-3b. **Agent is never the intermediary** (#133): in agent-driven mode, `approve` emits the seal
-   command and review surface and polls for the resulting seal; it never hosts the attest-it
-   prompt in its own TTY. Test: an agent-driven `approve` produces no seal by itself (the
-   presence step is external), and resumes to VERIFY only once a seal produced in a separate
-   terminal appears — proving the approval signal reaches toolfab only as an
-   agent-unforgeable seal, not as an agent-relayed confirmation.
+3b. **Noninteractive handoff** (#133): noninteractive apply prints the seal
+   command and polls for a seal; it does not show the dry-run review or host the
+   prompt. It resumes only after a seal verifies. This does not prove the seal
+   is agent-unforgeable or demonstrate physical presence.
 4. **Lockout stays dead**: sealing a *revision* while live serves the prior admission never
    interrupts the live tool (staged/live invariant preserved end-to-end with seals on).
 5. **Dirty-tree refusal**: admission against a dirty tree fails with attest-it's own error,
