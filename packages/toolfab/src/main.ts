@@ -127,7 +127,7 @@ You are the human in this handshake, same as approve. Agents are denied the
 commit run by the toolfab PreToolUse hook — only --dry-run passes for them.
 
 Usage:
-  toolfab revoke <path>                 Retire: remove the rule, mark retired, remove the live file
+  toolfab revoke <path>                 Retire: remove an unshared rule, mark retired, remove the live file
   toolfab revoke <path> --dry-run       Preview the revoke — no writes
   toolfab revoke <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool

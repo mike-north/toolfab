@@ -163,8 +163,9 @@ Failure anywhere before step 4 leaves live untouched and the draft in staging. A
 ask (layer 3) until approve is re-run; the apply is idempotent so re-running converges.
 Nothing in promotion is reachable without the human act (step 2/3) — only humans loosen.
 
-**Demotion/retirement** (`revoke`, small and symmetric): remove rule → remove registration →
-remove/immutable-clear live file → mark entry retired. Also human-gated (it's a capability
+**Demotion/retirement** (`revoke`, small and symmetric): remove the rule unless another approved
+entry in a consulted registry uses it → mark the entry retired (removing registration) →
+clear the immutable flag and remove the live file. Also human-gated (it's a capability
 change in the dangerous direction only in the sense of availability; still routed through
 approve's ceremony for auditability).
 

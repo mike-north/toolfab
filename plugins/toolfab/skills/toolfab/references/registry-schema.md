@@ -193,9 +193,10 @@ a valid [`attest-it`](https://www.npmjs.com/package/attest-it) seal before the a
 manifest runs. Physical presence is not proven by these checks. This is
 entirely additive: **no new `registry.json` field exists for it.** The seal is attest-it's own
 artifact, not toolfab's — it lives at `.attest-it/seals.yaml`, bound by content fingerprint over
-the whole `.claude/toolfab/` tree (registry.json + the staging namespace), so any edit to a
-staged script or its registration data voids the seal without toolfab needing to track a
-per-entry hash of its own. Two files toolfab DOES own, both under `.attest-it/` (deliberately
+`.claude/toolfab/` by the default gate, excluding `**/history.jsonl` and `**/*.local.*`.
+An edit to an included staged script or its registration data voids the seal without toolfab
+needing to track a per-entry hash of its own. An existing gate may have different configuration.
+Two files toolfab DOES own, both under `.attest-it/` (deliberately
 outside the sealed `.claude/toolfab/` surface):
 
 - `.attest-it/config.yaml` — the gate (`toolfab-admission`) and suite `approve --setup`

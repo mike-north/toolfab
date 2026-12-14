@@ -98,7 +98,8 @@ contains the recognized gate and suite and the signer-pin file exists; if any
 are not detected, promotion skips admission. It is not user-level per-tool sealing. User-scope admission is not implemented.
 `toolfab run` checks registry status and the file's SHA-256 pin and runs a
 private copy; it does not verify a seal. The local `revoke` retires an entry and
-removes its grant and live file; it does not implement the target seal revocation
+removes its live file. It removes the grant unless another approved entry in a
+consulted registry uses it; it does not implement the target seal revocation
 contract. See [the integration guide](../integration-guide.md) for the broader
 implementation boundary.
 

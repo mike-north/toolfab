@@ -135,13 +135,14 @@ confirmation in this turn.
    ```
 
    (add `--user` for a user-scope tool). Read-only — writes nothing. Show
-   the user the tool's name, current status, the exact permission rule that
-   would be removed, and whether the live file would be removed. If the
+   the user the tool's name, current status, the exact permission rule, whether it would be removed or retained, and
+   whether the live file would be removed. If the
    entry is already retired (or doesn't exist), this reports that revoking
    it is already a no-op — nothing to confirm.
 
 3. **Confirm.** Ask the user to confirm they want this tool retired: the
-   permission rule removed and the live file deleted. If they decline, stop
+   permission rule removed if unshared and the live file deleted. If they
+   decline, stop
    — nothing changes.
 
 4. **On confirmation only, hand the revoke command to the user — never run
@@ -155,9 +156,8 @@ confirmation in this turn.
    ```
 
    (with `--user` for a user-scope tool). This removes the `Bash(...:*)`
-   rule from the scope's `settings.json` **first** (so there is never a
-   moment where a rule grants a path that's about to stop existing), then
-   marks the registry entry `status: "retired"` (this is also the steering
+   rule from the scope's `settings.json` **first**, unless another approved entry
+   in a consulted registry uses it, then marks the registry entry `status: "retired"` (this is also the steering
    de-registration — steering only honors `"approved"` entries), then clears
    the BSD immutable flag where available and removes the live file. The
    entry itself is kept (not deleted) so its history — what it was, its
@@ -166,7 +166,7 @@ confirmation in this turn.
    unknown tool is a clean no-op, not an error; a kill mid-revoke never
    leaves a stale grant, and re-running converges.
 
-5. **Report** what was removed (rule / registry status / live file), or that
+5. **Report** the rule outcome, registry status, and live file outcome, or that
    it was already fully retired. Confirm with `toolfab verify` (add
    `--user` for user scope) that the tool now reports `retired`.
 
