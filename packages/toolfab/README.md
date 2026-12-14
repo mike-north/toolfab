@@ -51,7 +51,7 @@ in project then user order when both are available. Each scope has:
   when the name cannot be used safely or a project entry shadows it. The run
   line excludes the descriptive `usage` text. `shadowed` identifies a user tool
   hidden by a same-named project entry. Integrity is `OK`, `DRIFTED`, `MISSING`,
-  `RENAMED`, `draft`, or `retired`. Empty metadata is an empty string.
+  `RENAMED`, `draft`, or `retired`. Missing or non-string descriptive metadata is an empty string. User paths have surrounding whitespace removed.
 - `drafts`: pending entries with `name`, `note`, `since`, and `state`;
   state is `pending`, `live-drifted-too`, `staged-missing`, or `new`.
 - `files`: discovered files not claimed by the registry, and `uninspected`:

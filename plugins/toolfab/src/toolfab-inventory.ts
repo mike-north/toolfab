@@ -57,9 +57,8 @@ function main(): void {
     return { name: tool.name, path: tool.path, status: tool.status, purpose: tool.purpose, args: tool.usage, permissionRule: typeof entry.permissionRule === 'string' ? entry.permissionRule : '' };
   };
   const projectEntries = (project?.tools ?? []).map(toEntry).filter((entry) => entry !== null);
-  const userEntries = (user?.tools ?? []).map(toEntry).filter((entry) => entry !== null).filter((entry) => isUserToolPath(entry.path));
-  const names = new Set(projectEntries.map((entry) => entry.name));
-  const entries = [...projectEntries.map((entry) => ({ entry, scope: 'project' })), ...userEntries.filter((entry) => !names.has(entry.name)).map((entry) => ({ entry, scope: 'user' }))];
+  const userEntries = (user?.tools ?? []).filter((tool) => !tool.shadowed).map(toEntry).filter((entry) => entry !== null).filter((entry) => isUserToolPath(entry.path));
+  const entries = [...projectEntries.map((entry) => ({ entry, scope: 'project' })), ...userEntries.map((entry) => ({ entry, scope: 'user' }))];
   const seen = new Set<string>();
   const lines = entries.flatMap(({ entry, scope }) => {
     if (seen.has(entry.name)) return [];

@@ -67,7 +67,7 @@ interface InventoryControl {
 /** Wrong-type status/pins retain their denial semantics; other metadata cannot erase a registered path. */
 const mutations: {label: string; fields: Record<string, unknown>; failure: 'status' | 'pin' | null; inventory: InventoryControl}[] = [
   {label: 'valid control', fields: {}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
-  {label: 'numeric purpose', fields: {purpose: 42}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: '42'}},
+  {label: 'numeric purpose', fields: {purpose: 42}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
   {label: 'nonarray covers', fields: {covers: 'unused-for-hash'}, failure: null, inventory: {integrity: 'OK', status: 'approved', purpose: ''}},
   {label: 'null status', fields: {status: null}, failure: 'status', inventory: {integrity: 'draft', status: '', purpose: ''}},
   {label: 'null pin', fields: {approvedSha256: null}, failure: 'pin', inventory: {integrity: 'DRIFTED', status: 'approved', purpose: ''}},

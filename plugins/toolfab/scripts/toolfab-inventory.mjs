@@ -233,7 +233,11 @@ function _readStagedDraft(value) {
   return { ...value, path: value["path"] };
 }
 function _metadataText(value) {
-  return String(value);
+  try {
+    return String(value);
+  } catch {
+    return "";
+  }
 }
 
 // packages/toolfab/src/commands/verify.ts
@@ -378,6 +382,9 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
 function displayPath(path) {
   return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
+function optionalText(value) {
+  return typeof value === "string" ? value : "";
+}
 function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   try {
@@ -402,12 +409,13 @@ function buildScopeReport(label, scope, budget) {
       verify: line.status,
       verifiedPath: line.path,
       name: _metadataText(identity ?? ""),
-      path: _metadataText(entry.path ?? ""),
+      path: scope.kind === "user" ? optionalText(entry.path).trim() : _metadataText(entry.path ?? ""),
       status: _metadataText(entry.status ?? ""),
       integrity: line.status,
-      purpose: _metadataText(entry.purpose ?? ""),
-      usage: _metadataText(entry.args ?? ""),
-      run: runLine(identity)
+      purpose: optionalText(entry.purpose),
+      usage: optionalText(entry.args),
+      run: runLine(identity),
+      shadowed: false
     };
   });
   const draftEntries = entries.flatMap((entry) => {
@@ -427,7 +435,8 @@ function buildScopeReport(label, scope, budget) {
       const line = _verifyTool(entry, scope);
       state = line.status === "OK" ? "pending" : "live-drifted-too";
     }
-    return { identity: _registeredToolName(entry), staged, state };
+    const identity = _registeredToolName(entry);
+    return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
   });
   return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
@@ -449,7 +458,8 @@ function _collectList(root = _projectRoot()) {
   if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
   const projectNames = new Set((reports.find((report) => report.label === "Project")?.tools ?? []).map((tool) => tool.identity));
   for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
-    if (typeof tool.identity === "string" && projectNames.has(tool.identity)) tool.run = null;
+    tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
+    if (tool.shadowed) tool.run = null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join2(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -536,9 +546,8 @@ function main() {
     return { name: tool.name, path: tool.path, status: tool.status, purpose: tool.purpose, args: tool.usage, permissionRule: typeof entry.permissionRule === "string" ? entry.permissionRule : "" };
   };
   const projectEntries = (project?.tools ?? []).map(toEntry).filter((entry) => entry !== null);
-  const userEntries = (user?.tools ?? []).map(toEntry).filter((entry) => entry !== null).filter((entry) => isUserToolPath(entry.path));
-  const names = new Set(projectEntries.map((entry) => entry.name));
-  const entries = [...projectEntries.map((entry) => ({ entry, scope: "project" })), ...userEntries.filter((entry) => !names.has(entry.name)).map((entry) => ({ entry, scope: "user" }))];
+  const userEntries = (user?.tools ?? []).filter((tool) => !tool.shadowed).map(toEntry).filter((entry) => entry !== null).filter((entry) => isUserToolPath(entry.path));
+  const entries = [...projectEntries.map((entry) => ({ entry, scope: "project" })), ...userEntries.map((entry) => ({ entry, scope: "user" }))];
   const seen = /* @__PURE__ */ new Set();
   const lines = entries.flatMap(({ entry, scope }) => {
     if (seen.has(entry.name)) return [];

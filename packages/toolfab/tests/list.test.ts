@@ -440,3 +440,23 @@ it('does not put usage text into the suggested command or suggest a shadowed use
     objectContaining({ scope: 'user', tools: [objectContaining({ name: 'same', shadowed: true, run: null })] }),
   ]) }));
 });
+
+
+it('emits every documented JSON field with its documented shape', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'sample', '#!/bin/sh\nexit 0\n');
+  writeStaged(proj, 'sample', '#!/bin/sh\nexit 1\n');
+  writeLive(proj, 'stray', 'x');
+  symlinkSync('/dev/null', join(proj, 'scripts', 'agent-tools', 'special'));
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, purpose: 'Purpose', args: '--help', staged: { path: '.claude/toolfab/staging/sample', note: 'Revision', since: '2024-01-01' } }]);
+  const result = runCli(['list', '--json'], { proj, home });
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout) as unknown).toEqual({
+    schemaVersion: 1,
+    scopes: [
+      { scope: 'project', registry: { path: join(proj, '.claude', 'toolfab', 'registry.json'), status: 'present' }, tools: [{ name: 'sample', scope: 'project', path: 'scripts/agent-tools/sample', status: 'approved', integrity: 'OK', purpose: 'Purpose', usage: '--help', run: 'npx toolfab run sample', shadowed: false }], drafts: [{ name: 'sample', note: 'Revision', since: '2024-01-01', state: 'pending' }], files: ['scripts/agent-tools/stray'], uninspected: [{ path: 'scripts/agent-tools/special', reason: 'unsupported file type' }], registrationKnown: true },
+      { scope: 'user', registry: { path: join(home, '.config', 'toolfab', 'registry.json'), status: 'absent' }, tools: [], drafts: [], files: [], uninspected: [], registrationKnown: true },
+    ],
+  });
+});

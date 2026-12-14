@@ -19,5 +19,6 @@ tools: {
         purpose: string;
         usage: string;
         run: string | null;
+        shadowed: boolean;
     }[];
 ```

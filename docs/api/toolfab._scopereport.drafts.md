@@ -10,6 +10,9 @@
 drafts: {
         identity: unknown;
         staged: _StagedDraft;
+        name: string;
+        note: string;
+        since: string;
         state: _DriftState;
     }[];
 ```

@@ -45,10 +45,14 @@ export interface _ScopeReport {
     purpose: string;
     usage: string;
     run: string | null;
+    shadowed: boolean;
   }[];
   drafts: {
     identity: unknown;
     staged: _StagedDraft;
+    name: string;
+    note: string;
+    since: string;
     state: _DriftState;
   }[];
 }
@@ -150,6 +154,11 @@ function displayPath(path: string): string {
     `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+/** Optional descriptive fields are text only; malformed values carry no display metadata. */
+function optionalText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
 function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _ScopeReport {
   const regPath = scope.regPath;
@@ -177,9 +186,9 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
       const identity = _registeredToolName(entry);
       return {
         entry, identity, verify: line.status, verifiedPath: line.path,
-        name: _metadataText(identity ?? ""), path: _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
-        integrity: line.status, purpose: _metadataText(entry.purpose ?? ""), usage: _metadataText(entry.args ?? ""),
-        run: runLine(identity),
+        name: _metadataText(identity ?? ""), path: scope.kind === "user" ? optionalText(entry.path).trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
+        integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
+        run: runLine(identity), shadowed: false,
       };
     });
 
@@ -204,7 +213,8 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
         const line = _verifyTool(entry, scope);
         state = line.status === "OK" ? "pending" : "live-drifted-too";
       }
-      return { identity: _registeredToolName(entry), staged, state };
+      const identity = _registeredToolName(entry);
+      return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
     });
 
   return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
@@ -230,7 +240,7 @@ function runLine(identity: unknown): string | null {
 }
 
 /** Render already-observed scope facts as escaped relay markdown for the author and reviewer. */
-function renderScope(report: _ScopeReport, shadowedNames: Set<string>): string[] {
+function renderScope(report: _ScopeReport): string[] {
   const lines: string[] = [];
   lines.push(`## ${report.label} tools`);
   lines.push("");
@@ -260,8 +270,7 @@ function renderScope(report: _ScopeReport, shadowedNames: Set<string>): string[]
   lines.push(`|---|---|---|---|---|---|---|`);
   for (const t of report.tools) {
     const shadowNote =
-      report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity)
-        ? " (shadowed by project tool)"
+      t.shadowed ? " (shadowed by project tool)"
         : "";
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
@@ -276,7 +285,7 @@ function renderScope(report: _ScopeReport, shadowedNames: Set<string>): string[]
     lines.push(`|---|---|---|---|`);
     for (const d of report.drafts) {
       lines.push(
-        `| ${mdEscape(d.identity)} | ${mdEscape(d.staged.note)} | ${mdEscape(d.staged.since)} | ${d.state} |`,
+        `| ${mdEscape(d.name)} | ${mdEscape(d.note)} | ${mdEscape(d.since)} | ${d.state} |`,
       );
     }
     lines.push("");
@@ -340,7 +349,8 @@ export function _collectList(root = _projectRoot()): { reports: _ScopeReport[]; 
 
   const projectNames = new Set((reports.find((report) => report.label === "Project")?.tools ?? []).map((tool) => tool.identity));
   for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
-    if (typeof tool.identity === "string" && projectNames.has(tool.identity)) tool.run = null;
+    tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
+    if (tool.shadowed) tool.run = null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -349,13 +359,6 @@ export function _collectList(root = _projectRoot()): { reports: _ScopeReport[]; 
 /** Render the same observations for human and machine consumers. @internal */
 export function _runList(json = false): number {
   const { reports, conflated, extraInventory } = _collectList();
-  const projectReport = reports.find((r) => r.label === "Project");
-  const shadowedNames = new Set<string>(
-    (projectReport?.tools ?? [])
-      .map((t) => t.identity)
-      .filter((n): n is string => typeof n === "string"),
-  );
-
   const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
@@ -364,9 +367,9 @@ export function _runList(json = false): number {
       tools: report.tools.map((t) => ({
         name: t.name, scope: report.label.toLowerCase(), path: t.path,
         status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage, run: t.run,
-        shadowed: report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity),
+        shadowed: t.shadowed,
       })),
-      drafts: report.drafts.map((d) => ({ name: _metadataText(d.identity ?? ""), note: _metadataText(d.staged.note ?? ""), since: _metadataText(d.staged.since ?? ""), state: d.state })),
+      drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files, uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
     }));
     if (extraInventory) scopes.unshift({ scope: "project", registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
@@ -396,13 +399,13 @@ export function _runList(json = false): number {
     if (extraInventory) renderInventory(extraInventory, "project", true);
   }
   for (const report of reports) {
-    lines.push(...renderScope(report, shadowedNames));
+    lines.push(...renderScope(report));
     renderInventory(report.inventory, report.label.toLowerCase(), report.parseError);
   }
 
   const userReport = reports.find((r) => r.label === "User");
   const shadowed = (userReport?.tools ?? []).filter(
-    (t) => typeof t.identity === "string" && shadowedNames.has(t.identity),
+    (t) => t.shadowed,
   );
   if (shadowed.length > 0) {
     lines.push(

@@ -443,6 +443,9 @@ export interface _ScopeReport {
     drafts: {
         identity: unknown;
         staged: _StagedDraft;
+        name: string;
+        note: string;
+        since: string;
         state: _DriftState;
     }[];
     // (undocumented)
@@ -466,6 +469,7 @@ export interface _ScopeReport {
         purpose: string;
         usage: string;
         run: string | null;
+        shadowed: boolean;
     }[];
 }
 

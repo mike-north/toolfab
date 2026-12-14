@@ -83,6 +83,51 @@ describe('SessionStart registry inventory', () => {
   it('treats a registry shared by configuration as user scope once', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [userEntry('shared')] })); const result = run(project, home, join(project, '.claude')); expect(result.stdout.match(/^shared \[/gm)).toHaveLength(1); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
   it('recognizes two hard links to the same registry as one user scope', () => { const { project, home } = fixture(); const user = registry(home, JSON.stringify({ tools: [userEntry('shared')] }), 'user'); const dir = join(project, '.claude', 'toolfab'); mkdirSync(dir, { recursive: true }); linkSync(user, join(dir, 'registry.json')); const result = run(project, home); expect(result.stdout).toContain('[user]'); expect(result.stdout).not.toContain('[project]'); });
   it('keeps the first duplicate name deterministically', () => { const { project, home } = fixture(); registry(project, JSON.stringify({ tools: [entry('same', 'draft'), entry('same')] })); expect(run(project, home).stdout).toBe(''); });
+  it.each([
+    ['missing path', { name: 'same', status: 'draft' }],
+    ['missing status', { name: 'same', path: 'tools/same' }],
+  ])('preserves project shadowing with %s', (_label, projectEntry) => {
+    const { project, home } = fixture();
+    registry(project, JSON.stringify({ tools: [projectEntry, entry('visible')] }));
+    registry(home, JSON.stringify({ tools: [userEntry('same'), userEntry('other')] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('visible [project]');
+    expect(session.stdout).toContain('other [user]');
+    expect(session.stdout).not.toContain('same [user]');
+    const table = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(table.stdout).toContain('same (shadowed by project tool)');
+    const list = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(JSON.parse(list.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', tools: arrayContaining([objectContaining({ name: 'same', shadowed: true, run: null })]) })]) }));
+  });
+  it('keeps other inventory when optional metadata cannot be converted to a string', () => {
+    const { project, home } = fixture();
+    const bad = { toString: null };
+    registry(project, JSON.stringify({ tools: [{ ...entry('malformed'), purpose: bad, args: bad, staged: { path: '.claude/toolfab/staging/malformed', note: bad, since: bad } }, entry('visible')] }));
+    registry(home, JSON.stringify({ tools: [userEntry('other')] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain('malformed [project]');
+    expect(session.stdout).toContain('visible [project]');
+    expect(session.stdout).toContain('other [user]');
+    const table = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    const json = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(table.stdout).toContain('visible');
+    expect(table.stdout).toContain('other');
+    expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'malformed', purpose: '', usage: '' }), objectContaining({ name: 'visible' })]), drafts: [objectContaining({ name: 'malformed', note: '', since: '' })] }), objectContaining({ scope: 'user', tools: arrayContaining([objectContaining({ name: 'other' })]) })]) }));
+  });
+  it('normalizes surrounding whitespace in user paths for all inventory outputs', () => {
+    const { project, home } = fixture();
+    const tool = userEntry('trimmed');
+    const live = join(home, '.config', 'toolfab', tool.path);
+    const bytes = '#!/bin/sh\nexit 0\n';
+    mkdirSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run'), { recursive: true });
+    writeFileSync(live, bytes);
+    registry(home, JSON.stringify({ tools: [{ ...tool, path: `  ${tool.path}  `, approvedSha256: createHash('sha256').update(bytes).digest('hex') }] }), 'user');
+    const session = run(project, home);
+    expect(session.stdout).toContain(`run: ${live} --help`);
+    expect(session.stdout).not.toContain('spaces or shell metacharacters');
+    const json = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
+    expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', tools: [objectContaining({ name: 'trimmed', path: tool.path, integrity: 'OK' })] })]) }));
+  });
   it('bounds output and prevents metadata from adding lines', () => {
     const { project, home } = fixture(); registry(project, JSON.stringify({ tools: Array.from({ length: 200 }, (_, i) => ({ ...entry(`n${String(i)}`), purpose: 'bad\nline\u001b[31m\u202e' + 'x'.repeat(200) })) }));
     const result = run(project, home); expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(8192); expect(result.stdout).toMatch(/truncat/i); expect(result.stdout).not.toContain('\u001b'); expect(result.stdout).not.toContain('\u202e'); expect(result.stdout).not.toContain('\nline');

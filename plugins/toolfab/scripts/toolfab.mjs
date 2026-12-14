@@ -231,7 +231,11 @@ function _pendingReplaces(entry, staged) {
   return staged.replaces === void 0 ? entry.replaces : staged.replaces;
 }
 function _metadataText(value) {
-  return String(value);
+  try {
+    return String(value);
+  } catch {
+    return "";
+  }
 }
 function _findToolEntry(tools, path) {
   const byNormalForm = path.includes("/");
@@ -2016,6 +2020,9 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
 function displayPath(path) {
   return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
+function optionalText(value) {
+  return typeof value === "string" ? value : "";
+}
 function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   try {
@@ -2040,12 +2047,13 @@ function buildScopeReport(label, scope, budget) {
       verify: line.status,
       verifiedPath: line.path,
       name: _metadataText(identity ?? ""),
-      path: _metadataText(entry.path ?? ""),
+      path: scope.kind === "user" ? optionalText(entry.path).trim() : _metadataText(entry.path ?? ""),
       status: _metadataText(entry.status ?? ""),
       integrity: line.status,
-      purpose: _metadataText(entry.purpose ?? ""),
-      usage: _metadataText(entry.args ?? ""),
-      run: runLine(identity)
+      purpose: optionalText(entry.purpose),
+      usage: optionalText(entry.args),
+      run: runLine(identity),
+      shadowed: false
     };
   });
   const draftEntries = entries.flatMap((entry) => {
@@ -2065,7 +2073,8 @@ function buildScopeReport(label, scope, budget) {
       const line = _verifyTool(entry, scope);
       state = line.status === "OK" ? "pending" : "live-drifted-too";
     }
-    return { identity: _registeredToolName(entry), staged, state };
+    const identity = _registeredToolName(entry);
+    return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
   });
   return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
@@ -2076,7 +2085,7 @@ function runLine(identity) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
   return _suggestToolfabCommand(`run ${identity}`);
 }
-function renderScope(report, shadowedNames) {
+function renderScope(report) {
   const lines = [];
   lines.push(`## ${report.label} tools`);
   lines.push("");
@@ -2102,7 +2111,7 @@ function renderScope(report, shadowedNames) {
   lines.push(`| name | path | status | integrity | purpose | args | run |`);
   lines.push(`|---|---|---|---|---|---|---|`);
   for (const t of report.tools) {
-    const shadowNote = report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity) ? " (shadowed by project tool)" : "";
+    const shadowNote = t.shadowed ? " (shadowed by project tool)" : "";
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${mdEscape(t.run)}\` |`
     );
@@ -2115,7 +2124,7 @@ function renderScope(report, shadowedNames) {
     lines.push(`|---|---|---|---|`);
     for (const d of report.drafts) {
       lines.push(
-        `| ${mdEscape(d.identity)} | ${mdEscape(d.staged.note)} | ${mdEscape(d.staged.since)} | ${d.state} |`
+        `| ${mdEscape(d.name)} | ${mdEscape(d.note)} | ${mdEscape(d.since)} | ${d.state} |`
       );
     }
     lines.push("");
@@ -2160,17 +2169,14 @@ function _collectList(root = _projectRoot()) {
   if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
   const projectNames = new Set((reports.find((report) => report.label === "Project")?.tools ?? []).map((tool) => tool.identity));
   for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
-    if (typeof tool.identity === "string" && projectNames.has(tool.identity)) tool.run = null;
+    tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
+    if (tool.shadowed) tool.run = null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join5(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
 }
 function _runList(json = false) {
   const { reports, conflated, extraInventory } = _collectList();
-  const projectReport = reports.find((r) => r.label === "Project");
-  const shadowedNames = new Set(
-    (projectReport?.tools ?? []).map((t) => t.identity).filter((n) => typeof n === "string")
-  );
   const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
@@ -2185,9 +2191,9 @@ function _runList(json = false) {
         purpose: t.purpose,
         usage: t.usage,
         run: t.run,
-        shadowed: report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity)
+        shadowed: t.shadowed
       })),
-      drafts: report.drafts.map((d) => ({ name: _metadataText(d.identity ?? ""), note: _metadataText(d.staged.note ?? ""), since: _metadataText(d.staged.since ?? ""), state: d.state })),
+      drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files,
       uninspected: report.inventory.uninspected,
       registrationKnown: !report.parseError
@@ -2219,12 +2225,12 @@ function _runList(json = false) {
     if (extraInventory) renderInventory(extraInventory, "project", true);
   }
   for (const report of reports) {
-    lines.push(...renderScope(report, shadowedNames));
+    lines.push(...renderScope(report));
     renderInventory(report.inventory, report.label.toLowerCase(), report.parseError);
   }
   const userReport = reports.find((r) => r.label === "User");
   const shadowed = (userReport?.tools ?? []).filter(
-    (t) => typeof t.identity === "string" && shadowedNames.has(t.identity)
+    (t) => t.shadowed
   );
   if (shadowed.length > 0) {
     lines.push(

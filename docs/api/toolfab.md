@@ -325,7 +325,7 @@ Load the signer pin (and confirm the gate/suite are still present), fail-closed 
 
 </td><td>
 
-Preserve legacy JSON-to-text rendering after callers choose their existing nullish or truthy fallback.
+Preserve JSON-to-text rendering when possible; malformed object coercion must not erase unrelated observations.
 
 
 </td></tr>
