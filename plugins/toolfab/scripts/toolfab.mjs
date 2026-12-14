@@ -655,19 +655,19 @@ function shellcheckAvailable() {
   }
   return _shellcheckAvailable;
 }
-function _lintGate(bytes, displayPath) {
+function _lintGate(bytes, displayPath2) {
   const errors = [];
   const warnings = [];
   const skipped = [];
   const text = bytes.toString("utf8");
   if (bytes.length === 0) {
-    errors.push({ rule: "non-empty", message: `${displayPath} is empty \u2014 there is nothing to review or promote.` });
+    errors.push({ rule: "non-empty", message: `${displayPath2} is empty \u2014 there is nothing to review or promote.` });
     return { errors, warnings, pending: [...PENDING_FORGE_RULES], skipped };
   }
   if (bytes.includes(0)) {
     errors.push({
       rule: "text-script",
-      message: `${displayPath} contains NUL bytes \u2014 forged tools are text scripts, not binaries.`
+      message: `${displayPath2} contains NUL bytes \u2014 forged tools are text scripts, not binaries.`
     });
     return { errors, warnings, pending: [...PENDING_FORGE_RULES], skipped };
   }
@@ -1927,15 +1927,103 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
 }
 
 // src/commands/list.ts
-import { existsSync as existsSync9 } from "node:fs";
-function buildScopeReport(label, scope) {
+import { existsSync as existsSync9, lstatSync as lstatSync3, opendirSync, statSync as statSync4 } from "node:fs";
+import { join as join5, relative, resolve as resolve3 } from "node:path";
+var MAX_INVENTORY_ENTRIES = 1e4;
+function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
+  const claimed = /* @__PURE__ */ new Set();
+  if (scope) for (const entry of registry?.tools ?? []) {
+    if (!entry) continue;
+    const live = scope.normalizeRegistered(entry.path);
+    if (live) claimed.add(resolve3(scope.scriptAbs(live)));
+    const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
+    if (stagedPath) claimed.add(resolve3(scope.stagedAbs(stagedPath)));
+  }
+  const directories = kind === "project" ? [join5(root, "scripts", _USER_LIVE_DIR), join5(root, "scripts", "agent-tools"), join5(stateDir, "staging")] : [join5(stateDir, _USER_LIVE_DIR), join5(stateDir, "staging")];
+  const inventory = { files: [], uninspected: [] };
+  const display = (path) => kind === "project" ? relative(root, path) : path;
+  const failure = (path, error) => {
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory.uninspected.push({ path: display(path), reason });
+  };
+  const queue = directories.map((path) => ({ path, top: true }));
+  for (const { path, top } of queue) {
+    let info;
+    try {
+      info = statSync4(path);
+    } catch (error) {
+      if (top && error instanceof Error && "code" in error && error.code === "ENOENT") {
+        try {
+          lstatSync3(path);
+        } catch (linkError) {
+          if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
+        }
+      }
+      failure(path, error);
+      continue;
+    }
+    if (!info.isDirectory()) {
+      if (top) {
+        inventory.uninspected.push({ path: display(path), reason: "not a directory" });
+      } else if (info.isFile() && !claimed.has(resolve3(path))) {
+        inventory.files.push(display(path));
+      } else if (!info.isFile()) {
+        inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
+      }
+      continue;
+    }
+    if (budget.examined >= MAX_INVENTORY_ENTRIES) {
+      inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      continue;
+    }
+    const id = `${String(info.dev)}:${String(info.ino)}`;
+    const previous = budget.directories.get(id);
+    if (previous !== void 0) {
+      inventory.uninspected.push({ path: display(path), reason: `already inspected at ${displayPath(previous)}` });
+      continue;
+    }
+    let dir;
+    try {
+      dir = opendirSync(path);
+    } catch (error) {
+      failure(path, error);
+      continue;
+    }
+    budget.directories.set(id, path);
+    try {
+      while (budget.examined < MAX_INVENTORY_ENTRIES) {
+        const entry = dir.readSync();
+        if (!entry) break;
+        budget.examined++;
+        queue.push({
+          path: join5(path, entry.name),
+          top: false
+        });
+      }
+      if (budget.examined >= MAX_INVENTORY_ENTRIES) {
+        inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      }
+    } catch (error) {
+      failure(path, error);
+    } finally {
+      dir.closeSync();
+    }
+  }
+  inventory.files.sort();
+  inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
+  return inventory;
+}
+function displayPath(path) {
+  return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+function buildScopeReport(label, scope, budget) {
   const regPath = scope.regPath;
   if (!existsSync9(regPath)) {
-    return { label, regPath, parseError: false, absent: true, tools: [], drafts: [] };
+    return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const registry = _readRegistry(regPath);
   if (!registry) {
-    return { label, regPath, parseError: true, absent: false, tools: [], drafts: [] };
+    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
@@ -1961,10 +2049,10 @@ function buildScopeReport(label, scope) {
     }
     return { identity: _registeredToolName(entry), staged, state };
   });
-  return { label, regPath, parseError: false, absent: false, tools, drafts };
+  return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
 function mdEscape(value) {
-  return _metadataText(value ?? "").replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 function renderScope(report, shadowedNames) {
   const lines = [];
@@ -1972,19 +2060,19 @@ function renderScope(report, shadowedNames) {
   lines.push("");
   if (report.parseError) {
     lines.push(
-      `**PARSE ERROR:** \`${report.regPath}\` exists but does not parse as a registry (malformed JSON or missing \`tools\` array). The hook fails open on a malformed registry, so the redirect and tamper block for this scope are silently disarmed until the JSON is fixed.`
+      `**PARSE ERROR:** \`${displayPath(report.regPath)}\` exists but does not parse as a registry (malformed JSON or missing \`tools\` array). The hook fails open on a malformed registry, so the redirect and tamper block for this scope are silently disarmed until the JSON is fixed.`
     );
     lines.push("");
     return lines;
   }
   if (report.absent) {
-    lines.push(`No registry at \`${report.regPath}\` \u2014 no ${report.label.toLowerCase()} tools registered.`);
+    lines.push(`No registry at \`${displayPath(report.regPath)}\` \u2014 no ${report.label.toLowerCase()} tools registered.`);
     if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
   }
   if (report.tools.length === 0) {
-    lines.push(`Registry present at \`${report.regPath}\` but it lists no tools.`);
+    lines.push(`Registry present at \`${displayPath(report.regPath)}\` but it lists no tools.`);
     if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
@@ -1994,7 +2082,7 @@ function renderScope(report, shadowedNames) {
   for (const t of report.tools) {
     const shadowNote = report.label === "User" && typeof t.identity === "string" && shadowedNames.has(t.identity) ? " (shadowed by project tool)" : "";
     lines.push(
-      `| ${mdEscape(t.identity)}${shadowNote} | \`${mdEscape(t.entry.path)}\` | ${mdEscape(t.entry.status)} | ${t.verify} | ${mdEscape(t.entry.purpose)} | \`${mdEscape(t.entry.args)}\` |`
+      `| ${mdEscape(t.identity)}${shadowNote} | \`${displayPath(_metadataText(t.entry.path ?? ""))}\` | ${mdEscape(t.entry.status)} | ${t.verify} | ${mdEscape(t.entry.purpose)} | \`${mdEscape(t.entry.args)}\` |`
     );
   }
   lines.push("");
@@ -2041,13 +2129,14 @@ function _runList() {
   const home = _resolveHome();
   const userRegistry = home ? _userRegistryPath(home) : null;
   const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
+  const budget = { examined: 0, directories: /* @__PURE__ */ new Map() };
   const reports = [];
   if (!conflated) {
     const projectScope = _resolveScope(false);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
   const projectReport = reports.find((r) => r.label === "Project");
   const shadowedNames = new Set(
     (projectReport?.tools ?? []).map((t) => t.identity).filter((n) => typeof n === "string")
@@ -2059,8 +2148,24 @@ function _runList() {
       ""
     );
   }
+  const renderInventory = (inventory, label, unknown) => {
+    if (inventory.files.length > 0) {
+      lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
+      for (const path of inventory.files) lines.push(`- \`${displayPath(path)}\``);
+      lines.push("");
+    }
+    if (inventory.uninspected.length > 0) {
+      lines.push(`### Paths not inspected (${label} scope)`, "");
+      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\` (${item.reason})`);
+      lines.push("");
+    }
+  };
+  if (conflated) {
+    renderInventory(inspectDirectories("project", root, join5(root, ".claude", "toolfab"), null, null, budget), "project", true);
+  }
   for (const report of reports) {
     lines.push(...renderScope(report, shadowedNames));
+    renderInventory(report.inventory, report.label.toLowerCase(), report.parseError);
   }
   const userReport = reports.find((r) => r.label === "User");
   const shadowed = (userReport?.tools ?? []).filter(
@@ -2068,7 +2173,7 @@ function _runList() {
   );
   if (shadowed.length > 0) {
     lines.push(
-      `_A project tool shadows a same-named user tool: ${shadowed.map((t) => `\`${String(t.identity)}\``).join(", ")} \u2014 the project entry governs while this project is active._`,
+      `_A project tool shadows a same-named user tool: ${shadowed.map((t) => `\`${mdEscape(t.identity)}\``).join(", ")} \u2014 the project entry governs while this project is active._`,
       ""
     );
   }
@@ -2084,11 +2189,11 @@ function _runList() {
 
 // src/commands/analyze.ts
 import { existsSync as existsSync10, readFileSync as readFileSync7 } from "node:fs";
-import { join as join6 } from "node:path";
+import { join as join7 } from "node:path";
 
 // src/lib/watchlist.ts
 import { realpathSync as realpathSync2 } from "node:fs";
-import { dirname as dirname6, join as join5 } from "node:path";
+import { dirname as dirname6, join as join6 } from "node:path";
 function bundledDefaults() {
   try {
     return true ? JSON.parse(`{
@@ -2136,13 +2241,13 @@ function bundledDefaults() {
 function _defaultWatchlistPath() {
   const pluginRoot = process.env["CLAUDE_PLUGIN_ROOT"];
   const rel = ["skills", "toolfab", "references", "watchlist-defaults.json"];
-  if (pluginRoot) return join5(pluginRoot, ...rel);
+  if (pluginRoot) return join6(pluginRoot, ...rel);
   const argv1 = process.argv[1];
   if (!argv1) return null;
   try {
-    return join5(dirname6(realpathSync2(argv1)), "..", ...rel);
+    return join6(dirname6(realpathSync2(argv1)), "..", ...rel);
   } catch {
-    return join5(dirname6(argv1), "..", ...rel);
+    return join6(dirname6(argv1), "..", ...rel);
   }
 }
 function applyWatchlistLayer(patterns, config, source) {
@@ -2260,8 +2365,8 @@ var TOP_CLUSTERS = 20;
 function _runAnalyze() {
   const root = _projectRoot();
   const home = _resolveHome();
-  const projectStateDir = join6(root, ".claude", "toolfab");
-  const historyPath = join6(projectStateDir, "history.jsonl");
+  const projectStateDir = join7(root, ".claude", "toolfab");
+  const historyPath = join7(projectStateDir, "history.jsonl");
   if (!existsSync10(historyPath)) {
     process.stdout.write(
       `# Toolfab usage analysis
@@ -2282,8 +2387,8 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
     return 0;
   }
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
-  const projectConfigPath = join6(projectStateDir, "config.json");
-  const userConfigPath = userStateDir ? join6(userStateDir, "config.json") : null;
+  const projectConfigPath = join7(projectStateDir, "config.json");
+  const userConfigPath = userStateDir ? join7(userStateDir, "config.json") : null;
   const watchlist = _effectiveWatchlistPatterns(
     userConfigPath && !_sameFile(projectConfigPath, userConfigPath) ? userConfigPath : null,
     projectConfigPath
@@ -2368,8 +2473,8 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync11, lstatSync as lstatSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename2, dirname as dirname7, join as join7, relative } from "node:path";
+import { existsSync as existsSync11, lstatSync as lstatSync4, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename as basename2, dirname as dirname7, join as join8, relative as relative2 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
   return `#!/usr/bin/env bash
@@ -2387,7 +2492,7 @@ exit 1
 }
 function lstatExists(path) {
   try {
-    lstatSync3(path);
+    lstatSync4(path);
     return true;
   } catch {
     return false;
@@ -2470,7 +2575,7 @@ function _runDraft(opts) {
   } else {
     registry = { version: 1, tools: [] };
   }
-  const configPath = join7(scope.stateDir, "config.json");
+  const configPath = join8(scope.stateDir, "config.json");
   let config = null;
   if (opts.watch && opts.watch.length > 0) {
     const raw = existsSync11(configPath) ? _readJsonOrNull(configPath) : {};
@@ -2479,7 +2584,7 @@ function _runDraft(opts) {
 `);
       return 1;
     }
-    if (existsSync11(configPath) && lstatSync3(configPath).isSymbolicLink()) {
+    if (existsSync11(configPath) && lstatSync4(configPath).isSymbolicLink()) {
       process.stderr.write(`Error: ${configPath} is a symlink; edit the file it points to by hand. Nothing written.
 `);
       return 1;
@@ -2577,8 +2682,8 @@ function _runDraft(opts) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
     mkdirSync4(dirname7(stagedAbs), { recursive: true });
-    const expectedState = scope.kind === "user" ? join7(realpathSync3(dirname7(scope.stateDir)), basename2(scope.stateDir)) : join7(realpathSync3(scope.root), relative(scope.root, scope.stateDir));
-    const expectedStaging = join7(expectedState, "staging");
+    const expectedState = scope.kind === "user" ? join8(realpathSync3(dirname7(scope.stateDir)), basename2(scope.stateDir)) : join8(realpathSync3(scope.root), relative2(scope.root, scope.stateDir));
+    const expectedStaging = join8(expectedState, "staging");
     if (realpathSync3(dirname7(stagedAbs)) !== expectedStaging) {
       process.stderr.write(
         `Error: ${dirname7(stagedAbs)} is not a plain staging directory under ${scope.stateDir} (is it a symlink?). Nothing written.
@@ -2617,7 +2722,7 @@ function _runDraft(opts) {
 
 // src/commands/check.ts
 import { existsSync as existsSync12 } from "node:fs";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 function coverPattern(entry) {
   if (typeof entry === "string") return entry;
   if (_isPlainObject(entry) && typeof entry["pattern"] === "string") return entry["pattern"];
@@ -2639,18 +2744,18 @@ function _runCheck(command) {
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const legacyStateDir = home ? _legacyUserStateDir(home) : null;
-  if (legacyStateDir && userStateDir && (existsSync12(join8(legacyStateDir, "registry.json")) || existsSync12(join8(legacyStateDir, "config.json")))) {
+  if (legacyStateDir && userStateDir && (existsSync12(join9(legacyStateDir, "registry.json")) || existsSync12(join9(legacyStateDir, "config.json")))) {
     process.stderr.write(
       `Toolfab now reads user state from ${userStateDir}. Files left in ~/.claude/toolfab act as the home directory's project files. Move personal files out of that directory, then re-draft and approve personal tools with --user.
 `
     );
   }
   const projectRegistryPath = _registryPathFor(root);
-  const userRegistryPath = userStateDir ? join8(userStateDir, "registry.json") : null;
-  const projectStateDir = join8(root, ".claude", "toolfab");
+  const userRegistryPath = userStateDir ? join9(userStateDir, "registry.json") : null;
+  const projectStateDir = join9(root, ".claude", "toolfab");
   const homeProject = home !== null && _sameFile(root, home);
-  const projectConfigPath = join8(projectStateDir, "config.json");
-  const userConfigPath = userStateDir ? join8(userStateDir, "config.json") : null;
+  const projectConfigPath = join9(projectStateDir, "config.json");
+  const userConfigPath = userStateDir ? join9(userStateDir, "config.json") : null;
   const projectIsUser = userRegistryPath !== null && _sameFile(projectRegistryPath, userRegistryPath);
   const projectConfigIsUser = userConfigPath !== null && _sameFile(projectConfigPath, userConfigPath);
   const watchlist = _effectiveWatchlist(projectConfigIsUser ? null : userConfigPath, projectConfigPath);
@@ -2771,7 +2876,7 @@ function _runCheck(command) {
 }
 function callFor(tool, userToolsDir) {
   const raw = typeof tool.path === "string" ? tool.path : "";
-  const path = userToolsDir ? join8(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
+  const path = userToolsDir ? join9(userToolsDir, raw.trim()) : hookProjectDisplayPath(raw);
   const hostUsesRunRule = !!(process.env["CLAUDE_PROJECT_DIR"] || process.env["TOOLFAB_PROJECT_DIR"]) && !process.env["CURSOR_PROJECT_DIR"] && !process.env["CURSOR_PLUGIN_ROOT"];
   const needsQuoting = _needsInvocationPathQuoting(path);
   const identity = _registeredToolName(tool);
@@ -2787,18 +2892,18 @@ function callFor(tool, userToolsDir) {
 import {
   appendFileSync,
   existsSync as existsSync13,
-  lstatSync as lstatSync4,
+  lstatSync as lstatSync5,
   mkdirSync as mkdirSync5,
   mkdtempSync as mkdtempSync3,
   readdirSync,
   readFileSync as readFileSync9,
   renameSync as renameSync3,
   rmSync as rmSync3,
-  statSync as statSync4,
+  statSync as statSync5,
   writeFileSync as writeFileSync6
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute, join as join9, resolve as resolve3 } from "node:path";
+import { isAbsolute, join as join10, resolve as resolve4 } from "node:path";
 import { constants } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
@@ -2806,7 +2911,7 @@ var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PR
 function _sessionProjectDir() {
   for (const key of PROJECT_VARIABLES) {
     const dir = process.env[key];
-    if (dir && isAbsolute(dir)) return resolve3(dir);
+    if (dir && isAbsolute(dir)) return resolve4(dir);
   }
   return null;
 }
@@ -2817,10 +2922,10 @@ function named(tools, name) {
   return tools.filter((t) => t !== null && _registeredToolName(t) === name);
 }
 function select(name, projectDir, home, userStateDir) {
-  const userRegPath = join9(userStateDir, "registry.json");
+  const userRegPath = join10(userStateDir, "registry.json");
   if (projectDir) {
     const regPath = _registryPathFor(projectDir);
-    const stateDir = join9(projectDir, ".claude", "toolfab");
+    const stateDir = join10(projectDir, ".claude", "toolfab");
     const isUserRegistry = _sameFile(regPath, userRegPath);
     if (!isUserRegistry && existsSync13(regPath)) {
       const registry = _readRegistry(regPath);
@@ -2843,7 +2948,7 @@ function select(name, projectDir, home, userStateDir) {
         const path = _normalizePath(entry.path);
         if (!path) return { ok: false, notFound: false, error: `Error: the project entry "${name}" has an invalid path, so it cannot run.
 ` };
-        return { ok: true, tool: { entry, scope: "project", abs: join9(projectDir, path), stateDir } };
+        return { ok: true, tool: { entry, scope: "project", abs: join10(projectDir, path), stateDir } };
       }
     }
   }
@@ -2863,7 +2968,7 @@ function select(name, projectDir, home, userStateDir) {
       const path = _normalizeUserRegistryPath(entry.path);
       if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.
 ` };
-      return { ok: true, tool: { entry, scope: "user", abs: join9(userStateDir, path), stateDir: userStateDir } };
+      return { ok: true, tool: { entry, scope: "user", abs: join10(userStateDir, path), stateDir: userStateDir } };
     }
   }
   const where = projectDir ? `the project registry (${_registryPathFor(projectDir)}) or the user registry` : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. When you run a tool yourself in a terminal, pass --project <dir> before the name`;
@@ -2875,9 +2980,9 @@ var LOG_KEEP_LINES = 1500;
 function logRun(stateDir, line) {
   try {
     mkdirSync5(stateDir, { recursive: true });
-    const gitignore = join9(stateDir, ".gitignore");
-    const log = join9(stateDir, "runs.jsonl");
-    if ([gitignore, log].some((path) => existsSync13(path) && lstatSync4(path).isSymbolicLink())) return;
+    const gitignore = join10(stateDir, ".gitignore");
+    const log = join10(stateDir, "runs.jsonl");
+    if ([gitignore, log].some((path) => existsSync13(path) && lstatSync5(path).isSymbolicLink())) return;
     const ignored = existsSync13(gitignore) ? readFileSync9(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync6(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
@@ -2937,18 +3042,18 @@ var STALE_COPY_MS = 7 * 24 * 60 * 60 * 1e3;
 function privateCopy(bytes, name, userStateDir) {
   let dir;
   try {
-    const root = join9(userStateDir, "run");
+    const root = join10(userStateDir, "run");
     mkdirSync5(root, { recursive: true, mode: 448 });
-    const pkg = join9(root, "package.json");
-    if (!existsSync13(pkg) || lstatSync4(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
-      const tmp = mkdtempSync3(join9(root, "p-"));
-      writeFileSync6(join9(tmp, "package.json"), "{}\n");
-      renameSync3(join9(tmp, "package.json"), pkg);
+    const pkg = join10(root, "package.json");
+    if (!existsSync13(pkg) || lstatSync5(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
+      const tmp = mkdtempSync3(join10(root, "p-"));
+      writeFileSync6(join10(tmp, "package.json"), "{}\n");
+      renameSync3(join10(tmp, "package.json"), pkg);
       rmSync3(tmp, { recursive: true, force: true });
     }
     sweepStaleCopies(root);
-    dir = mkdtempSync3(join9(root, "r-"));
-    const file = join9(dir, name.replace(/\..*$/, ""));
+    dir = mkdtempSync3(join10(root, "r-"));
+    const file = join10(dir, name.replace(/\..*$/, ""));
     writeFileSync6(file, bytes, { mode: 256, flag: "wx" });
     if (!readFileSync9(file).equals(bytes)) {
       rmSync3(dir, { recursive: true, force: true });
@@ -2964,9 +3069,9 @@ function sweepStaleCopies(root) {
   const now = Date.now();
   for (const entry of readdirSync(root)) {
     if (!entry.startsWith("r-")) continue;
-    const path = join9(root, entry);
+    const path = join10(root, entry);
     try {
-      if (now - statSync4(path).mtimeMs > STALE_COPY_MS) rmSync3(path, { recursive: true, force: true });
+      if (now - statSync5(path).mtimeMs > STALE_COPY_MS) rmSync3(path, { recursive: true, force: true });
     } catch {
     }
   }
@@ -3014,7 +3119,7 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_REFUSED;
   }
   const userStateDir = _userStateDir(home, process.env, process.platform);
-  const project = projectDir ? resolve3(projectDir) : sessionProject;
+  const project = projectDir ? resolve4(projectDir) : sessionProject;
   const selection = select(name, project, home, userStateDir);
   const started = Date.now();
   if (!selection.ok) {
@@ -3064,11 +3169,11 @@ async function _runTool({ name, args, projectDir }) {
 }
 
 // src/main.ts
-import { resolve as resolve4 } from "node:path";
+import { resolve as resolve5 } from "node:path";
 
 // src/lib/settings-recovery.ts
-import { existsSync as existsSync14, lstatSync as lstatSync5, readFileSync as readFileSync10, readdirSync as readdirSync2, readlinkSync as readlinkSync2, renameSync as renameSync4, rmdirSync, rmSync as rmSync4 } from "node:fs";
-import { dirname as dirname8, isAbsolute as isAbsolute2, join as join10 } from "node:path";
+import { existsSync as existsSync14, lstatSync as lstatSync6, readFileSync as readFileSync10, readdirSync as readdirSync2, readlinkSync as readlinkSync2, renameSync as renameSync4, rmdirSync, rmSync as rmSync4 } from "node:fs";
+import { dirname as dirname8, isAbsolute as isAbsolute2, join as join11 } from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 function containsSettings(current, original) {
   if (Array.isArray(original)) {
@@ -3097,28 +3202,28 @@ function _recoverSettingsBackups(path) {
       if (!match) continue;
       if (match[1] !== void 0) {
         const pid = Number(match[1]);
-        if (!Number.isSafeInteger(pid)) return `Cannot identify the approval that saved settings in ${join10(parent, entry.name)}.`;
+        if (!Number.isSafeInteger(pid)) return `Cannot identify the approval that saved settings in ${join11(parent, entry.name)}.`;
         try {
           process.kill(pid, 0);
-          return `An approval is still active with saved settings in ${join10(parent, entry.name)}.`;
+          return `An approval is still active with saved settings in ${join11(parent, entry.name)}.`;
         } catch (error) {
           if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") {
-            return `Cannot determine whether the approval with saved settings in ${join10(parent, entry.name)} is active.`;
+            return `Cannot determine whether the approval with saved settings in ${join11(parent, entry.name)} is active.`;
           }
         }
       }
-      const dir = join10(parent, entry.name);
-      const backup = join10(dir, "original");
+      const dir = join11(parent, entry.name);
+      const backup = join11(dir, "original");
       const contents = readdirSync2(dir);
       if (contents.some((name) => name !== "original")) return `Unexpected files in ${dir}; inspect them before continuing.`;
       if (contents.length === 0) {
         rmdirSync(dir);
         continue;
       }
-      if (lstatSync5(path, { throwIfNoEntry: false }) === void 0) {
+      if (lstatSync6(path, { throwIfNoEntry: false }) === void 0) {
         renameSync4(backup, path);
       } else {
-        const backupEntry = lstatSync5(backup);
+        const backupEntry = lstatSync6(backup);
         const target = backupEntry.isSymbolicLink() ? readlinkSync2(backup) : null;
         const backupSource = target === null ? backup : isAbsolute2(target) ? target : `${parent}/${target}`;
         const original = JSON.parse(readFileSync10(backupSource, "utf8"));
@@ -3136,9 +3241,9 @@ function _recoverSettingsBackups(path) {
 
 // src/lib/settings-lock.ts
 import { createHash as createHash2, randomUUID } from "node:crypto";
-import { closeSync, lstatSync as lstatSync6, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { closeSync, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { userInfo } from "node:os";
-import { basename as basename3, dirname as dirname9, join as join11 } from "node:path";
+import { basename as basename3, dirname as dirname9, join as join12 } from "node:path";
 var WAIT_MS = 3e3;
 var POLL_MS = 50;
 function canonicalSettingsEntry(settings) {
@@ -3146,7 +3251,7 @@ function canonicalSettingsEntry(settings) {
   const missing = [];
   for (; ; ) {
     try {
-      return join11(realpathSync4.native(parent), ...missing, basename3(settings));
+      return join12(realpathSync4.native(parent), ...missing, basename3(settings));
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
       const next = dirname9(parent);
@@ -3159,8 +3264,8 @@ function canonicalSettingsEntry(settings) {
 function _settingsLockPath(settings) {
   const user = process.getuid?.() ?? createHash2("sha256").update(userInfo().username).digest("hex");
   const key = createHash2("sha256").update(canonicalSettingsEntry(settings)).digest("hex");
-  const temporaryRoot = process.platform === "win32" ? join11(userInfo().homedir, "AppData", "Local", "Temp") : "/tmp";
-  return join11(temporaryRoot, `toolfab-locks-${String(user)}`, `${key}.lock`);
+  const temporaryRoot = process.platform === "win32" ? join12(userInfo().homedir, "AppData", "Local", "Temp") : "/tmp";
+  return join12(temporaryRoot, `toolfab-locks-${String(user)}`, `${key}.lock`);
 }
 function stalePid(pid) {
   if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
@@ -3175,7 +3280,7 @@ function removeStaleLock(lock) {
   const dir = dirname9(lock);
   const prefix = `${basename3(lock)}.claim-`;
   const claimName = `${prefix}${String(process.pid)}-${randomUUID()}`;
-  const claim = join11(dir, claimName);
+  const claim = join12(dir, claimName);
   const fd = openSync(claim, "wx", 384);
   closeSync(fd);
   try {
@@ -3186,14 +3291,14 @@ function removeStaleLock(lock) {
       if (!match) continue;
       if (!stalePid(Number(match[1]))) return false;
       try {
-        unlinkSync3(join11(dir, name));
+        unlinkSync3(join12(dir, name));
       } catch {
       }
     }
-    const before = lstatSync6(lock);
+    const before = lstatSync7(lock);
     if (!before.isFile()) return false;
     const record = JSON.parse(readFileSync11(lock, "utf8"));
-    const after = lstatSync6(lock);
+    const after = lstatSync7(lock);
     if (before.dev !== after.dev || before.ino !== after.ino || !_isRecord(record) || !stalePid(record["pid"])) return false;
     unlinkSync3(lock);
     return true;
@@ -3207,7 +3312,7 @@ function _withSettingsLock(settings, action) {
     lock = _settingsLockPath(settings);
     const dir = dirname9(lock);
     mkdirSync6(dir, { recursive: true, mode: 448 });
-    const entry = lstatSync6(dir);
+    const entry = lstatSync7(dir);
     const uid = process.getuid?.();
     if (!entry.isDirectory() || uid !== void 0 && (entry.uid !== uid || (entry.mode & 63) !== 0)) {
       throw new Error(`lock directory ${dir} is not private to this user`);
@@ -3229,10 +3334,10 @@ function _withSettingsLock(settings, action) {
         return 1;
       }
       try {
-        const before = lstatSync6(lock);
+        const before = lstatSync7(lock);
         if (before.isFile()) {
           const record = JSON.parse(readFileSync11(lock, "utf8"));
-          const after = lstatSync6(lock);
+          const after = lstatSync7(lock);
           if (before.dev === after.dev && before.ino === after.ino && _isRecord(record) && stalePid(record["pid"])) {
             if (removeStaleLock(lock)) continue;
           }
@@ -3594,19 +3699,19 @@ function mutateScope(userScope, action) {
   const settings = resolution.scope.settingsFile;
   return _withSettingsLock(settings, () => recoverSettings(settings) === 0 ? action() : 1);
 }
-function main() {
+async function main() {
   const argv = process.argv.slice(2);
   const versionWarning = _nodeVersionWarning(process.versions.node);
   if (versionWarning && argv[0] !== "run") process.stderr.write(versionWarning);
   if (argv[0] !== "run" && (argv.includes("--version") || argv[0] === "version")) {
     process.stdout.write(`${VERSION}
 `);
-    process.exit(0);
+    return 0;
   }
   const verb = argv[0];
   const rest = argv.slice(1);
   if (verb && !argv.includes("--help") && !argv.includes("-h")) {
-    const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve4(rest[1]) : _projectRoot();
+    const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve5(rest[1]) : _projectRoot();
     const home = _resolveHome();
     const paths = /* @__PURE__ */ new Set([_settingsPathFor(project), ...home ? [_userSettingsPath(home)] : []]);
     const dryRun = (verb === "approve" || verb === "revoke") && rest.includes("--dry-run");
@@ -3633,12 +3738,12 @@ function main() {
       const arg = rest[i] ?? "";
       if (arg === "--help" || arg === "-h") {
         process.stdout.write(RUN_HELP);
-        process.exit(0);
+        return 0;
       } else if (arg === "--project") {
         projectDir = rest[i + 1];
         if (projectDir === void 0) {
           process.stderr.write("Error: --project needs a directory.\n\n" + RUN_HELP);
-          process.exit(126);
+          return 126;
         }
         i++;
       } else {
@@ -3648,39 +3753,41 @@ function main() {
     const name = rest[i];
     if (name === void 0) {
       process.stderr.write("Error: expected a tool <name>.\n\n" + RUN_HELP);
-      process.exit(127);
+      return 127;
     }
-    _runTool({ name, args: rest.slice(i + 1), projectDir }).then((code) => process.exit(code)).catch((err) => {
+    try {
+      return await _runTool({ name, args: rest.slice(i + 1), projectDir });
+    } catch (err) {
       process.stderr.write(`Error: ${_errorMessage(err)}
 `);
-      process.exit(126);
-    });
-    return;
+      return 126;
+    }
   }
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
   if (!verb || wantsHelp && !/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)) {
     process.stdout.write(HELP);
-    process.exit(verb ? 0 : 1);
+    return verb ? 0 : 1;
   }
   switch (verb) {
     case "approve": {
       if (wantsHelp) {
         process.stdout.write(APPROVE_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.includes("--setup")) {
         if (rest.includes("--user")) {
           process.stderr.write(
             "Error: --setup is project-scope only (D-018); there is no --user form.\n\n" + APPROVE_HELP
           );
-          process.exit(1);
+          return 1;
         }
-        _runApproveSetup({ root: _projectRoot() }).then((code) => process.exit(code)).catch((err) => {
+        try {
+          return await _runApproveSetup({ root: _projectRoot() });
+        } catch (err) {
           process.stderr.write(`Error: ${_errorMessage(err)}
 `);
-          process.exit(1);
-        });
-        return;
+          return 1;
+        }
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
@@ -3688,16 +3795,15 @@ function main() {
       const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run" && a !== "--name");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + APPROVE_HELP);
-        process.exit(1);
+        return 1;
       }
       const rawPath = pathArgs[0];
-      process.exit(dryRun ? _runApprove({ rawPath, nameOnly, commit: false, userScope }) : mutateScope(userScope, () => _runApprove({ rawPath, nameOnly, commit: true, userScope })));
-      break;
+      return dryRun ? _runApprove({ rawPath, nameOnly, commit: false, userScope }) : mutateScope(userScope, () => _runApprove({ rawPath, nameOnly, commit: true, userScope }));
     }
     case "revoke": {
       if (wantsHelp) {
         process.stdout.write(REVOKE_HELP);
-        process.exit(0);
+        return 0;
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
@@ -3705,96 +3811,91 @@ function main() {
       const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run" && a !== "--name");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + REVOKE_HELP);
-        process.exit(1);
+        return 1;
       }
       const rawPath = pathArgs[0];
-      process.exit(dryRun ? _runRevoke({ rawPath, nameOnly, commit: false, userScope }) : mutateScope(userScope, () => _runRevoke({ rawPath, nameOnly, commit: true, userScope })));
-      break;
+      return dryRun ? _runRevoke({ rawPath, nameOnly, commit: false, userScope }) : mutateScope(userScope, () => _runRevoke({ rawPath, nameOnly, commit: true, userScope }));
     }
     case "verify": {
       if (wantsHelp) {
         process.stdout.write(VERIFY_HELP);
-        process.exit(0);
+        return 0;
       }
       const userScope = rest.includes("--user");
       const nameOnly = rest.includes("--name");
       const pathArgs = rest.filter((a) => a !== "--user" && a !== "--name");
       if (pathArgs.length > 1 || nameOnly && !pathArgs[0]) {
         process.stderr.write("Error: verify takes at most one <path> argument.\n\n" + VERIFY_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runVerify({ rawPath: pathArgs[0], nameOnly, userScope }));
-      break;
+      return _runVerify({ rawPath: pathArgs[0], nameOnly, userScope });
     }
     case "lint": {
       if (wantsHelp) {
         process.stdout.write(LINT_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.length !== 1 || !rest[0]) {
         process.stderr.write("Error: expected exactly one <file> argument.\n\n" + LINT_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runLint({ file: rest[0] }));
-      break;
+      return _runLint({ file: rest[0] });
     }
     case "draft": {
       if (wantsHelp) {
         process.stdout.write(DRAFT_HELP);
-        process.exit(0);
+        return 0;
       }
       const parsed = parseDraftArgs(rest);
       if (typeof parsed === "string") {
         process.stderr.write(`Error: ${parsed}
 
 ` + DRAFT_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(mutateScope(parsed.userScope, () => _runDraft(parsed)));
-      break;
+      return mutateScope(parsed.userScope, () => _runDraft(parsed));
     }
     case "check": {
       if (wantsHelp) {
         process.stdout.write(CHECK_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.length !== 1 || !rest[0]) {
         process.stderr.write('Error: expected exactly one quoted "<command>" argument.\n\n' + CHECK_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runCheck(rest[0]));
-      break;
+      return _runCheck(rest[0]);
     }
     case "list": {
       if (wantsHelp) {
         process.stdout.write(LIST_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.length > 0) {
         process.stderr.write("Error: list takes no arguments.\n\n" + LIST_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runList());
-      break;
+      return _runList();
     }
     case "analyze": {
       if (wantsHelp) {
         process.stdout.write(ANALYZE_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.length > 0) {
         process.stderr.write("Error: analyze takes no arguments.\n\n" + ANALYZE_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runAnalyze());
-      break;
+      return _runAnalyze();
     }
     default: {
       process.stderr.write(`Error: unknown verb "${verb}".
 
 ` + HELP);
-      process.exit(1);
+      return 1;
     }
   }
 }
-main();
+void main().then((code) => {
+  process.exitCode = code;
+});

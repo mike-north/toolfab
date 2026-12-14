@@ -4,11 +4,13 @@
  * relay-markdown (docs/toolfab/cli-surface.md §Output model): the agent
  * copies this verbatim into chat; nothing here is composed per-run in prose.
  */
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync, opendirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { _registeredToolName } from "../lib/run-rule.js";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
   _isLegacyUserRegistryPath,
+  _USER_LIVE_DIR,
   _projectRoot,
   _registryPathFor,
   _resolveHome,
@@ -29,6 +31,7 @@ interface ScopeReport {
   regPath: string;
   parseError: boolean;
   absent: boolean;
+  inventory: Inventory;
   tools: {
     entry: _ToolEntry;
     identity: unknown;
@@ -42,18 +45,114 @@ interface ScopeReport {
   }[];
 }
 
+/** Files found and paths that could not be inspected, relative to the project or absolute for user state. */
+interface Inventory {
+  files: string[];
+  uninspected: { path: string; reason: string }[];
+}
+
+/** Limit work across all scopes, including repeated links and very large directories. */
+const MAX_INVENTORY_ENTRIES = 10_000;
+
+interface ScanBudget {
+  examined: number;
+  directories: Map<string, string>;
+}
+
+/** Inspect each real directory once, retaining explicit notices for paths not fully inspected. */
+function inspectDirectories(kind: "project" | "user", root: string, stateDir: string, scope: _Scope | null, registry: _Registry | null, budget: ScanBudget): Inventory {
+  const claimed = new Set<string>();
+  if (scope) for (const entry of registry?.tools ?? []) {
+    if (!entry) continue;
+    const live = scope.normalizeRegistered(entry.path);
+    if (live) claimed.add(resolve(scope.scriptAbs(live)));
+    const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
+    if (stagedPath) claimed.add(resolve(scope.stagedAbs(stagedPath)));
+  }
+  const directories = kind === "project"
+    ? [join(root, "scripts", _USER_LIVE_DIR), join(root, "scripts", "agent-tools"), join(stateDir, "staging")]
+    : [join(stateDir, _USER_LIVE_DIR), join(stateDir, "staging")];
+  const inventory: Inventory = { files: [], uninspected: [] };
+  const display = (path: string): string => kind === "project" ? relative(root, path) : path;
+  const failure = (path: string, error: unknown): void => {
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory.uninspected.push({ path: display(path), reason });
+  };
+  const queue = directories.map((path) => ({ path, top: true }));
+  for (const { path, top } of queue) {
+    let info;
+    try { info = statSync(path); } catch (error: unknown) {
+      // A missing lifecycle directory is normal; a broken link is not.
+      if (top && error instanceof Error && "code" in error && error.code === "ENOENT") {
+        try { lstatSync(path); } catch (linkError: unknown) {
+          if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
+        }
+      }
+      failure(path, error);
+      continue;
+    }
+    if (!info.isDirectory()) {
+      if (top) {
+        inventory.uninspected.push({ path: display(path), reason: "not a directory" });
+      } else if (info.isFile() && !claimed.has(resolve(path))) {
+        inventory.files.push(display(path));
+      } else if (!info.isFile()) {
+        inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
+      }
+      continue;
+    }
+    if (budget.examined >= MAX_INVENTORY_ENTRIES) {
+      inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      continue;
+    }
+    const id = `${String(info.dev)}:${String(info.ino)}`;
+    const previous = budget.directories.get(id);
+    if (previous !== undefined) {
+      inventory.uninspected.push({ path: display(path), reason: `already inspected at ${displayPath(previous)}` });
+      continue;
+    }
+    let dir;
+    try { dir = opendirSync(path); } catch (error: unknown) { failure(path, error); continue; }
+    budget.directories.set(id, path);
+    try {
+      while (budget.examined < MAX_INVENTORY_ENTRIES) {
+        const entry = dir.readSync();
+        if (!entry) break;
+        budget.examined++;
+        queue.push({
+          path: join(path, entry.name),
+          top: false,
+        });
+      }
+      if (budget.examined >= MAX_INVENTORY_ENTRIES) {
+        inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      }
+    } catch (error: unknown) { failure(path, error); }
+    finally { dir.closeSync(); }
+  }
+  inventory.files.sort();
+  inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
+  return inventory;
+}
+
+/** Encode a path without terminal controls or ambiguous escape sequences. */
+function displayPath(path: string): string {
+  return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) =>
+    `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
-function buildScopeReport(label: string, scope: _Scope): ScopeReport {
+function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): ScopeReport {
   const regPath = scope.regPath;
   if (!existsSync(regPath)) {
-    return { label, regPath, parseError: false, absent: true, tools: [], drafts: [] };
+    return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
   const registry: _Registry | null = _readRegistry(regPath);
   if (!registry) {
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
     // disarmed for this scope until the JSON is fixed. Surface prominently.
-    return { label, regPath, parseError: true, absent: false, tools: [], drafts: [] };
+    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
 
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
@@ -88,16 +187,17 @@ function buildScopeReport(label: string, scope: _Scope): ScopeReport {
       return { identity: _registeredToolName(entry), staged, state };
     });
 
-  return { label, regPath, parseError: false, absent: false, tools, drafts };
+  return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
 }
 
 /** Neutralize characters that would break a markdown table cell or escape an
- * inline-code span: pipes and newlines always; backticks are replaced with a
+ * inline-code span: controls and pipes are escaped; backticks are replaced with a
  * straight quote because several cells are rendered inside `…` spans, where a
  * backtick cannot be backslash-escaped and would terminate the span (letting
  * registry-controlled text inject into the relay-markdown). */
 function mdEscape(value: unknown): string {
   return _metadataText(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`)
     .replace(/`/g, "'")
     .replace(/\|/g, "\\|")
     .replace(/\n/g, " ");
@@ -110,7 +210,7 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
   lines.push("");
   if (report.parseError) {
     lines.push(
-      `**PARSE ERROR:** \`${report.regPath}\` exists but does not parse as a registry ` +
+      `**PARSE ERROR:** \`${displayPath(report.regPath)}\` exists but does not parse as a registry ` +
         `(malformed JSON or missing \`tools\` array). The hook fails open on a malformed ` +
         `registry, so the redirect and tamper block for this scope are silently disarmed ` +
         `until the JSON is fixed.`,
@@ -119,13 +219,13 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
     return lines;
   }
   if (report.absent) {
-    lines.push(`No registry at \`${report.regPath}\` — no ${report.label.toLowerCase()} tools registered.`);
+    lines.push(`No registry at \`${displayPath(report.regPath)}\` — no ${report.label.toLowerCase()} tools registered.`);
     if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
   }
   if (report.tools.length === 0) {
-    lines.push(`Registry present at \`${report.regPath}\` but it lists no tools.`);
+    lines.push(`Registry present at \`${displayPath(report.regPath)}\` but it lists no tools.`);
     if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
@@ -138,7 +238,7 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
         ? " (shadowed by project tool)"
         : "";
     lines.push(
-      `| ${mdEscape(t.identity)}${shadowNote} | \`${mdEscape(t.entry.path)}\` | ${mdEscape(t.entry.status)} | ` +
+      `| ${mdEscape(t.identity)}${shadowNote} | \`${displayPath(_metadataText(t.entry.path ?? ""))}\` | ${mdEscape(t.entry.status)} | ` +
         `${t.verify} | ${mdEscape(t.entry.purpose)} | \`${mdEscape(t.entry.args)}\` |`,
     );
   }
@@ -204,13 +304,14 @@ export function _runList(): number {
   const userRegistry = home ? _userRegistryPath(home) : null;
   const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
 
+  const budget: ScanBudget = { examined: 0, directories: new Map() };
   const reports: ScopeReport[] = [];
   if (!conflated) {
     const projectScope = _resolveScope(false);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
 
   const projectReport = reports.find((r) => r.label === "Project");
   const shadowedNames = new Set<string>(
@@ -226,8 +327,24 @@ export function _runList(): number {
       "",
     );
   }
+  const renderInventory = (inventory: Inventory, label: string, unknown: boolean): void => {
+    if (inventory.files.length > 0) {
+      lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
+      for (const path of inventory.files) lines.push(`- \`${displayPath(path)}\``);
+      lines.push("");
+    }
+    if (inventory.uninspected.length > 0) {
+      lines.push(`### Paths not inspected (${label} scope)`, "");
+      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\` (${item.reason})`);
+      lines.push("");
+    }
+  };
+  if (conflated) {
+    renderInventory(inspectDirectories("project", root, join(root, ".claude", "toolfab"), null, null, budget), "project", true);
+  }
   for (const report of reports) {
     lines.push(...renderScope(report, shadowedNames));
+    renderInventory(report.inventory, report.label.toLowerCase(), report.parseError);
   }
 
   const userReport = reports.find((r) => r.label === "User");
@@ -237,7 +354,7 @@ export function _runList(): number {
   if (shadowed.length > 0) {
     lines.push(
       `_A project tool shadows a same-named user tool: ${shadowed
-        .map((t) => `\`${String(t.identity)}\``)
+        .map((t) => `\`${mdEscape(t.identity)}\``)
         .join(", ")} — the project entry governs while this project is active._`,
       "",
     );
