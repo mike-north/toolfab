@@ -49,14 +49,13 @@ Usage:
   toolfab approve --setup               One-time: scaffold the attest-it admission gate
                                           (project scope only — see below)
 
-Admission gate (project scope, docs/toolfab/attest-it-admission.md): once
-`approve --setup` has run for this project, every promotion additionally
-requires a valid attest-it seal — a cryptographic, presence-backed human
-signature over the staged draft AND its registry entry (covers/grants/
-permissionRule). Seal it yourself, in your own terminal, with
-`attest-it run --suite toolfab-admission` before re-running approve.
-Projects that have never run --setup are unaffected (today's pin-only
-ceremony, unchanged). User scope does not have this gate (D-018).
+Admission gate (project scope, docs/toolfab/attest-it-admission.md):
+Promotion checks the gate, suite and signer pin. Admission is selected only
+when the config has the recognized gate and suite and the signer-pin file exists.
+If any is not detected, promotion skips admission, even after --setup. When
+selected, promotion requires a valid attest-it seal and a usable signer pin;
+run `attest-it run --suite toolfab-admission` in your terminal to seal it.
+User scope does not have this gate.
 
 What to do:
   1. Run with --dry-run and READ the review surface — for a revision it is a

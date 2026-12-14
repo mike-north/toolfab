@@ -25,6 +25,7 @@ await test('CLI documentation covers every public command and option', () => {
 await test('approval guidance explains that apply rereads the staged file', () => {
   const help = spawnSync(process.execPath, ['plugins/toolfab/scripts/toolfab.mjs', 'approve', '--help'], { encoding: 'utf8' });
   assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /gate, suite and signer pin/i);
   assert.match(help.stdout, /rereads the staged file/i);
   assert.match(help.stdout, /not bound to the (?:dry.run|preview)/i);
   for (const path of ['docs/cli.md', 'plugins/toolfab/skills/toolfab/SKILL.md', 'plugins/toolfab/commands/approve.md']) {

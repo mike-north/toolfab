@@ -1,7 +1,7 @@
 <!-- ecosystem-map:begin -->
 # Ecosystem map
 
-Map version: 5. This file is kept verbatim, byte for byte, in every repository of the ecosystem. It
+Map version: 6. This file is kept verbatim, byte for byte, in every repository of the ecosystem. It
 changes only with the version number raised, and the new text is then copied to every repository in
 one pass. A copy that differs from the others is a defect in that repository, not a local variant.
 Nothing in this file names a branch, a commit, a terminal, a date, or a person, so that it never has
@@ -148,8 +148,9 @@ the seals. Early work targets user-level tools and terminal approval.
 
 The trusted signer public key and approval policy are pinned in user configuration outside the
 repository. Project-level tools and their policy location are deferred. Toolfab owns Git-aware
-hashing and verifies the seal against the pinned trust and policy before running a tool; it
-refuses unsealed, invalid, mismatched or revoked versions. A pending fix lives beside the sealed
+hashing. The target is to verify the seal against pinned trust and policy before running a tool
+and refuse unsealed, invalid, mismatched or revoked versions; seal verification at run is not
+implemented. A pending fix lives beside the sealed
 version, which keeps working until approval; review shows the diff against the published version.
 A sealed version must be revocable. Host permissions remain separate from approval. Guards prevent
 accidents and are not a defense against a determined agent until approval is unforgeable.
@@ -160,8 +161,8 @@ merge; it may reference that approval and never expires. The seal contract, impl
 and open decisions are documented in this repository's approval design.
 
 Submit rules over results belong to toolfab. It calls toolprep for findings, readiness and drift,
-shows toolprep's SARIF at approval, and records capability summaries from readiness. Toolprep
-owns model-based review; toolfab never sends tool text to an outside provider. Toolfab registers
+is intended to show toolprep's SARIF at approval, and records capability summaries from readiness.
+Showing toolprep SARIF at approval is not implemented. Toolprep owns model-based review; toolfab never sends tool text to an outside provider. Toolfab registers
 ordinary rule instances through command-steering's format.
 
 Must not: assess, fingerprint, or compute readiness itself; grow its own checker; match or
@@ -191,8 +192,8 @@ Must not: evaluate, filter by policy, or decide; it renders what it is given.
 | toolprep | ESLint, typescript-eslint, sh-ast | the TypeScript evaluator; sh-ast parses spawn and exec strings |
 | toolprep | any evaluator | SARIF to merge, with provenance |
 | sarif-to-comment | toolprep, any evaluator | merged SARIF rendered as pull request review comments |
-| toolfab | toolprep | SARIF, results, readiness record, re-assessment and drift against toolfab's baseline |
-| toolfab | attest-it | claims over tool digests and seal verification against pinned trust |
+| toolfab | toolprep | SARIF, results, readiness record, re-assessment and drift against toolfab's baseline (approval SARIF display not implemented) |
+| toolfab | attest-it | claims over tool digests and seal verification against pinned trust (run-time verification not implemented) |
 | attest-it | vaultkeeper | signing key access |
 | toolfab | command-steering | rule instances registered in steering's external rule format |
 | command-steering, toolfab | celscript | type-safe authoring of predicates, CEL evaluation at runtime |

@@ -35,8 +35,8 @@ node plugins/toolfab/scripts/toolfab.mjs --help
 These are existing developer commands, not toolbox installation instructions.
 The current `approve`/`revoke` commands describe the extracted local ceremony;
 they do not implement the target per-tool seal contract. Optional project-scope
-attest-it admission gates promotion only when configured; user-scope admission is
-not implemented. `run` checks status and a SHA-256 pin, not a seal. No live
+attest-it admission gates promotion only when the gate, suite and signer-pin file
+are detected; otherwise it is skipped. User-scope admission is not implemented. `run` checks status and a SHA-256 pin, not a seal. No live
 physical presence proof is claimed. The [extraction boundary](toolfab/README.md) explains the
 gaps and frames the older design documents.
 
@@ -189,7 +189,9 @@ This experience is not implemented. The diffs and findings shown, signed digests
 and sealed files must refer to the same immutable snapshot; any change fails
 approval and requires a new review and approval. Rebase and conflict resolution
 have the same consequence. No version in the change set may run before the
-whole set is published; a run must execute the verified content.
+whole set is published. Signed evidence must prove membership and completed
+publication; editable registry metadata cannot establish either. A run must
+execute the verified content.
 A merge is approval only if it produces those seals. Terminal approval is
 planned first; pull request approval is later. A passing check, an open PR or a timer
 is not approval. While review is pending, the previous sealed version remains
@@ -198,7 +200,8 @@ available; the pending version cannot run.
 For the later pull request surface, pre-merge approval is a short-lived EdDSA
 JWS over the entire patch and base commit, with expiry. The durable per-tool
 seal is separate, minted over resulting files after merge, may reference the
-pre-merge approval and never expires. Neither surface is implemented as this
+pre-merge approval and never expires. The pre-merge approval must be unexpired
+when the durable seal is issued. The issuer and expiry recovery remain open. Neither surface is implemented as this
 contract today. See the [seal contract](toolfab/approval-contract.md).
 
 The user pins the trusted signer public key and approval policy outside the

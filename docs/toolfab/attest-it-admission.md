@@ -142,17 +142,17 @@ Two hosting modes, because *whose terminal runs the seal* is the crux of that re
 
 ```
 approve <name>:
-  1. lint staged file                      (unchanged)
-  2. proposed: render the review surface from the committed content to be sealed
-     (not implemented as a binding between dry-run and apply)
-  3. SEAL: attest-it run --suite toolfab-admission
+  1. read the staged file once into a buffer and lint that buffer
+  2. dry-run only: render a diff or full text from that buffer and stop
+     (a later apply is a separate invocation and reads staging again)
+  3. if admission is detected, SEAL: attest-it run --suite toolfab-admission
      - refuses on dirty tree (attest-it's own rule)
      - runs in the HUMAN's independent terminal; the human confirms at the attest-it
        prompt via the per-signature presence action (the presence moment)
      - agent-driven mode: approve emits this exact command + review surface and polls
        for the seal; it never hosts the prompt
-  4. VERIFY: plain verify + signer-fingerprint pin check; refuse on either failing
-  5. apply manifest (reread staged content; place, 0555+uchg, recompute pin, ensure rule)
+  4. if admission is detected, VERIFY: signer-fingerprint pin check; refuse on failure
+  5. apply manifest (write the buffer read in step 1; 0555+uchg, recompute pin, ensure rule)
   6. register into steering                       (unchanged, #77)
 ```
 

@@ -26,8 +26,10 @@ the whole set; every tool needs its own valid seal to run. This experience is
 not implemented. Several new tools may share a change set; a single new tool is
 its smallest form. The review diff and findings, signed digests and sealed files
 must describe one immutable snapshot, and any change requires fresh approval.
-No version from the set may run until the whole set is published; run must execute
-the verified content. The [seal contract](toolfab/approval-contract.md) defines
+No version from the set may run until the whole set is published. Signed evidence
+must establish set membership and completed publication, not editable registry
+metadata. Run must execute the verified content; additional executable inputs
+remain an open boundary in the seal contract. The [seal contract](toolfab/approval-contract.md) defines
 the run conditions, trust boundary and open decisions.
 
 Toolfab owns submission rules over findings, including blocking submission on
