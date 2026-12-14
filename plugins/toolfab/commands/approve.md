@@ -47,9 +47,11 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
    staged draft and refuses if the draft has lint errors; fix those in
    staging first. Show its output to the user verbatim: the tool name,
    whether this is a new tool or a revision, the **review surface** (a diff
-   against current live for a revision, the full staged text for a new tool —
-   exactly what would be placed), the computed sha256 of the staged bytes,
+   against current live for a revision, the full staged text for a new tool),
+   the computed sha256 of the staged bytes,
    any lint warnings, and the exact `Bash(...:*)` rule that would be granted.
+   Apply rereads staging and is not bound to the preview; changes between the
+   two commands may be promoted without being shown.
 
 4. **Hand the promotion command to the user — never run it yourself.** The
    commit run is a human act performed in the user's own terminal (the

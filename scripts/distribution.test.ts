@@ -22,6 +22,17 @@ await test('CLI documentation covers every public command and option', () => {
   for (const option of result.stdout.match(/--[a-z][a-z-]*/g) ?? []) assert.ok(docs.includes(option), option);
 });
 
+await test('approval guidance explains that apply rereads the staged file', () => {
+  const help = spawnSync(process.execPath, ['plugins/toolfab/scripts/toolfab.mjs', 'approve', '--help'], { encoding: 'utf8' });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /rereads the staged file/i);
+  assert.match(help.stdout, /not bound to the (?:dry.run|preview)/i);
+  for (const path of ['docs/cli.md', 'plugins/toolfab/skills/toolfab/SKILL.md', 'plugins/toolfab/commands/approve.md']) {
+    const text = readFileSync(path, 'utf8');
+    assert.doesNotMatch(text, /(?:what you review|what is reviewed|user reviews|review surface showing) (?:is |exactly )?exactly what (?:is placed|will be placed|would be placed)/i, path);
+  }
+});
+
 await test('validation covers feature pushes while release is main-only with environment OIDC', () => {
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.match(ci, /push:/);

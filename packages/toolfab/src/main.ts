@@ -90,7 +90,7 @@ ceremony, unchanged). User scope does not have this gate (D-018).
 What to do:
   1. Run with --dry-run and READ the review surface — for a revision it is a
      diff against current live; for a new tool it is the full script text.
-     What you review is exactly what is placed, byte for byte.
+     Apply rereads the staged file; its bytes are not bound to the preview.
   2. If you approve of the script AND of granting the printed Bash(...) rule,
      re-run without --dry-run.
 

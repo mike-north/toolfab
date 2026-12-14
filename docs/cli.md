@@ -2,14 +2,9 @@
 
 This package exposes the `toolfab` executable only. It exports no programmatic library. Internal modules and hook executables are implementation details. API Extractor tracks internal source-module signatures for review; API Documenter generates their analysis pages. These reports do not make modules supported package exports.
 
-The CLI output below describes the extracted local implementation. Its promotion,
-hash pins, shell assessment stopgap and invocation hooks do not implement the
-[approval and seal contract](toolfab/approval-contract.md). In particular, run
-checks a hash pin rather than a per-tool seal. The promotion guard is best effort,
-not proof of human presence. Future assessment belongs to toolprep.
+The CLI output below describes the extracted local implementation. Its promotion, hash pins, shell assessment stopgap and invocation hooks do not implement the [approval and seal contract](toolfab/approval-contract.md). In particular, run checks a hash pin rather than a per-tool seal. The promotion guard is best effort, not proof of human presence. Future assessment belongs to toolprep.
 
-The examples below are based on the current help text. A separate apply invocation rereads
-the staged file, so its bytes are not bound to those shown by dry-run.
+A separate apply invocation rereads the staged file, so its bytes are not bound to those shown by dry-run.
 
 ```text
 toolfab 0.3.0 — purpose-built-tool lifecycle for the toolfab plugin
@@ -66,6 +61,7 @@ ceremony, unchanged). User scope does not have this gate (D-018).
 What to do:
   1. Run with --dry-run and READ the review surface — for a revision it is a
      diff against current live; for a new tool it is the full script text.
+     Apply rereads the staged file; its bytes are not bound to the preview.
   2. If you approve of the script AND of granting the printed Bash(...) rule,
      re-run without --dry-run.
 

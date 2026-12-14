@@ -147,7 +147,8 @@ user `path`).
 1. **Gate**: lint the staged file (existing proposal gate); refuse on failure.
 2. **Review surface**: show the human the staged content — as a *diff against live* for a
    revision, full text for a new tool — plus the registration data that ships with it
-   (covers, invocation template, grants). What is reviewed is exactly what is placed.
+   (covers, invocation template, grants). The target would bind review to placement;
+   the extracted apply command rereads staging and does not provide that binding.
 3. **Seal** (once #76 lands): attest-it seal over the staged content; promotion refuses
    without a valid seal. Until #76: the existing approve confirmation stands in.
 4. **Apply** (the manifest, executed deterministically and idempotently):
@@ -196,7 +197,7 @@ approve's ceremony for auditability).
    invocation is refused (deny today; ask once #73 lands), never silent-runs; re-run
    approve → converges to live+pinned+granted.
 5. **New-tool flow**: draft → staged → approve → live+granted, end to end, with the
-   review surface showing exactly the placed bytes.
+   review surface showing the staged bytes read during preview.
 6. **No hot-path regression**: the staging namespace adds zero reads to steering's
    not-opted-in path (#38 budget unchanged — nothing consults staging at hook time).
 7. Docs: `registry-schema.md` and the authoring checklist updated; the write-denial layers

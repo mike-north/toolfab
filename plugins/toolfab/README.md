@@ -39,7 +39,7 @@ from the previous plugin, follow the
 The approval step is yours to run, in your own terminal, from the root of your project:
 
 ```sh
-npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # read what will be installed
+npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # preview the current staged draft
 npx toolfab approve scripts/use-only-toolfab-to-run/<name>             # install, pin and allowlist it
 ```
 
