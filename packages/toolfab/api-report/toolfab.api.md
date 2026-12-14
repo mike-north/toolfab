@@ -151,6 +151,9 @@ export function _hasSettingsBackups(path: string): boolean;
 export function _hostNamesProject(): boolean;
 
 // @internal
+export function _inspectionReason(error: unknown): string;
+
+// @internal
 export type _Interpreter = "bash" | "node";
 
 // @internal (undocumented)
@@ -269,6 +272,9 @@ export function _normalizeUserScopedPath(rawPath: unknown, prefix: string): stri
 
 // @internal
 export function _normalizeUserStagedPath(rawPath: unknown): string | null;
+
+// @internal
+export function _parseRegistry(parsed: unknown): _Registry | null;
 
 // @internal
 export function _pendingReplaces(entry: _ToolEntry, staged: _StagedDraft): unknown;
@@ -687,6 +693,8 @@ export interface _VerifyLine {
     // (undocumented)
     path: string;
     // (undocumented)
+    reason?: string;
+    // (undocumented)
     status: _VerifyStatus;
 }
 
@@ -701,7 +709,7 @@ export interface _VerifyOptions {
 }
 
 // @internal
-export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "RENAMED" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "UNINSPECTED" | "RENAMED" | "draft" | "retired";
 
 // @internal
 export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope): _VerifyLine;

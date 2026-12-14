@@ -221,6 +221,17 @@ True when the host has named a project in any form, usable or not; --project is 
 </td></tr>
 <tr><td>
 
+[\_inspectionReason(error)](./toolfab._inspectionreason.md)
+
+
+</td><td>
+
+Preserve operating-system errors and identify the bounded-read limit.
+
+
+</td></tr>
+<tr><td>
+
 [\_isAdmissionConfigured(root)](./toolfab._isadmissionconfigured.md)
 
 
@@ -463,6 +474,17 @@ User pending artifacts must stay within the staging namespace and remain distinc
 </td></tr>
 <tr><td>
 
+[\_parseRegistry(parsed)](./toolfab._parseregistry.md)
+
+
+</td><td>
+
+Interpret a registry envelope independently of file access.
+
+
+</td></tr>
+<tr><td>
+
 [\_pendingReplaces(entry, staged)](./toolfab._pendingreplaces.md)
 
 
@@ -512,7 +534,7 @@ Read the registry envelope and record entries without validating optional metada
 
 </td><td>
 
-Read only regular files, opening without waiting for a FIFO writer.
+Read only regular files without waiting for a FIFO writer or allocating without a bound.
 
 
 </td></tr>

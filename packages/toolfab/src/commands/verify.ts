@@ -4,6 +4,7 @@
  * when a live file is missing or drifted. Migration notices are advisory.
  */
 import { existsSync } from "node:fs";
+import { _inspectionReason } from "../lib/read-regular.js";
 import { _sha256OfFile } from "../lib/fsutil.js";
 import { _resolveLifecycleTarget } from "../lib/lifecycle-target.js";
 import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
@@ -12,13 +13,14 @@ import { _registeredToolName } from "../lib/run-rule.js";
 import { _isLegacyUserRegistryPath, _resolveScope, type _Scope } from "../lib/scope.js";
 
 /** Integrity states distinguish never-approved and retired tools from missing or modified approved artifacts. @internal */
-export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "RENAMED" | "draft" | "retired";
+export type _VerifyStatus = "OK" | "DRIFTED" | "MISSING" | "UNINSPECTED" | "RENAMED" | "draft" | "retired";
 
 /** A single observed tool result supplies both CLI output and inventory reporting. @internal */
 export interface _VerifyLine {
   status: _VerifyStatus;
   name: string;
   path: string;
+  reason?: string;
 }
 
 /** Compute one tool's live-pin verification status. Never throws.
@@ -47,14 +49,12 @@ export function _verifyTool(tool: _ToolEntry | null | undefined, scope: _Scope):
   }
   if (typeof tool.name === "string" && tool.name !== name) return { status: "RENAMED", name, path };
   const abs = scope.scriptAbs(path);
-  if (!existsSync(abs)) {
-    return { status: "MISSING", name, path };
-  }
   let sha: string;
   try {
     sha = _sha256OfFile(abs);
-  } catch {
-    return { status: "MISSING", name, path };
+  } catch (error: unknown) {
+    const reason = _inspectionReason(error);
+    return reason === "ENOENT" ? { status: "MISSING", name, path } : { status: "UNINSPECTED", name, path, reason };
   }
   return sha === tool.approvedSha256 ? { status: "OK", name, path } : { status: "DRIFTED", name, path };
 }
@@ -65,6 +65,7 @@ const STATUS_PAD: Record<_VerifyStatus, string> = {
   DRIFTED: "DRIFTED  ",
   MISSING: "MISSING  ",
   RENAMED: "RENAMED  ",
+  UNINSPECTED: "UNINSPECTED ",
   draft: "draft    ",
   retired: "retired  ",
 };
@@ -119,7 +120,7 @@ export function _runVerify({ rawPath, nameOnly, userScope }: _VerifyOptions): nu
   for (const tool of tools) {
     const line = _verifyTool(tool, scope);
     const migration = _replacementMigrationProblem(tool, userScope);
-    if (line.status === "DRIFTED" || line.status === "MISSING" || line.status === "RENAMED") anyBad = true;
+    if (line.status === "DRIFTED" || line.status === "MISSING" || line.status === "UNINSPECTED" || line.status === "RENAMED") anyBad = true;
     process.stdout.write(`${STATUS_PAD[line.status]}${line.name}\t${line.path}\n`);
     if (line.status === "RENAMED") process.stderr.write(`Error: ${line.name} was renamed; revoke the approval and re-approve the new name.\n`);
     if (migration) process.stderr.write(`Warning: ${line.name}: ${migration}\n`);

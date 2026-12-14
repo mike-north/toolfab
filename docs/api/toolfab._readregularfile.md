@@ -4,7 +4,7 @@
 
 ## \_readRegularFile() function
 
-Read only regular files, opening without waiting for a FIFO writer.
+Read only regular files without waiting for a FIFO writer or allocating without a bound.
 
 **Signature:**
 

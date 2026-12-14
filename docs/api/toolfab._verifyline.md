@@ -71,6 +71,25 @@ string
 </td></tr>
 <tr><td>
 
+[reason?](./toolfab._verifyline.reason.md)
+
+
+</td><td>
+
+
+</td><td>
+
+string
+
+
+</td><td>
+
+_(Optional)_
+
+
+</td></tr>
+<tr><td>
+
 [status](./toolfab._verifyline.status.md)
 
 

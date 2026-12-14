@@ -76,7 +76,11 @@ export function _isPlainObject(value: unknown): value is Record<string, unknown>
  * @internal
  */
 export function _readRegistry(path: string): _Registry | null {
-  const parsed = _readJsonOrNull(path);
+  return _parseRegistry(_readJsonOrNull(path));
+}
+
+/** Interpret a registry envelope independently of file access. @internal */
+export function _parseRegistry(parsed: unknown): _Registry | null {
   if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools: unknown[] = parsed['tools'];
   if (!tools.every((tool): tool is _ToolEntry | null => tool === null || _isPlainObject(tool))) return null;

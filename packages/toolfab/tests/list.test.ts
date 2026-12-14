@@ -556,3 +556,77 @@ it.each([false, true])('reports a non-regular registered file outside inventory 
   expect(result.stdout).toContain('pipe');
   expect(result.stdout).toContain('unsupported file type');
 });
+
+it.each(['CLAUDE_PROJECT_DIR', 'CURSOR_PROJECT_DIR'])('does not list registered files as orphans with relative %s', (variable) => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'relative', '#!/bin/sh\nexit 0\n');
+  writeStaged(proj, 'relative', '#!/bin/sh\nexit 1\n');
+  writeProjectRegistry(proj, [revisionTool('relative', sha)]);
+  const env = { CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '', [variable]: proj.split('/').at(-1) ?? '' };
+  const opts = { home, cwd: join(proj, '..'), env };
+  const table = runCli(['list'], opts);
+  const json = runCli(['list', '--json'], opts);
+  expect(table.status).toBe(0);
+  expect(table.stdout).not.toContain('Not registered');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [], tools: [objectContaining({ name: 'relative', integrity: 'OK' })] })]) }));
+});
+
+it.skipIf(process.getuid?.() === 0).each([false, true])('reports an unreadable registry without calling it malformed (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const registry = join(proj, '.claude', 'toolfab', 'registry.json');
+  writeProjectRegistry(proj, []);
+  writeLive(proj, 'visible', 'x');
+  chmodSync(registry, 0);
+  try {
+    const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home });
+    expect(result.stdout).toContain('visible');
+    expect(result.stdout).toContain('registry.json');
+    expect(result.stdout).toContain('EACCES');
+    expect(result.stdout).not.toContain('malformed JSON');
+    if (json) expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', uninspected: arrayContaining([objectContaining({ path: registry, reason: 'EACCES' })]) })]) }));
+  } finally { chmodSync(registry, 0o600); }
+});
+
+it.skipIf(process.getuid?.() === 0).each([false, true])('reports an unreadable approved file without calling it missing (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'unreadable', '#!/bin/sh\nexit 0\n');
+  writeProjectRegistry(proj, [{ name: 'unreadable', path: 'scripts/agent-tools/unreadable', status: 'approved', approvedSha256: sha }]);
+  const path = join(proj, 'scripts', 'agent-tools', 'unreadable');
+  chmodSync(path, 0);
+  try {
+    const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home });
+    expect(result.stdout).toContain('EACCES');
+    expect(result.stdout).not.toContain('MISSING');
+    if (json) expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: [objectContaining({ integrity: 'UNINSPECTED' })], uninspected: arrayContaining([objectContaining({ path: 'scripts/agent-tools/unreadable', reason: 'EACCES' })]) })]) }));
+  } finally { chmodSync(path, 0o600); }
+});
+
+it.each([false, true])('reports an oversized registry and keeps the inventory under a limited heap (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  writeLive(proj, 'visible', 'x');
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), '{"tools":[],"padding":"' + 'x'.repeat(35 * 1024 * 1024) + '"}');
+  const result = spawnSync(process.execPath, ['--max-old-space-size=32', CLI, 'list', ...(json ? ['--json'] : [])], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 10000 });
+  expect(result.error).toBeUndefined();
+  expect(result.stdout).toContain('visible');
+  expect(result.stdout).toContain('registry.json');
+  expect(result.stdout).toContain('too large');
+  expect(result.stdout).not.toContain('malformed JSON');
+});
+
+it.skipIf(process.getuid?.() === 0)('reports an approved file behind an inaccessible parent directory', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'restricted');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'tool'), 'x');
+  writeProjectRegistry(proj, [{ name: 'tool', path: 'restricted/tool', status: 'approved', approvedSha256: '0'.repeat(64) }]);
+  chmodSync(dir, 0);
+  try {
+    const result = runCli(['list', '--json'], { proj, home });
+    expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: [objectContaining({ integrity: 'UNINSPECTED' })], uninspected: arrayContaining([objectContaining({ path: 'restricted/tool', reason: 'EACCES' })]) })]) }));
+  } finally { chmodSync(dir, 0o700); }
+});

@@ -16,7 +16,7 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync, existsSync as existsSync6, lstatSync as lstatSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync5, readlinkSync, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync3, symlinkSync, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync, existsSync as existsSync6, lstatSync as lstatSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync4, readlinkSync, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync3, symlinkSync, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
 import { dirname as dirname4, join as join4 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -25,7 +25,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync as readFileSync2,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync
@@ -35,15 +35,37 @@ import { spawnSync } from "node:child_process";
 import { dirname, join as join2 } from "node:path";
 
 // src/lib/read-regular.ts
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+var MAX_INSPECTION_BYTES = 16 * 1024 * 1024;
 function _readRegularFile(path) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    if (!fstatSync(fd).isFile()) throw new Error("not a regular file");
-    return readFileSync(fd);
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw Object.assign(new Error("unsupported file type"), { code: "EFTYPE" });
+    const tooLarge = () => Object.assign(new Error("too large to inspect (16 MiB limit)"), { code: "EFBIG" });
+    if (info.size > MAX_INSPECTION_BYTES) throw tooLarge();
+    const chunks = [];
+    let size = 0;
+    for (; ; ) {
+      const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, MAX_INSPECTION_BYTES + 1 - size));
+      const read = readSync(fd, chunk, 0, chunk.length, null);
+      if (read === 0) break;
+      size += read;
+      if (size > MAX_INSPECTION_BYTES) throw tooLarge();
+      chunks.push(chunk.subarray(0, read));
+    }
+    return Buffer.concat(chunks, size);
   } finally {
     closeSync(fd);
   }
+}
+function _inspectionReason(error) {
+  if (error instanceof Error && "code" in error && typeof error.code === "string") {
+    if (error.code === "EFBIG") return "too large to inspect (16 MiB limit)";
+    if (error.code === "EFTYPE") return "unsupported file type";
+    return error.code;
+  }
+  return "unreadable";
 }
 
 // src/lib/scope.ts
@@ -226,7 +248,9 @@ function _isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function _readRegistry(path) {
-  const parsed = _readJsonOrNull(path);
+  return _parseRegistry(_readJsonOrNull(path));
+}
+function _parseRegistry(parsed) {
   if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
   const tools = parsed["tools"];
   if (!tools.every((tool) => tool === null || _isPlainObject(tool))) return null;
@@ -292,7 +316,7 @@ function _readSettingsStrict(path) {
   if (!existsSync(path)) return { ok: true, value: {} };
   let raw;
   try {
-    raw = readFileSync2(path, "utf8");
+    raw = readFileSync(path, "utf8");
   } catch (err) {
     return { ok: false, reason: `could not read ${path}: ${_errorMessage(err)}` };
   }
@@ -613,7 +637,7 @@ function _nameReservationError(scope, registry, index, name) {
 }
 
 // src/commands/lint.ts
-import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync3, readFileSync as readFileSync2 } from "node:fs";
 import { spawnSync as spawnSync2 } from "node:child_process";
 
 // src/lib/interpreter.ts
@@ -784,7 +808,7 @@ function _runLint({ file }) {
   }
   let bytes;
   try {
-    bytes = readFileSync3(file);
+    bytes = readFileSync2(file);
   } catch (err) {
     process.stderr.write(`Error: could not read ${file}: ${_errorMessage(err)}
 `);
@@ -989,7 +1013,7 @@ function _readReplaces(value) {
 }
 
 // src/lib/attestation.ts
-import { existsSync as existsSync5, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync5, mkdirSync as mkdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "node:fs";
 import { dirname as dirname3, join as join3 } from "node:path";
 import { spawnSync as spawnSync3 } from "node:child_process";
 var _ADMISSION_GATE_ID = "toolfab-admission";
@@ -1004,7 +1028,7 @@ function _readSignerPin(root) {
   const path = _signerPinPath(root);
   if (!existsSync5(path)) return null;
   try {
-    const parsed = JSON.parse(readFileSync4(path, "utf8"));
+    const parsed = JSON.parse(readFileSync3(path, "utf8"));
     if (_isRecord(parsed) && typeof parsed["slug"] === "string" && typeof parsed["publicKey"] === "string" && typeof parsed["pinnedAt"] === "string") {
       return { slug: parsed["slug"], publicKey: parsed["publicKey"], pinnedAt: parsed["pinnedAt"] };
     }
@@ -1044,7 +1068,7 @@ function _isAdmissionConfigured(root) {
   if (!existsSync5(_signerPinPath(root))) return false;
   let text;
   try {
-    text = readFileSync4(configPath, "utf8");
+    text = readFileSync3(configPath, "utf8");
   } catch {
     return false;
   }
@@ -1136,7 +1160,7 @@ function _verifyAdmissionSeal(root, pin) {
   }
   let configText;
   try {
-    configText = readFileSync4(_attestItConfigPath(root), "utf8");
+    configText = readFileSync3(_attestItConfigPath(root), "utf8");
   } catch (err) {
     return { ok: false, reason: `could not re-read attest-it config to verify the pinned signer's key: ${_errorMessage(err)}` };
   }
@@ -1188,7 +1212,7 @@ function restoreApproval(rollback) {
   }
 }
 function restoreLive(path, placed, previous) {
-  if (!readFileSync5(path).equals(placed)) return;
+  if (!readFileSync4(path).equals(placed)) return;
   if (_chflagsAvailable()) {
     const cleared = _tryChflags("nouchg", path);
     if (!cleared.ok) throw new Error(cleared.reason);
@@ -1206,7 +1230,7 @@ function snapshotSettings(path) {
   if (entry === void 0) return null;
   if (entry.isSymbolicLink()) return { kind: "link", target: readlinkSync(path) };
   if (!entry.isFile()) throw new Error("settings entry is not a regular file or symlink");
-  return { kind: "file", bytes: readFileSync5(path), mode: entry.mode & 4095 };
+  return { kind: "file", bytes: readFileSync4(path), mode: entry.mode & 4095 };
 }
 function restoreSettings(path, snapshot) {
   if (snapshot === null) {
@@ -1230,7 +1254,7 @@ function restoreSettings(path, snapshot) {
 function restoreGrant(path, snapshot, written, added, removed) {
   const currentEntry = lstatSync2(path, { throwIfNoEntry: false });
   if (currentEntry === void 0) return;
-  if (currentEntry.isFile() && readFileSync5(path, "utf8") === written) {
+  if (currentEntry.isFile() && readFileSync4(path, "utf8") === written) {
     restoreSettings(path, snapshot);
     return;
   }
@@ -1346,7 +1370,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
   }
   let stagedBytes;
   try {
-    stagedBytes = readFileSync5(stagedAbs);
+    stagedBytes = readFileSync4(stagedAbs);
   } catch (err) {
     process.stderr.write(`Error: could not read ${stagedAbs}: ${_errorMessage(err)}. Nothing written.
 `);
@@ -1374,7 +1398,7 @@ function _runApprove({ rawPath, nameOnly, commit, userScope }) {
   let liveTextBefore = "";
   if (isRevision) {
     try {
-      liveTextBefore = readFileSync5(liveAbs, "utf8");
+      liveTextBefore = readFileSync4(liveAbs, "utf8");
     } catch {
       liveTextBefore = "";
     }
@@ -1524,7 +1548,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   let uchgResult;
   let staleRegistryNote = null;
   try {
-    const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync3(liveAbs).mode & 4095 } : null;
+    const previousLive = isRevision ? { bytes: readFileSync4(liveAbs), mode: statSync3(liveAbs).mode & 4095 } : null;
     if (isRevision && _chflagsAvailable()) {
       const cleared = _tryChflags("nouchg", liveAbs);
       if (!cleared.ok) {
@@ -1555,7 +1579,7 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     uchgResult = _tryChflags("uchg", liveAbs);
     killAfter2("mode");
     action = `pin the staged script at ${liveAbs}`;
-    const placedBytes = readFileSync5(liveAbs);
+    const placedBytes = readFileSync4(liveAbs);
     if (!placedBytes.equals(stagedBytes)) throw new Error("the placed script differs from the staged bytes");
     placedSha = _sha256OfBytes(placedBytes);
     placedInterpreter = _readShebang(placedBytes.toString("utf8")).interpreter;
@@ -1650,14 +1674,14 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
 }
 function readRegistrylike(path) {
   try {
-    return JSON.parse(readFileSync5(path, "utf8"));
+    return JSON.parse(readFileSync4(path, "utf8"));
   } catch {
     return null;
   }
 }
 
 // src/commands/approve-setup.ts
-import { existsSync as existsSync7, mkdirSync as mkdirSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync7, mkdirSync as mkdirSync3, readFileSync as readFileSync5, writeFileSync as writeFileSync4 } from "node:fs";
 import { dirname as dirname5 } from "node:path";
 function defaultConfigYaml() {
   return `version: 1
@@ -1757,7 +1781,7 @@ async function _runApproveSetup({ root }) {
   }
   const configPath = _attestItConfigPath(root);
   mkdirSync3(dirname5(configPath), { recursive: true });
-  let yamlText = existsSync7(configPath) ? readFileSync6(configPath, "utf8") : defaultConfigYaml();
+  let yamlText = existsSync7(configPath) ? readFileSync5(configPath, "utf8") : defaultConfigYaml();
   const notes = [];
   if (!yamlSectionHasEntry(yamlText, "team", identity.name)) {
     yamlText = upsertYamlBlock(
@@ -1866,14 +1890,12 @@ function _verifyTool(tool, scope) {
   }
   if (typeof tool.name === "string" && tool.name !== name) return { status: "RENAMED", name, path };
   const abs = scope.scriptAbs(path);
-  if (!existsSync8(abs)) {
-    return { status: "MISSING", name, path };
-  }
   let sha;
   try {
     sha = _sha256OfFile(abs);
-  } catch {
-    return { status: "MISSING", name, path };
+  } catch (error) {
+    const reason = _inspectionReason(error);
+    return reason === "ENOENT" ? { status: "MISSING", name, path } : { status: "UNINSPECTED", name, path, reason };
   }
   return sha === tool.approvedSha256 ? { status: "OK", name, path } : { status: "DRIFTED", name, path };
 }
@@ -1882,6 +1904,7 @@ var STATUS_PAD = {
   DRIFTED: "DRIFTED  ",
   MISSING: "MISSING  ",
   RENAMED: "RENAMED  ",
+  UNINSPECTED: "UNINSPECTED ",
   draft: "draft    ",
   retired: "retired  "
 };
@@ -1928,7 +1951,7 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
   for (const tool of tools) {
     const line = _verifyTool(tool, scope);
     const migration = _replacementMigrationProblem(tool, userScope);
-    if (line.status === "DRIFTED" || line.status === "MISSING" || line.status === "RENAMED") anyBad = true;
+    if (line.status === "DRIFTED" || line.status === "MISSING" || line.status === "UNINSPECTED" || line.status === "RENAMED") anyBad = true;
     process.stdout.write(`${STATUS_PAD[line.status]}${line.name}	${line.path}
 `);
     if (line.status === "RENAMED") process.stderr.write(`Error: ${line.name} was renamed; revoke the approval and re-approve the new name.
@@ -1951,7 +1974,7 @@ import {
   mkdirSync as mkdirSync4,
   mkdtempSync as mkdtempSync3,
   readdirSync,
-  readFileSync as readFileSync7,
+  readFileSync as readFileSync6,
   renameSync as renameSync3,
   rmSync as rmSync3,
   statSync as statSync4,
@@ -2038,14 +2061,14 @@ function logRun(stateDir, line) {
     const gitignore = join5(stateDir, ".gitignore");
     const log = join5(stateDir, "runs.jsonl");
     if ([gitignore, log].some((path) => existsSync9(path) && lstatSync3(path).isSymbolicLink())) return;
-    const ignored = existsSync9(gitignore) ? readFileSync7(gitignore, "utf8") : "";
+    const ignored = existsSync9(gitignore) ? readFileSync6(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync5(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
 `);
     }
     appendFileSync(log, `${JSON.stringify(line)}
 `);
-    const lines = readFileSync7(log, "utf8").split("\n").filter(Boolean);
+    const lines = readFileSync6(log, "utf8").split("\n").filter(Boolean);
     if (lines.length > LOG_MAX_LINES) writeFileSync5(log, `${lines.slice(-LOG_KEEP_LINES).join("\n")}
 `);
   } catch {
@@ -2059,7 +2082,7 @@ function check(tool, name) {
   }
   let bytes;
   try {
-    bytes = readFileSync7(tool.abs);
+    bytes = readFileSync6(tool.abs);
   } catch (err) {
     return { ok: false, sha256: null, error: `Error: could not read "${name}" at ${tool.abs}: ${_errorMessage(err)}.
 ` };
@@ -2104,7 +2127,7 @@ function privateCopy(bytes, name, userStateDir) {
     const root = join5(userStateDir, "run");
     mkdirSync4(root, { recursive: true, mode: 448 });
     const pkg = join5(root, "package.json");
-    if (!existsSync9(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync7(pkg, "utf8") !== "{}\n") {
+    if (!existsSync9(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync6(pkg, "utf8") !== "{}\n") {
       const tmp = mkdtempSync3(join5(root, "p-"));
       writeFileSync5(join5(tmp, "package.json"), "{}\n");
       renameSync3(join5(tmp, "package.json"), pkg);
@@ -2114,7 +2137,7 @@ function privateCopy(bytes, name, userStateDir) {
     dir = mkdtempSync3(join5(root, "r-"));
     const file = join5(dir, name.replace(/\..*$/, ""));
     writeFileSync5(file, bytes, { mode: 256, flag: "wx" });
-    if (!readFileSync7(file).equals(bytes)) {
+    if (!readFileSync6(file).equals(bytes)) {
       rmSync3(dir, { recursive: true, force: true });
       return "the private copy of the tool did not match the verified bytes";
     }
@@ -2262,7 +2285,7 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
     inventory.uninspected.push({ path: display(path), reason });
   };
-  const queue = directories.map((path) => ({ path: Buffer.from(path), shown: path, top: true }));
+  const queue = directories.map((path) => ({ path: Buffer.from(resolve4(path)), shown: resolve4(path), top: true }));
   for (const { path, shown, top } of queue) {
     let info;
     try {
@@ -2390,7 +2413,21 @@ function buildScopeReport(label, scope, budget) {
     inventory2.uninspected.push({ path: regPath, reason });
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
   }
-  const registry = _readRegistry(regPath);
+  let registry;
+  try {
+    const bytes = _readRegularFile(regPath);
+    let parsed;
+    try {
+      parsed = JSON.parse(bytes.toString("utf8"));
+    } catch {
+      parsed = null;
+    }
+    registry = _parseRegistry(parsed);
+  } catch (error) {
+    const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    inventory2.uninspected.push({ path: regPath, reason: _inspectionReason(error) });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
+  }
   if (!registry) {
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
@@ -2403,6 +2440,7 @@ function buildScopeReport(label, scope, budget) {
       identity,
       verify: line.status,
       verifiedPath: line.path,
+      inspectionReason: line.reason,
       name: _metadataText(identity ?? ""),
       path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""),
       status: _metadataText(entry.status ?? ""),
@@ -2444,6 +2482,7 @@ function buildScopeReport(label, scope, budget) {
     if (!normalized) continue;
     const absolute = scope.scriptAbs(normalized);
     const path = scope.kind === "project" ? relative(scope.root, absolute) : absolute;
+    if (tool.inspectionReason && !inventory.uninspected.some((item) => item.path === path)) inventory.uninspected.push({ path, reason: tool.inspectionReason });
     try {
       if (!statSync5(absolute).isFile() && !inventory.uninspected.some((item) => item.path === path)) {
         inventory.uninspected.push({ path, reason: "unsupported file type" });
@@ -2471,6 +2510,11 @@ function renderScope(report) {
   lines.push(`## ${report.label} tools`);
   lines.push("");
   if (report.parseError) {
+    const unreadable = report.inventory.uninspected.find((item) => item.path === report.regPath);
+    if (unreadable) {
+      lines.push(`**UNINSPECTED:** registry at \`${displayPath(report.regPath)}\` could not be read (${unreadable.reason}).`, "");
+      return lines;
+    }
     lines.push(
       `**PARSE ERROR:** \`${displayPath(report.regPath)}\` exists but does not parse as a registry (malformed JSON or missing \`tools\` array). The hook fails open on a malformed registry, so the redirect and tamper block for this scope are silently disarmed until the JSON is fixed.`
     );
@@ -2540,13 +2584,13 @@ function d3(drafts, state) {
   return drafts.some((d) => d.state === state);
 }
 function countByStatus(report) {
-  const counts = { OK: 0, DRIFTED: 0, MISSING: 0, RENAMED: 0, draft: 0, retired: 0 };
+  const counts = { OK: 0, DRIFTED: 0, MISSING: 0, UNINSPECTED: 0, RENAMED: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
 function summaryLine(label, report) {
   const c = countByStatus(report);
-  return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
+  return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + (c.UNINSPECTED ? `${String(c.UNINSPECTED)} uninspected, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
 }
 function _collectList(root = _projectRoot()) {
   const home = _resolveHome();
@@ -2671,7 +2715,7 @@ ${_fencedCommand(example)}
 }
 function _runList(json = false) {
   const { reports, conflated, extraInventory } = _collectList();
-  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
+  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "UNINSPECTED" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
       scope: report.label.toLowerCase(),
@@ -2746,7 +2790,7 @@ function _runList(json = false) {
 }
 
 // src/commands/analyze.ts
-import { existsSync as existsSync11, readFileSync as readFileSync8 } from "node:fs";
+import { existsSync as existsSync11, readFileSync as readFileSync7 } from "node:fs";
 import { join as join8 } from "node:path";
 
 // src/lib/watchlist.ts
@@ -2876,7 +2920,7 @@ function _normalizeCommand(command) {
 function parseHistory(historyPath) {
   let raw;
   try {
-    raw = readFileSync8(historyPath, "utf8");
+    raw = readFileSync7(historyPath, "utf8");
   } catch {
     return [];
   }
@@ -3031,7 +3075,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { basename as basename2, dirname as dirname7, join as join9, relative as relative2, resolve as resolve5 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
@@ -3257,7 +3301,7 @@ function _runDraft(opts) {
       );
       return 1;
     }
-    const startFrom = isRevision && existsSync12(liveAbs) ? readFileSync9(liveAbs) : skeleton(name, opts.purpose, opts.args);
+    const startFrom = isRevision && existsSync12(liveAbs) ? readFileSync8(liveAbs) : skeleton(name, opts.purpose, opts.args);
     writeFileSync6(stagedAbs, startFrom, { flag: "wx", mode: 420 });
     scriptNote = isRevision ? `copied the live script to ${stagedPath} so you can edit it` : `wrote a skeleton script to ${stagedPath}`;
   }
@@ -3470,7 +3514,7 @@ function callFor(tool, userToolsDir) {
 import { resolve as resolve6 } from "node:path";
 
 // src/lib/settings-recovery.ts
-import { existsSync as existsSync14, lstatSync as lstatSync6, readFileSync as readFileSync10, readdirSync as readdirSync2, readlinkSync as readlinkSync2, renameSync as renameSync4, rmdirSync, rmSync as rmSync4 } from "node:fs";
+import { existsSync as existsSync14, lstatSync as lstatSync6, readFileSync as readFileSync9, readdirSync as readdirSync2, readlinkSync as readlinkSync2, renameSync as renameSync4, rmdirSync, rmSync as rmSync4 } from "node:fs";
 import { dirname as dirname8, isAbsolute as isAbsolute2, join as join11 } from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 function containsSettings(current, original) {
@@ -3524,8 +3568,8 @@ function _recoverSettingsBackups(path) {
         const backupEntry = lstatSync6(backup);
         const target = backupEntry.isSymbolicLink() ? readlinkSync2(backup) : null;
         const backupSource = target === null ? backup : isAbsolute2(target) ? target : `${parent}/${target}`;
-        const original = JSON.parse(readFileSync10(backupSource, "utf8"));
-        const current = JSON.parse(readFileSync10(path, "utf8"));
+        const original = JSON.parse(readFileSync9(backupSource, "utf8"));
+        const current = JSON.parse(readFileSync9(path, "utf8"));
         if (!containsSettings(current, original)) return `Settings at ${path} differ from the saved entry at ${backup}; inspect both before continuing.`;
         rmSync4(backup);
       }
@@ -3539,7 +3583,7 @@ function _recoverSettingsBackups(path) {
 
 // src/lib/settings-lock.ts
 import { createHash as createHash2, randomUUID } from "node:crypto";
-import { closeSync as closeSync2, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync as openSync2, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { closeSync as closeSync2, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync as openSync2, readFileSync as readFileSync10, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { userInfo } from "node:os";
 import { basename as basename3, dirname as dirname9, join as join12 } from "node:path";
 var WAIT_MS = 3e3;
@@ -3595,7 +3639,7 @@ function removeStaleLock(lock) {
     }
     const before = lstatSync7(lock);
     if (!before.isFile()) return false;
-    const record = JSON.parse(readFileSync11(lock, "utf8"));
+    const record = JSON.parse(readFileSync10(lock, "utf8"));
     const after = lstatSync7(lock);
     if (before.dev !== after.dev || before.ino !== after.ino || !_isRecord(record) || !stalePid(record["pid"])) return false;
     unlinkSync3(lock);
@@ -3634,7 +3678,7 @@ function _withSettingsLock(settings, action) {
       try {
         const before = lstatSync7(lock);
         if (before.isFile()) {
-          const record = JSON.parse(readFileSync11(lock, "utf8"));
+          const record = JSON.parse(readFileSync10(lock, "utf8"));
           const after = lstatSync7(lock);
           if (before.dev === after.dev && before.ino === after.ino && _isRecord(record) && stalePid(record["pid"])) {
             if (removeStaleLock(lock)) continue;

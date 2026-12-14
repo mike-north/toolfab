@@ -7,7 +7,7 @@
 import { existsSync, lstatSync, opendirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { _registeredToolName, _TOOL_NAME } from "../lib/run-rule.js";
-import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
+import { _readRegistry, _parseRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
   _isLegacyUserRegistryPath,
   _USER_LIVE_DIR,
@@ -20,6 +20,7 @@ import {
   _userStateDir,
   type _Scope,
 } from "../lib/scope.js";
+import { _inspectionReason, _readRegularFile } from "../lib/read-regular.js";
 import { _verifyTool, type _VerifyStatus } from "./verify.js";
 import { _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
@@ -101,7 +102,7 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
     inventory.uninspected.push({ path: display(path), reason });
   };
-  const queue = directories.map((path) => ({ path: Buffer.from(path), shown: path, top: true }));
+  const queue = directories.map((path) => ({ path: Buffer.from(resolve(path)), shown: resolve(path), top: true }));
   for (const { path, shown, top } of queue) {
     let info;
     try { info = statSync(path); } catch (error: unknown) {
@@ -223,7 +224,17 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
     inventory.uninspected.push({ path: regPath, reason });
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
   }
-  const registry: _Registry | null = _readRegistry(regPath);
+  let registry: _Registry | null;
+  try {
+    const bytes = _readRegularFile(regPath);
+    let parsed: unknown;
+    try { parsed = JSON.parse(bytes.toString("utf8")); } catch { parsed = null; }
+    registry = _parseRegistry(parsed);
+  } catch (error: unknown) {
+    const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    inventory.uninspected.push({ path: regPath, reason: _inspectionReason(error) });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
+  }
   if (!registry) {
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
@@ -238,7 +249,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
       const line = _verifyTool(entry, scope);
       const identity = _registeredToolName(entry);
       return {
-        entry, identity, verify: line.status, verifiedPath: line.path,
+        entry, identity, verify: line.status, verifiedPath: line.path, inspectionReason: line.reason,
         name: _metadataText(identity ?? ""), path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
         integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
         run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
@@ -279,6 +290,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
     if (!normalized) continue;
     const absolute = scope.scriptAbs(normalized);
     const path = scope.kind === "project" ? relative(scope.root, absolute) : absolute;
+    if (tool.inspectionReason && !inventory.uninspected.some((item) => item.path === path)) inventory.uninspected.push({ path, reason: tool.inspectionReason });
     try {
       if (!statSync(absolute).isFile() && !inventory.uninspected.some((item) => item.path === path)) {
         inventory.uninspected.push({ path, reason: "unsupported file type" });
@@ -320,6 +332,11 @@ function renderScope(report: _ScopeReport): string[] {
   lines.push(`## ${report.label} tools`);
   lines.push("");
   if (report.parseError) {
+    const unreadable = report.inventory.uninspected.find((item) => item.path === report.regPath);
+    if (unreadable) {
+      lines.push(`**UNINSPECTED:** registry at \`${displayPath(report.regPath)}\` could not be read (${unreadable.reason}).`, "");
+      return lines;
+    }
     lines.push(
       `**PARSE ERROR:** \`${displayPath(report.regPath)}\` exists but does not parse as a registry ` +
         `(malformed JSON or missing \`tools\` array). The hook fails open on a malformed ` +
@@ -399,7 +416,7 @@ function d3(drafts: _ScopeReport["drafts"], state: _DriftState): boolean {
 
 /** Count each live entry once under its observed integrity state. */
 function countByStatus(report: _ScopeReport): Record<_VerifyStatus, number> {
-  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, RENAMED: 0, draft: 0, retired: 0 };
+  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, UNINSPECTED: 0, RENAMED: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
@@ -411,6 +428,7 @@ function summaryLine(label: string, report: _ScopeReport): string {
     `- **${label}**: ${String(report.tools.length)} tool(s) — ` +
     `${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` +
     (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") +
+    (c.UNINSPECTED ? `${String(c.UNINSPECTED)} uninspected, ` : "") +
     `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`
   );
 }
@@ -527,7 +545,7 @@ export function _runShow(name: string, json: boolean): number {
 /** Render the same observations for human and machine consumers. @internal */
 export function _runList(json = false): number {
   const { reports, conflated, extraInventory } = _collectList();
-  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
+  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "UNINSPECTED" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
       scope: report.label.toLowerCase(), malformed: report.malformed,
