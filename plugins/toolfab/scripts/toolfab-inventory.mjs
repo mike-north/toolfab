@@ -524,7 +524,7 @@ function buildScopeReport(label, scope, budget, runProject) {
       invocation: runLine(identity, runProject),
       pathUnprintable: runProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
       refusal,
-      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
+      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
       shadowed: false,
       duplicate: false,
       identityUncertain: false,

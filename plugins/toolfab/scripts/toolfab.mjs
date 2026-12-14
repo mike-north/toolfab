@@ -2363,7 +2363,7 @@ function buildScopeReport(label, scope, budget, runProject) {
       invocation: runLine(identity, runProject),
       pathUnprintable: runProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(runProject.replaceAll("\n", "")),
       refusal,
-      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
+      run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
       shadowed: false,
       duplicate: false,
       identityUncertain: false,
@@ -2444,16 +2444,16 @@ function renderScope(report) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const shown = inventoryTool(report, t);
     const command = shown.run ?? "";
-    const notice = t.pathUnprintable ? "project path cannot be shown as a command" : "";
     const needsFence = /[`|\r\n]/.test(command);
     if (needsFence) commandsBelow.push({ name: t.name, command });
     const commandCell = command ? needsFence ? "see below" : `\`${command}\`` : "";
-    const runCell = [notice ? mdEscape(notice) : "", commandCell].filter(Boolean).join(" ") || "``";
+    const runCell = commandCell || "``";
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${runCell} |`
     );
   }
   lines.push("");
+  if (report.tools.some((tool) => tool.pathUnprintable)) lines.push("Project path cannot be shown as a command in tool details.", "");
   for (const { name, command } of commandsBelow) {
     lines.push(`Run ${mdEscape(name)}:`, "", _fencedCommand(command), "");
   }
