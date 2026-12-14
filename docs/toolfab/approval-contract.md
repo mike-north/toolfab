@@ -1,12 +1,12 @@
 # Tool approval and seals
 
 This is the target contract for user-level tools. It is not implemented. Terminal
-approval is the only surface being built now; project-level tools and where their
+approval is the first planned surface; project-level tools and where their
 approval policy lives are deferred.
 
 A change set is a committed proposal containing pending versions of one or more
-tools. A new tool is a change set of one. One human approval lands the entire set
-at once and mints a separate durable attest-it seal for each tool version. The
+tools, including several new tools. A single new tool is the smallest change set.
+One human approval lands the entire set at once and mints a separate durable attest-it seal for each tool version. The
 target terminal experience is: the user runs `toolfab approve` on the change
 set, sees its tools and review findings, then gives one presence touch (YubiKey
 or Touch ID). Vaultkeeper signs with the user's pinned key and attest-it mints
@@ -17,6 +17,15 @@ approval only if it produces the seals. A pending fix lives beside the published
 sealed version, which remains usable until the replacement is approved. Approval
 shows the diff against the published version and toolprep's SARIF, including any
 model-based review. Toolfab never sends tool text to an outside provider.
+
+The displayed diffs and findings, signed digests and sealed files must all refer
+to the same immutable snapshot of the entire change set. The approver must be
+shown all executable bytes covered by that snapshot, including the full text of
+a new tool and the changes against the published version for a revision. If any
+part changes, approval fails and review and approval must be repeated. No version
+from the set may run until the entire set is published; a partial or interrupted
+publication does not make any of its new versions runnable. Previously published
+sealed versions remain available subject to their own run conditions.
 
 ## What each seal covers
 
@@ -40,10 +49,17 @@ cannot make an unsealed version runnable merely by editing the repository.
 Before toolfab runs a user-level tool, the version must have a valid seal from
 an authorized signer under the pinned policy, the digest must match the content
 to be run, and the version must not be revoked. Toolfab refuses missing, invalid,
-mismatched and revoked seals. The required host permissions must also be present;
-those are controlled by the host, separately from approval. A sealed version
+mismatched and revoked seals, and executes the verified content itself: bytes
+that differ from what was verified must not run. Each supported invocation must
+have one unambiguous run-or-refuse outcome based on the selected version, its
+seal, publication and revocation state, and host permissions. The required host
+permissions must also be present; those are controlled by the host, separately
+from approval. A sealed version
 must be revocable, after which toolfab refuses it. Revocation distribution and
-handling of already running processes remain open.
+handling of already running processes remain open. The outcome for unknown
+revocation status, and selection among user, project and legacy entries, remain
+open below; the invocation contract cannot be complete until those decisions
+are resolved.
 
 Guards prevent accidents; until approval is unforgeable, they are not claimed
 to stop a determined agent. The exact mechanism for invoking seal verification
@@ -55,14 +71,19 @@ before the run contract can be implemented and verified.
 A future pre-merge approval is a short-lived EdDSA JWS over the whole patch and
 base commit, with an expiry. The durable per-tool seal is distinct: it is minted
 over the resulting files after merge, may reference the pre-merge approval, and
-never expires. The JWS alone does not authorize toolfab to run a tool. This
-pull request flow is not implemented.
+never expires. The reviewed patch, findings, signed digests and resulting sealed
+files must bind to the same immutable snapshot. A rebase, conflict resolution or
+any other change to the patch, base or resulting files invalidates approval and
+requires a fresh review and approval before publication. The JWS alone does not
+authorize toolfab to run a tool. This pull request flow is not implemented.
 
 ## Current behavior
 
 The extracted `approve` promotes one staged draft, shows a diff for a revision
-in its preview, and pins the promoted file's SHA-256. Optional project-scope
-attest-it admission verifies a configured admission seal before promotion; it
+in its preview, and pins the promoted file's SHA-256. Apply rereads the staged
+file in a separate invocation; it does not bind the previewed bytes to the bytes
+promoted. The target immutable snapshot requirement is not implemented.
+Optional project-scope attest-it admission verifies a configured admission seal before promotion; it
 is not user-level per-tool sealing. User-scope admission is not implemented.
 `toolfab run` checks registry status and the file's SHA-256 pin and runs a
 private copy; it does not verify a seal. The local `revoke` retires an entry and
@@ -72,6 +93,18 @@ implementation boundary.
 
 ## Open decisions
 
+- **Executable inputs:** What else must a seal cover when a tool sources helpers
+  or reads launch inputs? Recommendation: include every executable input in the
+  sealed set or refuse the tool. The exact boundary and handling are undecided.
+- **Project and legacy entries:** What happens to them while only user-level tools
+  are sealed, including a project entry with the same name as a sealed user tool?
+  Recommendation: a project entry cannot shadow a sealed user tool. Selection
+  and the treatment of other project and legacy entries remain undecided; the
+  current implementation gives project entries precedence.
+- **Revocation:** Who can revoke, and what does run do when revocation status is
+  unknown? Recommendation: the user revokes, the record lives in user
+  configuration, and run refuses when it cannot read the status. These choices
+  are undecided.
 - Where user-level approved tools live.
 - How signing works when the author is on a remote machine.
 - Whether a tool is the file or the registry entry, including the exact sealed file boundary.

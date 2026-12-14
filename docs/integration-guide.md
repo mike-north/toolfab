@@ -96,7 +96,7 @@ Before installation, the operator needs documented runtime requirements,
 repository access, review roles, registry location, toolprep configuration,
 credential handling and host integration steps. The setup commands and storage
 contracts are not settled; no scaffold command is promised here (R2). No live
-agent surface has been accepted by this documentation work (H1).
+agent surface has been accepted for this journey (H1).
 
 ## 3. Author and iterate locally
 
@@ -138,9 +138,10 @@ Neither an unexplained clean report nor a model answer alone approves the tool.
 
 Toolfab's submit rule blocks submission when error-level deterministic findings
 remain. Toolprep reports findings; it does not decide whether to submit. The
-committed change set contains pending versions of one or more tools; a new tool
-is a set of one. One approval lands all versions together. Terminal review is
-the only surface being built now; a pull request can be a later review surface.
+committed change set contains pending versions of one or more tools, including
+several new tools; one new tool is the smallest set. One approval lands all
+versions together. Terminal review is the first planned surface; a pull request
+can be a later review surface.
 
 The review includes the intended outcome, alternatives considered, source diff,
 test/check evidence, SARIF findings and the toolprep readiness record attached
@@ -169,8 +170,8 @@ Review action: request changes, decline, or approve the change set.
 
 This example does not assert that these capabilities or coverage were measured
 for an actual tool. The real summary must come from toolprep, not an agent's
-inference or toolfab's own checker. Binding the reviewed candidate, readiness
-and per-tool seals needs an explicit contract (R3, R4).
+inference or toolfab's own checker. The reviewed candidate, readiness and seals
+must bind to the same snapshot; the exchange details remain open (R3, R4).
 
 The reviewer requests a change if, for example, a credential path is broader
 than the stated purpose. The agent revises on the proposal branch, updates tests
@@ -184,9 +185,13 @@ SARIF, including model-based findings. The user gives one presence touch
 (YubiKey or Touch ID). Vaultkeeper signs with the user's pinned key; attest-it
 mints one seal per tool version, and all versions land together. One touch
 authorizes the whole change set, and no tool runs without its own valid seal.
-This experience is not implemented.
-A merge is approval only if it produces those seals. Terminal approval is being
-built now; pull request approval is later. A passing check, an open PR or a timer
+This experience is not implemented. The diffs and findings shown, signed digests
+and sealed files must refer to the same immutable snapshot; any change fails
+approval and requires a new review and approval. Rebase and conflict resolution
+have the same consequence. No version in the change set may run before the
+whole set is published; a run must execute the verified content.
+A merge is approval only if it produces those seals. Terminal approval is
+planned first; pull request approval is later. A passing check, an open PR or a timer
 is not approval. While review is pending, the previous sealed version remains
 available; the pending version cannot run.
 

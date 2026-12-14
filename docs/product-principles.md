@@ -17,13 +17,17 @@ The author explains; the human decides whether to approve. The target approval
 contract is not yet implemented: a committed change set contains pending versions
 of one or more tools, and one approval lands the set together and produces an
 attest-it seal for each version. Approval may happen in a terminal or pull request;
-a merge counts only if it produces the seals. Terminal approval is the only
-surface being built now. In the target terminal experience, the user runs
+a merge counts only if it produces the seals. Terminal approval is the first
+planned surface. In the target terminal experience, the user runs
 `toolfab approve` on the change set, sees its tools and review findings, and
 gives one presence touch (YubiKey or Touch ID). Vaultkeeper signs with the
 user's pinned key and attest-it mints one seal per tool. One touch authorizes
 the whole set; every tool needs its own valid seal to run. This experience is
-not implemented. The [seal contract](toolfab/approval-contract.md) defines
+not implemented. Several new tools may share a change set; a single new tool is
+its smallest form. The review diff and findings, signed digests and sealed files
+must describe one immutable snapshot, and any change requires fresh approval.
+No version from the set may run until the whole set is published; run must execute
+the verified content. The [seal contract](toolfab/approval-contract.md) defines
 the run conditions, trust boundary and open decisions.
 
 Toolfab owns submission rules over findings, including blocking submission on
