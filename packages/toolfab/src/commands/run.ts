@@ -95,8 +95,8 @@ export function _sessionProjectDir(): string | null {
   return null;
 }
 
-/** True when the host has named a project in any form, usable or not; --project is then refused. */
-function hostNamesProject(): boolean {
+/** True when the host has named a project in any form, usable or not; --project is then refused. @internal */
+export function _hostNamesProject(): boolean {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 
@@ -354,7 +354,7 @@ export async function _runTool({ name, args, projectDir }: _RunOptions): Promise
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && hostNamesProject()) {
+  if (projectDir && _hostNamesProject()) {
     process.stderr.write(
       `Error: this session's project is ${sessionProject ?? "named by the host"}, so --project is refused: an agent session runs only ` +
         `its own project's tools. --project is for running a tool yourself outside an agent session.\n`,

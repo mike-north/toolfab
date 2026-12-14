@@ -21,7 +21,8 @@ import {
   type _Scope,
 } from "../lib/scope.js";
 import { _verifyTool, type _VerifyStatus } from "./verify.js";
-import { _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
+import { _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
+import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _fencedCommand } from "../lib/command-markdown.js";
 import { _validExample } from "../lib/example.js";
@@ -407,8 +408,15 @@ export function _runShow(name: string, json: boolean): number {
     process.stderr.write("Error: could not resolve the home directory.\n");
     return 1;
   }
-  const project = _sessionProjectDir();
-  const selection = _selectRunTool(name, project, home, _userStateDir(home, process.env, process.platform));
+  let project = _sessionProjectDir();
+  const userStateDir = _userStateDir(home, process.env, process.platform);
+  let selection = _selectRunTool(name, project, home, userStateDir);
+  let explicitProject: string | null = null;
+  if (!selection.ok && selection.notFound && !_hostNamesProject()) {
+    explicitProject = process.cwd();
+    project = explicitProject;
+    selection = _selectRunTool(name, project, home, userStateDir);
+  }
   if (!selection.ok) {
     process.stderr.write(`${selection.error}\nSee:\n\n${_fencedCommand(_suggestToolfabCommand("list"))}\n`);
     return selection.notFound ? 127 : 1;
@@ -422,10 +430,17 @@ export function _runShow(name: string, json: boolean): number {
   const entry = selected.entry;
   const refusal = _runRefusal(selected, name);
   const valid = _validExample(name, entry.example);
-  const example = !refusal && valid && typeof entry.example === "string" ? entry.example : undefined;
+  const pathUnprintable = explicitProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(explicitProject.replaceAll("\n", ""));
+  const canonical = _suggestToolfabCommand(`run ${name}`);
+  const prefix = explicitProject === null ? canonical : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
+  const example = !refusal && !pathUnprintable && valid && typeof entry.example === "string"
+    ? prefix + entry.example.slice(canonical.length) : undefined;
   const noExample = entry.example === undefined || entry.example === null || entry.example === "";
-  const exampleIssue = noExample ? "No example is recorded; arguments may be required."
-    : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required.";
+  const exampleIssue = [
+    pathUnprintable ? "Project path cannot be shown as a command." : "",
+    noExample ? "No example is recorded; arguments may be required."
+      : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required.",
+  ].filter(Boolean).join(" ");
   const inventory = _collectList().reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   const listed = inventory.length === 1 ? inventory[0] : undefined;
   const selectionDiffers = listed !== undefined && (listed.report.label.toLowerCase() !== selected.scope || JSON.stringify(listed.t.entry) !== JSON.stringify(entry));

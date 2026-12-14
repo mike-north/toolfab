@@ -1961,7 +1961,7 @@ function _sessionProjectDir() {
   }
   return null;
 }
-function hostNamesProject() {
+function _hostNamesProject() {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
 function named(tools, name) {
@@ -2155,7 +2155,7 @@ async function _runTool({ name, args, projectDir }) {
     return EXIT_NOT_FOUND;
   }
   const sessionProject = _sessionProjectDir();
-  if (projectDir && hostNamesProject()) {
+  if (projectDir && _hostNamesProject()) {
     process.stderr.write(
       `Error: this session's project is ${sessionProject ?? "named by the host"}, so --project is refused: an agent session runs only its own project's tools. --project is for running a tool yourself outside an agent session.
 `
@@ -2524,8 +2524,15 @@ function _runShow(name, json) {
     process.stderr.write("Error: could not resolve the home directory.\n");
     return 1;
   }
-  const project = _sessionProjectDir();
-  const selection = _selectRunTool(name, project, home, _userStateDir(home, process.env, process.platform));
+  let project = _sessionProjectDir();
+  const userStateDir = _userStateDir(home, process.env, process.platform);
+  let selection = _selectRunTool(name, project, home, userStateDir);
+  let explicitProject = null;
+  if (!selection.ok && selection.notFound && !_hostNamesProject()) {
+    explicitProject = process.cwd();
+    project = explicitProject;
+    selection = _selectRunTool(name, project, home, userStateDir);
+  }
   if (!selection.ok) {
     process.stderr.write(`${selection.error}
 See:
@@ -2543,9 +2550,15 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
   const entry = selected.entry;
   const refusal = _runRefusal(selected, name);
   const valid = _validExample(name, entry.example);
-  const example = !refusal && valid && typeof entry.example === "string" ? entry.example : void 0;
+  const pathUnprintable = explicitProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(explicitProject.replaceAll("\n", ""));
+  const canonical = _suggestToolfabCommand(`run ${name}`);
+  const prefix = explicitProject === null ? canonical : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
+  const example = !refusal && !pathUnprintable && valid && typeof entry.example === "string" ? prefix + entry.example.slice(canonical.length) : void 0;
   const noExample = entry.example === void 0 || entry.example === null || entry.example === "";
-  const exampleIssue = noExample ? "No example is recorded; arguments may be required." : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required.";
+  const exampleIssue = [
+    pathUnprintable ? "Project path cannot be shown as a command." : "",
+    noExample ? "No example is recorded; arguments may be required." : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required."
+  ].filter(Boolean).join(" ");
   const inventory = _collectList().reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   const listed = inventory.length === 1 ? inventory[0] : void 0;
   const selectionDiffers = listed !== void 0 && (listed.report.label.toLowerCase() !== selected.scope || JSON.stringify(listed.t.entry) !== JSON.stringify(entry));

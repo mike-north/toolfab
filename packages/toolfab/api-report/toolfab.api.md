@@ -148,6 +148,9 @@ export function _hasOtherGrantOwner(scope: _Scope, path: string, rule: string): 
 export function _hasSettingsBackups(path: string): boolean;
 
 // @internal
+export function _hostNamesProject(): boolean;
+
+// @internal
 export type _Interpreter = "bash" | "node";
 
 // @internal (undocumented)

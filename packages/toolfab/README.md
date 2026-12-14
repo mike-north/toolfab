@@ -74,8 +74,10 @@ ambiguous or malformed identities exit 1. List selects the project from
 `CLAUDE_PROJECT_DIR`, then `CURSOR_PROJECT_DIR`, then the current directory.
 Show uses the same selection as run: the first absolute path in
 `TOOLFAB_PROJECT_DIR`, `CLAUDE_PROJECT_DIR`, and `CURSOR_PROJECT_DIR`, or
-the personal registry when none is set. If list shows a different tool, show
-states that run selects a different tool. A usable example is printed in a
+the personal registry when none is set. If no personal tool is found and no
+host variable is set, show checks the current project and includes `--project`
+in its example. If list shows a different tool, show states that run selects
+a different tool. A usable example is printed in a
 copyable code block. New drafts require `--example`
 in the form `npx toolfab run <name> [args]`. Each argument must be a plain word,
 a single-quoted string, or a double-quoted string without `$`, backticks, or

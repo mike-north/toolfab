@@ -210,6 +210,17 @@ Detect whether recovery may need to mutate this settings directory.
 </td></tr>
 <tr><td>
 
+[\_hostNamesProject()](./toolfab._hostnamesproject.md)
+
+
+</td><td>
+
+True when the host has named a project in any form, usable or not; --project is then refused.
+
+
+</td></tr>
+<tr><td>
+
 [\_isAdmissionConfigured(root)](./toolfab._isadmissionconfigured.md)
 
 

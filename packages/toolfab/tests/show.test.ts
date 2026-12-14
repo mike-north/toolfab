@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { delimiter, join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
-import { CLI, cleanupTmpDirs, newHome, newProj, runCli, writeProjectRegistry, writeUserRegistry, writeLive } from './helpers.js';
+import { CLI, cleanupTmpDirs, makeTmpDir, newHome, newProj, REPO_ROOT, runCli, writeProjectRegistry, writeUserRegistry, writeLive } from './helpers.js';
 
 afterAll(cleanupTmpDirs);
 
@@ -83,7 +83,7 @@ it('shows the list project when run selects a different project', () => {
   expect(show.stdout).toContain('different tool than list');
   const noHost = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   expect(runCli(['run', 'chosen'], { cwd: host, home, env: noHost }).status).toBe(127);
-  expect(runCli(['show', 'chosen'], { cwd: host, home, env: noHost }).status).toBe(127);
+  expect(runCli(['show', 'chosen'], { cwd: host, home, env: noHost }).status).toBe(0);
 });
 
 it('prints literal quoted example arguments without escaping shell characters', () => {
@@ -108,13 +108,13 @@ it.each(['npx toolfab run different arg', 'echo npx toolfab run sample', 'npx to
   expect(result.stderr).toMatch(/example/i);
 });
 
-it('lists the current project without host variables while show follows run', () => {
+it('shows a project invocation without host variables', () => {
   const cwd = newProj(); const home = newHome();
   const sha = writeLive(cwd, 'cwd-only', '#!/bin/bash\necho project\n');
   writeProjectRegistry(cwd, [{ name: 'cwd-only', path: 'scripts/agent-tools/cwd-only', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run cwd-only' }]);
   const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   expect(runCli(['list', '--json'], { cwd, home, env }).stdout).toContain('cwd-only');
-  expect(runCli(['show', 'cwd-only'], { cwd, home, env }).status).toBe(127);
+  expect(runCli(['show', 'cwd-only'], { cwd, home, env }).stdout).toContain('npx toolfab run --project');
   expect(runCli(['run', 'cwd-only'], { cwd, home, env }).status).toBe(127);
 });
 
@@ -644,4 +644,68 @@ it.each(['shared registry', 'linked project without registry', 'normalized proje
   const result = spawnSync('/bin/sh', ['-c', command], { cwd: listed, encoding: 'utf8', env: { ...process.env, ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toBe(`${expected}\n`);
+});
+
+
+it('runs the documented quick start and its displayed example without a host project', () => {
+  const cwd = join(makeTmpDir('toolfab-quickstart-'), "fresh project 'one"); const home = newHome();
+  mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
+  symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['TOOLFAB_PROJECT_DIR', 'CLAUDE_PROJECT_DIR', 'CURSOR_PROJECT_DIR'].includes(key)));
+  const env = { ...inherited, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' };
+  const readme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
+  const section = readme.split('## Quick start in a local repository')[1]?.split('## Your first tool')[0];
+  if (!section) throw new Error('missing quick start');
+  const blocks = Array.from(section.matchAll(/```(?:sh|bash)\n([\s\S]*?)```/g), (match) => match[1] ?? '');
+  if (blocks.length !== 3) throw new Error('unexpected quick start blocks');
+  const execute = (command: string) => spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env });
+  for (const command of (blocks[0] ?? '').trim().split('\n')) {
+    const result = execute(command);
+    expect(result.status, command + result.stderr + result.stdout).toBe(0);
+  }
+  writeFileSync(join(cwd, '.claude', 'toolfab', 'staging', 'hello'), blocks[1] ?? '');
+  for (const command of (blocks[2] ?? '').trim().split('\n')) {
+    const result = execute(command);
+    expect(result.status, command + result.stderr + result.stdout).toBe(0);
+  }
+  const show = execute('npx toolfab show hello');
+  expect(show.status, show.stderr).toBe(0);
+  const example = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(show.stdout)?.[2];
+  if (!example) throw new Error('missing example');
+  expect(example).toContain('--project');
+  const result = execute(example);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toBe('Hello world\n');
+});
+
+
+it('preserves quoted example arguments in a standalone project invocation', () => {
+  const cwd = newProj(); const home = newHome();
+  const sha = writeLive(cwd, 'report', '#!/bin/bash\nprintf "%s\\n" "$1"\n');
+  writeProjectRegistry(cwd, [{ name: 'report', path: 'scripts/agent-tools/report', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run report "two words"' }]);
+  const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+  mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
+  symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
+  const show = runCli(['show', 'report'], { cwd, home, env });
+  const command = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(show.stdout)?.[2];
+  if (!command) throw new Error(show.stderr + show.stdout);
+  expect(command).toContain('report "two words"');
+  const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toBe('two words\n');
+  const detail: unknown = JSON.parse(runCli(['show', 'report', '--json'], { cwd, home, env }).stdout);
+  expect(detail).toMatchObject({ tool: { run: command, example: command } });
+});
+
+it('withholds a standalone example when its project path contains a control character', () => {
+  const cwd = join(newProj(), 'project\tpart'); const home = newHome();
+  mkdirSync(join(cwd, '.claude', 'toolfab'), { recursive: true });
+  mkdirSync(join(cwd, 'scripts', 'agent-tools'), { recursive: true });
+  const sha = writeLive(cwd, 'sample', '#!/bin/bash\necho selected\n');
+  writeProjectRegistry(cwd, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run sample' }]);
+  const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+  const output = runCli(['show', 'sample'], { cwd, home, env });
+  expect(output.status).toBe(0);
+  expect(output.stdout).toMatch(/path cannot be shown as a command/i);
+  expect(output.stdout).not.toContain('npx toolfab run');
 });
