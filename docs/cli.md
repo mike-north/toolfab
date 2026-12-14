@@ -8,7 +8,7 @@ hash pins, shell assessment stopgap and invocation hooks do not implement the
 checks a hash pin rather than a per-tool seal. The promotion guard is best effort,
 not proof of human presence. Future assessment belongs to toolprep.
 
-The help text is reproduced for reference. A separate apply invocation rereads
+The examples below are based on the current help text. A separate apply invocation rereads
 the staged file, so its bytes are not bound to those shown by dry-run.
 
 ```text

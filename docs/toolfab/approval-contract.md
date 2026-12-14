@@ -50,7 +50,8 @@ Before toolfab runs a user-level tool, the version must have a valid seal from
 an authorized signer under the pinned policy, the digest must match the content
 to be run, and the version must not be revoked. Toolfab refuses missing, invalid,
 mismatched and revoked seals, and executes the verified content itself: bytes
-that differ from what was verified must not run. Each supported invocation must
+that differ from what was verified must not run. No executable bytes the
+approver was not shown may run. Each invocation must
 have one unambiguous run-or-refuse outcome based on the selected version, its
 seal, publication and revocation state, and host permissions. The required host
 permissions must also be present; those are controlled by the host, separately
