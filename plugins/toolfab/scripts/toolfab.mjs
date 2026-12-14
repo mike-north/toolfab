@@ -2063,6 +2063,7 @@ function buildScopeReport(label, scope, budget, runProject) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
+      invocation: runLine(identity, runProject),
       run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
       shadowed: false,
       duplicate: false,
@@ -2132,7 +2133,7 @@ function renderScope(report) {
   for (const t of report.tools) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     lines.push(
-      `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${mdEscape(t.run)}\` |`
+      `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${t.run ?? ""}\` |`
     );
   }
   lines.push("");
@@ -2215,6 +2216,9 @@ function _collectList(root = inventoryProject()) {
   return { reports, conflated, extraInventory };
 }
 function inventoryTool(report, t) {
+  const canonical = typeof t.identity === "string" ? _suggestToolfabCommand(`run ${t.identity}`) : null;
+  const stored = t.entry.example;
+  const example = t.invocation && canonical && typeof stored === "string" && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(stored) && (stored === canonical || stored.startsWith(`${canonical} `)) && !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch ? t.invocation + stored.slice(canonical.length) : void 0;
   return {
     name: t.name,
     scope: report.label.toLowerCase(),
@@ -2223,7 +2227,7 @@ function inventoryTool(report, t) {
     integrity: t.integrity,
     purpose: t.purpose,
     usage: t.usage,
-    ...typeof t.entry.example === "string" && t.entry.example.trim() ? { example: t.entry.example } : {},
+    ...example ? { example } : {},
     toolScope: optionalText(t.entry.scope),
     run: t.run,
     shadowed: t.shadowed,

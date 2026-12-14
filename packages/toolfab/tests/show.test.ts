@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { delimiter, join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
-import { CLI, cleanupTmpDirs, newHome, newProj, runCli, writeProjectRegistry, writeLive } from './helpers.js';
+import { CLI, cleanupTmpDirs, newHome, newProj, runCli, writeProjectRegistry, writeUserRegistry, writeLive } from './helpers.js';
 
 afterAll(cleanupTmpDirs);
 
@@ -152,4 +153,55 @@ it('states the exact required example form when rejecting another form', () => {
   const result = runCli(['draft', 'sample', '--example', 'toolfab run sample'], { proj: newProj(), home: newHome() });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('npx toolfab run <name> [args]');
+});
+
+
+it('executes the displayed example in the selected project when a user tool has the same name', () => {
+  const cwd = newProj(); const home = newHome();
+  const sha = writeLive(cwd, 'shared', '#!/bin/bash\nprintf "project:%s\\n" "$1"\n');
+  const userScript = '#!/bin/bash\necho wrong-user-tool\n';
+  writeFileSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'shared'), userScript);
+  writeUserRegistry(home, [{ name: 'shared', path: 'use-only-toolfab-to-run/shared', status: 'approved', approvedSha256: createHash('sha256').update(userScript).digest('hex'), interpreter: 'bash' }]);
+  writeProjectRegistry(cwd, [{ name: 'shared', path: 'scripts/agent-tools/shared', status: 'approved', approvedSha256: sha, interpreter: 'bash', example: 'npx toolfab run shared argument' }]);
+  const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+  mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
+  symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
+  const table = runCli(['show', 'shared'], { cwd, home, env });
+  const jsonField = (json: string, field: string): string => {
+    const encoded = new RegExp(`"${field}":("(?:[^"\\\\]|\\\\.)*")`).exec(json)?.[1];
+    if (!encoded) throw new Error(`missing ${field}`);
+    const value: unknown = JSON.parse(encoded);
+    if (typeof value !== 'string') throw new Error(`invalid ${field}`);
+    return value;
+  };
+  const detail = runCli(['show', 'shared', '--json'], { cwd, home, env }).stdout;
+  const inventory = runCli(['list', '--json'], { cwd, home, env }).stdout;
+  const example = table.stdout.split('\n').find((line) => line.startsWith('npx toolfab run '));
+  const listed = jsonField(inventory, 'example');
+  expect(example).toBeDefined();
+  for (const command of [example, jsonField(detail, 'example'), listed]) {
+    if (!command) throw new Error('example missing');
+    const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe('project:argument\n');
+    expect(command).toBe(`${jsonField(detail, 'run')} argument`);
+  }
+});
+
+it('executes the list table run command when the project path contains a backtick', () => {
+  const cwd = join(newProj(), 'project`tick'); const home = newHome();
+  mkdirSync(join(cwd, '.claude', 'toolfab'), { recursive: true });
+  mkdirSync(join(cwd, 'scripts', 'agent-tools'), { recursive: true });
+  const sha = writeLive(cwd, 'sample', '#!/bin/bash\necho selected\n');
+  writeProjectRegistry(cwd, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
+  mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
+  symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
+  const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+  const table = runCli(['list'], { cwd, home, env });
+  const row = table.stdout.split('\n').find((line) => line.startsWith('| sample |'));
+  const command = /\| `(npx toolfab run .*)` \|$/.exec(row ?? '')?.[1];
+  if (!command) throw new Error('run command missing');
+  const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toBe('selected\n');
 });

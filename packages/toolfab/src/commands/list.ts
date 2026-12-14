@@ -49,6 +49,7 @@ export interface _ScopeReport {
     purpose: string;
     usage: string;
     run: string | null;
+    invocation: string | null;
     shadowed: boolean;
     duplicate: boolean;
     malformed: boolean;
@@ -196,6 +197,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, runP
         entry, identity, verify: line.status, verifiedPath: line.path,
         name: _metadataText(identity ?? ""), path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
         integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
+        invocation: runLine(identity, runProject),
         run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
         shadowed: false, duplicate: false, identityUncertain: false, malformedMatch: false,
         malformed: typeof entry.name !== "string" || typeof entry.path !== "string" || typeof entry.status !== "string",
@@ -286,7 +288,7 @@ function renderScope(report: _ScopeReport): string[] {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
-        `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${mdEscape(t.run)}\` |`,
+        `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${t.run ?? ""}\` |`,
     );
   }
   lines.push("");
@@ -392,10 +394,17 @@ export function _collectList(root: string | null = inventoryProject()): { report
 
 /** The public inventory projection is shared by list and single-tool details. */
 function inventoryTool(report: _ScopeReport, t: _ScopeReport["tools"][number]) {
+  const canonical = typeof t.identity === "string" ? _suggestToolfabCommand(`run ${t.identity}`) : null;
+  const stored = t.entry.example;
+  const example = t.invocation && canonical && typeof stored === "string" &&
+    !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(stored) &&
+    (stored === canonical || stored.startsWith(`${canonical} `)) &&
+    !t.shadowed && !t.duplicate && !t.malformed && !t.identityUncertain && !t.malformedMatch
+    ? t.invocation + stored.slice(canonical.length) : undefined;
   return {
     name: t.name, scope: report.label.toLowerCase(), path: t.path,
     status: t.status, integrity: t.integrity, purpose: t.purpose, usage: t.usage,
-    ...(typeof t.entry.example === "string" && t.entry.example.trim() ? { example: t.entry.example } : {}),
+    ...(example ? { example } : {}),
     toolScope: optionalText(t.entry.scope), run: t.run,
     shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
   };

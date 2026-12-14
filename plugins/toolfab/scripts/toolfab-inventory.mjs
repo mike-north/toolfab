@@ -428,6 +428,7 @@ function buildScopeReport(label, scope, budget, runProject) {
       integrity: line.status,
       purpose: optionalText(entry.purpose),
       usage: optionalText(entry.args),
+      invocation: runLine(identity, runProject),
       run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, runProject) : null,
       shadowed: false,
       duplicate: false,
