@@ -88,9 +88,9 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
-    if (live) claimed.add(resolve(scope.scriptAbs(live)));
+    if (live) claimed.add(Buffer.from(resolve(scope.scriptAbs(live))).toString("hex"));
     const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
-    if (stagedPath) claimed.add(resolve(scope.stagedAbs(stagedPath)));
+    if (stagedPath) claimed.add(Buffer.from(resolve(scope.stagedAbs(stagedPath))).toString("hex"));
   }
   const directories = kind === "project"
     ? [join(root, "scripts", _USER_LIVE_DIR), join(root, "scripts", "agent-tools"), join(stateDir, "staging")]
@@ -101,8 +101,8 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
     inventory.uninspected.push({ path: display(path), reason });
   };
-  const queue = directories.map((path) => ({ path, top: true }));
-  for (const { path, top } of queue) {
+  const queue = directories.map((path) => ({ path: Buffer.from(path), shown: path, top: true }));
+  for (const { path, shown, top } of queue) {
     let info;
     try { info = statSync(path); } catch (error: unknown) {
       // A missing lifecycle directory is normal; a broken link is not.
@@ -111,46 +111,53 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
       }
-      failure(path, error);
+      failure(shown, error);
       continue;
     }
     if (!info.isDirectory()) {
       if (top) {
-        inventory.uninspected.push({ path: display(path), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(resolve(path))) {
-        inventory.files.push(display(path));
+        inventory.uninspected.push({ path: display(shown), reason: "not a directory" });
+      } else if (info.isFile() && !claimed.has(path.toString("hex"))) {
+        inventory.files.push(display(shown));
       } else if (!info.isFile()) {
-        inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
+        inventory.uninspected.push({ path: display(shown), reason: "unsupported file type" });
       }
       continue;
     }
     if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-      inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached" });
       continue;
     }
     const id = `${String(info.dev)}:${String(info.ino)}`;
     const previous = budget.directories.get(id);
     if (previous !== undefined) {
-      inventory.uninspected.push({ path: display(path), reason: `already inspected at ${displayPath(previous)}` });
+      inventory.uninspected.push({ path: display(shown), reason: `already inspected at ${displayPath(previous)}` });
       continue;
     }
     let dir;
-    try { dir = opendirSync(path); } catch (error: unknown) { failure(path, error); continue; }
-    budget.directories.set(id, path);
+    try {
+      // Node accepts buffer names here, but its DirOptions type omits that supported encoding.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The returned name is checked before use.
+      dir = opendirSync(path, { encoding: "buffer" as BufferEncoding });
+    } catch (error: unknown) { failure(shown, error); continue; }
+    budget.directories.set(id, shown);
     try {
       while (budget.examined < MAX_INVENTORY_ENTRIES) {
         const entry = dir.readSync();
         if (!entry) break;
+        const name: unknown = entry.name;
+        if (!Buffer.isBuffer(name)) throw new Error("directory entry is not bytes");
         budget.examined++;
         queue.push({
-          path: join(path, entry.name),
+          path: Buffer.concat([path, Buffer.from("/"), name]),
+          shown: `${shown}/${encodeName(name)}`,
           top: false,
         });
       }
       if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-        inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+        inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached" });
       }
-    } catch (error: unknown) { failure(path, error); }
+    } catch (error: unknown) { failure(shown, error); }
     finally { dir.closeSync(); }
   }
   inventory.files.sort();
@@ -158,10 +165,31 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
   return inventory;
 }
 
+/** Preserve invalid UTF-8 bytes and literal backslashes as distinct names. */
+function encodeName(bytes: Buffer): string {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  let result = "";
+  for (let i = 0; i < bytes.length;) {
+    let decoded = "";
+    let size = 0;
+    for (let length = 1; length <= 4 && i + length <= bytes.length; length++) {
+      try { decoded = decoder.decode(bytes.subarray(i, i + length)); size = length; break; } catch { /* Try a longer UTF-8 sequence. */ }
+    }
+    if (size) { result += decoded.replaceAll("\\", "\\\\"); i += size; }
+    else { result += `\\x${(bytes[i] ?? 0).toString(16).padStart(2, "0")}`; i++; }
+  }
+  return result;
+}
+
 /** Encode a path without terminal controls or ambiguous escape sequences. */
 function displayPath(path: string): string {
   return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) =>
     `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** Render an inventory path whose filename escapes are already encoded. */
+function displayEncodedPath(path: string): string {
+  return displayPath(path).replaceAll("\\\\", "\\");
 }
 
 /** Optional descriptive fields are text only; malformed values carry no display metadata. */
@@ -178,7 +206,22 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
     }
-    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory.uninspected.push({ path: regPath, reason });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
+  }
+  try {
+    if (!statSync(regPath).isFile()) {
+      const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+      inventory.uninspected.push({ path: regPath, reason: "not a regular file" });
+      return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
+    }
+  } catch (error: unknown) {
+    const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory.uninspected.push({ path: regPath, reason });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
   }
   const registry: _Registry | null = _readRegistry(regPath);
   if (!registry) {
@@ -229,7 +272,24 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
       return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
     });
 
-  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
+  const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget);
+  for (const tool of tools) {
+    if (tool.status !== "approved") continue;
+    const normalized = scope.normalizeRegistered(tool.entry.path);
+    if (!normalized) continue;
+    const absolute = scope.scriptAbs(normalized);
+    const path = scope.kind === "project" ? relative(scope.root, absolute) : absolute;
+    try {
+      if (!statSync(absolute).isFile() && !inventory.uninspected.some((item) => item.path === path)) {
+        inventory.uninspected.push({ path, reason: "unsupported file type" });
+      }
+    } catch (error: unknown) {
+      const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+      if (reason !== "ENOENT" && !inventory.uninspected.some((item) => item.path === path)) inventory.uninspected.push({ path, reason });
+    }
+  }
+  inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
+  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory, tools, drafts };
 }
 
 /** Neutralize characters that would break a markdown table cell or escape an
@@ -494,12 +554,12 @@ export function _runList(json = false): number {
   const renderInventory = (inventory: _Inventory, label: string, unknown: boolean): void => {
     if (inventory.files.length > 0) {
       lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
-      for (const path of inventory.files) lines.push(`- \`${displayPath(path)}\``);
+      for (const path of inventory.files) lines.push(`- \`${displayEncodedPath(path)}\``);
       lines.push("");
     }
     if (inventory.uninspected.length > 0) {
       lines.push(`### Paths not inspected (${label} scope)`, "");
-      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\` (${item.reason})`);
+      for (const item of inventory.uninspected) lines.push(`- \`${displayEncodedPath(item.path)}\` (${item.reason})`);
       lines.push("");
     }
   };

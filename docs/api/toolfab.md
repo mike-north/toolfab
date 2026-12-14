@@ -507,6 +507,17 @@ Read the registry envelope and record entries without validating optional metada
 </td></tr>
 <tr><td>
 
+[\_readRegularFile(path)](./toolfab._readregularfile.md)
+
+
+</td><td>
+
+Read only regular files, opening without waiting for a FIFO writer.
+
+
+</td></tr>
+<tr><td>
+
 [\_readReplaces(value)](./toolfab._readreplaces.md)
 
 

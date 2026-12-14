@@ -402,7 +402,7 @@ async function main(): Promise<number> {
   // Recovery changes settings, so it takes the same lock as lifecycle writes.
   // Mutation commands recover their own scope under the lock they keep for
   // the transaction; previews only report that recovery is pending.
-  if (verb && !optionArgs.includes("--help") && !optionArgs.includes("-h")) {
+  if (verb && verb !== "list" && !optionArgs.includes("--help") && !optionArgs.includes("-h")) {
     const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve(rest[1]) : _projectRoot();
     const home = _resolveHome();
     const paths = new Set([_settingsPathFor(project), ...(home ? [_userSettingsPath(home)] : [])]);

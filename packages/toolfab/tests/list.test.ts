@@ -486,3 +486,73 @@ it('retains a non-string user path in table and JSON', () => {
   expect(table.stdout).toContain('| broken (malformed) | `42` |');
   expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', malformed: true, tools: [objectContaining({ name: 'broken', path: '42', malformed: true, run: null })] })]) }));
 });
+
+it.each([false, true])('reports non-regular registry without blocking (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const path = join(proj, '.claude', 'toolfab', 'registry.json');
+  expect(spawnSync('/usr/bin/mkfifo', [path]).status).toBe(0);
+  writeLive(proj, 'orphan', 'x');
+  const result = spawnSync(process.execPath, [CLI, 'list', ...(json ? ['--json'] : [])], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+  expect(result.error).toBeUndefined();
+  expect(result.stdout).toContain('registry.json');
+  expect(result.stdout).toContain('regular file');
+  expect(result.stdout).toContain('orphan');
+});
+
+it.each([false, true])('reports non-regular approved files without blocking (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const path = join(proj, 'scripts', 'agent-tools', 'pipe');
+  expect(spawnSync('/usr/bin/mkfifo', [path]).status).toBe(0);
+  writeProjectRegistry(proj, [{ name: 'pipe', path: 'scripts/agent-tools/pipe', status: 'approved', approvedSha256: '0'.repeat(64) }]);
+  const result = spawnSync(process.execPath, [CLI, 'list', ...(json ? ['--json'] : [])], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+  expect(result.error).toBeUndefined();
+  expect(result.stdout).toContain('scripts/agent-tools/pipe');
+  expect(result.stdout).toContain('unsupported file type');
+});
+
+it.each([false, true])('keeps invalid UTF-8 filenames distinct (json=%s)', (json) => {
+  const proj = newProj();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  writeFileSync(Buffer.concat([Buffer.from(dir + '/collision-'), Buffer.from([0xff])]), 'x');
+  writeFileSync(join(dir, 'collision-\ufffd'), 'x');
+  writeFileSync(join(dir, 'collision-\ufeff'), 'x');
+  writeFileSync(join(dir, 'collision-'), 'x');
+  writeFileSync(join(dir, String.raw`collision-\xff`), 'x');
+  const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home: newHome() });
+  if (json) {
+    const data: unknown = JSON.parse(result.stdout);
+    expect(data).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: "project", files: arrayContaining(['scripts/agent-tools/collision-\\xff', 'scripts/agent-tools/collision-\ufffd', 'scripts/agent-tools/collision-\ufeff', 'scripts/agent-tools/collision-', String.raw`scripts/agent-tools/collision-\\xff`]) })]) }));
+  } else {
+    expect(result.stdout).toContain(String.raw`collision-\xff`);
+    expect(result.stdout).toContain('collision-\ufffd');
+    expect(result.stdout).toContain('collision-\ufeff');
+    expect(result.stdout).toContain(String.raw`collision-\\xff`);
+  }
+});
+
+it.skipIf(process.getuid?.() === 0).each([false, true])('inventories readable files when settings directory is inaccessible (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'use-only-toolfab-to-run');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'orphan'), 'x');
+  chmodSync(join(proj, '.claude'), 0);
+  try {
+    const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home });
+    expect(result.stdout).toContain('orphan');
+    expect(result.stdout).toContain('.claude');
+    expect(result.stdout).toContain('EACCES');
+  } finally { chmodSync(join(proj, '.claude'), 0o700); }
+});
+
+it.each([false, true])('reports a non-regular registered file outside inventory directories (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  expect(spawnSync('/usr/bin/mkfifo', [join(proj, 'pipe')]).status).toBe(0);
+  writeProjectRegistry(proj, [{ name: 'pipe', path: 'pipe', status: 'approved', approvedSha256: '0'.repeat(64) }]);
+  const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home });
+  expect(result.stdout).toContain('pipe');
+  expect(result.stdout).toContain('unsupported file type');
+});

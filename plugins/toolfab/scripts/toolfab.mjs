@@ -34,8 +34,17 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { dirname, join as join2 } from "node:path";
 
-// src/lib/registry.ts
-import { readFileSync } from "node:fs";
+// src/lib/read-regular.ts
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+function _readRegularFile(path) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error("not a regular file");
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
 
 // src/lib/scope.ts
 import { statSync } from "node:fs";
@@ -208,7 +217,7 @@ function _resolveScope(userScope, projectRoot = _projectRoot()) {
 // src/lib/registry.ts
 function _readJsonOrNull(path) {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(_readRegularFile(path).toString("utf8"));
   } catch {
     return null;
   }
@@ -258,7 +267,7 @@ function _sha256OfBytes(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 function _sha256OfFile(absPath) {
-  return _sha256OfBytes(readFileSync2(absPath));
+  return _sha256OfBytes(_readRegularFile(absPath));
 }
 function _atomicWrite(path, content) {
   const dir = dirname(path);
@@ -1950,7 +1959,7 @@ import {
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { isAbsolute, join as join5, resolve as resolve3 } from "node:path";
-import { constants } from "node:os";
+import { constants as constants2 } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
 var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
@@ -2143,7 +2152,7 @@ function runInterpreter(program, file, args) {
     };
     child.once("error", finish);
     child.once("close", (status, signal) => {
-      const signo = signal ? constants.signals[signal] : void 0;
+      const signo = signal ? constants2.signals[signal] : void 0;
       finish(status ?? (signo !== void 0 ? 128 + signo : 1));
     });
   });
@@ -2242,9 +2251,9 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
-    if (live) claimed.add(resolve4(scope.scriptAbs(live)));
+    if (live) claimed.add(Buffer.from(resolve4(scope.scriptAbs(live))).toString("hex"));
     const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
-    if (stagedPath) claimed.add(resolve4(scope.stagedAbs(stagedPath)));
+    if (stagedPath) claimed.add(Buffer.from(resolve4(scope.stagedAbs(stagedPath))).toString("hex"));
   }
   const directories = kind === "project" ? [join6(root, "scripts", _USER_LIVE_DIR), join6(root, "scripts", "agent-tools"), join6(stateDir, "staging")] : [join6(stateDir, _USER_LIVE_DIR), join6(stateDir, "staging")];
   const inventory = { files: [], uninspected: [] };
@@ -2253,8 +2262,8 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
     inventory.uninspected.push({ path: display(path), reason });
   };
-  const queue = directories.map((path) => ({ path, top: true }));
-  for (const { path, top } of queue) {
+  const queue = directories.map((path) => ({ path: Buffer.from(path), shown: path, top: true }));
+  for (const { path, shown, top } of queue) {
     let info;
     try {
       info = statSync5(path);
@@ -2266,52 +2275,55 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
       }
-      failure(path, error);
+      failure(shown, error);
       continue;
     }
     if (!info.isDirectory()) {
       if (top) {
-        inventory.uninspected.push({ path: display(path), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(resolve4(path))) {
-        inventory.files.push(display(path));
+        inventory.uninspected.push({ path: display(shown), reason: "not a directory" });
+      } else if (info.isFile() && !claimed.has(path.toString("hex"))) {
+        inventory.files.push(display(shown));
       } else if (!info.isFile()) {
-        inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
+        inventory.uninspected.push({ path: display(shown), reason: "unsupported file type" });
       }
       continue;
     }
     if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-      inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached" });
       continue;
     }
     const id = `${String(info.dev)}:${String(info.ino)}`;
     const previous = budget.directories.get(id);
     if (previous !== void 0) {
-      inventory.uninspected.push({ path: display(path), reason: `already inspected at ${displayPath(previous)}` });
+      inventory.uninspected.push({ path: display(shown), reason: `already inspected at ${displayPath(previous)}` });
       continue;
     }
     let dir;
     try {
-      dir = opendirSync(path);
+      dir = opendirSync(path, { encoding: "buffer" });
     } catch (error) {
-      failure(path, error);
+      failure(shown, error);
       continue;
     }
-    budget.directories.set(id, path);
+    budget.directories.set(id, shown);
     try {
       while (budget.examined < MAX_INVENTORY_ENTRIES) {
         const entry = dir.readSync();
         if (!entry) break;
+        const name = entry.name;
+        if (!Buffer.isBuffer(name)) throw new Error("directory entry is not bytes");
         budget.examined++;
         queue.push({
-          path: join6(path, entry.name),
+          path: Buffer.concat([path, Buffer.from("/"), name]),
+          shown: `${shown}/${encodeName(name)}`,
           top: false
         });
       }
       if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-        inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+        inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached" });
       }
     } catch (error) {
-      failure(path, error);
+      failure(shown, error);
     } finally {
       dir.closeSync();
     }
@@ -2320,8 +2332,35 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
   return inventory;
 }
+function encodeName(bytes) {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  let result = "";
+  for (let i = 0; i < bytes.length; ) {
+    let decoded = "";
+    let size = 0;
+    for (let length = 1; length <= 4 && i + length <= bytes.length; length++) {
+      try {
+        decoded = decoder.decode(bytes.subarray(i, i + length));
+        size = length;
+        break;
+      } catch {
+      }
+    }
+    if (size) {
+      result += decoded.replaceAll("\\", "\\\\");
+      i += size;
+    } else {
+      result += `\\x${(bytes[i] ?? 0).toString(16).padStart(2, "0")}`;
+      i++;
+    }
+  }
+  return result;
+}
 function displayPath(path) {
   return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+function displayEncodedPath(path) {
+  return displayPath(path).replaceAll("\\\\", "\\");
 }
 function optionalText(value) {
   return typeof value === "string" ? value : "";
@@ -2334,7 +2373,22 @@ function buildScopeReport(label, scope, budget) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
     }
-    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory2.uninspected.push({ path: regPath, reason });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
+  }
+  try {
+    if (!statSync5(regPath).isFile()) {
+      const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+      inventory2.uninspected.push({ path: regPath, reason: "not a regular file" });
+      return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
+    }
+  } catch (error) {
+    const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory2.uninspected.push({ path: regPath, reason });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
   }
   const registry = _readRegistry(regPath);
   if (!registry) {
@@ -2383,7 +2437,24 @@ function buildScopeReport(label, scope, budget) {
     const identity = _registeredToolName(entry);
     return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
   });
-  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
+  const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget);
+  for (const tool of tools) {
+    if (tool.status !== "approved") continue;
+    const normalized = scope.normalizeRegistered(tool.entry.path);
+    if (!normalized) continue;
+    const absolute = scope.scriptAbs(normalized);
+    const path = scope.kind === "project" ? relative(scope.root, absolute) : absolute;
+    try {
+      if (!statSync5(absolute).isFile() && !inventory.uninspected.some((item) => item.path === path)) {
+        inventory.uninspected.push({ path, reason: "unsupported file type" });
+      }
+    } catch (error) {
+      const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+      if (reason !== "ENOENT" && !inventory.uninspected.some((item) => item.path === path)) inventory.uninspected.push({ path, reason });
+    }
+  }
+  inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
+  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory, tools, drafts };
 }
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
@@ -2641,12 +2712,12 @@ function _runList(json = false) {
   const renderInventory = (inventory, label, unknown) => {
     if (inventory.files.length > 0) {
       lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
-      for (const path of inventory.files) lines.push(`- \`${displayPath(path)}\``);
+      for (const path of inventory.files) lines.push(`- \`${displayEncodedPath(path)}\``);
       lines.push("");
     }
     if (inventory.uninspected.length > 0) {
       lines.push(`### Paths not inspected (${label} scope)`, "");
-      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\` (${item.reason})`);
+      for (const item of inventory.uninspected) lines.push(`- \`${displayEncodedPath(item.path)}\` (${item.reason})`);
       lines.push("");
     }
   };
@@ -3468,7 +3539,7 @@ function _recoverSettingsBackups(path) {
 
 // src/lib/settings-lock.ts
 import { createHash as createHash2, randomUUID } from "node:crypto";
-import { closeSync, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { closeSync as closeSync2, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync as openSync2, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { userInfo } from "node:os";
 import { basename as basename3, dirname as dirname9, join as join12 } from "node:path";
 var WAIT_MS = 3e3;
@@ -3508,8 +3579,8 @@ function removeStaleLock(lock) {
   const prefix = `${basename3(lock)}.claim-`;
   const claimName = `${prefix}${String(process.pid)}-${randomUUID()}`;
   const claim = join12(dir, claimName);
-  const fd = openSync(claim, "wx", 384);
-  closeSync(fd);
+  const fd = openSync2(claim, "wx", 384);
+  closeSync2(fd);
   try {
     for (const name of readdirSync3(dir)) {
       if (name === claimName) continue;
@@ -3553,7 +3624,7 @@ function _withSettingsLock(settings, action) {
   for (; ; ) {
     let fd;
     try {
-      fd = openSync(lock, "wx", 384);
+      fd = openSync2(lock, "wx", 384);
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") {
         process.stderr.write(`Error: could not acquire lock ${lock}: ${_errorMessage(error)}
@@ -3581,10 +3652,10 @@ function _withSettingsLock(settings, action) {
     }
     try {
       writeFileSync7(fd, JSON.stringify({ pid: process.pid }));
-      closeSync(fd);
+      closeSync2(fd);
     } catch (error) {
       try {
-        closeSync(fd);
+        closeSync2(fd);
       } catch {
       }
       try {
@@ -3953,7 +4024,7 @@ async function main() {
   }
   const verb = argv[0];
   const rest = argv.slice(1);
-  if (verb && !optionArgs.includes("--help") && !optionArgs.includes("-h")) {
+  if (verb && verb !== "list" && !optionArgs.includes("--help") && !optionArgs.includes("-h")) {
     const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve6(rest[1]) : _projectRoot();
     const home = _resolveHome();
     const paths = /* @__PURE__ */ new Set([_settingsPathFor(project), ...home ? [_userSettingsPath(home)] : []]);

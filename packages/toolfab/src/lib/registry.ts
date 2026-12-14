@@ -4,7 +4,7 @@
  * Schema reference:
  * plugins/toolfab/skills/toolfab/references/registry-schema.md
  */
-import { readFileSync } from "node:fs";
+import { _readRegularFile } from "./read-regular.js";
 import { _normalizePath } from "./scope.js";
 
 /** A pending artifact is distinct from live approval; its advisory hash is never an approval pin.
@@ -55,7 +55,7 @@ export interface _Registry {
 /** Optional registry/config reads return unknown data and leave failure policy to their consumers. @internal */
 export function _readJsonOrNull(path: string): unknown {
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as unknown;
+    return JSON.parse(_readRegularFile(path).toString("utf8")) as unknown;
   } catch {
     return null;
   }

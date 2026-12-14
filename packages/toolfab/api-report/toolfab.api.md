@@ -283,6 +283,9 @@ export function _readJsonOrNull(path: string): unknown;
 export function _readRegistry(path: string): _Registry | null;
 
 // @internal
+export function _readRegularFile(path: string): Buffer;
+
+// @internal
 export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | null;
 
 // @internal
