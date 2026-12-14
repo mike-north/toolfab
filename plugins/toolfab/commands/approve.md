@@ -76,12 +76,10 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
    inert, and the previous live version (if any) keeps serving every
    invocation untouched.
 
-   Most projects have not set this up: skip the rest of this step unless
-   `.attest-it/` exists in the project.
-
-   **If this project has run `toolfab approve --setup`** (project scope
-   only — see "Setting up the attest-it admission gate" below), the commit
-   run additionally SEALS and VERIFIES an
+   **For project scope, admission is selected only when the config has the
+   recognized gate and suite and the signer-pin file exists.** If any is not
+   detected, promotion skips admission, even after `toolfab approve --setup`.
+   When selected, the commit run seals and verifies an
    [`attest-it`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md) admission
    before it places anything. What that looks like depends on where the
    promotion command is actually run:
@@ -99,8 +97,8 @@ Use `toolfab --help` to identify the location rule for `<user-state-dir>`.
      rule). If you (the agent) ever see this message, tell the user to run
      that command in their own terminal, then re-run the promotion command.
 
-   A missing, stale (edited-since-sealed), or wrong-signer seal refuses the
-   whole promotion with a distinct message; nothing is written.
+   When admission is selected, a missing, stale (edited-since-sealed), or
+   wrong-signer seal refuses promotion before placement.
 
 5. **Verify and report.** Once the user says they've run it, confirm the
    promotion landed with the read-only check:
@@ -177,9 +175,9 @@ confirmation in this turn.
 Optional. Skip this section unless the user asks for presence-backed approvals.
 
 Per [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md)
-a project may opt into
-requiring a cryptographic, presence-backed human seal before every promotion. This is entirely
-optional and additive — a project that skips it keeps today's pin-only ceremony forever.
+a project may scaffold optional attest-it admission. Promotion selects it only
+while the gate, suite and signer-pin file are detected; otherwise it skips admission,
+even if setup was run. Physical presence has not been verified by these checks.
 
 If the user asks to set this up: they must already have an `attest-it` identity
 (`attest-it identity create`) backed by 1Password or a YubiKey — **never** run `attest-it identity

@@ -83,7 +83,7 @@ branch). Consequences, in order of arrival:
    self-enrolled seal is by a *different* signer.
 2. **Interim promotion check (this design)**: promotion runs plain `verify` as the fast
    pre-check **plus a signer-identity pin**: toolfab's config records the human identity's
-   public-key fingerprint at setup, and promotion requires the admission seal's signer to
+   public-key fingerprint at setup, and selected admission requires the seal's signer to
    match that pin — an anchor *outside* the working-tree policy file. This closes the
    self-enrollment hole for promotion without pretending to be a full base-anchored
    verification. Fail: refuse promotion (fail closed to asking — the human can inspect).
@@ -113,7 +113,7 @@ no API change requested). Consequences for this design, none of them blocking:
 attest-it seals **committed content in a clean git tree** — it is git-shaped by design.
 
 - **Project scope**: works today. The project repo hosts `.attest-it/` policy and the sealed
-  registry/staging paths; admission requires the staged tool + registry entry committed
+  registry/staging paths; when selected, admission requires the staged tool + registry entry committed
   (which also gives admission a durable review artifact for free).
 - **User scope** (`<user-state-dir>/`): not a git repo today. Making it one just for
   seals would hand-scaffold exactly the runtime state D-003 says the ratification
@@ -141,11 +141,10 @@ approve <name>:
   2. dry-run only: render a diff or full text from that buffer and stop
      (a later apply is a separate invocation and reads staging again)
   3. if admission is detected, SEAL: attest-it run --suite toolfab-admission
-     - refuses on dirty tree (attest-it's own rule)
-     - runs in the HUMAN's independent terminal; the human confirms at the attest-it
-       prompt via the per-signature presence action (the presence moment)
-     - agent-driven mode: approve emits this exact command + review surface and polls
-       for the seal; it never hosts the prompt
+     - refuses on a dirty relevant tree
+     - interactive apply runs the seal command in its terminal
+     - noninteractive apply prints the seal command and polls for a seal; it
+       does not display the dry-run review or host the prompt
   4. if admission is detected, VERIFY: signer-fingerprint pin check; refuse on failure
   5. apply manifest (write the buffer read in step 1; 0555+uchg, recompute pin, ensure rule)
   6. proposed: register into steering             (not implemented)
@@ -162,13 +161,13 @@ deleted (history is the audit trail) — the registry state and live placement a
 
 - Ships after the staged/live split (sequenced #75 → #76); requires it (sealing targets
   staged content).
-- Existing approved tools remain pin-only until their next promotion, at which point they
-  acquire a seal — same lazy-migration posture as the staged/live protection bits.
+- Existing approved tools remain pin-only. A later promotion checks admission only
+  when the gate, suite and signer-pin file are detected; otherwise it skips admission.
 - One-time setup per scope: `attest-it init` scaffolding + identity check (**including the
   per-signature-presence verification of AC3a**) + gate/suite definition + signer-fingerprint
   pin recorded. Shipped as an `approve --setup` (or skill step), never run silently.
-- No version of this weakens an existing gate: a tool that fails seal verification falls to
-  refuse-promotion / ask, never to silent allowance.
+- When admission is selected, a tool that fails seal verification is refused.
+  Missing detection inputs cause promotion to skip admission.
 
 ## Acceptance criteria
 
@@ -197,8 +196,8 @@ deleted (history is the audit trail) — the registry state and live placement a
    interrupts the live tool (staged/live invariant preserved end-to-end with seals on).
 5. **Dirty-tree refusal**: admission against a dirty tree fails with attest-it's own error,
    surfaced legibly by approve.
-6. **Fail-closed**: missing seal, invalid seal, signer mismatch, attest-it unavailable — all
-   refuse promotion with distinct legible errors; none blocks the *live* tool from serving
+6. **When admission is selected**, missing seal, invalid seal, signer mismatch or
+   attest-it unavailable refuse promotion with distinct legible errors; none blocks the *live* tool from serving
    under its existing valid admission; nothing ever silently promotes.
 7. Docs: registry-schema/authoring-checklist updated; the trust-boundary section (interim
    pre-check + signer pin vs. eventual base-anchored CI) documented where users will read it.

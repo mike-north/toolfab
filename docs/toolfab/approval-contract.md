@@ -26,8 +26,10 @@ part changes, approval fails and review and approval must be repeated. No versio
 from the set may run until the entire set is published; a partial or interrupted
 publication does not make any of its new versions runnable. Signed evidence
 must prove both the complete change-set membership and completed publication
-for the selected version, bound to that same reviewed snapshot. Run must verify
-that evidence; editable registry metadata alone must never establish either.
+for the selected version, bound to that same reviewed snapshot. A signer
+authorized under the same pinned user policy as the tool seals must sign the
+publication evidence. Run must verify that evidence; editable registry metadata
+alone must never establish either.
 The encoding of that evidence remains open. Previously published sealed
 versions remain available subject to their own run conditions.
 

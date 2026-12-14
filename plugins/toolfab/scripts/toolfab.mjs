@@ -1330,9 +1330,9 @@ async function _runApproveSetup({ root }) {
     [
       ...notes,
       "",
-      "Admission is now configured for this project. Every future `toolfab approve` run for a",
-      "project-scope tool will require a valid attest-it seal from the pinned signer before",
-      "promotion \u2014 commit the staged draft and registry entry, then run",
+      "Admission is now configured for this project. A project-scope promotion checks the seal",
+      "when the gate, suite and signer-pin file are detected; otherwise promotion skips admission.",
+      "While admission is selected, commit the staged draft and registry entry, then run",
       `\`attest-it run --suite ${_ADMISSION_SUITE_NAME}\` yourself (in your own terminal) before approving.`
     ].join("\n") + "\n"
   );

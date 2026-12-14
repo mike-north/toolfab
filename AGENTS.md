@@ -1,7 +1,7 @@
 <!-- ecosystem-map:begin -->
 # Ecosystem map
 
-Map version: 6. This file is kept verbatim, byte for byte, in every repository of the ecosystem. It
+Map version: 7. This file is kept verbatim, byte for byte, in every repository of the ecosystem. It
 changes only with the version number raised, and the new text is then copied to every repository in
 one pass. A copy that differs from the others is a defect in that repository, not a local variant.
 Nothing in this file names a branch, a commit, a terminal, a date, or a person, so that it never has
@@ -160,10 +160,11 @@ patch and base commit with expiry. A separate durable seal is minted over result
 merge; it may reference that approval and never expires. The seal contract, implementation status
 and open decisions are documented in this repository's approval design.
 
-Submit rules over results belong to toolfab. It calls toolprep for findings, readiness and drift,
-is intended to show toolprep's SARIF at approval, and records capability summaries from readiness.
-Showing toolprep SARIF at approval is not implemented. Toolprep owns model-based review; toolfab never sends tool text to an outside provider. Toolfab registers
-ordinary rule instances through command-steering's format.
+Submit rules over results belong to toolfab. The target is to call toolprep for findings, readiness
+and drift, show its SARIF at approval, and record capability summaries from readiness. Calling
+toolprep, showing its SARIF at approval and recording those summaries are not implemented.
+Toolprep owns model-based review; toolfab never sends tool text to an outside provider. Toolfab
+registers ordinary rule instances through command-steering's format.
 
 Must not: assess, fingerprint, or compute readiness itself; grow its own checker; match or
 steer commands at invocation time; define its own rule or matcher format.

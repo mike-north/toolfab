@@ -58,7 +58,9 @@ calls; and the invocation hook checks registered pins. None covers every access 
 ## Admission and CLI
 
 Project `approve --setup` can scaffold optional attest-it admission and a signer pin. The admission
-check verifies a seal and signer against relevant project content. Synthetic-key and provider tests
+check is selected only if the recognized gate and suite and signer-pin file are
+detected; otherwise promotion skips admission, even after setup. When selected, it
+verifies a seal and signer against relevant project content. Synthetic-key and provider tests
 do not prove physical presence; the [manual presence procedure](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/manual-tests/attest-it-admission-presence.md)
 remains unrun. User scope does not implement the project attest-it admission gate; its
 local pin and settings workflow remains.

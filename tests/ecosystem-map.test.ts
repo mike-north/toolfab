@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 
 import { expect, it } from 'vitest';
 
-/** The complete v6 source, including its final newline, determines this digest. */
-const ratifiedSha256 = 'e2b5cfb396a2f73a7cea91ab44d8bc029b3f9f1c669e8588d540270b2628c609';
+/** The complete v7 source, including its final newline, determines this digest. */
+const ratifiedSha256 = 'afe5a2a484037d1e869f6c142cf15e975eb8db64c53d7e954851a52eea7f7ff0';
 
-it('keeps exactly one full-line map boundary and the complete ratified v6 bytes', () => {
+it('keeps exactly one full-line map boundary and the complete ratified v7 bytes', () => {
   const instructions = readFileSync(new URL('../AGENTS.md', import.meta.url));
   const text = instructions.toString('utf8');
   const begin = '<!-- ecosystem-map:begin -->';
