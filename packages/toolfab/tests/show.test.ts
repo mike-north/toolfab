@@ -188,8 +188,8 @@ it('executes the displayed example in the selected project when a user tool has 
   }
 });
 
-it('executes the list table run command when the project path contains a backtick', () => {
-  const cwd = join(newProj(), 'project`tick'); const home = newHome();
+it.each(['project`tick', 'project|pipe', 'project`````ticks|pipe'])( 'renders and executes the list command for %s', (directory) => {
+  const cwd = join(newProj(), directory); const home = newHome();
   mkdirSync(join(cwd, '.claude', 'toolfab'), { recursive: true });
   mkdirSync(join(cwd, 'scripts', 'agent-tools'), { recursive: true });
   const sha = writeLive(cwd, 'sample', '#!/bin/bash\necho selected\n');
@@ -199,8 +199,16 @@ it('executes the list table run command when the project path contains a backtic
   const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   const table = runCli(['list'], { cwd, home, env });
   const row = table.stdout.split('\n').find((line) => line.startsWith('| sample |'));
-  const command = /\| `(npx toolfab run .*)` \|$/.exec(row ?? '')?.[1];
-  if (!command) throw new Error('run command missing');
+  expect(row).toBeDefined();
+  expect(row?.split('|')).toHaveLength(9);
+  expect(row).toContain('see below');
+  const fenced = /^(`{3,})sh\n([^\n]+)\n\1$/m.exec(table.stdout);
+  if (!fenced?.[1] || !fenced[2]) throw new Error('fenced command missing');
+  const command = fenced[2];
+  expect(command).toContain(directory);
+  for (const ticks of command.matchAll(/`+/g)) expect(fenced[1].length).toBeGreaterThan(ticks[0].length);
+  const json: unknown = JSON.parse(runCli(['show', 'sample', '--json'], { cwd, home, env }).stdout);
+  expect(json).toMatchObject({ tool: { run: command } });
   const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toBe('selected\n');

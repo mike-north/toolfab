@@ -284,14 +284,23 @@ function renderScope(report: _ScopeReport): string[] {
   }
   lines.push(`| name | path | status | integrity | purpose | args | run |`);
   lines.push(`|---|---|---|---|---|---|---|`);
+  const commandsBelow: { name: string; command: string }[] = [];
   for (const t of report.tools) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
+    const command = t.run ?? "";
+    const needsFence = /[`|]/.test(command);
+    if (needsFence) commandsBelow.push({ name: t.name, command });
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
-        `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | \`${t.run ?? ""}\` |`,
+        `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${needsFence ? "see below" : `\`${command}\``} |`,
     );
   }
   lines.push("");
+  for (const { name, command } of commandsBelow) {
+    const longest = Math.max(2, ...Array.from(command.matchAll(/`+/g), (match) => match[0].length));
+    const fence = "`".repeat(longest + 1);
+    lines.push(`Run ${mdEscape(name)}:`, "", `${fence}sh`, command, fence, "");
+  }
   if (report.drafts.length > 0) {
     lines.push(`### Pending drafts (${report.label.toLowerCase()} scope)`);
     lines.push("");
