@@ -4,10 +4,12 @@
  * errors, per plugins/toolfab/commands/list.md and
  * docs/toolfab/cli-surface.md §Verbs.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  CLI,
   cleanupTmpDirs,
   newHome,
   newProj,
@@ -64,6 +66,95 @@ describe("toolfab list", () => {
     const result = runCli(["list"], { proj, home });
     expect(result.status).toBe(0);
     expect(result.stdout).not.toContain("Not registered");
+  });
+
+  it("flushes a large piped inventory before exiting", () => {
+    const proj = newProj();
+    for (let i = 0; i < 3000; i++) writeFileSync(join(proj, "scripts", "agent-tools", `file-${String(i).padStart(4, "0")}`), "x");
+    const result = spawnSync("/bin/sh", ["-c", '"$1" "$2" list | (sleep 1; cat)', "sh", process.execPath, CLI], {
+      env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: newHome(), XDG_CONFIG_HOME: "", APPDATA: "" }, encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("file-2999");
+    expect(result.stdout).toContain("## Summary");
+  });
+
+  it("inspects project folders when the registries share a file", () => {
+    const proj = newProj();
+    const home = newHome();
+    writeUserRegistry(home, []);
+    symlinkSync(join(home, ".config", "toolfab", "registry.json"), join(proj, ".claude", "toolfab", "registry.json"));
+    writeLive(proj, "project-stray", "x");
+    const result = runCli(["list"], { proj, home });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("scripts/agent-tools/project-stray");
+  });
+
+  it("inspects folders despite a malformed registry", () => {
+    const proj = newProj();
+    writeFileSync(join(proj, ".claude", "toolfab", "registry.json"), "{");
+    writeLive(proj, "stray-after-error", "x");
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("PARSE ERROR");
+    expect(result.stdout).toContain("scripts/agent-tools/stray-after-error");
+    expect(result.stdout).toContain("registration could not be determined");
+  });
+
+  it("follows directory links while detecting cycles", () => {
+    const proj = newProj();
+    const target = join(proj, "target");
+    mkdirSync(target);
+    writeFileSync(join(target, "linked-script"), "x");
+    symlinkSync(target, join(proj, "scripts", "agent-tools", "linked"));
+    symlinkSync(join(proj, "scripts", "agent-tools"), join(target, "cycle"));
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("scripts/agent-tools/linked/linked-script");
+    expect(result.stdout).toContain("not inspected");
+  });
+
+  it("reports names used for housekeeping when nested inside tool folders", () => {
+    const proj = newProj();
+    const nested = join(proj, "scripts", "agent-tools", "nested");
+    mkdirSync(nested);
+    for (const name of ["README.md", "registry.json", ".gitignore", ".gitkeep"]) writeFileSync(join(nested, name), "x");
+    const result = runCli(["list"], { proj, home: newHome() });
+    for (const name of ["README.md", "registry.json", ".gitignore", ".gitkeep"]) expect(result.stdout).toContain(`nested/${name}`);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("reports a directory it cannot read", () => {
+    const proj = newProj();
+    const dir = join(proj, "scripts", "agent-tools", "private");
+    mkdirSync(dir);
+    chmodSync(dir, 0o000);
+    try {
+      const result = runCli(["list"], { proj, home: newHome() });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("not inspected");
+      expect(result.stdout).toContain("scripts/agent-tools/private");
+    } finally { chmodSync(dir, 0o700); }
+  });
+
+  it("escapes control characters and distinguishes literal escape sequences", () => {
+    const proj = newProj();
+    const dir = join(proj, "scripts", "agent-tools");
+    writeFileSync(join(dir, "line\nbreak"), "x");
+    writeFileSync(join(dir, "line\\nbreak"), "x");
+    writeFileSync(join(dir, "color\u001b[31m"), "x");
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.stdout).toContain(String.raw`line\nbreak`);
+    expect(result.stdout).toContain(String.raw`line\\nbreak`);
+    expect(result.stdout).toContain(String.raw`color\u001b[31m`);
+    expect(result.stdout).not.toContain("\u001b");
+  });
+
+  it("escapes controls in registry metadata as well as discovered paths", () => {
+    const proj = newProj();
+    writeProjectRegistry(proj, [{ name: "color\u001b[31m", path: "scripts/agent-tools/a\u001b[0m", status: "draft" }]);
+    const result = runCli(["list"], { proj, home: newHome() });
+    expect(result.stdout).not.toContain("\u001b");
+    expect(result.stdout).toContain(String.raw`\u001b`);
   });
 
   it("renders an OK approved tool with its integrity status", () => {

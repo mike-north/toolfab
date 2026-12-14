@@ -325,7 +325,7 @@ function parseDraftArgs(rest: string[]): _DraftOptions | string {
 }
 
 /** Route public CLI verbs to their existing handlers and keep help/version paths read-only. */
-function main(): void {
+async function main(): Promise<number> {
   const argv = process.argv.slice(2);
   // A tool's stderr belongs to the tool, so run stays quiet about Node.
   const versionWarning = _nodeVersionWarning(process.versions.node);
@@ -333,7 +333,7 @@ function main(): void {
 
   if (argv[0] !== "run" && (argv.includes("--version") || argv[0] === "version")) {
     process.stdout.write(`${VERSION}\n`);
-    process.exit(0);
+    return 0;
   }
 
   const verb = argv[0];
@@ -348,12 +348,12 @@ function main(): void {
       const arg = rest[i] ?? "";
       if (arg === "--help" || arg === "-h") {
         process.stdout.write(RUN_HELP);
-        process.exit(0);
+        return 0;
       } else if (arg === "--project") {
         projectDir = rest[i + 1];
         if (projectDir === undefined) {
           process.stderr.write("Error: --project needs a directory.\n\n" + RUN_HELP);
-          process.exit(126);
+          return 126;
         }
         i++;
       } else {
@@ -363,150 +363,140 @@ function main(): void {
     const name = rest[i];
     if (name === undefined) {
       process.stderr.write("Error: expected a tool <name>.\n\n" + RUN_HELP);
-      process.exit(127);
+      return 127;
     }
-    _runTool({ name, args: rest.slice(i + 1), projectDir })
-      .then((code) => process.exit(code))
-      .catch((err: unknown) => {
-        process.stderr.write(`Error: ${_errorMessage(err)}\n`);
-        process.exit(126);
-      });
-    return;
+    try {
+      return await _runTool({ name, args: rest.slice(i + 1), projectDir });
+    } catch (err: unknown) {
+      process.stderr.write(`Error: ${_errorMessage(err)}\n`);
+      return 126;
+    }
   }
 
   const wantsHelp = argv.includes("--help") || argv.includes("-h");
 
   if (!verb || (wantsHelp && !(/^(approve|revoke|verify|lint|list|analyze|draft|check)$/.exec(verb)))) {
     process.stdout.write(HELP);
-    process.exit(verb ? 0 : 1);
+    return verb ? 0 : 1;
   }
 
   switch (verb) {
     case "approve": {
       if (wantsHelp) {
         process.stdout.write(APPROVE_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.includes("--setup")) {
         if (rest.includes("--user")) {
           process.stderr.write(
             "Error: --setup is project-scope only (D-018); there is no --user form.\n\n" + APPROVE_HELP,
           );
-          process.exit(1);
+          return 1;
         }
-        _runApproveSetup({ root: _projectRoot() })
-          .then((code) => process.exit(code))
-          .catch((err: unknown) => {
-            process.stderr.write(`Error: ${_errorMessage(err)}\n`);
-            process.exit(1);
-          });
-        return;
+        try {
+          return await _runApproveSetup({ root: _projectRoot() });
+        } catch (err: unknown) {
+          process.stderr.write(`Error: ${_errorMessage(err)}\n`);
+          return 1;
+        }
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
       const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + APPROVE_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runApprove({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
-      break;
+      return _runApprove({ rawPath: pathArgs[0], commit: !dryRun, userScope });
     }
     case "revoke": {
       if (wantsHelp) {
         process.stdout.write(REVOKE_HELP);
-        process.exit(0);
+        return 0;
       }
       const userScope = rest.includes("--user");
       const dryRun = rest.includes("--dry-run");
       const pathArgs = rest.filter((a) => a !== "--user" && a !== "--dry-run");
       if (pathArgs.length !== 1 || !pathArgs[0]) {
         process.stderr.write("Error: expected exactly one <path> argument.\n\n" + REVOKE_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runRevoke({ rawPath: pathArgs[0], commit: !dryRun, userScope }));
-      break;
+      return _runRevoke({ rawPath: pathArgs[0], commit: !dryRun, userScope });
     }
     case "verify": {
       if (wantsHelp) {
         process.stdout.write(VERIFY_HELP);
-        process.exit(0);
+        return 0;
       }
       const userScope = rest.includes("--user");
       const pathArgs = rest.filter((a) => a !== "--user");
       if (pathArgs.length > 1) {
         process.stderr.write("Error: verify takes at most one <path> argument.\n\n" + VERIFY_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runVerify({ rawPath: pathArgs[0], userScope }));
-      break;
+      return _runVerify({ rawPath: pathArgs[0], userScope });
     }
     case "lint": {
       if (wantsHelp) {
         process.stdout.write(LINT_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.length !== 1 || !rest[0]) {
         process.stderr.write("Error: expected exactly one <file> argument.\n\n" + LINT_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runLint({ file: rest[0] }));
-      break;
+      return _runLint({ file: rest[0] });
     }
     case "draft": {
       if (wantsHelp) {
         process.stdout.write(DRAFT_HELP);
-        process.exit(0);
+        return 0;
       }
       const parsed = parseDraftArgs(rest);
       if (typeof parsed === "string") {
         process.stderr.write(`Error: ${parsed}\n\n` + DRAFT_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runDraft(parsed));
-      break;
+      return _runDraft(parsed);
     }
     case "check": {
       if (wantsHelp) {
         process.stdout.write(CHECK_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.length !== 1 || !rest[0]) {
         process.stderr.write("Error: expected exactly one quoted \"<command>\" argument.\n\n" + CHECK_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runCheck(rest[0]));
-      break;
+      return _runCheck(rest[0]);
     }
     case "list": {
       if (wantsHelp) {
         process.stdout.write(LIST_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.length > 0) {
         process.stderr.write("Error: list takes no arguments.\n\n" + LIST_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runList());
-      break;
+      return _runList();
     }
     case "analyze": {
       if (wantsHelp) {
         process.stdout.write(ANALYZE_HELP);
-        process.exit(0);
+        return 0;
       }
       if (rest.length > 0) {
         process.stderr.write("Error: analyze takes no arguments.\n\n" + ANALYZE_HELP);
-        process.exit(1);
+        return 1;
       }
-      process.exit(_runAnalyze());
-      break;
+      return _runAnalyze();
     }
     default: {
       process.stderr.write(`Error: unknown verb "${verb}".\n\n` + HELP);
-      process.exit(1);
+      return 1;
     }
   }
 }
 
-main();
+void main().then((code) => { process.exitCode = code; });

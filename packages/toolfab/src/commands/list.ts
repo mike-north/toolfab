@@ -4,7 +4,7 @@
  * relay-markdown (docs/toolfab/cli-surface.md §Output model): the agent
  * copies this verbatim into chat; nothing here is composed per-run in prose.
  */
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
@@ -30,7 +30,7 @@ interface ScopeReport {
   regPath: string;
   parseError: boolean;
   absent: boolean;
-  unregistered: string[];
+  inventory: Inventory;
   tools: {
     entry: _ToolEntry;
     verify: _VerifyStatus;
@@ -43,50 +43,85 @@ interface ScopeReport {
   }[];
 }
 
-/** Find files in the lifecycle directories that no registry path claims. */
-function unregisteredFiles(scope: _Scope, registry: _Registry | null): string[] {
+/** Files found and paths that could not be inspected, relative to the project or absolute for user state. */
+interface Inventory {
+  files: string[];
+  uninspected: { path: string; reason: string }[];
+}
+
+/** Inspect lifecycle directories, following links only while their targets are outside the current ancestry. */
+function inspectDirectories(kind: "project" | "user", root: string, stateDir: string, scope: _Scope | null, registry: _Registry | null): Inventory {
   const claimed = new Set<string>();
-  for (const entry of registry?.tools ?? []) {
+  if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
     if (live) claimed.add(resolve(scope.scriptAbs(live)));
-    const staged = _readStagedDraft(entry.staged);
-    const stagedPath = scope.normalizeStaged(staged?.path);
+    const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
     if (stagedPath) claimed.add(resolve(scope.stagedAbs(stagedPath)));
   }
-  const directories = scope.kind === "project"
-    ? [join(scope.root, "scripts", _USER_LIVE_DIR), join(scope.root, "scripts", "agent-tools"), join(scope.stateDir, "staging")]
-    : [join(scope.stateDir, _USER_LIVE_DIR), join(scope.stateDir, "staging")];
-  const files: string[] = [];
-  const visit = (dir: string): void => {
+  const directories = kind === "project"
+    ? [join(root, "scripts", _USER_LIVE_DIR), join(root, "scripts", "agent-tools"), join(stateDir, "staging")]
+    : [join(stateDir, _USER_LIVE_DIR), join(stateDir, "staging")];
+  const inventory: Inventory = { files: [], uninspected: [] };
+  const display = (path: string): string => kind === "project" ? relative(root, path) : path;
+  const failure = (path: string, error: unknown): void => {
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory.uninspected.push({ path: display(path), reason });
+  };
+  const visit = (path: string, ancestors: Set<string>, top: boolean): void => {
+    let info;
+    try { info = statSync(path); } catch (error: unknown) {
+      // A missing lifecycle directory is normal; a broken link is not.
+      if (top && error instanceof Error && "code" in error && error.code === "ENOENT") {
+        try { lstatSync(path); } catch (linkError: unknown) {
+          if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") return;
+        }
+      }
+      failure(path, error);
+      return;
+    }
+    if (!info.isDirectory()) {
+      if (top) inventory.uninspected.push({ path: display(path), reason: "not a directory" });
+      else if (info.isFile() && !claimed.has(resolve(path))) inventory.files.push(display(path));
+      return;
+    }
+    const id = `${String(info.dev)}:${String(info.ino)}`;
+    if (ancestors.has(id)) {
+      inventory.uninspected.push({ path: display(path), reason: "directory cycle" });
+      return;
+    }
     let entries;
-    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) { visit(path); continue; }
-      if ([".gitkeep", ".gitignore", "README.md", "registry.json"].includes(entry.name)) continue;
-      try {
-        if (!statSync(path).isFile() || claimed.has(resolve(path))) continue;
-      } catch { continue; }
-      files.push(scope.kind === "project" ? relative(scope.root, path) : path);
+    try { entries = readdirSync(path); } catch (error: unknown) { failure(path, error); return; }
+    const next = new Set(ancestors).add(id);
+    for (const name of entries) {
+      if (top && [".gitkeep", ".gitignore", "README.md"].includes(name)) continue;
+      visit(join(path, name), next, false);
     }
   };
-  for (const dir of directories) visit(dir);
-  return files.sort();
+  for (const directory of directories) visit(directory, new Set(), true);
+  inventory.files.sort();
+  inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
+  return inventory;
+}
+
+/** Encode a path without terminal controls or ambiguous escape sequences. */
+function displayPath(path: string): string {
+  return JSON.stringify(path).slice(1, -1).replace(/[\u007f-\u009f\u2028\u2029`|]/g, (char) =>
+    `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
 function buildScopeReport(label: string, scope: _Scope): ScopeReport {
   const regPath = scope.regPath;
   if (!existsSync(regPath)) {
-    return { label, regPath, parseError: false, absent: true, unregistered: unregisteredFiles(scope, null), tools: [], drafts: [] };
+    return { label, regPath, parseError: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null), tools: [], drafts: [] };
   }
   const registry: _Registry | null = _readRegistry(regPath);
   if (!registry) {
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
     // disarmed for this scope until the JSON is fixed. Surface prominently.
-    return { label, regPath, parseError: true, absent: false, unregistered: [], tools: [], drafts: [] };
+    return { label, regPath, parseError: true, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null), tools: [], drafts: [] };
   }
 
   const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
@@ -121,16 +156,17 @@ function buildScopeReport(label: string, scope: _Scope): ScopeReport {
       return { entry, staged, state };
     });
 
-  return { label, regPath, parseError: false, absent: false, unregistered: unregisteredFiles(scope, registry), tools, drafts };
+  return { label, regPath, parseError: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry), tools, drafts };
 }
 
 /** Neutralize characters that would break a markdown table cell or escape an
- * inline-code span: pipes and newlines always; backticks are replaced with a
+ * inline-code span: controls and pipes are escaped; backticks are replaced with a
  * straight quote because several cells are rendered inside `…` spans, where a
  * backtick cannot be backslash-escaped and would terminate the span (letting
  * registry-controlled text inject into the relay-markdown). */
 function mdEscape(value: unknown): string {
   return _metadataText(value ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`)
     .replace(/`/g, "'")
     .replace(/\|/g, "\\|")
     .replace(/\n/g, " ");
@@ -143,7 +179,7 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
   lines.push("");
   if (report.parseError) {
     lines.push(
-      `**PARSE ERROR:** \`${report.regPath}\` exists but does not parse as a registry ` +
+      `**PARSE ERROR:** \`${displayPath(report.regPath)}\` exists but does not parse as a registry ` +
         `(malformed JSON or missing \`tools\` array). The hook fails open on a malformed ` +
         `registry, so the redirect and tamper block for this scope are silently disarmed ` +
         `until the JSON is fixed.`,
@@ -152,13 +188,13 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
     return lines;
   }
   if (report.absent) {
-    lines.push(`No registry at \`${report.regPath}\` — no ${report.label.toLowerCase()} tools registered.`);
+    lines.push(`No registry at \`${displayPath(report.regPath)}\` — no ${report.label.toLowerCase()} tools registered.`);
     if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
   }
   if (report.tools.length === 0) {
-    lines.push(`Registry present at \`${report.regPath}\` but it lists no tools.`);
+    lines.push(`Registry present at \`${displayPath(report.regPath)}\` but it lists no tools.`);
     if (report.label === "Project") lines.push(`Create one with \`${_suggestToolfabCommand("draft my-tool")}\`.`);
     lines.push("");
     return lines;
@@ -171,7 +207,7 @@ function renderScope(report: ScopeReport, shadowedNames: Set<string>): string[] 
         ? " (shadowed by project tool)"
         : "";
     lines.push(
-      `| ${mdEscape(t.entry.name)}${shadowNote} | \`${mdEscape(t.entry.path)}\` | ${mdEscape(t.entry.status)} | ` +
+      `| ${mdEscape(t.entry.name)}${shadowNote} | \`${displayPath(_metadataText(t.entry.path ?? ""))}\` | ${mdEscape(t.entry.status)} | ` +
         `${t.verify} | ${mdEscape(t.entry.purpose)} | \`${mdEscape(t.entry.args)}\` |`,
     );
   }
@@ -258,13 +294,24 @@ export function _runList(): number {
       "",
     );
   }
-  for (const report of reports) {
-    lines.push(...renderScope(report, shadowedNames));
-    if (report.unregistered.length > 0) {
-      lines.push(`### Not registered (${report.label.toLowerCase()} scope)`, "");
-      for (const path of report.unregistered) lines.push(`- \`${mdEscape(path)}\``);
+  const renderInventory = (inventory: Inventory, label: string, unknown: boolean): void => {
+    if (inventory.files.length > 0) {
+      lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
+      for (const path of inventory.files) lines.push(`- \`${displayPath(path)}\``);
       lines.push("");
     }
+    if (inventory.uninspected.length > 0) {
+      lines.push(`### Paths not inspected (${label} scope)`, "");
+      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\` (${item.reason})`);
+      lines.push("");
+    }
+  };
+  if (conflated) {
+    renderInventory(inspectDirectories("project", root, join(root, ".claude", "toolfab"), null, null), "project", true);
+  }
+  for (const report of reports) {
+    lines.push(...renderScope(report, shadowedNames));
+    renderInventory(report.inventory, report.label.toLowerCase(), report.parseError);
   }
 
   const userReport = reports.find((r) => r.label === "User");
@@ -274,7 +321,7 @@ export function _runList(): number {
   if (shadowed.length > 0) {
     lines.push(
       `_A project tool shadows a same-named user tool: ${shadowed
-        .map((t) => `\`${String(t.entry.name)}\``)
+        .map((t) => `\`${mdEscape(t.entry.name)}\``)
         .join(", ")} — the project entry governs while this project is active._`,
       "",
     );
