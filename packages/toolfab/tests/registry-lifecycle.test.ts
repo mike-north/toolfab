@@ -10,6 +10,64 @@ const TOOL = "pr-details";
 const LIVE = `scripts/use-only-toolfab-to-run/${TOOL}`;
 
 describe("registry lifecycle", () => {
+  it("preserves settings after interruption at the settings rename", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const settings = join(proj, ".claude/settings.json");
+    const preload = join(proj, "interrupt.cjs");
+    const original = { permissions: { allow: ["Bash(git status:*)"], deny: ["Bash(rm:*)"] }, env: { PROJECT: "daily" } };
+    writeFileSync(settings, JSON.stringify(original));
+    writeFileSync(preload, `const fs = require('node:fs');\nconst { syncBuiltinESMExports } = require('node:module');\nconst rename = fs.renameSync;\nfs.renameSync = function (from, to) { rename(from, to); if ((String(from) === process.env.INTERRUPT_SETTINGS && String(to).includes('.toolfab-settings-')) || String(to) === process.env.INTERRUPT_SETTINGS) process.exit(93); };\nsyncBuiltinESMExports();\n`);
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
+    const live = "scripts/use-only-toolfab-to-run/report";
+    const interrupted = runCli(["approve", live], { ...opts, env: { NODE_OPTIONS: `--require=${preload}`, INTERRUPT_SETTINGS: settings } });
+    expect(interrupted.status, interrupted.stderr).toBe(93);
+    const retry = runCli(["approve", live], opts);
+    expect(retry.status, retry.stderr).toBe(0);
+    const restored: unknown = JSON.parse(readFileSync(settings, "utf8"));
+    expect(restored).toMatchObject({ permissions: { allow: ["Bash(git status:*)", "Bash(toolfab run report:*)"], deny: ["Bash(rm:*)"] }, env: { PROJECT: "daily" } });
+  });
+
+  it("keeps a conflicting abandoned settings backup rather than deleting it", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const settings = join(proj, ".claude/settings.json");
+    const backup = join(proj, ".claude/.toolfab-settings-ABC123/original");
+    mkdirSync(join(proj, ".claude/.toolfab-settings-ABC123"));
+    writeFileSync(backup, '{"env":{"PROJECT":"daily"}}');
+    writeFileSync(settings, '{"env":{"PROJECT":"monthly"}}');
+    const result = runCli(["check", "git status"], opts);
+    expect(result.status).toBe(1);
+    expect(readFileSync(backup, "utf8")).toContain("daily");
+    expect(readFileSync(settings, "utf8")).toContain("monthly");
+  });
+
+  it("restores a missing settings entry from an interrupted approval before another command", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const dir = join(proj, ".claude/.toolfab-settings-ABC123");
+    const settings = join(proj, ".claude/settings.json");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "original"), '{"env":{"PROJECT":"daily"}}\n');
+    const result = runCli(["check", "git status"], opts);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(settings, "utf8")).toBe('{"env":{"PROJECT":"daily"}}\n');
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("retains the grant and removes an old backup only when its settings are present", () => {
+    const proj = newProj();
+    const opts = { proj, home: newHome() };
+    const dir = join(proj, ".claude/.toolfab-settings-ABC123");
+    const settings = join(proj, ".claude/settings.json");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "original"), JSON.stringify({ permissions: { allow: ["Bash(git status:*)"], deny: ["Bash(rm:*)"] }, env: { PROJECT: "daily" } }));
+    writeFileSync(settings, JSON.stringify({ permissions: { allow: ["Bash(git status:*)", "Bash(toolfab run report:*)"], deny: ["Bash(rm:*)"] }, env: { PROJECT: "daily" } }));
+    const result = runCli(["check", "git status"], opts);
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(dir)).toBe(false);
+    expect(readFileSync(settings, "utf8")).toContain("Bash(toolfab run report:*)");
+  });
   it("removes a personal grant when the home project registry cannot be read", () => {
     const proj = newProj();
     const home = newHome();
@@ -37,10 +95,10 @@ describe("registry lifecycle", () => {
     const interrupted = runCli(["approve", live], { ...opts, env: { TOOLFAB_APPROVE_KILL_AFTER: "rule" } });
     expect(interrupted.status).toBe(9);
     const backups = () => readdirSync(settingsDir).filter((entry) => entry.startsWith(".toolfab-settings-"));
-    expect(backups()).toHaveLength(1);
+    expect(backups()).toHaveLength(0);
     const legacy = join(settingsDir, ".toolfab-settings-ABC123");
     mkdirSync(legacy);
-    writeFileSync(join(legacy, "original"), "previous settings");
+    writeFileSync(join(legacy, "original"), '{"custom":"private"}\n');
     const retry = runCli(["approve", live], opts);
     expect(retry.status, retry.stderr).toBe(0);
     expect(backups()).toEqual([]);
@@ -67,20 +125,21 @@ describe("registry lifecycle", () => {
     }
   });
 
-  it("leaves active approval backups and unrelated symlinks alone", () => {
+  it("refuses to proceed while an active approval has settings saved aside", () => {
     const proj = newProj();
     const opts = { proj, home: newHome() };
     const settingsDir = join(proj, ".claude");
     const active = join(settingsDir, `.toolfab-settings-p${String(process.pid)}-ABC123`);
     const target = join(proj, "unrelated");
+    expect(runCli(["draft", "report"], opts).status).toBe(0);
     mkdirSync(active);
     mkdirSync(target);
     writeFileSync(join(active, "original"), "active");
     writeFileSync(join(target, "original"), "unrelated");
     symlinkSync(target, join(settingsDir, ".toolfab-settings-ABC123"));
-    expect(runCli(["draft", "report"], opts).status).toBe(0);
     const result = runCli(["approve", "scripts/use-only-toolfab-to-run/report"], opts);
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/approval.*active/i);
     expect(readFileSync(join(active, "original"), "utf8")).toBe("active");
     expect(readFileSync(join(target, "original"), "utf8")).toBe("unrelated");
     expect(lstatSync(join(settingsDir, ".toolfab-settings-ABC123")).isSymbolicLink()).toBe(true);

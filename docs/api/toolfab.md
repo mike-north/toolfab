@@ -518,6 +518,17 @@ Staged-path consumers establish the path they need without rejecting unrelated o
 </td></tr>
 <tr><td>
 
+[\_recoverSettingsBackups(path)](./toolfab._recoversettingsbackups.md)
+
+
+</td><td>
+
+Recover old settings backups without overwriting later edits or removing unrepresented contents.
+
+
+</td></tr>
+<tr><td>
+
 [\_redactSecrets(text)](./toolfab._redactsecrets.md)
 
 

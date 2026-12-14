@@ -16,7 +16,7 @@ function _errorMessage(value) {
 }
 
 // src/commands/approve.ts
-import { chmodSync, existsSync as existsSync6, lstatSync as lstatSync2, mkdirSync as mkdirSync3, mkdtempSync as mkdtempSync2, readdirSync, readFileSync as readFileSync5, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { chmodSync, existsSync as existsSync6, lstatSync as lstatSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync5, readlinkSync, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync3, symlinkSync, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
 import { dirname as dirname4, join as join4 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -1168,53 +1168,37 @@ function restoreLive(path, placed, previous) {
   chmodSync(path, previous.mode);
   if (previous.mode === 365) _tryChflags("uchg", path);
 }
-function preserveSettings(path) {
-  mkdirSync3(dirname4(path), { recursive: true });
-  const dir = mkdtempSync2(join4(dirname4(path), `.toolfab-settings-p${String(process.pid)}-`));
-  const backup = lstatSync2(path, { throwIfNoEntry: false }) === void 0 ? null : join4(dir, "original");
-  try {
-    if (backup !== null) renameSync2(path, backup);
-  } catch (error) {
-    rmSync2(dir, { recursive: true, force: true });
-    throw error;
-  }
-  return { backup, discard: () => {
-    rmSync2(dir, { recursive: true, force: true });
-  } };
+function snapshotSettings(path) {
+  const entry = lstatSync2(path, { throwIfNoEntry: false });
+  if (entry === void 0) return null;
+  if (entry.isSymbolicLink()) return { kind: "link", target: readlinkSync(path) };
+  if (!entry.isFile()) throw new Error("settings entry is not a regular file or symlink");
+  return { kind: "file", bytes: readFileSync5(path), mode: entry.mode & 4095 };
 }
-function cleanSettingsBackups(path) {
-  const parent = dirname4(path);
-  if (!existsSync6(parent)) return;
+function restoreSettings(path, snapshot) {
+  if (snapshot === null) {
+    unlinkSync2(path);
+    return;
+  }
+  if (snapshot.kind === "file") {
+    _atomicWrite(path, snapshot.bytes);
+    chmodSync(path, snapshot.mode);
+    return;
+  }
+  const dir = mkdtempSync2(join4(dirname4(path), ".toolfab-restore-"));
   try {
-    for (const entry of readdirSync(parent, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const match = /^\.toolfab-settings-(?:p([1-9][0-9]*)-)?[a-zA-Z0-9]{6}$/.exec(entry.name);
-      if (!match) continue;
-      if (match[1] !== void 0) {
-        const pid = Number(match[1]);
-        if (!Number.isSafeInteger(pid) || pid === process.pid) continue;
-        try {
-          process.kill(pid, 0);
-          continue;
-        } catch (error) {
-          if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") continue;
-        }
-      }
-      const dir = join4(parent, entry.name);
-      const contents = readdirSync(dir);
-      if (contents.some((name) => name !== "original")) continue;
-      rmSync2(dir, { recursive: true, force: true });
-    }
-  } catch (error) {
-    process.stderr.write(`Warning: could not remove saved settings in ${parent}: ${_errorMessage(error)}
-`);
+    const link = join4(dir, "settings");
+    symlinkSync(snapshot.target, link);
+    renameSync2(link, path);
+  } finally {
+    rmSync2(dir, { recursive: true, force: true });
   }
 }
-function restoreGrant(path, backup, written, added, removed) {
+function restoreGrant(path, snapshot, written, added, removed) {
   const currentEntry = lstatSync2(path, { throwIfNoEntry: false });
-  if (currentEntry === void 0 || currentEntry.isFile() && readFileSync5(path, "utf8") === written) {
-    if (backup !== null) renameSync2(backup, path);
-    else if (currentEntry !== void 0) unlinkSync2(path);
+  if (currentEntry === void 0) return;
+  if (currentEntry.isFile() && readFileSync5(path, "utf8") === written) {
+    restoreSettings(path, snapshot);
     return;
   }
   if (added === null && removed === null) return;
@@ -1506,7 +1490,6 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
   let placedInterpreter;
   let uchgResult;
   let staleRegistryNote = null;
-  let savedSettings = null;
   try {
     const previousLive = isRevision ? { bytes: readFileSync5(liveAbs), mode: statSync3(liveAbs).mode & 4095 } : null;
     if (isRevision && _chflagsAvailable()) {
@@ -1557,14 +1540,11 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
     if (added !== null || removed !== null) {
-      const saved = preserveSettings(settingsFile);
-      savedSettings = saved;
+      const saved = snapshotSettings(settingsFile);
       rollback.push({
         path: settingsFile,
         undo() {
-          restoreGrant(settingsFile, saved.backup, settingsWritten, added, removed);
-          saved.discard();
-          savedSettings = null;
+          restoreGrant(settingsFile, saved, settingsWritten, added, removed);
         }
       });
       _atomicWrite(settingsFile, settingsWritten);
@@ -1608,18 +1588,8 @@ Error: no valid admission seal appeared (${lastReason}). Run \`${sealCommand}\` 
     process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged. Re-run approve after fixing the issue.
 `);
     restoreApproval(rollback);
-    cleanSettingsBackups(settingsFile);
     return 1;
   }
-  if (savedSettings !== null) {
-    try {
-      savedSettings.discard();
-    } catch (error) {
-      process.stderr.write(`Warning: could not remove saved settings: ${_errorMessage(error)}
-`);
-    }
-  }
-  cleanSettingsBackups(settingsFile);
   const migrationNotes = migrateProtection(registry, scope);
   let stagingRemoved = false;
   try {
@@ -1654,7 +1624,7 @@ function readRegistrylike(path) {
 }
 
 // src/commands/approve-setup.ts
-import { existsSync as existsSync7, mkdirSync as mkdirSync4, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync7, mkdirSync as mkdirSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
 import { dirname as dirname5 } from "node:path";
 function defaultConfigYaml() {
   return `version: 1
@@ -1753,7 +1723,7 @@ async function _runApproveSetup({ root }) {
     return 1;
   }
   const configPath = _attestItConfigPath(root);
-  mkdirSync4(dirname5(configPath), { recursive: true });
+  mkdirSync3(dirname5(configPath), { recursive: true });
   let yamlText = existsSync7(configPath) ? readFileSync6(configPath, "utf8") : defaultConfigYaml();
   const notes = [];
   if (!yamlSectionHasEntry(yamlText, "team", identity.name)) {
@@ -2372,7 +2342,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync11, lstatSync as lstatSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
+import { existsSync as existsSync11, lstatSync as lstatSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync as realpathSync3, writeFileSync as writeFileSync5 } from "node:fs";
 import { basename as basename2, dirname as dirname7, join as join7, relative } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
@@ -2580,7 +2550,7 @@ function _runDraft(opts) {
   if (existsSync11(stagedAbs) || lstatExists(stagedAbs)) {
     scriptNote = `kept the existing staged script at ${stagedPath}`;
   } else {
-    mkdirSync5(dirname7(stagedAbs), { recursive: true });
+    mkdirSync4(dirname7(stagedAbs), { recursive: true });
     const expectedState = scope.kind === "user" ? join7(realpathSync3(dirname7(scope.stateDir)), basename2(scope.stateDir)) : join7(realpathSync3(scope.root), relative(scope.root, scope.stateDir));
     const expectedStaging = join7(expectedState, "staging");
     if (realpathSync3(dirname7(stagedAbs)) !== expectedStaging) {
@@ -2790,9 +2760,9 @@ import {
   appendFileSync,
   existsSync as existsSync13,
   lstatSync as lstatSync4,
-  mkdirSync as mkdirSync6,
+  mkdirSync as mkdirSync5,
   mkdtempSync as mkdtempSync3,
-  readdirSync as readdirSync2,
+  readdirSync,
   readFileSync as readFileSync9,
   renameSync as renameSync3,
   rmSync as rmSync3,
@@ -2876,7 +2846,7 @@ var LOG_MAX_LINES = 2e3;
 var LOG_KEEP_LINES = 1500;
 function logRun(stateDir, line) {
   try {
-    mkdirSync6(stateDir, { recursive: true });
+    mkdirSync5(stateDir, { recursive: true });
     const gitignore = join9(stateDir, ".gitignore");
     const log = join9(stateDir, "runs.jsonl");
     if ([gitignore, log].some((path) => existsSync13(path) && lstatSync4(path).isSymbolicLink())) return;
@@ -2940,7 +2910,7 @@ function privateCopy(bytes, name, userStateDir) {
   let dir;
   try {
     const root = join9(userStateDir, "run");
-    mkdirSync6(root, { recursive: true, mode: 448 });
+    mkdirSync5(root, { recursive: true, mode: 448 });
     const pkg = join9(root, "package.json");
     if (!existsSync13(pkg) || lstatSync4(pkg).isSymbolicLink() || readFileSync9(pkg, "utf8") !== "{}\n") {
       const tmp = mkdtempSync3(join9(root, "p-"));
@@ -2964,7 +2934,7 @@ function privateCopy(bytes, name, userStateDir) {
 }
 function sweepStaleCopies(root) {
   const now = Date.now();
-  for (const entry of readdirSync2(root)) {
+  for (const entry of readdirSync(root)) {
     if (!entry.startsWith("r-")) continue;
     const path = join9(root, entry);
     try {
@@ -3063,6 +3033,72 @@ async function _runTool({ name, args, projectDir }) {
   }
   record("ran", result, checked.sha256);
   return result;
+}
+
+// src/main.ts
+import { resolve as resolve4 } from "node:path";
+
+// src/lib/settings-recovery.ts
+import { existsSync as existsSync14, lstatSync as lstatSync5, readFileSync as readFileSync10, readdirSync as readdirSync2, readlinkSync as readlinkSync2, renameSync as renameSync4, rmdirSync, rmSync as rmSync4 } from "node:fs";
+import { dirname as dirname8, isAbsolute as isAbsolute2, join as join10 } from "node:path";
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+function containsSettings(current, original) {
+  if (Array.isArray(original)) {
+    if (!Array.isArray(current)) return false;
+    let position = 0;
+    for (const item of current) if (position < original.length && containsSettings(item, original[position])) position++;
+    return position === original.length;
+  }
+  if (_isPlainObject(original)) {
+    return _isPlainObject(current) && Object.entries(original).every(([key, value]) => key in current && containsSettings(current[key], value));
+  }
+  return isDeepStrictEqual2(current, original);
+}
+function _recoverSettingsBackups(path) {
+  const parent = dirname8(path);
+  if (!existsSync14(parent)) return null;
+  try {
+    for (const entry of readdirSync2(parent, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const match = /^\.toolfab-settings-(?:p([1-9][0-9]*)-)?[a-zA-Z0-9]{6}$/.exec(entry.name);
+      if (!match) continue;
+      if (match[1] !== void 0) {
+        const pid = Number(match[1]);
+        if (!Number.isSafeInteger(pid)) return `Cannot identify the approval that saved settings in ${join10(parent, entry.name)}.`;
+        try {
+          process.kill(pid, 0);
+          return `An approval is still active with saved settings in ${join10(parent, entry.name)}.`;
+        } catch (error) {
+          if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") {
+            return `Cannot determine whether the approval with saved settings in ${join10(parent, entry.name)} is active.`;
+          }
+        }
+      }
+      const dir = join10(parent, entry.name);
+      const backup = join10(dir, "original");
+      const contents = readdirSync2(dir);
+      if (contents.some((name) => name !== "original")) return `Unexpected files in ${dir}; inspect them before continuing.`;
+      if (contents.length === 0) {
+        rmdirSync(dir);
+        continue;
+      }
+      if (lstatSync5(path, { throwIfNoEntry: false }) === void 0) {
+        renameSync4(backup, path);
+      } else {
+        const backupEntry = lstatSync5(backup);
+        const target = backupEntry.isSymbolicLink() ? readlinkSync2(backup) : null;
+        const backupSource = target === null ? backup : isAbsolute2(target) ? target : `${parent}/${target}`;
+        const original = JSON.parse(readFileSync10(backupSource, "utf8"));
+        const current = JSON.parse(readFileSync10(path, "utf8"));
+        if (!containsSettings(current, original)) return `Settings at ${path} differ from the saved entry at ${backup}; inspect both before continuing.`;
+        rmSync4(backup);
+      }
+      rmdirSync(dir);
+    }
+    return null;
+  } catch (error) {
+    return `Could not recover settings in ${parent}: ${_errorMessage(error)}`;
+  }
 }
 
 // src/lib/node-version.ts
@@ -3242,7 +3278,7 @@ skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
 Re-running updates only the fields you pass. For an approved tool, draft
-only stages a script revision: its purpose, args, scope and covers are live
+stages a script revision and replacement prefixes: its purpose, args, scope and covers are live
 at once, so draft refuses to change them. --covers may be repeated and
 replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:
@@ -3378,6 +3414,19 @@ function main() {
   }
   const verb = argv[0];
   const rest = argv.slice(1);
+  if (verb && !argv.includes("--help") && !argv.includes("-h")) {
+    const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve4(rest[1]) : _projectRoot();
+    const home = _resolveHome();
+    const paths = /* @__PURE__ */ new Set([_settingsPathFor(project), ...home ? [_userSettingsPath(home)] : []]);
+    for (const path of paths) {
+      const problem = _recoverSettingsBackups(path);
+      if (problem !== null) {
+        process.stderr.write(`Error: ${problem}
+`);
+        process.exit(1);
+      }
+    }
+  }
   if (verb === "run") {
     let projectDir;
     let i = 0;

@@ -150,7 +150,7 @@ skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
 Re-running updates only the fields you pass. For an approved tool, draft
-only stages a script revision: its purpose, args, scope and covers are live
+stages a script revision and replacement prefixes: its purpose, args, scope and covers are live
 at once, so draft refuses to change them. --covers may be repeated and
 replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:

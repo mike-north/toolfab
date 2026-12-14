@@ -23,7 +23,9 @@ import { _runLint } from "./commands/lint.js";
 import { _runDraft, type _DraftOptions } from "./commands/draft.js";
 import { _runCheck } from "./commands/check.js";
 import { _runTool } from "./commands/run.js";
-import { _projectRoot } from "./lib/scope.js";
+import { resolve } from "node:path";
+import { _projectRoot, _resolveHome, _settingsPathFor, _userSettingsPath } from "./lib/scope.js";
+import { _recoverSettingsBackups } from "./lib/settings-recovery.js";
 import { _nodeVersionWarning } from "./lib/node-version.js";
 
 /** Injected at build time from the plugin manifest (never hand-typed — see
@@ -206,7 +208,7 @@ skeleton there; for an approved tool it copies the live script so you can
 revise it. An existing staged script is never overwritten.
 
 Re-running updates only the fields you pass. For an approved tool, draft
-only stages a script revision: its purpose, args, scope and covers are live
+stages a script revision and replacement prefixes: its purpose, args, scope and covers are live
 at once, so draft refuses to change them. --covers may be repeated and
 replaces the whole covers list; each value must be a valid JavaScript
 regular expression. Covers only redirect commands the watchlist watches:
@@ -356,6 +358,21 @@ function main(): void {
 
   const verb = argv[0];
   const rest = argv.slice(1);
+
+  // Recover settings left aside by an older interrupted approval before a
+  // command can interpret the missing or partially replaced settings entry.
+  if (verb && !argv.includes("--help") && !argv.includes("-h")) {
+    const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve(rest[1]) : _projectRoot();
+    const home = _resolveHome();
+    const paths = new Set([_settingsPathFor(project), ...(home ? [_userSettingsPath(home)] : [])]);
+    for (const path of paths) {
+      const problem = _recoverSettingsBackups(path);
+      if (problem !== null) {
+        process.stderr.write(`Error: ${problem}\n`);
+        process.exit(1);
+      }
+    }
+  }
 
   // Everything after a tool's name belongs to the tool, so run is routed
   // before any global flag is read from argv.

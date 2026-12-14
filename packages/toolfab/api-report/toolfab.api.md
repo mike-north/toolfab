@@ -266,6 +266,9 @@ export function _readSignerPin(root: string): _SignerPin | null;
 export function _readStagedDraft(value: unknown): _StagedDraft | null;
 
 // @internal
+export function _recoverSettingsBackups(path: string): string | null;
+
+// @internal
 export function _redactSecrets(text: string): string;
 
 // @internal

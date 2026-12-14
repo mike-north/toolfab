@@ -14,3 +14,12 @@ it("documents retained shared grants in CLI help and its generated reference", (
     expect(text).not.toMatch(/retired[^\n]*no grant/i);
   }
 });
+
+it("describes staging replacement metadata on approved tools", () => {
+  const help = runCli(["draft", "--help"], { proj: newProj(), home: newHome() });
+  const reference = readFileSync("docs/cli.md", "utf8");
+  for (const text of [help.stdout, reference]) {
+    expect(text).not.toMatch(/only stages a script revision/i);
+    expect(text).toMatch(/stages[\s\S]{0,100}replacement/i);
+  }
+});

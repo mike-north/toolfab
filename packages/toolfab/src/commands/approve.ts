@@ -16,7 +16,7 @@ import { _required } from '../lib/validation.js';
  * and restore completed writes. An interrupted process can leave unpinned
  * bytes, which the run path rejects until a retry completes the approval.
  */
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -115,57 +115,44 @@ function restoreLive(path: string, placed: Buffer, previous: LiveSnapshot | null
   if (previous.mode === 0o555) _tryChflags("uchg", path);
 }
 
-/** Preserve the original directory entry, including a dangling link, until publication succeeds. */
-function preserveSettings(path: string): { backup: string | null; discard: () => void } {
-  mkdirSync(dirname(path), { recursive: true });
-  const dir = mkdtempSync(join(dirname(path), `.toolfab-settings-p${String(process.pid)}-`));
-  const backup = lstatSync(path, { throwIfNoEntry: false }) === undefined ? null : join(dir, "original");
-  try {
-    if (backup !== null) renameSync(path, backup);
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
-    throw error;
-  }
-  return { backup, discard: () => { rmSync(dir, { recursive: true, force: true }); } };
+/** Keep rollback information in memory while the original entry stays in place until replacement. */
+type SettingsSnapshot = { kind: "file"; bytes: Buffer; mode: number } | { kind: "link"; target: string } | null;
+
+/** Remember the original entry without following or moving a settings symlink. */
+function snapshotSettings(path: string): SettingsSnapshot {
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (entry === undefined) return null;
+  if (entry.isSymbolicLink()) return { kind: "link", target: readlinkSync(path) };
+  if (!entry.isFile()) throw new Error("settings entry is not a regular file or symlink");
+  return { kind: "file", bytes: readFileSync(path), mode: entry.mode & 0o7777 };
 }
 
-/** Keep backups belonging to live approvals; remove abandoned private snapshots after the transaction ends. */
-function cleanSettingsBackups(path: string): void {
-  const parent = dirname(path);
-  if (!existsSync(parent)) return;
+/** Restore the entry itself so mode and symlink identity survive a failed publication. */
+function restoreSettings(path: string, snapshot: SettingsSnapshot): void {
+  if (snapshot === null) { unlinkSync(path); return; }
+  if (snapshot.kind === "file") {
+    _atomicWrite(path, snapshot.bytes);
+    chmodSync(path, snapshot.mode);
+    return;
+  }
+  const dir = mkdtempSync(join(dirname(path), ".toolfab-restore-"));
   try {
-    for (const entry of readdirSync(parent, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const match = /^\.toolfab-settings-(?:p([1-9][0-9]*)-)?[a-zA-Z0-9]{6}$/.exec(entry.name);
-      if (!match) continue;
-      if (match[1] !== undefined) {
-        const pid = Number(match[1]);
-        if (!Number.isSafeInteger(pid) || pid === process.pid) continue;
-        try {
-          process.kill(pid, 0);
-          continue;
-        } catch (error) {
-          if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") continue;
-        }
-      }
-      const dir = join(parent, entry.name);
-      const contents = readdirSync(dir);
-      if (contents.some((name) => name !== "original")) continue;
-      rmSync(dir, { recursive: true, force: true });
-    }
-  } catch (error) {
-    process.stderr.write(`Warning: could not remove saved settings in ${parent}: ${_errorMessage(error)}\n`);
+    const link = join(dir, "settings");
+    symlinkSync(snapshot.target, link);
+    renameSync(link, path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
 /** Restore the original entry unless shared settings were edited after our write. */
 function restoreGrant(
-  path: string, backup: string | null, written: string, added: string | null, removed: string | null,
+  path: string, snapshot: SettingsSnapshot, written: string, added: string | null, removed: string | null,
 ): void {
   const currentEntry = lstatSync(path, { throwIfNoEntry: false });
-  if (currentEntry === undefined || (currentEntry.isFile() && readFileSync(path, "utf8") === written)) {
-    if (backup !== null) renameSync(backup, path);
-    else if (currentEntry !== undefined) unlinkSync(path);
+  if (currentEntry === undefined) return;
+  if (currentEntry.isFile() && readFileSync(path, "utf8") === written) {
+    restoreSettings(path, snapshot);
     return;
   }
   if (added === null && removed === null) return;
@@ -534,7 +521,6 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
   let placedInterpreter: ReturnType<typeof _readShebang>["interpreter"];
   let uchgResult: ReturnType<typeof _tryChflags>;
   let staleRegistryNote: string | null = null;
-  let savedSettings: ReturnType<typeof preserveSettings> | null = null;
   try {
     const previousLive = isRevision
       ? { bytes: readFileSync(liveAbs), mode: statSync(liveAbs).mode & 0o7777 }
@@ -596,14 +582,11 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
     const allowAfter = added === null ? allowKept : [...allowKept, added];
     const settingsWritten = _toJsonFile({ ...settingsBefore, permissions: { ...permissions, allow: allowAfter } });
     if (added !== null || removed !== null) {
-      const saved = preserveSettings(settingsFile);
-      savedSettings = saved;
+      const saved = snapshotSettings(settingsFile);
       rollback.push({
         path: settingsFile,
         undo() {
-          restoreGrant(settingsFile, saved.backup, settingsWritten, added, removed);
-          saved.discard();
-          savedSettings = null;
+          restoreGrant(settingsFile, saved, settingsWritten, added, removed);
         },
       });
       _atomicWrite(settingsFile, settingsWritten);
@@ -652,18 +635,8 @@ export function _runApprove({ rawPath, nameOnly, commit, userScope }: _ApproveOp
   } catch (error) {
     process.stderr.write(`Error: could not ${action}: ${_errorMessage(error)}. The draft is still staged. Re-run approve after fixing the issue.\n`);
     restoreApproval(rollback);
-    cleanSettingsBackups(settingsFile);
     return 1;
   }
-
-  if (savedSettings !== null) {
-    try {
-      savedSettings.discard();
-    } catch (error) {
-      process.stderr.write(`Warning: could not remove saved settings: ${_errorMessage(error)}\n`);
-    }
-  }
-  cleanSettingsBackups(settingsFile);
 
   // The successful approval can now migrate other approved artifacts.
   const migrationNotes = migrateProtection(registry, scope);
