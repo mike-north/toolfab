@@ -128,17 +128,12 @@ attest-it seals **committed content in a clean git tree** — it is git-shaped b
 
 ## Promotion integration (staged/live step 3, filled in)
 
-Two hosting modes, because *whose terminal runs the seal* is the crux of that requirement:
-
-- **Human-driven** (a person runs `approve` at their own terminal): steps 1–6 run inline; the
-  attest-it prompt at step 3 is already in the human's TTY, so the presence moment is native.
-- **Agent-driven** (an agent runs `approve` as part of a task): `approve` does **not** host the
-  seal. It runs the pre-checks (lint, dirty-tree), then **emits the exact seal command and the
-  review surface for the human to run in their own independent terminal**, and stops. The agent
-  may open that terminal and kick the flow off, then **poll for the seal to appear** — but the
-  attest-it prompt is never wrapped in an agent-controlled pty. The agent resumes (step 4
-  onward) only once a valid seal exists on disk. This is the agent-never-intermediary rule made
-  mechanical: the only thing crossing back from the human is the seal itself.
+The extracted apply invocation reads and lints the staged bytes before checking
+admission. When project admission is detected, an interactive invocation runs
+attest-it in its terminal. A noninteractive invocation prints the seal command
+and polls for a valid seal before continuing or refusing. The dry-run review is a
+separate invocation; apply does not display that review surface or bind its
+buffer to the preview. These hosting behaviors do not prove human presence.
 
 ```
 approve <name>:
@@ -153,7 +148,7 @@ approve <name>:
        for the seal; it never hosts the prompt
   4. if admission is detected, VERIFY: signer-fingerprint pin check; refuse on failure
   5. apply manifest (write the buffer read in step 1; 0555+uchg, recompute pin, ensure rule)
-  6. register into steering                       (unchanged, #77)
+  6. proposed: register into steering             (not implemented)
 ```
 
 Re-promotion after an edit is the same flow — the old seal voided the moment the staged
