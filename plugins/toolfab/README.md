@@ -39,7 +39,7 @@ from the previous plugin, follow the
 The approval step is yours to run, in your own terminal, from the root of your project:
 
 ```sh
-npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # read what will be installed
+npx toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run   # preview the current staged draft
 npx toolfab approve scripts/use-only-toolfab-to-run/<name>             # install, pin and allowlist it
 ```
 
@@ -200,7 +200,8 @@ all remaining entries are omitted whole and the marker is appended.
   `approve` previews or promotes, `revoke` previews or retires, `verify` checks
   pins, `lint` checks a draft with the inherited shell stopgap, `list` reports
   inventory and drift, and `analyze` mines project history. Human-run `revoke`
-  removes the grant before retiring the entry and removing the live file. Both
+  removes the grant unless another approved entry in a consulted registry uses it, then retires
+  the entry and removes the live file. Both
   approve and revoke provide a `--dry-run` preview.
 
 ## Files it uses

@@ -153,7 +153,7 @@ semantics**, it declares the existing ones part of the read contract:
 
 | Event | Registration effect |
 |---|---|
-| **Promotion** (`approve`, staged/live §Promotion step 6) | write/update the record: pin recomputed from placed bytes, `covers`/template/grants from the reviewed surface, `matcherVersion` stamped |
+| **Promotion** (`approve`, staged/live §Promotion step 6) | write/update the record: pin recomputed from placed bytes, `covers`/template/grants selected for promotion, `matcherVersion` stamped |
 | **Revision promoted** | record updated in place (new pin); no window where the record names bytes that aren't live — the pin is written from what was placed |
 | **Revoke** (#120) | record removed **before** the live file, so steering can never redirect to a target that is already gone |
 | **Draft created / staged edit** | **nothing** — staging is invisible to steering (staged/live §three states) |

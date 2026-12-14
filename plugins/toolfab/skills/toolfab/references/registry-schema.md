@@ -187,16 +187,17 @@ the entry is written `"gh(_\\w+)?\\s+api\\b"`.
 ## The attest-it admission gate (project scope only)
 
 Per [`docs/toolfab/attest-it-admission.md`](https://github.com/mike-north/toolfab/blob/main/docs/toolfab/attest-it-admission.md),
-once a project has run
-`toolfab approve --setup`, every project-scope promotion additionally requires a valid,
-presence-backed [`attest-it`](https://www.npmjs.com/package/attest-it) seal before the apply
-manifest runs — a cryptographic human signature over the staged draft's bytes AND its registry
-entry's `covers`/grants/`permissionRule` (the same content this schema describes above). This is
+project-scope promotion selects admission only when the config has the recognized gate
+and suite and the signer-pin file exists. If any is not detected, promotion skips
+admission, even after `toolfab approve --setup`. When selected, promotion requires
+a valid [`attest-it`](https://www.npmjs.com/package/attest-it) seal before the apply
+manifest runs. Physical presence is not proven by these checks. This is
 entirely additive: **no new `registry.json` field exists for it.** The seal is attest-it's own
 artifact, not toolfab's — it lives at `.attest-it/seals.yaml`, bound by content fingerprint over
-the whole `.claude/toolfab/` tree (registry.json + the staging namespace), so any edit to a
-staged script or its registration data voids the seal without toolfab needing to track a
-per-entry hash of its own. Two files toolfab DOES own, both under `.attest-it/` (deliberately
+`.claude/toolfab/` by the default gate, excluding `**/history.jsonl` and `**/*.local.*`.
+An edit to an included staged script or its registration data voids the seal without toolfab
+needing to track a per-entry hash of its own. An existing gate may have different configuration.
+Two files toolfab DOES own, both under `.attest-it/` (deliberately
 outside the sealed `.claude/toolfab/` surface):
 
 - `.attest-it/config.yaml` — the gate (`toolfab-admission`) and suite `approve --setup`
@@ -205,8 +206,7 @@ outside the sealed `.claude/toolfab/` surface):
   (`{slug, publicKey, pinnedAt}`), the interim self-enrollment guard while the published
   attest-it CLI has no `verify --base` (attest-it#151; see the design doc's §Trust boundaries).
 
-A project that has never run `approve --setup` is entirely unaffected — promotion behaves exactly
-as documented above (today's pin-only ceremony). User scope does not have this gate at all (D-018;
+When admission is not detected, promotion follows the local pin-only ceremony. User scope does not have this gate at all (D-018;
 attest-it seals committed project content in a clean tree).
 
 ## Project vs. user scope — the shared contract

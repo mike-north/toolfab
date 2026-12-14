@@ -4,8 +4,8 @@ import { _required } from './validation.js';
  * Standard LCS-based diff; scripts are expected to be small (single-purpose
  * tools per the authoring checklist), so the O(n*m) table is fine. Used for
  * the promotion review surface (docs/toolfab/staged-live-split.md
- * §Promotion, step 2): a revision is reviewed as a diff against live, so what
- * is reviewed is exactly what is placed.
+ * §Promotion, step 2): preview a revision as a diff against live. Apply rereads
+ * staging separately and is not bound to the preview.
 
  * @internal
  */

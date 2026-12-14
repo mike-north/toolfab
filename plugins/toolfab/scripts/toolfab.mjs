@@ -1831,9 +1831,9 @@ async function _runApproveSetup({ root }) {
     [
       ...notes,
       "",
-      "Admission is now configured for this project. Every future `toolfab approve` run for a",
-      "project-scope tool will require a valid attest-it seal from the pinned signer before",
-      "promotion \u2014 commit the staged draft and registry entry, then run",
+      "Admission is now configured for this project. A project-scope promotion checks the seal",
+      "when the gate, suite and signer-pin file are detected; otherwise promotion skips admission.",
+      "While admission is selected, commit the staged draft and registry entry, then run",
       `\`attest-it run --suite ${_ADMISSION_SUITE_NAME}\` yourself (in your own terminal) before approving.`
     ].join("\n") + "\n"
   );
@@ -3570,7 +3570,7 @@ Usage:
   toolfab check "<command>"                     Would the hook redirect this command? Which tool?
   toolfab lint <file>                           Proposal gate: lint a staged draft
   toolfab show <name> [--json]                  Details for one tool
-  toolfab list                                  Registry inventory + drift, both scopes (markdown)
+  toolfab list [--json]                         Registry and file inventory, both scopes
   toolfab analyze                               Mine .claude/toolfab/history.jsonl (markdown)
   toolfab --help | --version
 
@@ -3605,19 +3605,18 @@ Usage:
   toolfab approve --setup               One-time: scaffold the attest-it admission gate
                                           (project scope only \u2014 see below)
 
-Admission gate (project scope, docs/toolfab/attest-it-admission.md): once
-\`approve --setup\` has run for this project, every promotion additionally
-requires a valid attest-it seal \u2014 a cryptographic, presence-backed human
-signature over the staged draft AND its registry entry (covers/grants/
-permissionRule). Seal it yourself, in your own terminal, with
-\`attest-it run --suite toolfab-admission\` before re-running approve.
-Projects that have never run --setup are unaffected (today's pin-only
-ceremony, unchanged). User scope does not have this gate (D-018).
+Admission gate (project scope, docs/toolfab/attest-it-admission.md):
+Promotion checks the gate, suite and signer pin. Admission is selected only
+when the config has the recognized gate and suite and the signer-pin file exists.
+If any is not detected, promotion skips admission, even after --setup. When
+selected, promotion requires a valid attest-it seal and a usable signer pin;
+run \`attest-it run --suite toolfab-admission\` in your terminal to seal it.
+User scope does not have this gate.
 
 What to do:
   1. Run with --dry-run and READ the review surface \u2014 for a revision it is a
      diff against current live; for a new tool it is the full script text.
-     What you review is exactly what is placed, byte for byte.
+     Apply rereads the staged file; its bytes are not bound to the preview.
      Pending settings recovery is reported but not performed in a dry run;
      the preview may not reflect the saved settings.
   2. If you approve of the script AND of granting the printed Bash(...) rule,
@@ -3647,7 +3646,7 @@ You are the human in this handshake, same as approve. Agents are denied the
 commit run by the toolfab PreToolUse hook \u2014 only --dry-run passes for them.
 
 Usage:
-  toolfab revoke <path>                 Retire: remove the rule, mark retired, remove the live file
+  toolfab revoke <path>                 Retire: remove an unshared rule, mark retired, remove the live file
   toolfab revoke <path> --dry-run       Preview the revoke \u2014 no writes
   toolfab revoke <name-or-path> --user [--dry-run]
                                           Same, for a user-scope (global) tool
@@ -3763,8 +3762,10 @@ Usage:
 
 Reads both registries (.claude/toolfab/registry.json and
 <user-state-dir>/registry.json), verifies every live pin, and renders
-per-scope tables plus pending staged drafts with a three-way drift state
-(pending / live-drifted-too / staged-missing / new). A retired tool (revoked
+per-scope tables plus pending staged drafts with drift state
+(pending / live-drifted-too / staged-missing / new). It also reports
+unregistered files when registration is known and paths not inspected.
+A retired tool (revoked
 via \`toolfab revoke\`) is reported distinctly from draft \u2014 it was live once
 and no longer is. A registry that exists but won't parse is reported as a
 PARSE ERROR for that scope \u2014 the hook fails open on malformed JSON, so the

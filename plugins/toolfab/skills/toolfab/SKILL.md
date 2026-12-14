@@ -234,7 +234,7 @@ separately, so the two numbers differ; that is expected.
 1. `toolfab lint .claude/toolfab/staging/<name>`: must end with `PASS.` or
    `PASS (shellcheck not run).`
 2. `toolfab approve scripts/use-only-toolfab-to-run/<name> --dry-run`: must report
-   `DRY RUN — nothing written`, and shows exactly what will be installed. Its
+   `DRY RUN — nothing written`, and shows the current staged draft or diff. Its
    closing hint to re-run without `--dry-run` is for the operator, not you.
 3. `toolfab list`: the tool appears as a pending draft.
 4. `toolfab check "<a command the tool replaces>"`: must say `Watched: yes`
@@ -302,9 +302,10 @@ use the command the redirect or session inventory prints.
 The agent never freehands the hash computation, the registry pin, or the
 permission grant — `/toolfab:approve` runs the deterministic tool with
 `--dry-run` first (no writes), showing a diff against current live for a
-revision or the full text for a new tool, so the user reviews exactly what
-will be placed before anything is written, then runs the bare command (no
-flag) to promote only after explicit confirmation.
+revision or the full text for a new tool. The user reviews it before anything
+is written, then runs the bare command (no flag) to promote only after explicit
+confirmation. Apply rereads staging and is not bound to the preview; changes
+between the two commands may be promoted without being shown.
 
 **Revising an already-approved tool never touches live.** Author the revision
 into the same staging location and repeat the approval handshake — the
@@ -319,9 +320,9 @@ content-addressed script version, in either scope.
 
 **Retiring a tool that's no longer wanted** is `toolfab revoke <path>` (via
 the `/toolfab:approve` command's revoke ceremony) — the symmetric inverse
-of promotion. It removes the permission rule first, then de-registers and
-marks the entry `retired`, then removes the live file, so there is never a
-moment where a standing grant names a path that no longer exists. Same
+of promotion. It removes the permission rule first unless another approved entry
+in a consulted registry uses it, then de-registers and marks the entry `retired`,
+then removes the live file. Same
 human-confirmed ceremony as promotion; same fail-closed, idempotent
 apply-manifest discipline. The registry entry is kept, not deleted — a
 retired tool's history stays auditable.

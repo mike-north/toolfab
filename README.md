@@ -2,15 +2,16 @@
 
 [![npm](https://img.shields.io/npm/v/toolfab)](https://www.npmjs.com/package/toolfab)
 
-Give your coding agent small, single-purpose scripts that you review once, instead of broad
-commands that you have to approve every time.
+toolfab manages small, single-purpose tools for coding agents. The current local
+promotion and hash-pin workflow is inherited behavior; it does not implement the
+[approval and seal contract](docs/toolfab/approval-contract.md).
 
 Agents often need something narrow, such as "read the review comments on PR 42", but reach for a
 broad command to do it: `gh api`, raw `curl`, `aws`, `kubectl`. You don't want to allowlist those
 wholesale, so every use costs you a permission prompt. With toolfab the agent proposes a short
 script that does exactly that one thing. You read it, approve it in your terminal, and from then
-on the agent runs it without asking. If the script changes after you approve it, toolfab blocks it
-until you look again.
+on supported host flows the agent can run it under configured permissions. The current
+run command checks its pinned hash, but it does not verify a per-tool seal.
 
 toolfab works with **Claude Code**, **Codex** and **Cursor**. It is early software in the 0.x
 series; see [Status](#status). To lint your shell scripts against a policy (allowed commands,
@@ -19,14 +20,19 @@ network wrappers, no secrets on the command line), see
 
 ## How it works
 
+This describes the extracted implementation, not the target seal contract. Its
+hash pins and hooks prevent some accidental changes; they do not establish an
+unforgeable approval or guarantee that previewed bytes are promoted. The target
+requires an immutable reviewed snapshot and per-tool seals before execution.
+
 1. **Your agent needs something narrow** and would otherwise run a broad command.
 2. **It drafts a tool**: a small script in `.claude/toolfab/staging/`, plus an entry in
    `.claude/toolfab/registry.json` describing what the tool does and what it is limited to.
    Drafts are inert: nothing runs them and nothing grants them.
 3. **You review and approve it** in your own terminal. `toolfab approve --dry-run` shows you the
-   exact script and the permission it will get; `toolfab approve` installs it at
+   current staged script or diff and the permission it would get; `toolfab approve` installs it at
    `scripts/use-only-toolfab-to-run/<name>`, pins its SHA-256 and adds one allowlist rule for it.
-   Agents are not allowed to run this step.
+   Hooks provide a best-effort guard for this step.
 4. **The agent uses it** without prompts. Each new session starts with a list of approved tools,
    and if the agent reaches for the broad command anyway, toolfab points it at the tool.
 5. **If the approved script changes**, its hash no longer matches and toolfab blocks it until
@@ -174,13 +180,13 @@ result. For a draft it says the command will be redirected once the tool is appr
 
 ```sh
 npx toolfab lint .claude/toolfab/staging/pr-comments           # ends with PASS
-npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments --dry-run  # shows exactly what will be installed
+npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments --dry-run  # previews the staged draft and permission
 ```
 
 `lint` ends with `PASS.`, or `PASS (shellcheck not run).` when shellcheck is not installed.
 `approve` takes the tool's **live path** (the `path` in the registry), not the staging path.
 
-**4. Approve it**, if you are happy with what the dry run showed:
+**4. Approve it**, after reviewing the dry run:
 
 ```sh
 npx toolfab approve scripts/use-only-toolfab-to-run/pr-comments
@@ -190,7 +196,9 @@ npx toolfab verify                                   # OK       pr-comments ...
 Approving writes the script to `scripts/use-only-toolfab-to-run/pr-comments` (mode `0555`, plus the immutable
 flag on macOS and BSD; on Linux only the mode applies), records its SHA-256
 in the registry, marks it `approved`, and adds `Bash(toolfab run pr-comments:*)` to
-`.claude/settings.json`. Agents are not allowed to run this step. Before approval, `verify` and
+`.claude/settings.json`. The hook provides a best-effort guard, not proof of human approval. The apply
+command rereads the staged file and does not bind it to the preview; changes
+between the two commands may be promoted without having been shown. Before approval, `verify` and
 `list` show the tool as `draft`.
 
 **5. Commit** `scripts/use-only-toolfab-to-run/`, `.claude/toolfab/registry.json`, `.claude/settings.json`
@@ -302,7 +310,7 @@ The CLI, run by you:
 | `toolfab draft <name> [options]` | Create or update a draft: registry entry plus a skeleton script in staging |
 | `toolfab check "<command>"` | Say whether the hook would redirect a command, and to which tool |
 | `toolfab lint <file>` | Basic checks on a draft: syntax, `shellcheck` when installed, missing shebang |
-| `toolfab list` | Show project and personal tools, their status and any drift |
+| `toolfab list [--json]` | Show project and personal tools, draft drift, unregistered files when known, and paths not inspected |
 | `toolfab analyze` | Suggest tools worth building from the agent's logged command history |
 
 Add `--user` to `draft`, `approve`, `revoke` and `verify` for personal tools. Agents may run
@@ -342,7 +350,8 @@ history mining.
 
 Planned:
 
-- Approval as the merge of a pull request on a toolbox repository, instead of a local command.
+- Change-set approval producing a seal per tool, with terminal review first and a later
+  pull request surface. A merge is approval only when it produces seals.
 - Scaffolded toolbox projects for shell and TypeScript tools.
 - Reach assessment of drafts (what a tool executes, reads, writes and reaches over the network)
   from [toolprep](https://github.com/mike-north/toolprep), replacing today's basic `lint`.

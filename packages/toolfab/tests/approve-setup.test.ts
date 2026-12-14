@@ -82,6 +82,8 @@ maybeDescribe("toolfab approve --setup", () => {
     expect(first.stdout).toMatch(/Added gate "toolfab-admission"/);
     expect(first.stdout).toMatch(/Added suite "toolfab-admission"/);
     expect(first.stdout).toMatch(/Pinned signer "testhuman"/);
+    expect(first.stdout).toMatch(/gate, suite and signer.pin file are detected/);
+    expect(first.stdout).toMatch(/otherwise promotion skips admission/);
     expect(existsSync(join(proj, ".attest-it", "config.yaml"))).toBe(true);
     expect(existsSync(join(proj, ".attest-it", "toolfab-admission-signer.json"))).toBe(true);
 
