@@ -1,9 +1,42 @@
-import { symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
-import { cleanupTmpDirs, newHome, newProj, revisionTool, runCli, writeLive, writeProjectRegistry, writeStaged, writeUserRegistry } from './helpers.js';
+import { cleanupTmpDirs, newHome, newProj, REPO_ROOT, revisionTool, runCli, writeLive, writeProjectRegistry, writeStaged, writeUserRegistry } from './helpers.js';
 
 afterAll(cleanupTmpDirs);
+
+it.each(['not a directory', 'symlink loop', 'dangling link'])('matches run while session discovery preserves its warning for %s', (kind) => {
+  const project = newProj(); const home = newHome();
+  const state = join(project, '.claude/toolfab');
+  const regPath = join(state, 'registry.json');
+  if (kind === 'not a directory') {
+    rmSync(state, { recursive: true });
+    writeFileSync(state, 'not a directory');
+  } else {
+    symlinkSync(kind === 'symlink loop' ? 'registry.json' : 'missing', regPath);
+  }
+  const bytes = '#!/bin/bash\necho personal\n';
+  writeFileSync(join(home, '.config/toolfab/use-only-toolfab-to-run/sample'), bytes);
+  writeUserRegistry(home, [{ name: 'sample', path: 'use-only-toolfab-to-run/sample', status: 'approved', approvedSha256: createHash('sha256').update(bytes).digest('hex'), interpreter: 'bash', example: 'npx toolfab run sample', purpose: 'Personal selection' }]);
+  const options = { proj: project, home };
+  const run = runCli(['run', 'sample'], options);
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.stdout).toBe('personal\n');
+  expect(run.stderr).toBe('');
+  const show = runCli(['show', 'sample', '--json'], options);
+  expect(show.status, show.stderr).toBe(0);
+  expect(JSON.parse(show.stdout) as unknown).toMatchObject({ tool: { scope: 'user', purpose: 'Personal selection', run: 'npx toolfab run sample' } });
+  const list = runCli(['list', '--json'], options);
+  expect(list.status, list.stderr).toBe(0);
+  expect(JSON.parse(list.stdout) as unknown).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ scope: 'user', tools: [expect.objectContaining({ name: 'sample', run: 'npx toolfab run sample', shadowed: false }) as unknown] }) as unknown]) as unknown });
+  const session = spawnSync(process.execPath, [join(REPO_ROOT, 'plugins/toolfab/scripts/toolfab-inventory.mjs')], { cwd: project, input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: project }), encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', APPDATA: '', CLAUDE_PROJECT_DIR: project, TOOLFAB_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' } });
+  expect(session.status, session.stderr).toBe(0);
+  expect(session.stdout).toContain('Warning: project registry');
+  expect(session.stdout).toContain('sample [user]');
+  expect(session.stdout).not.toContain('run:');
+});
 
 it('shows the selected entry pending draft state in text and JSON', () => {
   const project = newProj(); const home = newHome();
@@ -15,14 +48,14 @@ it('shows the selected entry pending draft state in text and JSON', () => {
   expect(runCli(['show', 'sample'], { proj: project, home }).stdout).toContain('| pending draft | pending |');
 });
 
-it('lists and shows a large registry without repeated registry scans', () => {
+it.each(['draft', 'approved'])('lists and shows a large %s registry without repeated registry scans', (status) => {
   const project = newProj(); const home = newHome();
-  writeProjectRegistry(project, Array.from({ length: 3000 }, (_, index) => ({ name: `draft-${String(index)}`, path: `scripts/agent-tools/draft-${String(index)}`, status: 'draft' })));
+  writeProjectRegistry(project, Array.from({ length: 3000 }, (_, index) => ({ name: `draft-${String(index)}`, path: `scripts/agent-tools/draft-${String(index)}`, status })));
   for (const args of [['list', '--json'], ['show', 'draft-2999', '--json']]) {
     const start = performance.now();
     const result = runCli(args, { proj: project, home });
     const elapsed = performance.now() - start;
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status, result.stderr).toBe(status === 'approved' && args[0] === 'list' ? 1 : 0);
     expect(result.stdout).toContain('draft-2999');
     expect(elapsed, `${args[0] ?? 'command'} took ${String(Math.round(elapsed))}ms`).toBeLessThan(2000);
   }

@@ -10,6 +10,7 @@ import { _registeredToolName, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
   _isQuarantinedRegistryPath,
+  _isLegacyUserRegistryPath,
   _USER_LIVE_DIR,
   _registryPathFor,
   _resolveHome,
@@ -20,7 +21,7 @@ import {
   type _Scope,
 } from "../lib/scope.js";
 import { _verifyTool, type _VerifyStatus } from "./verify.js";
-import { _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
+import { _createRunLookup, _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _fencedCommand } from "../lib/command-markdown.js";
@@ -170,10 +171,12 @@ function optionalText(value: unknown): string {
 }
 
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
-function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _ScopeReport {
+function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, followRegistryLink: boolean, projectAbsent = false): _ScopeReport {
   const regPath = scope.regPath;
+  if (projectAbsent) return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   try {
-    statSync(regPath);
+    if (followRegistryLink) statSync(regPath);
+    else lstatSync(regPath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -188,7 +191,9 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
 
-  const entries = registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject));
+  const entries = followRegistryLink
+    ? registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject))
+    : scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries
     .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
@@ -356,6 +361,11 @@ function summaryLine(label: string, report: _ScopeReport): string {
 /** Collect observations once, including a registry shared by both scopes. @internal */
 export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true): { reports: _ScopeReport[]; conflated: boolean; extraInventory: _Inventory | null } {
   const home = _resolveHome();
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
+  const sessionProject = _sessionProjectDir();
+  const sessionLookup = resolveForRun && home && userStateDir ? _createRunLookup(sessionProject, home, userStateDir) : null;
+  const projectLookup = resolveForRun && home && userStateDir
+    ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir) : null;
 
   // A shared registry stores user-relative paths and belongs in the user report.
   const userRegistry = home ? _userRegistryPath(home) : null;
@@ -366,10 +376,10 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
   const reports: _ScopeReport[] = [];
   if (!conflated && projectAvailable) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, resolveForRun, projectLookup?.projectStatus() === "absent"));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun));
 
   for (const report of reports) {
     const counts = new Map<string, number>();
@@ -392,40 +402,16 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
     if (tool.shadowed) tool.run = null;
   }
-  if (resolveForRun && home) {
-    const project = reports.find((report) => report.label === "Project");
-    const user = reports.find((report) => report.label === "User");
-    const index = (report: _ScopeReport | undefined): Map<string, _ScopeReport["tools"]> => {
-      const result = new Map<string, _ScopeReport["tools"]>();
-      for (const tool of report?.tools ?? []) if (typeof tool.identity === "string") {
-        const matches = result.get(tool.identity) ?? [];
-        matches.push(tool);
-        result.set(tool.identity, matches);
-      }
-      return result;
-    };
-    const projectIndex = index(project);
-    const userIndex = index(user);
-    const sessionProject = _sessionProjectDir();
-    const projectScope = _resolveScope(false, root);
-    const userScope = _resolveScope(true);
-    for (const report of reports) for (const tool of report.tools) {
-      if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
-      const projectMatches = projectIndex.get(tool.identity) ?? [];
-      const userMatches = userIndex.get(tool.identity) ?? [];
-      const projectFirst = sessionProject !== null;
-      const first = projectFirst ? project : user;
-      const second = projectFirst ? user : !_hostNamesProject() ? project : undefined;
-      const firstMatches = projectFirst ? projectMatches : userMatches;
-      const secondMatches = projectFirst ? userMatches : projectMatches;
-      const selectedReport = first?.parseError || firstMatches.length ? first : second;
-      const selectedMatches = first?.parseError || firstMatches.length ? firstMatches : secondMatches;
-      if (report.label === "User") tool.shadowed = selectedReport === project && projectMatches.length > 0;
-      const scope = selectedReport === project ? projectScope : userScope;
-      tool.run = !selectedReport || selectedReport.parseError || selectedMatches.length !== 1 || selectedMatches[0] !== tool ||
-        typeof tool.entry.name !== "string" || typeof tool.entry.path !== "string" || tool.entry.status !== "approved" ||
-        !scope.ok || scope.scope.normalizeRegistered(tool.entry.path) === null ? null : runLine(tool.identity, null);
-    }
+  const projectScope = _resolveScope(false, root);
+  if (resolveForRun && home && userStateDir && sessionLookup && projectLookup) for (const report of reports) for (const tool of report.tools) {
+    if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
+    let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir, sessionLookup);
+    if (!selected.ok && selected.notFound && !_hostNamesProject()) selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
+    if (!selected.ok) { tool.run = null; continue; }
+    if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
+    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) { tool.run = null; continue; }
+    const scope = selected.tool.scope === "user" ? userScope : projectScope;
+    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };

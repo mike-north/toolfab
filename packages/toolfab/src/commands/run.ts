@@ -112,62 +112,83 @@ export interface _SelectedRunTool {
 /** A selection is a tool to check, or a refusal to print. @internal */
 export type _RunSelection = { ok: true; tool: _SelectedRunTool } | { ok: false; error: string; notFound: boolean };
 
-/** Find entries by their effective registry name, keeping duplicates visible to the caller. */
-function named(tools: readonly (_ToolEntry | null)[], name: string): _ToolEntry[] {
-  return tools.filter((t): t is _ToolEntry => t !== null && _registeredToolName(t) === name);
+/** A lookup keeps one registry snapshot per scope for a batch of names. @internal */
+export interface _RunLookup {
+  projectStatus: () => "absent" | "invalid" | "present";
+  select: (name: string) => _RunSelection;
 }
 
-/** Pick the tool: a project entry of that name shadows any user entry, whatever its status. @internal */
-export function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string): _RunSelection {
+type RegistryIndex = { status: "absent" | "invalid" } | { status: "present"; entries: Map<string, _ToolEntry[]> };
+
+/** Build the index from the same names and quarantines used for execution. */
+function indexRegistry(path: string, kind: "project" | "user", homeProject = false): RegistryIndex {
+  if (!existsSync(path)) return { status: "absent" };
+  const registry = _readRegistry(path);
+  if (!registry) return { status: "invalid" };
+  const entries = new Map<string, _ToolEntry[]>();
+  for (const tool of registry.tools) {
+    if (tool === null || _isQuarantinedRegistryPath(tool.path, kind, homeProject)) continue;
+    const name = _registeredToolName(tool);
+    if (typeof name !== "string") continue;
+    const matches = entries.get(name) ?? [];
+    matches.push(tool);
+    entries.set(name, matches);
+  }
+  return { status: "present", entries };
+}
+
+/** Resolve names against lazily read, indexed registries; project lookup retains precedence. @internal */
+export function _createRunLookup(projectDir: string | null, home: string, userStateDir: string): _RunLookup {
   const userRegPath = join(userStateDir, "registry.json");
-  if (projectDir) {
-    const regPath = _registryPathFor(projectDir);
-    const stateDir = join(projectDir, ".claude", "toolfab");
-    const isUserRegistry = _sameFile(regPath, userRegPath);
-    if (!isUserRegistry && existsSync(regPath)) {
-      const registry = _readRegistry(regPath);
-      if (!registry) {
-        return {
-          ok: false,
-          notFound: false,
-          error: `Error: the project registry ${regPath} is not valid JSON with a "tools" array, so no tool runs until it is fixed.\n`,
-        };
-      }
-      const homeProject = _sameFile(projectDir, home);
-      const matches = named(registry.tools, name).filter((tool) => !_isQuarantinedRegistryPath(tool.path, "project", homeProject));
-      if (matches.length > 1) {
-        return { ok: false, notFound: false, error: `Error: more than one project registry entry is named "${name}". Edit ${regPath} so exactly one is.\n` };
-      }
+  const regPath = projectDir ? _registryPathFor(projectDir) : null;
+  let projectIndex: RegistryIndex | undefined;
+  let userIndex: RegistryIndex | undefined;
+  const project = (): RegistryIndex => {
+    if (projectIndex) return projectIndex;
+    if (!projectDir || !regPath || _sameFile(regPath, userRegPath)) return projectIndex = { status: "absent" };
+    return projectIndex = indexRegistry(regPath, "project", _sameFile(projectDir, home));
+  };
+  const user = (): RegistryIndex => userIndex ??= indexRegistry(userRegPath, "user");
+  const select = (name: string): _RunSelection => {
+    const projectRegistry = project();
+    if (projectRegistry.status === "invalid") {
+      return { ok: false, notFound: false, error: `Error: the project registry ${regPath ?? ""} is not valid JSON with a "tools" array, so no tool runs until it is fixed.\n` };
+    }
+    if (projectRegistry.status === "present" && projectDir && regPath) {
+      const matches = projectRegistry.entries.get(name) ?? [];
+      if (matches.length > 1) return { ok: false, notFound: false, error: `Error: more than one project registry entry is named "${name}". Edit ${regPath} so exactly one is.\n` };
       const [entry] = matches;
       if (entry) {
         const path = _normalizePath(entry.path);
         if (!path) return { ok: false, notFound: false, error: `Error: the project entry "${name}" has an invalid path, so it cannot run.\n` };
-        return { ok: true, tool: { entry, scope: "project", abs: join(projectDir, path), stateDir } };
+        return { ok: true, tool: { entry, scope: "project", abs: join(projectDir, path), stateDir: join(projectDir, ".claude", "toolfab") } };
       }
     }
-  }
-  if (existsSync(userRegPath)) {
-    const registry = _readRegistry(userRegPath);
-    if (!registry) {
-      return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.\n` };
+    const userRegistry = user();
+    if (userRegistry.status === "invalid") return { ok: false, notFound: false, error: `Error: the user registry ${userRegPath} is not valid JSON with a "tools" array.\n` };
+    if (userRegistry.status === "present") {
+      const matches = userRegistry.entries.get(name) ?? [];
+      if (matches.length > 1) return { ok: false, notFound: false, error: `Error: more than one user registry entry is named "${name}". Edit ${userRegPath} so exactly one is.\n` };
+      const [entry] = matches;
+      if (entry) {
+        const path = _normalizeUserRegistryPath(entry.path);
+        if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.\n` };
+        return { ok: true, tool: { entry, scope: "user", abs: join(userStateDir, path), stateDir: userStateDir } };
+      }
     }
-    const matches = named(registry.tools, name).filter((tool) => !_isQuarantinedRegistryPath(tool.path, "user"));
-    if (matches.length > 1) {
-      return { ok: false, notFound: false, error: `Error: more than one user registry entry is named "${name}". Edit ${userRegPath} so exactly one is.\n` };
-    }
-    const [entry] = matches;
-    if (entry) {
-      const path = _normalizeUserRegistryPath(entry.path);
-      if (!path) return { ok: false, notFound: false, error: `Error: the user entry "${name}" has an invalid path, so it cannot run.\n` };
-      return { ok: true, tool: { entry, scope: "user", abs: join(userStateDir, path), stateDir: userStateDir } };
-    }
-  }
-  const where = projectDir
-    ? `the project registry (${_registryPathFor(projectDir)}) or the user registry`
-    : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. ` +
-      `In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. ` +
-      `When you run a tool yourself in a terminal, pass --project <dir> before the name`;
-  return { ok: false, notFound: true, error: `Error: no tool named "${name}" in ${where}.\n` };
+    const where = projectDir
+      ? `the project registry (${_registryPathFor(projectDir)}) or the user registry`
+      : `the user registry. No project is known here (TOOLFAB_PROJECT_DIR, CLAUDE_PROJECT_DIR and CURSOR_PROJECT_DIR are unset), so project tools were not looked up. ` +
+        `In an agent session, the toolfab plugin's SessionStart hook sets it; restart the session if the plugin was installed after it began. ` +
+        `When you run a tool yourself in a terminal, pass --project <dir> before the name`;
+    return { ok: false, notFound: true, error: `Error: no tool named "${name}" in ${where}.\n` };
+  };
+  return { projectStatus: () => project().status, select };
+}
+
+/** Pick the tool: a project entry of that name shadows any user entry, whatever its status. @internal */
+export function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string, lookup?: _RunLookup): _RunSelection {
+  return (lookup ?? _createRunLookup(projectDir, home, userStateDir)).select(name);
 }
 
 /** One line per run, kept next to the scope's registry. Arguments are left out: they can carry secrets. */

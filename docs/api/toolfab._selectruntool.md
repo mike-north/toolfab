@@ -9,7 +9,7 @@ Pick the tool: a project entry of that name shadows any user entry, whatever its
 **Signature:**
 
 ```typescript
-export declare function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string): _RunSelection;
+export declare function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string, lookup?: _RunLookup): _RunSelection;
 ```
 
 ## Parameters
@@ -83,6 +83,22 @@ string
 
 
 </td><td>
+
+
+</td></tr>
+<tr><td>
+
+lookup
+
+
+</td><td>
+
+[\_RunLookup](./toolfab._runlookup.md)
+
+
+</td><td>
+
+_(Optional)_
 
 
 </td></tr>

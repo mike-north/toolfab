@@ -89,6 +89,17 @@ Collect observations once, including a registry shared by both scopes.
 </td></tr>
 <tr><td>
 
+[\_createRunLookup(projectDir, home, userStateDir)](./toolfab._createrunlookup.md)
+
+
+</td><td>
+
+Resolve names against lazily read, indexed registries; project lookup retains precedence.
+
+
+</td></tr>
+<tr><td>
+
 [\_defaultWatchlistPath()](./toolfab._defaultwatchlistpath.md)
 
 
@@ -848,7 +859,7 @@ Detect project and user state reached through the same path or a link. A lexical
 </td></tr>
 <tr><td>
 
-[\_selectRunTool(name, projectDir, home, userStateDir)](./toolfab._selectruntool.md)
+[\_selectRunTool(name, projectDir, home, userStateDir, lookup)](./toolfab._selectruntool.md)
 
 
 </td><td>
@@ -1220,6 +1231,17 @@ A declaration retains its original text and the words it describes.
 </td><td>
 
 Retirement options distinguish a read-only preview and the user/project registry being retired.
+
+
+</td></tr>
+<tr><td>
+
+[\_RunLookup](./toolfab._runlookup.md)
+
+
+</td><td>
+
+A lookup keeps one registry snapshot per scope for a batch of names.
 
 
 </td></tr>
