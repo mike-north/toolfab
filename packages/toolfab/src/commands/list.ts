@@ -170,6 +170,11 @@ function optionalText(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** A successful lookup establishes a unique registered name within its scope. */
+function sameRegistryEntry(left: _ToolEntry, right: _ToolEntry): boolean {
+  return _registeredToolName(left) === _registeredToolName(right) && left.path === right.path;
+}
+
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
 function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, followRegistryLink: boolean, projectAbsent = false): _ScopeReport {
   const regPath = scope.regPath;
@@ -409,7 +414,7 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
     if (!selected.ok && selected.notFound && !_hostNamesProject()) selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
     if (!selected.ok) { tool.run = null; continue; }
     if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
-    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) { tool.run = null; continue; }
+    if (selected.tool.scope !== report.label.toLowerCase() || !sameRegistryEntry(selected.tool.entry, tool.entry)) { tool.run = null; continue; }
     const scope = selected.tool.scope === "user" ? userScope : projectScope;
     tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
   }
@@ -464,9 +469,9 @@ export function _runShow(name: string, json: boolean): number {
   const reports = _collectList().reports;
   const inventory = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   const listed = inventory.length === 1 ? inventory[0] : undefined;
-  const selectionDiffers = listed !== undefined && (listed.report.label.toLowerCase() !== selected.scope || JSON.stringify(listed.t.entry) !== JSON.stringify(entry));
+  const selectionDiffers = listed !== undefined && (listed.report.label.toLowerCase() !== selected.scope || !sameRegistryEntry(listed.t.entry, entry));
   const selectedReport = reports.find((report) => report.label.toLowerCase() === selected.scope);
-  const selectedEntry = selectedReport?.tools.find((item) => item.identity === name && JSON.stringify(item.entry) === JSON.stringify(entry));
+  const selectedEntry = selectedReport?.tools.find((item) => item.identity === name && sameRegistryEntry(item.entry, entry));
   const draft = selectedReport?.drafts.find((item) => item.entry === selectedEntry?.entry);
   const tool = {
     name, scope: selected.scope, path: _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),

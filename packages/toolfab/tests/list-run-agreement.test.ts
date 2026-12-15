@@ -7,6 +7,26 @@ import { cleanupTmpDirs, newHome, newProj, REPO_ROOT, revisionTool, runCli, writ
 
 afterAll(cleanupTmpDirs);
 
+it.each(['unrelated', 'selected'])('ignores deeply nested unreported metadata on the %s entry', (target) => {
+  const project = newProj(); const home = newHome();
+  const sha = writeLive(project, 'sample', '#!/bin/bash\necho selected\n');
+  const nested = '['.repeat(100000) + '0' + ']'.repeat(100000);
+  const selected = JSON.stringify({ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', purpose: 'Selected tool', example: 'npx toolfab run sample' });
+  const other = JSON.stringify({ name: 'other', path: 'scripts/agent-tools/other', status: 'draft', purpose: 'Other tool' });
+  const withMetadata = (entry: string): string => entry.slice(0, -1) + ',"unused":' + nested + '}';
+  const tools = target === 'selected' ? [withMetadata(selected), other] : [selected, withMetadata(other)];
+  writeFileSync(join(project, '.claude/toolfab/registry.json'), '{"tools":[' + tools.join(',') + ']}');
+  const list = runCli(['list', '--json'], { proj: project, home });
+  const show = runCli(['show', 'sample', '--json'], { proj: project, home });
+  expect.soft(list.status, list.stderr).toBe(0);
+  expect.soft(show.status, show.stderr).toBe(0);
+  if (list.status !== 0 || show.status !== 0) return;
+  expect(list.stdout).not.toContain('"unused"');
+  expect(JSON.parse(list.stdout) as unknown).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ scope: 'project', tools: expect.arrayContaining([expect.objectContaining({ name: 'sample', run: 'npx toolfab run sample' }) as unknown, expect.objectContaining({ name: 'other', status: 'draft' }) as unknown]) as unknown }) as unknown]) as unknown });
+  expect(show.stdout).not.toContain('"unused"');
+  expect(JSON.parse(show.stdout) as unknown).toMatchObject({ tool: { name: 'sample', purpose: 'Selected tool', run: 'npx toolfab run sample' } });
+});
+
 it.each(['not a directory', 'symlink loop', 'dangling link'])('matches run while session discovery preserves its warning for %s', (kind) => {
   const project = newProj(); const home = newHome();
   const state = join(project, '.claude/toolfab');

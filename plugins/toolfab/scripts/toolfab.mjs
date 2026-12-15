@@ -2337,6 +2337,9 @@ function displayPath(path) {
 function optionalText(value) {
   return typeof value === "string" ? value : "";
 }
+function sameRegistryEntry(left, right) {
+  return _registeredToolName(left) === _registeredToolName(right) && left.path === right.path;
+}
 function buildScopeReport(label, scope, budget, followRegistryLink, projectAbsent = false) {
   const regPath = scope.regPath;
   if (projectAbsent) return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -2536,7 +2539,7 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
       continue;
     }
     if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
-    if (selected.tool.scope !== report.label.toLowerCase() || JSON.stringify(selected.tool.entry) !== JSON.stringify(tool.entry)) {
+    if (selected.tool.scope !== report.label.toLowerCase() || !sameRegistryEntry(selected.tool.entry, tool.entry)) {
       tool.run = null;
       continue;
     }
@@ -2595,9 +2598,9 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
   const reports = _collectList().reports;
   const inventory = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   const listed = inventory.length === 1 ? inventory[0] : void 0;
-  const selectionDiffers = listed !== void 0 && (listed.report.label.toLowerCase() !== selected.scope || JSON.stringify(listed.t.entry) !== JSON.stringify(entry));
+  const selectionDiffers = listed !== void 0 && (listed.report.label.toLowerCase() !== selected.scope || !sameRegistryEntry(listed.t.entry, entry));
   const selectedReport = reports.find((report) => report.label.toLowerCase() === selected.scope);
-  const selectedEntry = selectedReport?.tools.find((item) => item.identity === name && JSON.stringify(item.entry) === JSON.stringify(entry));
+  const selectedEntry = selectedReport?.tools.find((item) => item.identity === name && sameRegistryEntry(item.entry, entry));
   const draft = selectedReport?.drafts.find((item) => item.entry === selectedEntry?.entry);
   const tool = {
     name,
