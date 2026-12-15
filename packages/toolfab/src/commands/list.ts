@@ -76,7 +76,8 @@ export interface _ScopeReport {
 /** @internal */
 export interface _Inventory {
   files: string[];
-  uninspected: { path: string; reason: string }[];
+  fileEncodings?: { index: number; pathEncoding: "escaped" }[];
+  uninspected: { path: string; reason: string; pathEncoding?: "escaped" }[];
 }
 
 /** Limit work across all scopes, including repeated links and very large directories. */
@@ -95,6 +96,11 @@ export function _inventoryPathKey(path: Buffer, platform: NodeJS.Platform = proc
   return normalized.toString("hex");
 }
 
+/** Form a displayed inventory child path. @internal */
+export function _inventoryDisplayChild(parent: string, name: string, joinPath: typeof join = join): string {
+  return joinPath(parent, name);
+}
+
 /** Inspect each real directory once, retaining explicit notices for paths not fully inspected. */
 function inspectDirectories(kind: "project" | "user", root: string, stateDir: string, scope: _Scope | null, registry: _Registry | null, budget: ScanBudget): _Inventory {
   const claimed = new Set<string>();
@@ -110,12 +116,13 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
     : [join(stateDir, _USER_LIVE_DIR), join(stateDir, "staging")];
   const inventory: _Inventory = { files: [], uninspected: [] };
   const display = (path: string): string => kind === "project" ? relative(root, path) : path;
-  const failure = (path: string, error: unknown): void => {
+  const escapedFiles = new Set<number>();
+  const failure = (path: string, error: unknown, escaped: boolean): void => {
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
-    inventory.uninspected.push({ path: display(path), reason });
+    inventory.uninspected.push({ path: display(path), reason, ...(escaped ? { pathEncoding: "escaped" as const } : {}) });
   };
-  const queue = directories.map((path) => ({ path: Buffer.from(resolve(path)), shown: resolve(path), top: true }));
-  for (const { path, shown, top } of queue) {
+  const queue = directories.map((path) => ({ path: Buffer.from(resolve(path)), shown: resolve(path), top: true, escaped: false }));
+  for (const { path, shown, top, escaped } of queue) {
     let info;
     try { info = statSync(path); } catch (error: unknown) {
       // A missing lifecycle directory is normal; a broken link is not.
@@ -124,27 +131,28 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
       }
-      failure(shown, error);
+      failure(shown, error, escaped);
       continue;
     }
     if (!info.isDirectory()) {
       if (top) {
         inventory.uninspected.push({ path: display(shown), reason: "not a directory" });
       } else if (info.isFile() && !claimed.has(_inventoryPathKey(path))) {
+        if (escaped) escapedFiles.add(inventory.files.length);
         inventory.files.push(display(shown));
       } else if (!info.isFile()) {
-        inventory.uninspected.push({ path: display(shown), reason: "unsupported file type" });
+        inventory.uninspected.push({ path: display(shown), reason: "unsupported file type", ...(escaped ? { pathEncoding: "escaped" as const } : {}) });
       }
       continue;
     }
     if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-      inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached" });
+      inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached", ...(escaped ? { pathEncoding: "escaped" as const } : {}) });
       continue;
     }
     const id = `${String(info.dev)}:${String(info.ino)}`;
     const previous = budget.directories.get(id);
     if (previous !== undefined) {
-      inventory.uninspected.push({ path: display(shown), reason: `already inspected at ${displayPath(previous)}` });
+      inventory.uninspected.push({ path: display(shown), reason: `already inspected at ${displayPath(previous)}`, ...(escaped ? { pathEncoding: "escaped" as const } : {}) });
       continue;
     }
     let dir;
@@ -152,7 +160,7 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
       // Node accepts buffer names here, but its DirOptions type omits that supported encoding.
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The returned name is checked before use.
       dir = opendirSync(path, { encoding: "buffer" as BufferEncoding });
-    } catch (error: unknown) { failure(shown, error); continue; }
+    } catch (error: unknown) { failure(shown, error, escaped); continue; }
     budget.directories.set(id, shown);
     try {
       while (budget.examined < MAX_INVENTORY_ENTRIES) {
@@ -161,26 +169,32 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
         const name: unknown = entry.name;
         if (!Buffer.isBuffer(name)) throw new Error("directory entry is not bytes");
         budget.examined++;
+        const encoded = encodeName(name);
         queue.push({
           path: Buffer.concat([path, Buffer.from("/"), name]),
-          shown: `${shown}/${encodeName(name)}`,
+          shown: _inventoryDisplayChild(shown, encoded.name),
           top: false,
+          escaped: escaped || encoded.escaped,
         });
       }
       if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-        inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached" });
+        inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached", ...(escaped ? { pathEncoding: "escaped" as const } : {}) });
       }
-    } catch (error: unknown) { failure(shown, error); }
+    } catch (error: unknown) { failure(shown, error, escaped); }
     finally { dir.closeSync(); }
   }
-  inventory.files.sort();
+  const sorted = inventory.files.map((path, index) => ({ path, escaped: escapedFiles.has(index) })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  inventory.files = sorted.map((item) => item.path);
+  const fileEncodings = sorted.flatMap((item, index) => item.escaped ? [{ index, pathEncoding: "escaped" as const }] : []);
+  if (fileEncodings.length) inventory.fileEncodings = fileEncodings;
   inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
   return inventory;
 }
 
-/** Preserve invalid UTF-8 bytes and literal backslashes as distinct names. */
-function encodeName(bytes: Buffer): string {
+/** Leave valid UTF-8 names unchanged; escape invalid bytes and backslashes in invalid names. */
+function encodeName(bytes: Buffer): { name: string; escaped: boolean } {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  try { return { name: decoder.decode(bytes), escaped: false }; } catch { /* Preserve invalid bytes below. */ }
   let result = "";
   for (let i = 0; i < bytes.length;) {
     let decoded = "";
@@ -191,7 +205,7 @@ function encodeName(bytes: Buffer): string {
     if (size) { result += decoded.replaceAll("\\", "\\\\"); i += size; }
     else { result += `\\x${(bytes[i] ?? 0).toString(16).padStart(2, "0")}`; i++; }
   }
-  return result;
+  return { name: result, escaped: true };
 }
 
 /** Encode a path without terminal controls or ambiguous escape sequences. */
@@ -591,7 +605,7 @@ export function _runList(json = false): number {
         shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
       })),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
-      files: report.inventory.files, uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
+      files: report.inventory.files, ...(report.inventory.fileEncodings ? { fileEncodings: report.inventory.fileEncodings } : {}), uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
     }));
     if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
     process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
@@ -607,12 +621,12 @@ export function _runList(json = false): number {
   const renderInventory = (inventory: _Inventory, label: string, unknown: boolean): void => {
     if (inventory.files.length > 0) {
       lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
-      for (const path of inventory.files) lines.push(`- \`${displayEncodedPath(path)}\``);
+      for (const [index, path] of inventory.files.entries()) lines.push(`- \`${displayEncodedPath(path)}\`${inventory.fileEncodings?.some((item) => item.index === index) ? " (escaped bytes)" : ""}`);
       lines.push("");
     }
     if (inventory.uninspected.length > 0) {
       lines.push(`### Paths not inspected (${label} scope)`, "");
-      for (const item of inventory.uninspected) lines.push(`- \`${displayEncodedPath(item.path)}\` (${item.reason})`);
+      for (const item of inventory.uninspected) lines.push(`- \`${displayEncodedPath(item.path)}\`${item.pathEncoding ? " (escaped bytes)" : ""} (${item.reason})`);
       lines.push("");
     }
   };

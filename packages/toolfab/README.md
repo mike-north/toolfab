@@ -65,6 +65,10 @@ in project then user order when both are available. Each scope has:
   objects with `path` and `reason`. Project paths are relative to the project;
   user paths are absolute. When `registrationKnown` is false, the files may
   be registered: the registry could not be read or is shared with user scope.
+  Invalid UTF-8 filename bytes appear as `\xNN`. When any `files` entry
+  contains escaped bytes, `fileEncodings` identifies its zero-based index
+  with `pathEncoding: "escaped"`. An `uninspected` entry with escaped bytes
+  carries the same `pathEncoding` field.
 
 `npx toolfab show <name> --json` writes `{ "schemaVersion": 1, "tool": ... }`.
 A usable `example` is a complete invocation, and `run` repeats it; otherwise

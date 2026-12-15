@@ -232,6 +232,17 @@ Preserve operating-system errors and identify unsupported file types.
 </td></tr>
 <tr><td>
 
+[\_inventoryDisplayChild(parent, name, joinPath)](./toolfab._inventorydisplaychild.md)
+
+
+</td><td>
+
+Form a displayed inventory child path.
+
+
+</td></tr>
+<tr><td>
+
 [\_inventoryPathKey(path, platform)](./toolfab._inventorypathkey.md)
 
 

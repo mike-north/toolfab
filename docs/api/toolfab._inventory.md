@@ -36,6 +36,25 @@ Description
 </th></tr></thead>
 <tbody><tr><td>
 
+[fileEncodings?](./toolfab._inventory.fileencodings.md)
+
+
+</td><td>
+
+
+</td><td>
+
+{ index: number; pathEncoding: "escaped"; }\[\]
+
+
+</td><td>
+
+_(Optional)_
+
+
+</td></tr>
+<tr><td>
+
 [files](./toolfab._inventory.files.md)
 
 
@@ -61,7 +80,7 @@ string\[\]
 
 </td><td>
 
-{ path: string; reason: string; }\[\]
+{ path: string; reason: string; pathEncoding?: "escaped"; }\[\]
 
 
 </td><td>

@@ -4,6 +4,8 @@
 
 ```ts
 
+import { join } from 'node:path';
+
 // @internal
 export const _ADMISSION_GATE_ID = "toolfab-admission";
 
@@ -159,13 +161,22 @@ export type _Interpreter = "bash" | "node";
 // @internal (undocumented)
 export interface _Inventory {
     // (undocumented)
+    fileEncodings?: {
+        index: number;
+        pathEncoding: "escaped";
+    }[];
+    // (undocumented)
     files: string[];
     // (undocumented)
     uninspected: {
         path: string;
         reason: string;
+        pathEncoding?: "escaped";
     }[];
 }
+
+// @internal
+export function _inventoryDisplayChild(parent: string, name: string, joinPath?: typeof join): string;
 
 // @internal
 export function _inventoryPathKey(path: Buffer, platform?: NodeJS.Platform): string;
