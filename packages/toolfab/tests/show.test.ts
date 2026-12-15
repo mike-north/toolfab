@@ -328,7 +328,7 @@ it('treats a dangling project registry as absent when run falls back to a person
   expect(show.status).toBe(0);
   expect(show.stdout).toContain('npx toolfab run sample ok');
   const list = runCli(['list', '--json'], { proj, home });
-  expect(list.status).toBe(0);
+  expect(list.status).toBe(1);
 });
 
 it.each(['npx toolfab run sample café', "npx toolfab run sample 'literal $HOME'", 'npx toolfab run sample "two words"'])('accepts literal example arguments: %s', (example) => {

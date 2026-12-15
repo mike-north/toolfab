@@ -1983,10 +1983,15 @@ function _sessionProjectDir() {
 function _hostNamesProject() {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
-function indexRegistry(path, kind, homeProject = false) {
+function readRegistrySnapshot(path) {
   if (!existsSync9(path)) return { status: "absent" };
   const registry = _readRegistry(path);
-  if (!registry) return { status: "invalid" };
+  return registry ? { status: "present", registry } : { status: "invalid" };
+}
+function indexRegistry(path, kind, homeProject, readSnapshot) {
+  const snapshot = readSnapshot(path);
+  if (snapshot.status !== "present") return { status: snapshot.status };
+  const registry = snapshot.registry;
   const entries = /* @__PURE__ */ new Map();
   for (const tool of registry.tools) {
     if (tool === null || _isQuarantinedRegistryPath(tool.path, kind, homeProject)) continue;
@@ -1998,7 +2003,7 @@ function indexRegistry(path, kind, homeProject = false) {
   }
   return { status: "present", entries };
 }
-function _createRunLookup(projectDir, home, userStateDir) {
+function _createRunLookup(projectDir, home, userStateDir, readSnapshot = readRegistrySnapshot) {
   const userRegPath = join5(userStateDir, "registry.json");
   const regPath = projectDir ? _registryPathFor(projectDir) : null;
   let projectIndex;
@@ -2006,9 +2011,9 @@ function _createRunLookup(projectDir, home, userStateDir) {
   const project = () => {
     if (projectIndex) return projectIndex;
     if (!projectDir || !regPath || _sameFile(regPath, userRegPath)) return projectIndex = { status: "absent" };
-    return projectIndex = indexRegistry(regPath, "project", _sameFile(projectDir, home));
+    return projectIndex = indexRegistry(regPath, "project", _sameFile(projectDir, home), readSnapshot);
   };
-  const user = () => userIndex ??= indexRegistry(userRegPath, "user");
+  const user = () => userIndex ??= indexRegistry(userRegPath, "user", false, readSnapshot);
   const select = (name) => {
     const projectRegistry = project();
     if (projectRegistry.status === "invalid") {
@@ -2401,12 +2406,12 @@ function verifyForList(entry, scope) {
 function sameRegistryEntry(left, right) {
   return _registeredToolName(left) === _registeredToolName(right) && left.path === right.path;
 }
-function buildScopeReport(label, scope, budget, followRegistryLink, projectAbsent = false) {
+function buildScopeReport(label, scope, budget, followRegistryLink, snapshots) {
   const regPath = scope.regPath;
-  if (projectAbsent) return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+  const snapshotKey = resolve4(regPath);
+  snapshots.set(snapshotKey, { status: "absent" });
   try {
-    if (followRegistryLink) statSync5(regPath);
-    else lstatSync4(regPath);
+    lstatSync4(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -2418,6 +2423,7 @@ function buildScopeReport(label, scope, budget, followRegistryLink, projectAbsen
   }
   try {
     if (!statSync5(regPath).isFile()) {
+      snapshots.set(snapshotKey, { status: "invalid" });
       const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
       inventory2.uninspected.push({ path: regPath, reason: "not a regular file" });
       return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
@@ -2439,13 +2445,16 @@ function buildScopeReport(label, scope, budget, followRegistryLink, projectAbsen
     }
     registry = parseRegistry(parsed);
   } catch (error) {
+    snapshots.set(snapshotKey, { status: "invalid" });
     const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
     inventory2.uninspected.push({ path: regPath, reason: _inspectionReason(error) });
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
   }
   if (!registry) {
+    snapshots.set(snapshotKey, { status: "invalid" });
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
+  snapshots.set(snapshotKey, { status: "present", registry });
   const entries = followRegistryLink ? registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject)) : scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
     const line = verifyForList(entry, scope);
@@ -2605,22 +2614,11 @@ function summaryLine(label, report) {
   const c = countByStatus(report);
   return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + (c.UNINSPECTED ? `${String(c.UNINSPECTED)} uninspected, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
 }
-function nonRegularRegistry(path) {
-  try {
-    return !statSync5(path).isFile();
-  } catch {
-    return false;
-  }
-}
 function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true) {
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const sessionProject = _sessionProjectDir();
-  const sessionUnsafe = sessionProject !== null && nonRegularRegistry(_registryPathFor(sessionProject));
-  const projectUnsafe = nonRegularRegistry(_registryPathFor(root));
-  const userUnsafe = userStateDir !== null && nonRegularRegistry(join6(userStateDir, "registry.json"));
-  const sessionLookup = resolveForRun && home && userStateDir && !sessionUnsafe ? _createRunLookup(sessionProject, home, userStateDir) : null;
-  const projectLookup = resolveForRun && home && userStateDir && !projectUnsafe ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir) : null;
+  const snapshots = /* @__PURE__ */ new Map();
   const userRegistry = home ? _userRegistryPath(home) : null;
   const projectAvailable = !resolveForRun || _sessionProjectDir() !== null || !_hostNamesProject();
   const conflated = projectAvailable && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
@@ -2628,10 +2626,34 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
   const reports = [];
   if (!conflated && projectAvailable) {
     const projectScope2 = _resolveScope(false, root);
-    if (projectScope2.ok) reports.push(buildScopeReport("Project", projectScope2.scope, budget, resolveForRun, projectLookup?.projectStatus() === "absent"));
+    if (projectScope2.ok) reports.push(buildScopeReport("Project", projectScope2.scope, budget, resolveForRun, snapshots));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun, snapshots));
+  const readSnapshot = (path) => {
+    const key = resolve4(path);
+    const observed = snapshots.get(key);
+    if (observed) return observed;
+    let snapshot;
+    try {
+      statSync5(path);
+    } catch {
+      snapshot = { status: "absent" };
+      snapshots.set(key, snapshot);
+      return snapshot;
+    }
+    try {
+      const parsed = JSON.parse(_readRegularFile(path).toString("utf8"));
+      const registry = parseRegistry(parsed);
+      snapshot = registry ? { status: "present", registry } : { status: "invalid" };
+    } catch {
+      snapshot = { status: "invalid" };
+    }
+    snapshots.set(key, snapshot);
+    return snapshot;
+  };
+  const sessionLookup = resolveForRun && home && userStateDir ? _createRunLookup(sessionProject, home, userStateDir, readSnapshot) : null;
+  const projectLookup = resolveForRun && home && userStateDir ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir, readSnapshot) : null;
   for (const report of reports) {
     const counts = /* @__PURE__ */ new Map();
     for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);
@@ -2656,14 +2678,13 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
   const projectScope = _resolveScope(false, root);
   if (resolveForRun && home && userStateDir) for (const report of reports) for (const tool of report.tools) {
     if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
-    const projectMatch = sessionProject === root && projectNames.has(tool.identity) && !conflated;
-    if (!sessionLookup || userUnsafe && !projectMatch) {
+    if (!sessionLookup) {
       tool.run = null;
       continue;
     }
     let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir, sessionLookup);
     if (!selected.ok && selected.notFound && !_hostNamesProject()) {
-      if (!projectLookup || userUnsafe) {
+      if (!projectLookup) {
         tool.run = null;
         continue;
       }

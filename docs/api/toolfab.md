@@ -89,7 +89,7 @@ Collect observations once, including a registry shared by both scopes.
 </td></tr>
 <tr><td>
 
-[\_createRunLookup(projectDir, home, userStateDir)](./toolfab._createrunlookup.md)
+[\_createRunLookup(projectDir, home, userStateDir, readSnapshot)](./toolfab._createrunlookup.md)
 
 
 </td><td>
@@ -1579,6 +1579,17 @@ The artifact's normalized path and unique record, or a refusal that selects neit
 </td><td>
 
 The verbs that accept an explicit approved name or a live path in one scope.
+
+
+</td></tr>
+<tr><td>
+
+[\_RegistrySnapshot](./toolfab._registrysnapshot.md)
+
+
+</td><td>
+
+One registry observation used to construct an indexed lookup.
 
 
 </td></tr>

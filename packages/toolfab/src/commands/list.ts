@@ -23,7 +23,7 @@ import {
 import { _inspectionReason, _readRegularFile } from "../lib/read-regular.js";
 import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _verifyTool, type _VerifyLine, type _VerifyStatus } from "./verify.js";
-import { _createRunLookup, _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
+import { _createRunLookup, _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir, type _RegistrySnapshot } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _fencedCommand } from "../lib/command-markdown.js";
@@ -236,12 +236,12 @@ function sameRegistryEntry(left: _ToolEntry, right: _ToolEntry): boolean {
 }
 
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
-function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, followRegistryLink: boolean, projectAbsent = false): _ScopeReport {
+function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, followRegistryLink: boolean, snapshots: Map<string, _RegistrySnapshot>): _ScopeReport {
   const regPath = scope.regPath;
-  if (projectAbsent) return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+  const snapshotKey = resolve(regPath);
+  snapshots.set(snapshotKey, { status: "absent" });
   try {
-    if (followRegistryLink) statSync(regPath);
-    else lstatSync(regPath);
+    lstatSync(regPath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -253,6 +253,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, foll
   }
   try {
     if (!statSync(regPath).isFile()) {
+      snapshots.set(snapshotKey, { status: "invalid" });
       const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
       inventory.uninspected.push({ path: regPath, reason: "not a regular file" });
       return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
@@ -270,17 +271,20 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, foll
     try { parsed = JSON.parse(bytes.toString("utf8")); } catch { parsed = null; }
     registry = parseRegistry(parsed);
   } catch (error: unknown) {
+    snapshots.set(snapshotKey, { status: "invalid" });
     const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
     inventory.uninspected.push({ path: regPath, reason: _inspectionReason(error) });
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
   }
   if (!registry) {
+    snapshots.set(snapshotKey, { status: "invalid" });
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
     // disarmed for this scope until the JSON is fixed. Surface prominently.
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
 
+  snapshots.set(snapshotKey, { status: "present", registry });
   const entries = followRegistryLink
     ? registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject))
     : scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
@@ -472,22 +476,12 @@ function summaryLine(label: string, report: _ScopeReport): string {
   );
 }
 
-/** A lookup reads registries synchronously, so do not send it a special file. */
-function nonRegularRegistry(path: string): boolean {
-  try { return !statSync(path).isFile(); } catch { return false; }
-}
-
 /** Collect observations once, including a registry shared by both scopes. @internal */
 export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true): { reports: _ScopeReport[]; conflated: boolean; extraInventory: _Inventory | null } {
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const sessionProject = _sessionProjectDir();
-  const sessionUnsafe = sessionProject !== null && nonRegularRegistry(_registryPathFor(sessionProject));
-  const projectUnsafe = nonRegularRegistry(_registryPathFor(root));
-  const userUnsafe = userStateDir !== null && nonRegularRegistry(join(userStateDir, "registry.json"));
-  const sessionLookup = resolveForRun && home && userStateDir && !sessionUnsafe ? _createRunLookup(sessionProject, home, userStateDir) : null;
-  const projectLookup = resolveForRun && home && userStateDir && !projectUnsafe
-    ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir) : null;
+  const snapshots = new Map<string, _RegistrySnapshot>();
 
   // A shared registry stores user-relative paths and belongs in the user report.
   const userRegistry = home ? _userRegistryPath(home) : null;
@@ -498,10 +492,36 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
   const reports: _ScopeReport[] = [];
   if (!conflated && projectAvailable) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, resolveForRun, projectLookup?.projectStatus() === "absent"));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, resolveForRun, snapshots));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun, snapshots));
+
+  const readSnapshot = (path: string): _RegistrySnapshot => {
+    const key = resolve(path);
+    const observed = snapshots.get(key);
+    if (observed) return observed;
+    let snapshot: _RegistrySnapshot;
+    try {
+      statSync(path);
+    } catch {
+      snapshot = { status: "absent" };
+      snapshots.set(key, snapshot);
+      return snapshot;
+    }
+    try {
+      const parsed: unknown = JSON.parse(_readRegularFile(path).toString("utf8"));
+      const registry = parseRegistry(parsed);
+      snapshot = registry ? { status: "present", registry } : { status: "invalid" };
+    } catch {
+      snapshot = { status: "invalid" };
+    }
+    snapshots.set(key, snapshot);
+    return snapshot;
+  };
+  const sessionLookup = resolveForRun && home && userStateDir ? _createRunLookup(sessionProject, home, userStateDir, readSnapshot) : null;
+  const projectLookup = resolveForRun && home && userStateDir
+    ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir, readSnapshot) : null;
 
   for (const report of reports) {
     const counts = new Map<string, number>();
@@ -527,12 +547,10 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
   const projectScope = _resolveScope(false, root);
   if (resolveForRun && home && userStateDir) for (const report of reports) for (const tool of report.tools) {
     if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
-    // A matching project entry resolves without consulting the user registry.
-    const projectMatch = sessionProject === root && projectNames.has(tool.identity) && !conflated;
-    if (!sessionLookup || (userUnsafe && !projectMatch)) { tool.run = null; continue; }
+    if (!sessionLookup) { tool.run = null; continue; }
     let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir, sessionLookup);
     if (!selected.ok && selected.notFound && !_hostNamesProject()) {
-      if (!projectLookup || userUnsafe) { tool.run = null; continue; }
+      if (!projectLookup) { tool.run = null; continue; }
       selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
     }
     if (!selected.ok) { tool.run = null; continue; }

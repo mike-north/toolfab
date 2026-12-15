@@ -89,7 +89,7 @@ export function _collectList(root?: string, resolveForRun?: boolean): {
 };
 
 // @internal
-export function _createRunLookup(projectDir: string | null, home: string, userStateDir: string): _RunLookup;
+export function _createRunLookup(projectDir: string | null, home: string, userStateDir: string, readSnapshot?: (path: string) => _RegistrySnapshot): _RunLookup;
 
 // @internal
 export function _defaultWatchlistPath(): string | null;
@@ -346,6 +346,14 @@ export interface _Registry {
 
 // @internal
 export function _registryPathFor(root: string): string;
+
+// @internal
+export type _RegistrySnapshot = {
+    status: "absent" | "invalid";
+} | {
+    status: "present";
+    registry: _Registry;
+};
 
 // @internal
 export function _renderLintReport(result: _LintResult): string;

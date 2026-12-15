@@ -418,15 +418,16 @@ it('preserves drift and uncertain registration in JSON', () => {
   expect(JSON.parse(unknown.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, files: ['scripts/agent-tools/changed'] })]) }));
 });
 
-it('treats a dangling registry link as absent in both formats', () => {
+it('reports a dangling registry link in both formats', () => {
   const proj = newProj();
   const home = newHome();
   symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
   const table = runCli(['list'], { proj, home });
   const json = runCli(['list', '--json'], { proj, home });
-  expect(table.status).toBe(0);
+  expect(table.status).toBe(1);
+  expect(table.stdout).toContain('ENOENT');
   expect(json.status).toBe(table.status);
-  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'absent' }) })]) }));
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }), registrationKnown: false })]) }));
 });
 
 it('does not put usage text into the suggested command or suggest a shadowed user tool', () => {
@@ -798,4 +799,74 @@ it('inventories accessible user tools when the project registry is a FIFO', () =
     objectContaining({ scope: 'project', uninspected: arrayContaining([objectContaining({ path, reason: 'not a regular file' })]) }),
     objectContaining({ scope: 'user', tools: [objectContaining({ name: 'personal', run: null })] }),
   ]) }));
+});
+
+it.skipIf(process.getuid?.() === 0)('reports an inaccessible registry without claiming registration is known', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'hidden-registration', '#!/bin/sh\nexit 0\n');
+  writeProjectRegistry(proj, [{ name: 'hidden-registration', path: 'scripts/agent-tools/hidden-registration', status: 'approved', approvedSha256: sha }]);
+  chmodSync(join(proj, '.claude'), 0);
+  try {
+    const result = runCli(['list', '--json'], { proj, home });
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }), registrationKnown: false, files: ['scripts/agent-tools/hidden-registration'], uninspected: arrayContaining([objectContaining({ path: join(proj, '.claude', 'toolfab', 'registry.json'), reason: 'EACCES' })]) })]) }));
+  } finally { chmodSync(join(proj, '.claude'), 0o700); }
+});
+
+it.each([['dangling', 'missing', 'ENOENT'], ['loop', 'registry.json', 'ELOOP']])('reports a %s registry link and its reason', (_kind, target, reason) => {
+  const proj = newProj();
+  const home = newHome();
+  const path = join(proj, '.claude', 'toolfab', 'registry.json');
+  symlinkSync(target, path);
+  for (const args of [['list'], ['list', '--json']]) {
+    const result = runCli(args, { proj, home });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(reason);
+    if (args.length === 2) expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, registry: objectContaining({ status: 'error' }), uninspected: arrayContaining([objectContaining({ path, reason })]) })]) }));
+  }
+});
+
+it.each(['project', 'user'])('uses the inspected %s registry if it is replaced by a FIFO before selection', (scope) => {
+  const proj = newProj();
+  const home = newHome();
+  const registry = scope === 'project' ? join(proj, '.claude', 'toolfab', 'registry.json') : join(home, '.config', 'toolfab', 'registry.json');
+  const fifo = scope === 'project' ? join(proj, '.claude', 'toolfab', 'replacement') : join(home, '.config', 'toolfab', 'replacement');
+  const content = '#!/bin/bash\nexit 0\n';
+  const sha = writeLive(proj, 'snapshot', content);
+  if (scope === 'project') writeProjectRegistry(proj, [{ name: 'snapshot', path: 'scripts/agent-tools/snapshot', status: 'approved', approvedSha256: sha }]);
+  else {
+    writeFileSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'snapshot'), content);
+    writeUserRegistry(home, [{ name: 'snapshot', path: 'use-only-toolfab-to-run/snapshot', status: 'approved', approvedSha256: sha }]);
+  }
+  expect(spawnSync('/usr/bin/mkfifo', [fifo]).status).toBe(0);
+  const preload = join(proj, 'replace-registry.cjs');
+  writeFileSync(preload, String.raw`
+const fs = require('node:fs');
+const { syncBuiltinESMExports } = require('node:module');
+const original = fs.readFileSync;
+let replaced = false;
+fs.readFileSync = function(path, ...args) {
+  const bytes = original.call(this, path, ...args);
+  if (!replaced && typeof path === 'number') {
+    try {
+      const opened = fs.fstatSync(path);
+      const current = fs.statSync(process.env.SNAPSHOT_REGISTRY);
+      if (opened.dev === current.dev && opened.ino === current.ino) {
+        replaced = true;
+        fs.renameSync(process.env.SNAPSHOT_FIFO, process.env.SNAPSHOT_REGISTRY);
+      }
+    } catch {}
+  }
+  return bytes;
+};
+syncBuiltinESMExports();
+`);
+  const result = spawnSync(process.execPath, ['--require', preload, CLI, 'list', '--json'], {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '', SNAPSHOT_REGISTRY: registry, SNAPSHOT_FIFO: fifo },
+    encoding: 'utf8', timeout: 2500,
+  });
+  expect(result.error).toBeUndefined();
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope, registry: objectContaining({ status: 'present' }), tools: [objectContaining({ name: 'snapshot', status: 'approved', run: 'npx toolfab run snapshot' })] })]) }));
 });
