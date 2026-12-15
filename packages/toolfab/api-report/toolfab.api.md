@@ -82,11 +82,14 @@ export type _ChflagsResult = {
 };
 
 // @internal
-export function _collectList(root?: string): {
+export function _collectList(root?: string, resolveForRun?: boolean): {
     reports: _ScopeReport[];
     conflated: boolean;
     extraInventory: _Inventory | null;
 };
+
+// @internal
+export function _createRunLookup(projectDir: string | null, home: string, userStateDir: string): _RunLookup;
 
 // @internal
 export function _defaultWatchlistPath(): string | null;
@@ -407,6 +410,14 @@ export function _runLint(input: _LintOptions): number;
 export function _runList(json?: boolean): number;
 
 // @internal
+export interface _RunLookup {
+    // (undocumented)
+    projectStatus: () => "absent" | "invalid" | "present";
+    // (undocumented)
+    select: (name: string) => _RunSelection;
+}
+
+// @internal
 export interface _RunOptions {
     // (undocumented)
     args: string[];
@@ -485,6 +496,7 @@ export interface _ScopeReport {
     absent: boolean;
     // (undocumented)
     drafts: {
+        entry: _ToolEntry;
         identity: unknown;
         staged: _StagedDraft;
         name: string;
@@ -565,7 +577,7 @@ export interface _SelectedRunTool {
 }
 
 // @internal
-export function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string): _RunSelection;
+export function _selectRunTool(name: string, projectDir: string | null, home: string, userStateDir: string, lookup?: _RunLookup): _RunSelection;
 
 // @internal
 export function _sessionProjectDir(): string | null;

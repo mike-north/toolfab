@@ -1,7 +1,7 @@
 /** Session discovery exposes inherited registry status without modifying either scope. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, linkSync, symlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -34,6 +34,44 @@ const entry = (name: string, status = 'approved') => ({ name, status, path: `too
 const userEntry = (name: string) => ({ ...entry(name), path: `use-only-toolfab-to-run/${name}` });
 describe('SessionStart registry inventory', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  it.each(['resume', 'no trailing newline'])('uses the payload project and preserves the session export for %s', (scenario) => {
+    const { project, home } = fixture();
+    const prior = join(home, 'prior'); mkdirSync(prior);
+    mkdirSync(join(project, 'tools'));
+    writeFileSync(join(project, 'tools/chosen'), '#!/bin/bash\necho chosen\n');
+    chmodSync(join(project, 'tools/chosen'), 0o755);
+    registry(project, JSON.stringify({ tools: [{ ...entry('chosen'), permissionRule: 'Bash(toolfab run chosen:*)' }] }));
+    registry(prior, JSON.stringify({ tools: [entry('wrong')] }));
+    const envFile = join(home, 'session-env');
+    const initial = scenario === 'no trailing newline' ? 'export OTHER=1' : '';
+    writeFileSync(envFile, initial);
+    const plugin = resolve('plugins/toolfab');
+    const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_ENV_FILE: envFile, TOOLFAB_PROJECT_DIR: prior, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
+    const input = JSON.stringify({ hook_event_name: 'SessionStart', source: 'resume', cwd: project });
+    const inventory = spawnSync(process.execPath, [executable], { cwd: project, env, input, encoding: 'utf8' });
+    expect(inventory.stdout).toContain('chosen [project]');
+    expect(inventory.stdout).not.toContain('wrong [project]');
+    expect(inventory.stdout).toContain('run: tools/chosen --help');
+    const result = spawnSync('/bin/sh', ['-c', 'tools/chosen --help'], { cwd: project, env, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe('chosen\n');
+    const exported = spawnSync(process.execPath, [join(plugin, 'scripts/toolfab-session.mjs')], { cwd: project, env, input, encoding: 'utf8' });
+    expect(exported.status, exported.stderr).toBe(0);
+    expect(readFileSync(envFile, 'utf8')).toBe(`${initial}export PATH="$PATH":'${join(plugin, 'bin')}'\n`);
+  });
+  it('associates each pending draft with its own duplicate registry entry', () => {
+    const { project, home } = fixture();
+    mkdirSync(join(project, '.claude/toolfab/staging'), { recursive: true });
+    writeFileSync(join(project, '.claude/toolfab/staging/first'), 'draft');
+    registry(project, JSON.stringify({ tools: [
+      { ...entry('same', 'draft'), purpose: 'First', staged: { path: '.claude/toolfab/staging/first' } },
+      { ...entry('same', 'draft'), path: 'tools/second', purpose: 'Second', staged: { path: '.claude/toolfab/staging/missing' } },
+    ] }));
+    const result = run(project, home);
+    const lines = result.stdout.split('\n');
+    expect(lines.find(line => line.includes('First'))).toContain('pending draft: new');
+    expect(lines.find(line => line.includes('Second'))).toContain('pending draft: staged-missing');
+  });
   it('is silent without state', () => { const { project, home } = fixture(); const result = run(project, home); expect(result.status).toBe(0); expect(result.stdout).toBe(''); });
   it('lists all entries from both scopes and marks shadowed names', () => {
     const { project, home } = fixture();
@@ -372,8 +410,8 @@ it('withholds commands when a malformed name leaves the matching identity unknow
     expect(session.stdout).not.toContain('run:');
     const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
-      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'healthy', identityUncertain: true, run: null })]) }),
-      objectContaining({ scope: 'user', tools: arrayContaining([objectContaining({ name: 'personal', identityUncertain: true, run: null })]) }),
+      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'healthy', identityUncertain: true, run: 'npx toolfab run healthy' })]) }),
+      objectContaining({ scope: 'user', tools: arrayContaining([objectContaining({ name: 'personal', identityUncertain: true, run: 'npx toolfab run personal' })]) }),
     ]) }));
   } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });
@@ -391,7 +429,7 @@ it('withholds run guidance when a matching entry in the other scope is malformed
     expect(session.stdout).toContain('run: tools/healthy --help');
     const result = spawnSync(process.execPath, [resolve('plugins/toolfab/scripts/toolfab.mjs'), 'list', '--json'], { env: inventoryEnv(project, home), encoding: 'utf8' });
     expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
-      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'same', malformedMatch: true, run: null }), objectContaining({ name: 'healthy', malformedMatch: false })]) }),
+      objectContaining({ scope: 'project', tools: arrayContaining([objectContaining({ name: 'same', malformedMatch: true, run: 'npx toolfab run same' }), objectContaining({ name: 'healthy', malformedMatch: false })]) }),
     ]) }));
   } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });

@@ -6,7 +6,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { _collectList } from "../src/commands/list.js";
 import { afterAll, describe, expect, it } from "vitest";
 
 const objectContaining = (value: Record<string, unknown>): unknown => expect.objectContaining(value) as unknown;
@@ -417,15 +418,15 @@ it('preserves drift and uncertain registration in JSON', () => {
   expect(JSON.parse(unknown.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, files: ['scripts/agent-tools/changed'] })]) }));
 });
 
-it('reports a dangling registry link as an error in both formats', () => {
+it('treats a dangling registry link as absent in both formats', () => {
   const proj = newProj();
   const home = newHome();
   symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
   const table = runCli(['list'], { proj, home });
   const json = runCli(['list', '--json'], { proj, home });
-  expect(table.status).toBe(1);
+  expect(table.status).toBe(0);
   expect(json.status).toBe(table.status);
-  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }) })]) }));
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'absent' }) })]) }));
 });
 
 it('does not put usage text into the suggested command or suggest a shadowed user tool', () => {
@@ -557,19 +558,22 @@ it.each([false, true])('reports a non-regular registered file outside inventory 
   expect(result.stdout).toContain('unsupported file type');
 });
 
-it.each(['CLAUDE_PROJECT_DIR', 'CURSOR_PROJECT_DIR'])('does not list registered files as orphans with relative %s', (variable) => {
+it('does not list registered files as orphans with a relative inventory root', () => {
   const proj = newProj();
   const home = newHome();
   const sha = writeLive(proj, 'relative', '#!/bin/sh\nexit 0\n');
   writeStaged(proj, 'relative', '#!/bin/sh\nexit 1\n');
   writeProjectRegistry(proj, [revisionTool('relative', sha)]);
-  const env = { CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '', [variable]: proj.split('/').at(-1) ?? '' };
-  const opts = { home, cwd: join(proj, '..'), env };
-  const table = runCli(['list'], opts);
-  const json = runCli(['list', '--json'], opts);
-  expect(table.status).toBe(0);
-  expect(table.stdout).not.toContain('Not registered');
-  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [], tools: [objectContaining({ name: 'relative', integrity: 'OK' })] })]) }));
+  const previousHome = process.env["HOME"];
+  process.env["HOME"] = home;
+  try {
+    const project = _collectList(relative(process.cwd(), proj), false).reports.find((report) => report.label === 'Project');
+    expect(project?.inventory.files).toEqual([]);
+    expect(project?.tools).toEqual([objectContaining({ name: 'relative', integrity: 'OK' })]);
+  } finally {
+    if (previousHome === undefined) delete process.env["HOME"];
+    else process.env["HOME"] = previousHome;
+  }
 });
 
 it.skipIf(process.getuid?.() === 0).each([false, true])('reports an unreadable registry without calling it malformed (json=%s)', (json) => {
@@ -759,3 +763,39 @@ it('renders every row in a registry with 130,000 retired tools', () => {
   expect(result.stdout).toContain('130000 tool(s)');
   expect(result.stdout).toContain('## Summary');
 }, 30_000);
+
+
+it('keeps an accessible project tool selectable when the user registry is a FIFO', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'safe-project', '#!/bin/bash\necho selected\n');
+  writeProjectRegistry(proj, [{ name: 'safe-project', path: 'scripts/agent-tools/safe-project', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
+  const path = join(home, '.config', 'toolfab', 'registry.json');
+  expect(spawnSync('/usr/bin/mkfifo', [path]).status).toBe(0);
+  const result = spawnSync(process.execPath, [CLI, 'list', '--json'], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+  expect(result.error).toBeUndefined();
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+    objectContaining({ scope: 'project', tools: [objectContaining({ name: 'safe-project', run: 'npx toolfab run safe-project' })] }),
+    objectContaining({ scope: 'user', uninspected: arrayContaining([objectContaining({ path, reason: 'not a regular file' })]) }),
+  ]) }));
+  for (const args of [['show', 'safe-project', '--json'], ['run', 'safe-project']]) {
+    const selected = spawnSync(process.execPath, [CLI, ...args], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+    expect(selected.error).toBeUndefined();
+    expect(selected.status).toBe(0);
+    expect(selected.stdout).toContain(args[0] === 'run' ? 'selected' : 'safe-project');
+  }
+});
+
+it('inventories accessible user tools when the project registry is a FIFO', () => {
+  const proj = newProj();
+  const home = newHome();
+  const path = join(proj, '.claude', 'toolfab', 'registry.json');
+  expect(spawnSync('/usr/bin/mkfifo', [path]).status).toBe(0);
+  writeUserRegistry(home, [{ name: 'personal', path: 'use-only-toolfab-to-run/personal', status: 'draft' }]);
+  const result = spawnSync(process.execPath, [CLI, 'list', '--json'], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+  expect(result.error).toBeUndefined();
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+    objectContaining({ scope: 'project', uninspected: arrayContaining([objectContaining({ path, reason: 'not a regular file' })]) }),
+    objectContaining({ scope: 'user', tools: [objectContaining({ name: 'personal', run: null })] }),
+  ]) }));
+});

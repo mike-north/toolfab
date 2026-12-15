@@ -34,6 +34,11 @@ it('validates documented draft commands and registry examples through the CLI', 
   for (const path of documents) {
     const text = readFileSync(path, 'utf8');
     for (const match of text.matchAll(/```(?:sh|bash)\n([\s\S]*?)```/g)) {
+      for (const line of (match[1] ?? '').split('\n')) {
+        if (/^(?:npx )?toolfab draft .* --watch /.test(line)) expect(line, path).not.toMatch(/\s<name>(?:\s|$)/);
+      }
+    }
+    for (const match of text.matchAll(/```(?:sh|bash)\n([\s\S]*?)```/g)) {
       const body = match[1] ?? '';
       if (/^(?:npx )?toolfab draft /m.test(body)) snippets.push(body.trim());
     }

@@ -9,7 +9,7 @@ Collect observations once, including a registry shared by both scopes.
 **Signature:**
 
 ```typescript
-export declare function _collectList(root?: string): {
+export declare function _collectList(root?: string, resolveForRun?: boolean): {
     reports: _ScopeReport[];
     conflated: boolean;
     extraInventory: _Inventory | null;
@@ -42,6 +42,22 @@ root
 </td><td>
 
 string
+
+
+</td><td>
+
+_(Optional)_
+
+
+</td></tr>
+<tr><td>
+
+resolveForRun
+
+
+</td><td>
+
+boolean
 
 
 </td><td>
