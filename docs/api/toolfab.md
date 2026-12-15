@@ -89,7 +89,7 @@ Collect observations once, including a registry shared by both scopes.
 </td></tr>
 <tr><td>
 
-[\_createRunLookup(projectDir, home, userStateDir)](./toolfab._createrunlookup.md)
+[\_createRunLookup(projectDir, home, userStateDir, readSnapshot)](./toolfab._createrunlookup.md)
 
 
 </td><td>
@@ -227,6 +227,39 @@ Detect whether recovery may need to mutate this settings directory.
 </td><td>
 
 True when the host has named a project in any form, usable or not; --project is then refused.
+
+
+</td></tr>
+<tr><td>
+
+[\_inspectionReason(error)](./toolfab._inspectionreason.md)
+
+
+</td><td>
+
+Preserve operating-system errors and identify unsupported file types.
+
+
+</td></tr>
+<tr><td>
+
+[\_inventoryDisplayChild(parent, name, joinPath)](./toolfab._inventorydisplaychild.md)
+
+
+</td><td>
+
+Form a displayed inventory child path.
+
+
+</td></tr>
+<tr><td>
+
+[\_inventoryPathKey(path, platform)](./toolfab._inventorypathkey.md)
+
+
+</td><td>
+
+Identify filesystem bytes with equivalent Windows separators represented alike.
 
 
 </td></tr>
@@ -513,6 +546,17 @@ Optional registry/config reads return unknown data and leave failure policy to t
 </td><td>
 
 Read the registry envelope and record entries without validating optional metadata. Individual consumers establish path, status, pin and staged-path meaning; a malformed display field must not erase other entries or integrity evidence. Callers decide whether null is a hard error (approve/verify: fail closed) or a reportable condition (list: surface a parse error for the scope).
+
+
+</td></tr>
+<tr><td>
+
+[\_readRegularFile(path)](./toolfab._readregularfile.md)
+
+
+</td><td>
+
+Read regular files without waiting for a FIFO writer.
 
 
 </td></tr>
@@ -1535,6 +1579,17 @@ The artifact's normalized path and unique record, or a refusal that selects neit
 </td><td>
 
 The verbs that accept an explicit approved name or a live path in one scope.
+
+
+</td></tr>
+<tr><td>
+
+[\_RegistrySnapshot](./toolfab._registrysnapshot.md)
+
+
+</td><td>
+
+One registry observation used to construct an indexed lookup.
 
 
 </td></tr>

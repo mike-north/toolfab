@@ -9,7 +9,7 @@ Resolve names against lazily read, indexed registries; project lookup retains pr
 **Signature:**
 
 ```typescript
-export declare function _createRunLookup(projectDir: string | null, home: string, userStateDir: string): _RunLookup;
+export declare function _createRunLookup(projectDir: string | null, home: string, userStateDir: string, readSnapshot?: (path: string) => _RegistrySnapshot): _RunLookup;
 ```
 
 ## Parameters
@@ -69,6 +69,22 @@ string
 
 
 </td><td>
+
+
+</td></tr>
+<tr><td>
+
+readSnapshot
+
+
+</td><td>
+
+(path: string) =&gt; [\_RegistrySnapshot](./toolfab._registrysnapshot.md)
+
+
+</td><td>
+
+_(Optional)_
 
 
 </td></tr>

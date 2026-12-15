@@ -17,7 +17,7 @@ check, and the pending-drafts report; you relay its markdown verbatim.
 
 2. **Relay the output verbatim into chat as the completed result** — it is
    relay-markdown: registry tables for both scopes with per-tool
-   OK/DRIFTED/MISSING/draft/retired integrity status, pending staged drafts
+   OK/DRIFTED/MISSING/UNINSPECTED/RENAMED/draft/retired integrity status, pending staged drafts
    with their three-way drift state (pending / live-drifted-too /
    staged-missing / new), shadowing notes, and summary counts. A `retired`
    tool was revoked via the `/toolfab:approve` command's revoke ceremony

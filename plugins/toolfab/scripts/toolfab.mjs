@@ -1932,7 +1932,26 @@ function _runVerify({ rawPath, nameOnly, userScope }) {
 
 // src/commands/list.ts
 import { existsSync as existsSync10, lstatSync as lstatSync4, opendirSync, statSync as statSync5 } from "node:fs";
-import { join as join6, relative, resolve as resolve4 } from "node:path";
+import { join as join6, relative, resolve as resolve4, sep } from "node:path";
+
+// src/lib/read-regular.ts
+import { closeSync, constants, fstatSync, openSync, readFileSync as readFileSync7 } from "node:fs";
+function _readRegularFile(path) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw Object.assign(new Error("unsupported file type"), { code: "EFTYPE" });
+    return readFileSync7(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+function _inspectionReason(error) {
+  if (error instanceof Error && "code" in error && typeof error.code === "string") {
+    if (error.code === "EFTYPE") return "unsupported file type";
+    return error.code;
+  }
+  return "unreadable";
+}
 
 // src/commands/run.ts
 import {
@@ -1942,7 +1961,7 @@ import {
   mkdirSync as mkdirSync4,
   mkdtempSync as mkdtempSync3,
   readdirSync,
-  readFileSync as readFileSync7,
+  readFileSync as readFileSync8,
   renameSync as renameSync3,
   rmSync as rmSync3,
   statSync as statSync4,
@@ -1950,7 +1969,7 @@ import {
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { isAbsolute, join as join5, resolve as resolve3 } from "node:path";
-import { constants } from "node:os";
+import { constants as constants2 } from "node:os";
 var EXIT_REFUSED = 126;
 var EXIT_NOT_FOUND = 127;
 var PROJECT_VARIABLES = ["TOOLFAB_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"];
@@ -1964,10 +1983,15 @@ function _sessionProjectDir() {
 function _hostNamesProject() {
   return PROJECT_VARIABLES.some((key) => Boolean(process.env[key]));
 }
-function indexRegistry(path, kind, homeProject = false) {
+function readRegistrySnapshot(path) {
   if (!existsSync9(path)) return { status: "absent" };
   const registry = _readRegistry(path);
-  if (!registry) return { status: "invalid" };
+  return registry ? { status: "present", registry } : { status: "invalid" };
+}
+function indexRegistry(path, kind, homeProject, readSnapshot) {
+  const snapshot = readSnapshot(path);
+  if (snapshot.status !== "present") return { status: snapshot.status };
+  const registry = snapshot.registry;
   const entries = /* @__PURE__ */ new Map();
   for (const tool of registry.tools) {
     if (tool === null || _isQuarantinedRegistryPath(tool.path, kind, homeProject)) continue;
@@ -1979,7 +2003,7 @@ function indexRegistry(path, kind, homeProject = false) {
   }
   return { status: "present", entries };
 }
-function _createRunLookup(projectDir, home, userStateDir) {
+function _createRunLookup(projectDir, home, userStateDir, readSnapshot = readRegistrySnapshot) {
   const userRegPath = join5(userStateDir, "registry.json");
   const regPath = projectDir ? _registryPathFor(projectDir) : null;
   let projectIndex;
@@ -1987,9 +2011,9 @@ function _createRunLookup(projectDir, home, userStateDir) {
   const project = () => {
     if (projectIndex) return projectIndex;
     if (!projectDir || !regPath || _sameFile(regPath, userRegPath)) return projectIndex = { status: "absent" };
-    return projectIndex = indexRegistry(regPath, "project", _sameFile(projectDir, home));
+    return projectIndex = indexRegistry(regPath, "project", _sameFile(projectDir, home), readSnapshot);
   };
-  const user = () => userIndex ??= indexRegistry(userRegPath, "user");
+  const user = () => userIndex ??= indexRegistry(userRegPath, "user", false, readSnapshot);
   const select = (name) => {
     const projectRegistry = project();
     if (projectRegistry.status === "invalid") {
@@ -2040,14 +2064,14 @@ function logRun(stateDir, line) {
     const gitignore = join5(stateDir, ".gitignore");
     const log = join5(stateDir, "runs.jsonl");
     if ([gitignore, log].some((path) => existsSync9(path) && lstatSync3(path).isSymbolicLink())) return;
-    const ignored = existsSync9(gitignore) ? readFileSync7(gitignore, "utf8") : "";
+    const ignored = existsSync9(gitignore) ? readFileSync8(gitignore, "utf8") : "";
     if (!ignored.split("\n").includes("runs.jsonl")) {
       writeFileSync5(gitignore, `${ignored}${ignored && !ignored.endsWith("\n") ? "\n" : ""}runs.jsonl
 `);
     }
     appendFileSync(log, `${JSON.stringify(line)}
 `);
-    const lines = readFileSync7(log, "utf8").split("\n").filter(Boolean);
+    const lines = readFileSync8(log, "utf8").split("\n").filter(Boolean);
     if (lines.length > LOG_MAX_LINES) writeFileSync5(log, `${lines.slice(-LOG_KEEP_LINES).join("\n")}
 `);
   } catch {
@@ -2061,7 +2085,7 @@ function check(tool, name) {
   }
   let bytes;
   try {
-    bytes = readFileSync7(tool.abs);
+    bytes = readFileSync8(tool.abs);
   } catch (err) {
     return { ok: false, sha256: null, error: `Error: could not read "${name}" at ${tool.abs}: ${_errorMessage(err)}.
 ` };
@@ -2106,7 +2130,7 @@ function privateCopy(bytes, name, userStateDir) {
     const root = join5(userStateDir, "run");
     mkdirSync4(root, { recursive: true, mode: 448 });
     const pkg = join5(root, "package.json");
-    if (!existsSync9(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync7(pkg, "utf8") !== "{}\n") {
+    if (!existsSync9(pkg) || lstatSync3(pkg).isSymbolicLink() || readFileSync8(pkg, "utf8") !== "{}\n") {
       const tmp = mkdtempSync3(join5(root, "p-"));
       writeFileSync5(join5(tmp, "package.json"), "{}\n");
       renameSync3(join5(tmp, "package.json"), pkg);
@@ -2116,7 +2140,7 @@ function privateCopy(bytes, name, userStateDir) {
     dir = mkdtempSync3(join5(root, "r-"));
     const file = join5(dir, name.replace(/\..*$/, ""));
     writeFileSync5(file, bytes, { mode: 256, flag: "wx" });
-    if (!readFileSync7(file).equals(bytes)) {
+    if (!readFileSync8(file).equals(bytes)) {
       rmSync3(dir, { recursive: true, force: true });
       return "the private copy of the tool did not match the verified bytes";
     }
@@ -2154,7 +2178,7 @@ function runInterpreter(program, file, args) {
     };
     child.once("error", finish);
     child.once("close", (status, signal) => {
-      const signo = signal ? constants.signals[signal] : void 0;
+      const signo = signal ? constants2.signals[signal] : void 0;
       finish(status ?? (signo !== void 0 ? 128 + signo : 1));
     });
   });
@@ -2248,24 +2272,38 @@ function _validExample(name, value) {
 
 // src/commands/list.ts
 var MAX_INVENTORY_ENTRIES = 1e4;
+function _inventoryPathKey(path, platform = process.platform) {
+  if (platform !== "win32") return path.toString("hex");
+  const normalized = Buffer.from(path);
+  for (let i = 0; i < normalized.length; i++) if (normalized[i] === 47) normalized[i] = 92;
+  return normalized.toString("hex");
+}
+function _inventoryDisplayChild(parent, name, joinPath = join6) {
+  return joinPath(parent, name);
+}
 function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
   const claimed = /* @__PURE__ */ new Set();
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
-    if (live) claimed.add(resolve4(scope.scriptAbs(live)));
+    if (live) claimed.add(_inventoryPathKey(Buffer.from(resolve4(scope.scriptAbs(live)))));
     const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
-    if (stagedPath) claimed.add(resolve4(scope.stagedAbs(stagedPath)));
+    if (stagedPath) claimed.add(_inventoryPathKey(Buffer.from(resolve4(scope.stagedAbs(stagedPath)))));
   }
   const directories = kind === "project" ? [join6(root, "scripts", _USER_LIVE_DIR), join6(root, "scripts", "agent-tools"), join6(stateDir, "staging")] : [join6(stateDir, _USER_LIVE_DIR), join6(stateDir, "staging")];
   const inventory = { files: [], uninspected: [] };
   const display = (path) => kind === "project" ? relative(root, path) : path;
-  const failure = (path, error) => {
+  const encodedFiles = /* @__PURE__ */ new Map();
+  const rootPath = resolve4(root);
+  const rootPrefix = Buffer.from(rootPath.endsWith(sep) ? rootPath : rootPath + sep);
+  const bytesForDisplay = (path) => kind === "project" && path.subarray(0, rootPrefix.length).equals(rootPrefix) ? path.subarray(rootPrefix.length) : path;
+  const identity = (path, invalid) => invalid ? { pathBytesBase64: bytesForDisplay(path).toString("base64") } : {};
+  const failure = (shown, error, path, invalid) => {
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
-    inventory.uninspected.push({ path: display(path), reason });
+    inventory.uninspected.push({ path: display(shown), reason, ...identity(path, invalid) });
   };
-  const queue = directories.map((path) => ({ path, top: true }));
-  for (const { path, top } of queue) {
+  const queue = directories.map((path) => ({ path: Buffer.from(resolve4(path)), shown: resolve4(path), top: true, invalid: false }));
+  for (const { path, shown, top, invalid } of queue) {
     let info;
     try {
       info = statSync5(path);
@@ -2277,57 +2315,66 @@ function inspectDirectories(kind, root, stateDir, scope, registry, budget) {
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
       }
-      failure(path, error);
+      failure(shown, error, path, invalid);
       continue;
     }
     if (!info.isDirectory()) {
       if (top) {
-        inventory.uninspected.push({ path: display(path), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(resolve4(path))) {
-        inventory.files.push(display(path));
+        inventory.uninspected.push({ path: display(shown), reason: "not a directory" });
+      } else if (info.isFile() && !claimed.has(_inventoryPathKey(path))) {
+        if (invalid) encodedFiles.set(inventory.files.length, bytesForDisplay(path).toString("base64"));
+        inventory.files.push(display(shown));
       } else if (!info.isFile()) {
-        inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
+        inventory.uninspected.push({ path: display(shown), reason: "unsupported file type", ...identity(path, invalid) });
       }
       continue;
     }
     if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-      inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached", ...identity(path, invalid) });
       continue;
     }
     const id = `${String(info.dev)}:${String(info.ino)}`;
     const previous = budget.directories.get(id);
     if (previous !== void 0) {
-      inventory.uninspected.push({ path: display(path), reason: `already inspected at ${displayPath(previous)}` });
+      inventory.uninspected.push({ path: display(shown), reason: `already inspected at ${displayPath(previous)}`, ...identity(path, invalid) });
       continue;
     }
     let dir;
     try {
-      dir = opendirSync(path);
+      dir = opendirSync(path, { encoding: "buffer" });
     } catch (error) {
-      failure(path, error);
+      failure(shown, error, path, invalid);
       continue;
     }
-    budget.directories.set(id, path);
+    budget.directories.set(id, shown);
     try {
       while (budget.examined < MAX_INVENTORY_ENTRIES) {
         const entry = dir.readSync();
         if (!entry) break;
+        const name = entry.name;
+        if (!Buffer.isBuffer(name)) throw new Error("directory entry is not bytes");
         budget.examined++;
+        const text = name.toString("utf8");
         queue.push({
-          path: join6(path, entry.name),
-          top: false
+          path: Buffer.concat([path, Buffer.from(sep), name]),
+          shown: _inventoryDisplayChild(shown, text),
+          top: false,
+          invalid: invalid || !Buffer.from(text).equals(name)
         });
       }
       if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-        inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+        inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached", ...identity(path, invalid) });
       }
     } catch (error) {
-      failure(path, error);
+      failure(shown, error, path, invalid);
     } finally {
       dir.closeSync();
     }
   }
-  inventory.files.sort();
+  const sorted = inventory.files.map((path, index) => ({ path, bytes: encodedFiles.get(index) })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  inventory.files = sorted.map((item) => item.path);
+  const fileEncodings = sorted.flatMap((item, index) => item.bytes === void 0 ? [] : [{ index, pathBytesBase64: item.bytes }]);
+  if (fileEncodings.length) inventory.fileEncodings = fileEncodings;
   inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
   return inventory;
 }
@@ -2337,34 +2384,87 @@ function displayPath(path) {
 function optionalText(value) {
   return typeof value === "string" ? value : "";
 }
+function parseRegistry(parsed) {
+  if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
+  const tools = parsed["tools"];
+  if (!tools.every((tool) => tool === null || _isPlainObject(tool))) return null;
+  return { ...parsed, tools };
+}
+function verifyForList(entry, scope) {
+  const path = scope.normalizeRegistered(entry.path);
+  const identity = _registeredToolName(entry);
+  if (entry.status !== "approved" || !path || typeof entry.name === "string" && entry.name !== identity) return _verifyTool(entry, scope);
+  const name = _metadataText(identity ?? "(unnamed)");
+  try {
+    const sha = _sha256OfBytes(_readRegularFile(scope.scriptAbs(path)));
+    return { status: sha === entry.approvedSha256 ? "OK" : "DRIFTED", name, path };
+  } catch (error) {
+    const reason = _inspectionReason(error);
+    return reason === "ENOENT" ? { status: "MISSING", name, path } : { status: "UNINSPECTED", name, path, reason };
+  }
+}
 function sameRegistryEntry(left, right) {
   return _registeredToolName(left) === _registeredToolName(right) && left.path === right.path;
 }
-function buildScopeReport(label, scope, budget, followRegistryLink, projectAbsent = false) {
+function buildScopeReport(label, scope, budget, followRegistryLink, snapshots) {
   const regPath = scope.regPath;
-  if (projectAbsent) return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+  const snapshotKey = resolve4(regPath);
+  snapshots.set(snapshotKey, { status: "absent" });
   try {
-    if (followRegistryLink) statSync5(regPath);
-    else lstatSync4(regPath);
+    lstatSync4(regPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
     }
-    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory2.uninspected.push({ path: regPath, reason });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
   }
-  const registry = _readRegistry(regPath);
+  try {
+    if (!statSync5(regPath).isFile()) {
+      snapshots.set(snapshotKey, { status: "invalid" });
+      const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+      inventory2.uninspected.push({ path: regPath, reason: "not a regular file" });
+      return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
+    }
+  } catch (error) {
+    const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory2.uninspected.push({ path: regPath, reason });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
+  }
+  let registry;
+  try {
+    const bytes = _readRegularFile(regPath);
+    let parsed;
+    try {
+      parsed = JSON.parse(bytes.toString("utf8"));
+    } catch {
+      parsed = null;
+    }
+    registry = parseRegistry(parsed);
+  } catch (error) {
+    snapshots.set(snapshotKey, { status: "invalid" });
+    const inventory2 = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    inventory2.uninspected.push({ path: regPath, reason: _inspectionReason(error) });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inventory2, tools: [], drafts: [] };
+  }
   if (!registry) {
+    snapshots.set(snapshotKey, { status: "invalid" });
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
+  snapshots.set(snapshotKey, { status: "present", registry });
   const entries = followRegistryLink ? registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject)) : scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries.filter((t) => Boolean(t)).map((entry) => {
-    const line = _verifyTool(entry, scope);
+    const line = verifyForList(entry, scope);
     const identity = _registeredToolName(entry);
     return {
       entry,
       identity,
       verify: line.status,
       verifiedPath: line.path,
+      inspectionReason: line.reason,
       name: _metadataText(identity ?? ""),
       path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""),
       status: _metadataText(entry.status ?? ""),
@@ -2393,13 +2493,31 @@ function buildScopeReport(label, scope, budget, followRegistryLink, projectAbsen
     } else if (entry.status !== "approved") {
       state = "new";
     } else {
-      const line = _verifyTool(entry, scope);
+      const line = verifyForList(entry, scope);
       state = line.status === "OK" ? "pending" : "live-drifted-too";
     }
     const identity = _registeredToolName(entry);
     return { entry, identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
   });
-  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
+  const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget);
+  for (const tool of tools) {
+    if (tool.status !== "approved") continue;
+    const normalized = scope.normalizeRegistered(tool.entry.path);
+    if (!normalized) continue;
+    const absolute = scope.scriptAbs(normalized);
+    const path = scope.kind === "project" ? relative(scope.root, absolute) : absolute;
+    if (tool.inspectionReason && !inventory.uninspected.some((item) => item.path === path)) inventory.uninspected.push({ path, reason: tool.inspectionReason });
+    try {
+      if (!statSync5(absolute).isFile() && !inventory.uninspected.some((item) => item.path === path)) {
+        inventory.uninspected.push({ path, reason: "unsupported file type" });
+      }
+    } catch (error) {
+      const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+      if (reason !== "ENOENT" && !inventory.uninspected.some((item) => item.path === path)) inventory.uninspected.push({ path, reason });
+    }
+  }
+  inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
+  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory, tools, drafts };
 }
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
@@ -2416,6 +2534,11 @@ function renderScope(report) {
   lines.push(`## ${report.label} tools`);
   lines.push("");
   if (report.parseError) {
+    const unreadable = report.inventory.uninspected.find((item) => item.path === report.regPath);
+    if (unreadable) {
+      lines.push(`**UNINSPECTED:** registry at \`${displayPath(report.regPath)}\` could not be read (${unreadable.reason}).`, "");
+      return lines;
+    }
     lines.push(
       `**PARSE ERROR:** \`${displayPath(report.regPath)}\` exists but does not parse as a registry (malformed JSON or missing \`tools\` array). The hook fails open on a malformed registry, so the redirect and tamper block for this scope are silently disarmed until the JSON is fixed.`
     );
@@ -2483,20 +2606,19 @@ function d3(drafts, state) {
   return drafts.some((d) => d.state === state);
 }
 function countByStatus(report) {
-  const counts = { OK: 0, DRIFTED: 0, MISSING: 0, RENAMED: 0, draft: 0, retired: 0 };
+  const counts = { OK: 0, DRIFTED: 0, MISSING: 0, UNINSPECTED: 0, RENAMED: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
 function summaryLine(label, report) {
   const c = countByStatus(report);
-  return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
+  return `- **${label}**: ${String(report.tools.length)} tool(s) \u2014 ${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` + (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") + (c.UNINSPECTED ? `${String(c.UNINSPECTED)} uninspected, ` : "") + `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`;
 }
 function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true) {
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const sessionProject = _sessionProjectDir();
-  const sessionLookup = resolveForRun && home && userStateDir ? _createRunLookup(sessionProject, home, userStateDir) : null;
-  const projectLookup = resolveForRun && home && userStateDir ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir) : null;
+  const snapshots = /* @__PURE__ */ new Map();
   const userRegistry = home ? _userRegistryPath(home) : null;
   const projectAvailable = !resolveForRun || _sessionProjectDir() !== null || !_hostNamesProject();
   const conflated = projectAvailable && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
@@ -2504,10 +2626,34 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
   const reports = [];
   if (!conflated && projectAvailable) {
     const projectScope2 = _resolveScope(false, root);
-    if (projectScope2.ok) reports.push(buildScopeReport("Project", projectScope2.scope, budget, resolveForRun, projectLookup?.projectStatus() === "absent"));
+    if (projectScope2.ok) reports.push(buildScopeReport("Project", projectScope2.scope, budget, resolveForRun, snapshots));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun, snapshots));
+  const readSnapshot = (path) => {
+    const key = resolve4(path);
+    const observed = snapshots.get(key);
+    if (observed) return observed;
+    let snapshot;
+    try {
+      statSync5(path);
+    } catch {
+      snapshot = { status: "absent" };
+      snapshots.set(key, snapshot);
+      return snapshot;
+    }
+    try {
+      const parsed = JSON.parse(_readRegularFile(path).toString("utf8"));
+      const registry = parseRegistry(parsed);
+      snapshot = registry ? { status: "present", registry } : { status: "invalid" };
+    } catch {
+      snapshot = { status: "invalid" };
+    }
+    snapshots.set(key, snapshot);
+    return snapshot;
+  };
+  const sessionLookup = resolveForRun && home && userStateDir ? _createRunLookup(sessionProject, home, userStateDir, readSnapshot) : null;
+  const projectLookup = resolveForRun && home && userStateDir ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir, readSnapshot) : null;
   for (const report of reports) {
     const counts = /* @__PURE__ */ new Map();
     for (const tool of report.tools) if (typeof tool.identity === "string") counts.set(tool.identity, (counts.get(tool.identity) ?? 0) + 1);
@@ -2530,10 +2676,20 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
     if (tool.shadowed) tool.run = null;
   }
   const projectScope = _resolveScope(false, root);
-  if (resolveForRun && home && userStateDir && sessionLookup && projectLookup) for (const report of reports) for (const tool of report.tools) {
+  if (resolveForRun && home && userStateDir) for (const report of reports) for (const tool of report.tools) {
     if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
+    if (!sessionLookup) {
+      tool.run = null;
+      continue;
+    }
     let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir, sessionLookup);
-    if (!selected.ok && selected.notFound && !_hostNamesProject()) selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
+    if (!selected.ok && selected.notFound && !_hostNamesProject()) {
+      if (!projectLookup) {
+        tool.run = null;
+        continue;
+      }
+      selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
+    }
     if (!selected.ok) {
       tool.run = null;
       continue;
@@ -2642,7 +2798,7 @@ ${_fencedCommand(example)}
 }
 function _runList(json = false) {
   const { reports, conflated, extraInventory } = _collectList();
-  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
+  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "UNINSPECTED" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
       scope: report.label.toLowerCase(),
@@ -2666,6 +2822,7 @@ function _runList(json = false) {
       })),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files,
+      ...report.inventory.fileEncodings ? { fileEncodings: report.inventory.fileEncodings } : {},
       uninspected: report.inventory.uninspected,
       registrationKnown: !report.parseError
     }));
@@ -2683,12 +2840,12 @@ function _runList(json = false) {
   const renderInventory = (inventory, label, unknown) => {
     if (inventory.files.length > 0) {
       lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
-      for (const path of inventory.files) lines.push(`- \`${displayPath(path)}\``);
+      for (const [index, path] of inventory.files.entries()) lines.push(`- \`${displayPath(path)}\`${inventory.fileEncodings?.some((item) => item.index === index) ? " (non-UTF-8 path; see --json)" : ""}`);
       lines.push("");
     }
     if (inventory.uninspected.length > 0) {
       lines.push(`### Paths not inspected (${label} scope)`, "");
-      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\` (${item.reason})`);
+      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\`${item.pathBytesBase64 ? " (non-UTF-8 path; see --json)" : ""} (${item.reason})`);
       lines.push("");
     }
   };
@@ -2696,7 +2853,7 @@ function _runList(json = false) {
     if (extraInventory) renderInventory(extraInventory, "project", true);
   }
   for (const report of reports) {
-    lines.push(...renderScope(report));
+    for (const line of renderScope(report)) lines.push(line);
     renderInventory(report.inventory, report.label.toLowerCase(), report.parseError);
   }
   const userReport = reports.find((r) => r.label === "User");
@@ -2717,7 +2874,7 @@ function _runList(json = false) {
 }
 
 // src/commands/analyze.ts
-import { existsSync as existsSync11, readFileSync as readFileSync8 } from "node:fs";
+import { existsSync as existsSync11, readFileSync as readFileSync9 } from "node:fs";
 import { join as join8 } from "node:path";
 
 // src/lib/watchlist.ts
@@ -2847,7 +3004,7 @@ function _normalizeCommand(command) {
 function parseHistory(historyPath) {
   let raw;
   try {
-    raw = readFileSync8(historyPath, "utf8");
+    raw = readFileSync9(historyPath, "utf8");
   } catch {
     return [];
   }
@@ -3002,7 +3159,7 @@ History log at \`${historyPath}\` is empty or unparseable \u2014 not enough sign
 }
 
 // src/commands/draft.ts
-import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { existsSync as existsSync12, lstatSync as lstatSync5, mkdirSync as mkdirSync5, readFileSync as readFileSync10, realpathSync as realpathSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { basename as basename2, dirname as dirname7, join as join9, relative as relative2, resolve as resolve5 } from "node:path";
 var NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function skeleton(name, purpose, args) {
@@ -3228,7 +3385,7 @@ function _runDraft(opts) {
       );
       return 1;
     }
-    const startFrom = isRevision && existsSync12(liveAbs) ? readFileSync9(liveAbs) : skeleton(name, opts.purpose, opts.args);
+    const startFrom = isRevision && existsSync12(liveAbs) ? readFileSync10(liveAbs) : skeleton(name, opts.purpose, opts.args);
     writeFileSync6(stagedAbs, startFrom, { flag: "wx", mode: 420 });
     scriptNote = isRevision ? `copied the live script to ${stagedPath} so you can edit it` : `wrote a skeleton script to ${stagedPath}`;
   }
@@ -3441,7 +3598,7 @@ function callFor(tool, userToolsDir) {
 import { resolve as resolve6 } from "node:path";
 
 // src/lib/settings-recovery.ts
-import { existsSync as existsSync14, lstatSync as lstatSync6, readFileSync as readFileSync10, readdirSync as readdirSync2, readlinkSync as readlinkSync2, renameSync as renameSync4, rmdirSync, rmSync as rmSync4 } from "node:fs";
+import { existsSync as existsSync14, lstatSync as lstatSync6, readFileSync as readFileSync11, readdirSync as readdirSync2, readlinkSync as readlinkSync2, renameSync as renameSync4, rmdirSync, rmSync as rmSync4 } from "node:fs";
 import { dirname as dirname8, isAbsolute as isAbsolute2, join as join11 } from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 function containsSettings(current, original) {
@@ -3495,8 +3652,8 @@ function _recoverSettingsBackups(path) {
         const backupEntry = lstatSync6(backup);
         const target = backupEntry.isSymbolicLink() ? readlinkSync2(backup) : null;
         const backupSource = target === null ? backup : isAbsolute2(target) ? target : `${parent}/${target}`;
-        const original = JSON.parse(readFileSync10(backupSource, "utf8"));
-        const current = JSON.parse(readFileSync10(path, "utf8"));
+        const original = JSON.parse(readFileSync11(backupSource, "utf8"));
+        const current = JSON.parse(readFileSync11(path, "utf8"));
         if (!containsSettings(current, original)) return `Settings at ${path} differ from the saved entry at ${backup}; inspect both before continuing.`;
         rmSync4(backup);
       }
@@ -3510,7 +3667,7 @@ function _recoverSettingsBackups(path) {
 
 // src/lib/settings-lock.ts
 import { createHash as createHash2, randomUUID } from "node:crypto";
-import { closeSync, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync, readFileSync as readFileSync11, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
+import { closeSync as closeSync2, lstatSync as lstatSync7, mkdirSync as mkdirSync6, openSync as openSync2, readFileSync as readFileSync12, readdirSync as readdirSync3, realpathSync as realpathSync4, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { userInfo } from "node:os";
 import { basename as basename3, dirname as dirname9, join as join12 } from "node:path";
 var WAIT_MS = 3e3;
@@ -3550,8 +3707,8 @@ function removeStaleLock(lock) {
   const prefix = `${basename3(lock)}.claim-`;
   const claimName = `${prefix}${String(process.pid)}-${randomUUID()}`;
   const claim = join12(dir, claimName);
-  const fd = openSync(claim, "wx", 384);
-  closeSync(fd);
+  const fd = openSync2(claim, "wx", 384);
+  closeSync2(fd);
   try {
     for (const name of readdirSync3(dir)) {
       if (name === claimName) continue;
@@ -3566,7 +3723,7 @@ function removeStaleLock(lock) {
     }
     const before = lstatSync7(lock);
     if (!before.isFile()) return false;
-    const record = JSON.parse(readFileSync11(lock, "utf8"));
+    const record = JSON.parse(readFileSync12(lock, "utf8"));
     const after = lstatSync7(lock);
     if (before.dev !== after.dev || before.ino !== after.ino || !_isRecord(record) || !stalePid(record["pid"])) return false;
     unlinkSync3(lock);
@@ -3595,7 +3752,7 @@ function _withSettingsLock(settings, action) {
   for (; ; ) {
     let fd;
     try {
-      fd = openSync(lock, "wx", 384);
+      fd = openSync2(lock, "wx", 384);
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") {
         process.stderr.write(`Error: could not acquire lock ${lock}: ${_errorMessage(error)}
@@ -3605,7 +3762,7 @@ function _withSettingsLock(settings, action) {
       try {
         const before = lstatSync7(lock);
         if (before.isFile()) {
-          const record = JSON.parse(readFileSync11(lock, "utf8"));
+          const record = JSON.parse(readFileSync12(lock, "utf8"));
           const after = lstatSync7(lock);
           if (before.dev === after.dev && before.ino === after.ino && _isRecord(record) && stalePid(record["pid"])) {
             if (removeStaleLock(lock)) continue;
@@ -3623,10 +3780,10 @@ function _withSettingsLock(settings, action) {
     }
     try {
       writeFileSync7(fd, JSON.stringify({ pid: process.pid }));
-      closeSync(fd);
+      closeSync2(fd);
     } catch (error) {
       try {
-        closeSync(fd);
+        closeSync2(fd);
       } catch {
       }
       try {
@@ -3995,7 +4152,7 @@ async function main() {
   }
   const verb = argv[0];
   const rest = argv.slice(1);
-  if (verb && !optionArgs.includes("--help") && !optionArgs.includes("-h")) {
+  if (verb && verb !== "list" && !optionArgs.includes("--help") && !optionArgs.includes("-h")) {
     const project = verb === "run" && rest[0] === "--project" && rest[1] ? resolve6(rest[1]) : _projectRoot();
     const home = _resolveHome();
     const paths = /* @__PURE__ */ new Set([_settingsPathFor(project), ...home ? [_userSettingsPath(home)] : []]);

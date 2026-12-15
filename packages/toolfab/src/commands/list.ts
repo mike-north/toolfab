@@ -5,9 +5,9 @@
  * copies this verbatim into chat; nothing here is composed per-run in prose.
  */
 import { existsSync, lstatSync, opendirSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { _registeredToolName, _TOOL_NAME } from "../lib/run-rule.js";
-import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
+import { _readRegistry, _isPlainObject, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
   _isQuarantinedRegistryPath,
   _isLegacyUserRegistryPath,
@@ -20,12 +20,17 @@ import {
   _userStateDir,
   type _Scope,
 } from "../lib/scope.js";
-import { _verifyTool, type _VerifyStatus } from "./verify.js";
-import { _createRunLookup, _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
+import { _inspectionReason, _readRegularFile } from "../lib/read-regular.js";
+import { _sha256OfBytes } from "../lib/fsutil.js";
+import { _verifyTool, type _VerifyLine, type _VerifyStatus } from "./verify.js";
+import { _createRunLookup, _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir, type _RegistrySnapshot } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _fencedCommand } from "../lib/command-markdown.js";
 import { _validExample } from "../lib/example.js";
+
+/** List distinguishes an unreadable approved file from a missing file. */
+type ListVerifyStatus = _VerifyStatus | "UNINSPECTED";
 
 /** Pending draft state compares staged bytes with the existing live artifact and its recorded pin. */
 /** @internal */
@@ -42,12 +47,12 @@ export interface _ScopeReport {
   tools: {
     entry: _ToolEntry;
     identity: unknown;
-    verify: _VerifyStatus;
+    verify: _VerifyStatus | "UNINSPECTED";
     verifiedPath: string;
     name: string;
     path: string;
     status: string;
-    integrity: _VerifyStatus;
+    integrity: _VerifyStatus | "UNINSPECTED";
     purpose: string;
     usage: string;
     run: string | null;
@@ -72,7 +77,8 @@ export interface _ScopeReport {
 /** @internal */
 export interface _Inventory {
   files: string[];
-  uninspected: { path: string; reason: string }[];
+  fileEncodings?: { index: number; pathBytesBase64: string }[];
+  uninspected: { path: string; reason: string; pathBytesBase64?: string }[];
 }
 
 /** Limit work across all scopes, including repeated links and very large directories. */
@@ -83,27 +89,45 @@ interface ScanBudget {
   directories: Map<string, string>;
 }
 
+/** Identify filesystem bytes with equivalent Windows separators represented alike. @internal */
+export function _inventoryPathKey(path: Buffer, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") return path.toString("hex");
+  const normalized = Buffer.from(path);
+  for (let i = 0; i < normalized.length; i++) if (normalized[i] === 0x2f) normalized[i] = 0x5c;
+  return normalized.toString("hex");
+}
+
+/** Form a displayed inventory child path. @internal */
+export function _inventoryDisplayChild(parent: string, name: string, joinPath: typeof join = join): string {
+  return joinPath(parent, name);
+}
+
 /** Inspect each real directory once, retaining explicit notices for paths not fully inspected. */
 function inspectDirectories(kind: "project" | "user", root: string, stateDir: string, scope: _Scope | null, registry: _Registry | null, budget: ScanBudget): _Inventory {
   const claimed = new Set<string>();
   if (scope) for (const entry of registry?.tools ?? []) {
     if (!entry) continue;
     const live = scope.normalizeRegistered(entry.path);
-    if (live) claimed.add(resolve(scope.scriptAbs(live)));
+    if (live) claimed.add(_inventoryPathKey(Buffer.from(resolve(scope.scriptAbs(live)))));
     const stagedPath = scope.normalizeStaged(_readStagedDraft(entry.staged)?.path);
-    if (stagedPath) claimed.add(resolve(scope.stagedAbs(stagedPath)));
+    if (stagedPath) claimed.add(_inventoryPathKey(Buffer.from(resolve(scope.stagedAbs(stagedPath)))));
   }
   const directories = kind === "project"
     ? [join(root, "scripts", _USER_LIVE_DIR), join(root, "scripts", "agent-tools"), join(stateDir, "staging")]
     : [join(stateDir, _USER_LIVE_DIR), join(stateDir, "staging")];
   const inventory: _Inventory = { files: [], uninspected: [] };
   const display = (path: string): string => kind === "project" ? relative(root, path) : path;
-  const failure = (path: string, error: unknown): void => {
+  const encodedFiles = new Map<number, string>();
+  const rootPath = resolve(root);
+  const rootPrefix = Buffer.from(rootPath.endsWith(sep) ? rootPath : rootPath + sep);
+  const bytesForDisplay = (path: Buffer): Buffer => kind === "project" && path.subarray(0, rootPrefix.length).equals(rootPrefix) ? path.subarray(rootPrefix.length) : path;
+  const identity = (path: Buffer, invalid: boolean): { pathBytesBase64?: string } => invalid ? { pathBytesBase64: bytesForDisplay(path).toString("base64") } : {};
+  const failure = (shown: string, error: unknown, path: Buffer, invalid: boolean): void => {
     const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
-    inventory.uninspected.push({ path: display(path), reason });
+    inventory.uninspected.push({ path: display(shown), reason, ...identity(path, invalid) });
   };
-  const queue = directories.map((path) => ({ path, top: true }));
-  for (const { path, top } of queue) {
+  const queue = directories.map((path) => ({ path: Buffer.from(resolve(path)), shown: resolve(path), top: true, invalid: false }));
+  for (const { path, shown, top, invalid } of queue) {
     let info;
     try { info = statSync(path); } catch (error: unknown) {
       // A missing lifecycle directory is normal; a broken link is not.
@@ -112,49 +136,62 @@ function inspectDirectories(kind: "project" | "user", root: string, stateDir: st
           if (linkError instanceof Error && "code" in linkError && linkError.code === "ENOENT") continue;
         }
       }
-      failure(path, error);
+      failure(shown, error, path, invalid);
       continue;
     }
     if (!info.isDirectory()) {
       if (top) {
-        inventory.uninspected.push({ path: display(path), reason: "not a directory" });
-      } else if (info.isFile() && !claimed.has(resolve(path))) {
-        inventory.files.push(display(path));
+        inventory.uninspected.push({ path: display(shown), reason: "not a directory" });
+      } else if (info.isFile() && !claimed.has(_inventoryPathKey(path))) {
+        if (invalid) encodedFiles.set(inventory.files.length, bytesForDisplay(path).toString("base64"));
+        inventory.files.push(display(shown));
       } else if (!info.isFile()) {
-        inventory.uninspected.push({ path: display(path), reason: "unsupported file type" });
+        inventory.uninspected.push({ path: display(shown), reason: "unsupported file type", ...identity(path, invalid) });
       }
       continue;
     }
     if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-      inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+      inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached", ...identity(path, invalid) });
       continue;
     }
     const id = `${String(info.dev)}:${String(info.ino)}`;
     const previous = budget.directories.get(id);
     if (previous !== undefined) {
-      inventory.uninspected.push({ path: display(path), reason: `already inspected at ${displayPath(previous)}` });
+      inventory.uninspected.push({ path: display(shown), reason: `already inspected at ${displayPath(previous)}`, ...identity(path, invalid) });
       continue;
     }
     let dir;
-    try { dir = opendirSync(path); } catch (error: unknown) { failure(path, error); continue; }
-    budget.directories.set(id, path);
+    try {
+      // Node accepts buffer names here, but its DirOptions type omits that supported encoding.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The returned name is checked before use.
+      dir = opendirSync(path, { encoding: "buffer" as BufferEncoding });
+    } catch (error: unknown) { failure(shown, error, path, invalid); continue; }
+    budget.directories.set(id, shown);
     try {
       while (budget.examined < MAX_INVENTORY_ENTRIES) {
         const entry = dir.readSync();
         if (!entry) break;
+        const name: unknown = entry.name;
+        if (!Buffer.isBuffer(name)) throw new Error("directory entry is not bytes");
         budget.examined++;
+        const text = name.toString("utf8");
         queue.push({
-          path: join(path, entry.name),
+          path: Buffer.concat([path, Buffer.from(sep), name]),
+          shown: _inventoryDisplayChild(shown, text),
           top: false,
+          invalid: invalid || !Buffer.from(text).equals(name),
         });
       }
       if (budget.examined >= MAX_INVENTORY_ENTRIES) {
-        inventory.uninspected.push({ path: display(path), reason: "not fully inspected: entry limit reached" });
+        inventory.uninspected.push({ path: display(shown), reason: "not fully inspected: entry limit reached", ...identity(path, invalid) });
       }
-    } catch (error: unknown) { failure(path, error); }
+    } catch (error: unknown) { failure(shown, error, path, invalid); }
     finally { dir.closeSync(); }
   }
-  inventory.files.sort();
+  const sorted = inventory.files.map((path, index) => ({ path, bytes: encodedFiles.get(index) })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  inventory.files = sorted.map((item) => item.path);
+  const fileEncodings = sorted.flatMap((item, index) => item.bytes === undefined ? [] : [{ index, pathBytesBase64: item.bytes }]);
+  if (fileEncodings.length) inventory.fileEncodings = fileEncodings;
   inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
   return inventory;
 }
@@ -170,42 +207,94 @@ function optionalText(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** Parse the registry envelope after the list-specific nonblocking read. */
+function parseRegistry(parsed: unknown): _Registry | null {
+  if (!_isPlainObject(parsed) || !Array.isArray(parsed["tools"])) return null;
+  const tools: unknown[] = parsed["tools"];
+  if (!tools.every((tool): tool is _ToolEntry | null => tool === null || _isPlainObject(tool))) return null;
+  return { ...parsed, tools };
+}
+
+/** Inspect approved bytes without allowing a special file to block the inventory. */
+function verifyForList(entry: _ToolEntry, scope: _Scope): Omit<_VerifyLine, "status"> & { status: ListVerifyStatus; reason?: string } {
+  const path = scope.normalizeRegistered(entry.path);
+  const identity = _registeredToolName(entry);
+  if (entry.status !== "approved" || !path || (typeof entry.name === "string" && entry.name !== identity)) return _verifyTool(entry, scope);
+  const name = _metadataText(identity ?? "(unnamed)");
+  try {
+    const sha = _sha256OfBytes(_readRegularFile(scope.scriptAbs(path)));
+    return { status: sha === entry.approvedSha256 ? "OK" : "DRIFTED", name, path };
+  } catch (error: unknown) {
+    const reason = _inspectionReason(error);
+    return reason === "ENOENT" ? { status: "MISSING", name, path } : { status: "UNINSPECTED", name, path, reason };
+  }
+}
+
 /** A successful lookup establishes a unique registered name within its scope. */
 function sameRegistryEntry(left: _ToolEntry, right: _ToolEntry): boolean {
   return _registeredToolName(left) === _registeredToolName(right) && left.path === right.path;
 }
 
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
-function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, followRegistryLink: boolean, projectAbsent = false): _ScopeReport {
+function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, followRegistryLink: boolean, snapshots: Map<string, _RegistrySnapshot>): _ScopeReport {
   const regPath = scope.regPath;
-  if (projectAbsent) return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+  const snapshotKey = resolve(regPath);
+  snapshots.set(snapshotKey, { status: "absent" });
   try {
-    if (followRegistryLink) statSync(regPath);
-    else lstatSync(regPath);
+    lstatSync(regPath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
     }
-    return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
+    const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory.uninspected.push({ path: regPath, reason });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
   }
-  const registry: _Registry | null = _readRegistry(regPath);
+  try {
+    if (!statSync(regPath).isFile()) {
+      snapshots.set(snapshotKey, { status: "invalid" });
+      const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+      inventory.uninspected.push({ path: regPath, reason: "not a regular file" });
+      return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
+    }
+  } catch (error: unknown) {
+    const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+    inventory.uninspected.push({ path: regPath, reason });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
+  }
+  let registry: _Registry | null;
+  try {
+    const bytes = _readRegularFile(regPath);
+    let parsed: unknown;
+    try { parsed = JSON.parse(bytes.toString("utf8")); } catch { parsed = null; }
+    registry = parseRegistry(parsed);
+  } catch (error: unknown) {
+    snapshots.set(snapshotKey, { status: "invalid" });
+    const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget);
+    inventory.uninspected.push({ path: regPath, reason: _inspectionReason(error) });
+    return { label, regPath, parseError: true, malformed: false, absent: false, inventory, tools: [], drafts: [] };
+  }
   if (!registry) {
+    snapshots.set(snapshotKey, { status: "invalid" });
     // Distinguish "file exists but won't parse" — the hook fails open on a
     // malformed registry, so the redirect and tamper block are silently
     // disarmed for this scope until the JSON is fixed. Surface prominently.
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
 
+  snapshots.set(snapshotKey, { status: "present", registry });
   const entries = followRegistryLink
     ? registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject))
     : scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries
     .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
-      const line = _verifyTool(entry, scope);
+      const line = verifyForList(entry, scope);
       const identity = _registeredToolName(entry);
       return {
-        entry, identity, verify: line.status, verifiedPath: line.path,
+        entry, identity, verify: line.status, verifiedPath: line.path, inspectionReason: line.reason,
         name: _metadataText(identity ?? ""), path: scope.kind === "user" && typeof entry.path === "string" ? entry.path.trim() : _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
         integrity: line.status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
         run: typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.status === "string" && entry.status === "approved" && scope.normalizeRegistered(entry.path) !== null ? runLine(identity, null) : null,
@@ -232,14 +321,32 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, foll
       } else if (entry.status !== "approved") {
         state = "new";
       } else {
-        const line = _verifyTool(entry, scope);
+        const line = verifyForList(entry, scope);
         state = line.status === "OK" ? "pending" : "live-drifted-too";
       }
       const identity = _registeredToolName(entry);
       return { entry, identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
     });
 
-  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
+  const inventory = inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget);
+  for (const tool of tools) {
+    if (tool.status !== "approved") continue;
+    const normalized = scope.normalizeRegistered(tool.entry.path);
+    if (!normalized) continue;
+    const absolute = scope.scriptAbs(normalized);
+    const path = scope.kind === "project" ? relative(scope.root, absolute) : absolute;
+    if (tool.inspectionReason && !inventory.uninspected.some((item) => item.path === path)) inventory.uninspected.push({ path, reason: tool.inspectionReason });
+    try {
+      if (!statSync(absolute).isFile() && !inventory.uninspected.some((item) => item.path === path)) {
+        inventory.uninspected.push({ path, reason: "unsupported file type" });
+      }
+    } catch (error: unknown) {
+      const reason = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unreadable";
+      if (reason !== "ENOENT" && !inventory.uninspected.some((item) => item.path === path)) inventory.uninspected.push({ path, reason });
+    }
+  }
+  inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
+  return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory, tools, drafts };
 }
 
 /** Neutralize characters that would break a markdown table cell or escape an
@@ -270,6 +377,11 @@ function renderScope(report: _ScopeReport): string[] {
   lines.push(`## ${report.label} tools`);
   lines.push("");
   if (report.parseError) {
+    const unreadable = report.inventory.uninspected.find((item) => item.path === report.regPath);
+    if (unreadable) {
+      lines.push(`**UNINSPECTED:** registry at \`${displayPath(report.regPath)}\` could not be read (${unreadable.reason}).`, "");
+      return lines;
+    }
     lines.push(
       `**PARSE ERROR:** \`${displayPath(report.regPath)}\` exists but does not parse as a registry ` +
         `(malformed JSON or missing \`tools\` array). The hook fails open on a malformed ` +
@@ -346,8 +458,8 @@ function d3(drafts: _ScopeReport["drafts"], state: _DriftState): boolean {
 }
 
 /** Count each live entry once under its observed integrity state. */
-function countByStatus(report: _ScopeReport): Record<_VerifyStatus, number> {
-  const counts: Record<_VerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, RENAMED: 0, draft: 0, retired: 0 };
+function countByStatus(report: _ScopeReport): Record<ListVerifyStatus, number> {
+  const counts: Record<ListVerifyStatus, number> = { OK: 0, DRIFTED: 0, MISSING: 0, UNINSPECTED: 0, RENAMED: 0, draft: 0, retired: 0 };
   for (const t of report.tools) counts[t.verify] += 1;
   return counts;
 }
@@ -359,6 +471,7 @@ function summaryLine(label: string, report: _ScopeReport): string {
     `- **${label}**: ${String(report.tools.length)} tool(s) — ` +
     `${String(c.OK)} OK, ${String(c.DRIFTED)} drifted, ${String(c.MISSING)} missing, ` +
     (c.RENAMED ? `${String(c.RENAMED)} renamed, ` : "") +
+    (c.UNINSPECTED ? `${String(c.UNINSPECTED)} uninspected, ` : "") +
     `${String(c.draft)} draft, ${String(c.retired)} retired; ${String(report.drafts.length)} pending draft(s).`
   );
 }
@@ -368,9 +481,7 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
   const home = _resolveHome();
   const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
   const sessionProject = _sessionProjectDir();
-  const sessionLookup = resolveForRun && home && userStateDir ? _createRunLookup(sessionProject, home, userStateDir) : null;
-  const projectLookup = resolveForRun && home && userStateDir
-    ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir) : null;
+  const snapshots = new Map<string, _RegistrySnapshot>();
 
   // A shared registry stores user-relative paths and belongs in the user report.
   const userRegistry = home ? _userRegistryPath(home) : null;
@@ -381,10 +492,36 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
   const reports: _ScopeReport[] = [];
   if (!conflated && projectAvailable) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, resolveForRun, projectLookup?.projectStatus() === "absent"));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, resolveForRun, snapshots));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun, snapshots));
+
+  const readSnapshot = (path: string): _RegistrySnapshot => {
+    const key = resolve(path);
+    const observed = snapshots.get(key);
+    if (observed) return observed;
+    let snapshot: _RegistrySnapshot;
+    try {
+      statSync(path);
+    } catch {
+      snapshot = { status: "absent" };
+      snapshots.set(key, snapshot);
+      return snapshot;
+    }
+    try {
+      const parsed: unknown = JSON.parse(_readRegularFile(path).toString("utf8"));
+      const registry = parseRegistry(parsed);
+      snapshot = registry ? { status: "present", registry } : { status: "invalid" };
+    } catch {
+      snapshot = { status: "invalid" };
+    }
+    snapshots.set(key, snapshot);
+    return snapshot;
+  };
+  const sessionLookup = resolveForRun && home && userStateDir ? _createRunLookup(sessionProject, home, userStateDir, readSnapshot) : null;
+  const projectLookup = resolveForRun && home && userStateDir
+    ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir, readSnapshot) : null;
 
   for (const report of reports) {
     const counts = new Map<string, number>();
@@ -408,10 +545,14 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
     if (tool.shadowed) tool.run = null;
   }
   const projectScope = _resolveScope(false, root);
-  if (resolveForRun && home && userStateDir && sessionLookup && projectLookup) for (const report of reports) for (const tool of report.tools) {
+  if (resolveForRun && home && userStateDir) for (const report of reports) for (const tool of report.tools) {
     if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
+    if (!sessionLookup) { tool.run = null; continue; }
     let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir, sessionLookup);
-    if (!selected.ok && selected.notFound && !_hostNamesProject()) selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
+    if (!selected.ok && selected.notFound && !_hostNamesProject()) {
+      if (!projectLookup) { tool.run = null; continue; }
+      selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
+    }
     if (!selected.ok) { tool.run = null; continue; }
     if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
     if (selected.tool.scope !== report.label.toLowerCase() || !sameRegistryEntry(selected.tool.entry, tool.entry)) { tool.run = null; continue; }
@@ -498,7 +639,7 @@ export function _runShow(name: string, json: boolean): number {
 /** Render the same observations for human and machine consumers. @internal */
 export function _runList(json = false): number {
   const { reports, conflated, extraInventory } = _collectList();
-  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "RENAMED"));
+  const anyBad = reports.some((r) => r.parseError || r.tools.some((t) => t.verify === "DRIFTED" || t.verify === "MISSING" || t.verify === "UNINSPECTED" || t.verify === "RENAMED"));
   if (json) {
     const scopes = reports.map((report) => ({
       scope: report.label.toLowerCase(), malformed: report.malformed,
@@ -509,7 +650,7 @@ export function _runList(json = false): number {
         shadowed: t.shadowed, duplicate: t.duplicate, malformed: t.malformed, identityUncertain: t.identityUncertain, malformedMatch: t.malformedMatch,
       })),
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
-      files: report.inventory.files, uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
+      files: report.inventory.files, ...(report.inventory.fileEncodings ? { fileEncodings: report.inventory.fileEncodings } : {}), uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
     }));
     if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_sessionProjectDir() ?? process.cwd()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
     process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
@@ -525,12 +666,12 @@ export function _runList(json = false): number {
   const renderInventory = (inventory: _Inventory, label: string, unknown: boolean): void => {
     if (inventory.files.length > 0) {
       lines.push(unknown ? `### Files (registration could not be determined; ${label} scope)` : `### Not registered (${label} scope)`, "");
-      for (const path of inventory.files) lines.push(`- \`${displayPath(path)}\``);
+      for (const [index, path] of inventory.files.entries()) lines.push(`- \`${displayPath(path)}\`${inventory.fileEncodings?.some((item) => item.index === index) ? " (non-UTF-8 path; see --json)" : ""}`);
       lines.push("");
     }
     if (inventory.uninspected.length > 0) {
       lines.push(`### Paths not inspected (${label} scope)`, "");
-      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\` (${item.reason})`);
+      for (const item of inventory.uninspected) lines.push(`- \`${displayPath(item.path)}\`${item.pathBytesBase64 ? " (non-UTF-8 path; see --json)" : ""} (${item.reason})`);
       lines.push("");
     }
   };
@@ -538,7 +679,7 @@ export function _runList(json = false): number {
     if (extraInventory) renderInventory(extraInventory, "project", true);
   }
   for (const report of reports) {
-    lines.push(...renderScope(report));
+    for (const line of renderScope(report)) lines.push(line);
     renderInventory(report.inventory, report.label.toLowerCase(), report.parseError);
   }
 

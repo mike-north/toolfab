@@ -56,7 +56,7 @@ in project then user order when both are available. Each scope has:
   `identityUncertain` marks entries when an identity is unresolved, or a user
   entry depends on an unreadable project registry. `malformedMatch` marks entries with a same-named malformed
   entry. Both withhold run guidance. Integrity is `OK`,
-  `DRIFTED`, `MISSING`, `RENAMED`, `draft`, or `retired`. Missing or non-string
+  `DRIFTED`, `MISSING`, `UNINSPECTED`, `RENAMED`, `draft`, or `retired`. Missing or non-string
   descriptive metadata is an empty string. User paths have surrounding
   whitespace removed.
 - `drafts`: pending entries with `name`, `note`, `since`, and `state`;
@@ -65,6 +65,11 @@ in project then user order when both are available. Each scope has:
   objects with `path` and `reason`. Project paths are relative to the project;
   user paths are absolute. When `registrationKnown` is false, the files may
   be registered: the registry could not be read or is shared with user scope.
+  Paths containing invalid UTF-8 use replacement characters for display.
+  For such `files` entries, `fileEncodings` records the zero-based index and
+  `pathBytesBase64` with the exact path bytes. An `uninspected` entry with an
+  invalid path carries its own `pathBytesBase64`. The bytes describe the
+  project-relative or user-absolute path, matching the corresponding `path`.
 
 `npx toolfab show <name> --json` writes `{ "schemaVersion": 1, "tool": ... }`.
 A usable `example` is a complete invocation, and `run` repeats it; otherwise

@@ -49,7 +49,7 @@ it.each(['not a directory', 'symlink loop', 'dangling link'])('matches run while
   expect(show.status, show.stderr).toBe(0);
   expect(JSON.parse(show.stdout) as unknown).toMatchObject({ tool: { scope: 'user', purpose: 'Personal selection', run: 'npx toolfab run sample' } });
   const list = runCli(['list', '--json'], options);
-  expect(list.status, list.stderr).toBe(0);
+  expect(list.status, list.stderr).toBe(1);
   expect(JSON.parse(list.stdout) as unknown).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ scope: 'user', tools: [expect.objectContaining({ name: 'sample', run: 'npx toolfab run sample', shadowed: false }) as unknown] }) as unknown]) as unknown });
   const session = spawnSync(process.execPath, [join(REPO_ROOT, 'plugins/toolfab/scripts/toolfab-inventory.mjs')], { cwd: project, input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: project }), encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', APPDATA: '', CLAUDE_PROJECT_DIR: project, TOOLFAB_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' } });
   expect(session.status, session.stderr).toBe(0);
@@ -109,7 +109,7 @@ it('ignores legacy user duplicates and dangling project registry links', () => {
   const sha = writeLive(newProj(), 'hash', content);
   writeUserRegistry(home, [{ name: 'sample', path: 'tools/sample', status: 'approved' }, { name: 'sample', path: 'use-only-toolfab-to-run/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
   const list = runCli(['list', '--json'], { proj: project, home });
-  expect(list.status).toBe(0);
+  expect(list.status).toBe(1);
   expect(list.stdout).not.toContain('"duplicate":true');
   expect(list.stdout).toContain('npx toolfab run sample');
   expect(runCli(['run', 'sample'], { proj: project, home }).stdout).toContain('user');
@@ -144,4 +144,27 @@ it('does not report a shared project registry when host project paths are unusab
   const result = runCli(['list', '--json'], { cwd: project, home, env: { TOOLFAB_PROJECT_DIR: 'relative', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' } });
   const data: unknown = JSON.parse(result.stdout);
   expect(data).toMatchObject({ scopes: [expect.objectContaining({ scope: 'user' }) as unknown] });
+});
+
+it('compares an explicit inventory root against the selected session registry', () => {
+  const project = newProj(); const inventory = newProj(); const home = newHome();
+  const bytes = '#!/bin/bash\necho selected\n';
+  const sha = writeLive(project, 'sample', bytes);
+  writeProjectRegistry(project, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
+  writeFileSync(join(home, '.config/toolfab/use-only-toolfab-to-run/sample'), bytes);
+  writeUserRegistry(home, [{ name: 'sample', path: 'use-only-toolfab-to-run/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
+  const program = `
+    import { createJiti } from 'jiti';
+    const jiti = createJiti(import.meta.url);
+    const { _collectList } = await jiti.import(process.argv[1]);
+    const user = _collectList(process.argv[2]).reports.find((report) => report.label === 'User');
+    process.stdout.write(JSON.stringify(user?.tools.map(({ name, run, shadowed }) => ({ name, run, shadowed }))));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', program, join(REPO_ROOT, 'packages/toolfab/src/commands/list.ts'), inventory], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', APPDATA: '', TOOLFAB_PROJECT_DIR: project, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' },
+    encoding: 'utf8',
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout) as unknown).toEqual([{ name: 'sample', run: null, shadowed: true }]);
 });

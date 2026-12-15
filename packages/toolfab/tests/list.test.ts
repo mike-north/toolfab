@@ -6,7 +6,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { _collectList } from "../src/commands/list.js";
 import { afterAll, describe, expect, it } from "vitest";
 
 const objectContaining = (value: Record<string, unknown>): unknown => expect.objectContaining(value) as unknown;
@@ -417,15 +418,16 @@ it('preserves drift and uncertain registration in JSON', () => {
   expect(JSON.parse(unknown.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, files: ['scripts/agent-tools/changed'] })]) }));
 });
 
-it('treats a dangling registry link as absent in both formats', () => {
+it('reports a dangling registry link in both formats', () => {
   const proj = newProj();
   const home = newHome();
   symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
   const table = runCli(['list'], { proj, home });
   const json = runCli(['list', '--json'], { proj, home });
-  expect(table.status).toBe(0);
+  expect(table.status).toBe(1);
+  expect(table.stdout).toContain('ENOENT');
   expect(json.status).toBe(table.status);
-  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'absent' }) })]) }));
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }), registrationKnown: false })]) }));
 });
 
 it('does not put usage text into the suggested command or suggest a shadowed user tool', () => {
@@ -485,4 +487,386 @@ it('retains a non-string user path in table and JSON', () => {
   const json = runCli(['list', '--json'], { proj, home });
   expect(table.stdout).toContain('| broken (malformed) | `42` |');
   expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'user', malformed: true, tools: [objectContaining({ name: 'broken', path: '42', malformed: true, run: null })] })]) }));
+});
+
+it.each([false, true])('reports non-regular registry without blocking (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const path = join(proj, '.claude', 'toolfab', 'registry.json');
+  expect(spawnSync('/usr/bin/mkfifo', [path]).status).toBe(0);
+  writeLive(proj, 'orphan', 'x');
+  const result = spawnSync(process.execPath, [CLI, 'list', ...(json ? ['--json'] : [])], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+  expect(result.error).toBeUndefined();
+  expect(result.stdout).toContain('registry.json');
+  expect(result.stdout).toContain('regular file');
+  expect(result.stdout).toContain('orphan');
+});
+
+it.each([false, true])('reports non-regular approved files without blocking (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const path = join(proj, 'scripts', 'agent-tools', 'pipe');
+  expect(spawnSync('/usr/bin/mkfifo', [path]).status).toBe(0);
+  writeProjectRegistry(proj, [{ name: 'pipe', path: 'scripts/agent-tools/pipe', status: 'approved', approvedSha256: '0'.repeat(64) }]);
+  const result = spawnSync(process.execPath, [CLI, 'list', ...(json ? ['--json'] : [])], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+  expect(result.error).toBeUndefined();
+  expect(result.stdout).toContain('scripts/agent-tools/pipe');
+  expect(result.stdout).toContain('unsupported file type');
+});
+
+it.each([false, true])('keeps invalid UTF-8 filenames distinct (json=%s)', (json) => {
+  const proj = newProj();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  writeFileSync(Buffer.concat([Buffer.from(dir + '/collision-'), Buffer.from([0xff])]), 'x');
+  writeFileSync(join(dir, 'collision-\ufffd'), 'x');
+  writeFileSync(join(dir, 'collision-\ufeff'), 'x');
+  writeFileSync(join(dir, 'collision-'), 'x');
+  writeFileSync(join(dir, String.raw`collision-\xff`), 'x');
+  const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home: newHome() });
+  if (json) {
+    const data: unknown = JSON.parse(result.stdout);
+    const raw = Buffer.concat([Buffer.from('scripts/agent-tools/collision-'), Buffer.from([0xff])]).toString('base64');
+    expect(data).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: "project", files: arrayContaining([String.raw`scripts/agent-tools/collision-\xff`, 'scripts/agent-tools/collision-\ufffd', 'scripts/agent-tools/collision-\ufeff', 'scripts/agent-tools/collision-']), fileEncodings: [objectContaining({ pathBytesBase64: raw })] })]) }));
+  } else {
+    expect(result.stdout).toContain(String.raw`collision-\\xff`);
+    expect(result.stdout).toContain('collision-\ufffd` (non-UTF-8 path; see --json)');
+    expect(result.stdout).toContain('collision-\ufeff');
+  }
+});
+
+it.skipIf(process.getuid?.() === 0).each([false, true])('inventories readable files when settings directory is inaccessible (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'use-only-toolfab-to-run');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'orphan'), 'x');
+  chmodSync(join(proj, '.claude'), 0);
+  try {
+    const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home });
+    expect(result.stdout).toContain('orphan');
+    expect(result.stdout).toContain('.claude');
+    expect(result.stdout).toContain('EACCES');
+  } finally { chmodSync(join(proj, '.claude'), 0o700); }
+});
+
+it.each([false, true])('reports a non-regular registered file outside inventory directories (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  expect(spawnSync('/usr/bin/mkfifo', [join(proj, 'pipe')]).status).toBe(0);
+  writeProjectRegistry(proj, [{ name: 'pipe', path: 'pipe', status: 'approved', approvedSha256: '0'.repeat(64) }]);
+  const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home });
+  expect(result.stdout).toContain('pipe');
+  expect(result.stdout).toContain('unsupported file type');
+});
+
+it('does not list registered files as orphans with a relative inventory root', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'relative', '#!/bin/sh\nexit 0\n');
+  writeStaged(proj, 'relative', '#!/bin/sh\nexit 1\n');
+  writeProjectRegistry(proj, [revisionTool('relative', sha)]);
+  const previousHome = process.env["HOME"];
+  process.env["HOME"] = home;
+  try {
+    const project = _collectList(relative(process.cwd(), proj), false).reports.find((report) => report.label === 'Project');
+    expect(project?.inventory.files).toEqual([]);
+    expect(project?.tools).toEqual([objectContaining({ name: 'relative', integrity: 'OK' })]);
+  } finally {
+    if (previousHome === undefined) delete process.env["HOME"];
+    else process.env["HOME"] = previousHome;
+  }
+});
+
+it.skipIf(process.getuid?.() === 0).each([false, true])('reports an unreadable registry without calling it malformed (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const registry = join(proj, '.claude', 'toolfab', 'registry.json');
+  writeProjectRegistry(proj, []);
+  writeLive(proj, 'visible', 'x');
+  chmodSync(registry, 0);
+  try {
+    const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home });
+    expect(result.stdout).toContain('visible');
+    expect(result.stdout).toContain('registry.json');
+    expect(result.stdout).toContain('EACCES');
+    expect(result.stdout).not.toContain('malformed JSON');
+    if (json) expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', uninspected: arrayContaining([objectContaining({ path: registry, reason: 'EACCES' })]) })]) }));
+  } finally { chmodSync(registry, 0o600); }
+});
+
+it.skipIf(process.getuid?.() === 0).each([false, true])('reports an unreadable approved file without calling it missing (json=%s)', (json) => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'unreadable', '#!/bin/sh\nexit 0\n');
+  writeProjectRegistry(proj, [{ name: 'unreadable', path: 'scripts/agent-tools/unreadable', status: 'approved', approvedSha256: sha }]);
+  const path = join(proj, 'scripts', 'agent-tools', 'unreadable');
+  chmodSync(path, 0);
+  try {
+    const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home });
+    expect(result.stdout).toContain('EACCES');
+    expect(result.stdout).not.toContain('MISSING');
+    if (json) expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: [objectContaining({ integrity: 'UNINSPECTED' })], uninspected: arrayContaining([objectContaining({ path: 'scripts/agent-tools/unreadable', reason: 'EACCES' })]) })]) }));
+  } finally { chmodSync(path, 0o600); }
+});
+
+it.skipIf(process.getuid?.() === 0)('reports an approved file behind an inaccessible parent directory', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'restricted');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'tool'), 'x');
+  writeProjectRegistry(proj, [{ name: 'tool', path: 'restricted/tool', status: 'approved', approvedSha256: '0'.repeat(64) }]);
+  chmodSync(dir, 0);
+  try {
+    const result = runCli(['list', '--json'], { proj, home });
+    expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', tools: [objectContaining({ integrity: 'UNINSPECTED' })], uninspected: arrayContaining([objectContaining({ path: 'restricted/tool', reason: 'EACCES' })]) })]) }));
+  } finally { chmodSync(dir, 0o700); }
+});
+
+
+it.each(["list", "run", "verify"])('accepts a registry larger than 16 MiB for %s', (command) => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'large-registry', '#!/bin/bash\necho success\n');
+  const tool = { name: 'large-registry', path: 'scripts/agent-tools/large-registry', status: 'approved', approvedSha256: sha, interpreter: 'bash' };
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), JSON.stringify({ tools: [tool], padding: 'x'.repeat(16 * 1024 * 1024 + 1) }));
+  const args = command === 'run' ? ['run', 'large-registry'] : [command];
+  const result = runCli(args, { proj, home });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain(command === 'run' ? 'success' : 'OK');
+});
+
+it.each(["list", "run", "verify"])('accepts an approved tool larger than 16 MiB for %s', (command) => {
+  const proj = newProj();
+  const home = newHome();
+  const content = '#!/bin/bash\n#' + 'x'.repeat(16 * 1024 * 1024 + 1) + '\necho success\n';
+  const sha = writeLive(proj, 'large-tool', content);
+  writeProjectRegistry(proj, [{ name: 'large-tool', path: 'scripts/agent-tools/large-tool', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
+  const args = command === 'run' ? ['run', 'large-tool'] : [command];
+  const result = runCli(args, { proj, home });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain(command === 'run' ? 'success' : 'OK');
+});
+
+it('distinguishes registered files from an orphan when a registry contains backslash paths', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'registered-path', '#!/bin/sh\nexit 0\n');
+  writeStaged(proj, 'registered-path', '#!/bin/sh\nexit 1\n');
+  writeLive(proj, 'orphan-path', 'x');
+  writeProjectRegistry(proj, [
+    revisionTool('registered-path', sha),
+    { name: 'invalid-path', path: String.raw`scripts\agent-tools\orphan-path`, status: 'draft' },
+  ]);
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  const notice = table.stdout.split('### Not registered (project scope)')[1]?.split('## User tools')[0] ?? '';
+  expect(notice).toContain('orphan-path');
+  expect(notice).not.toContain('registered-path');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [join('scripts', 'agent-tools', 'orphan-path')] })]) }));
+});
+
+it('preserves valid UTF-8 backslashes in table and JSON filenames', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  const names = [String.raw`part\name`, String.raw`part\\name`];
+  for (const name of names) writeFileSync(join(dir, name), 'x');
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  for (const name of names) expect(table.stdout).toContain(`- \`${JSON.stringify(`scripts/agent-tools/${name}`).slice(1, -1)}\``);
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: names.map((name) => `scripts/agent-tools/${name}`).sort() })]) }));
+});
+
+it('marks non-UTF-8 paths separately from literal backslash filenames', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  writeFileSync(Buffer.concat([Buffer.from(dir + '/part-'), Buffer.from([0xff])]), 'x');
+  writeFileSync(join(dir, String.raw`part-\xff`), 'x');
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(table.stdout).toContain('part-\ufffd` (non-UTF-8 path; see --json)');
+  expect(table.stdout).toContain(String.raw`part-\\xff` + '`\n');
+  const raw = Buffer.concat([Buffer.from('scripts/agent-tools/part-'), Buffer.from([0xff])]).toString('base64');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [String.raw`scripts/agent-tools/part-\xff`, 'scripts/agent-tools/part-\ufffd'], fileEncodings: [{ index: 1, pathBytesBase64: raw }] })]) }));
+});
+
+it('records bytes for uninspected paths containing invalid UTF-8', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  const path = Buffer.concat([Buffer.from(dir + '/pipe-'), Buffer.from([0xff])]);
+  symlinkSync('/dev/null', path);
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  const raw = Buffer.concat([Buffer.from('scripts/agent-tools/pipe-'), Buffer.from([0xff])]).toString('base64');
+  expect(table.stdout).toContain('pipe-\ufffd` (non-UTF-8 path; see --json) (unsupported file type)');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', uninspected: arrayContaining([objectContaining({ path: 'scripts/agent-tools/pipe-\ufffd', reason: 'unsupported file type', pathBytesBase64: raw })]) })]) }));
+});
+
+it('records exact nested non-UTF-8 path bytes without escaping display text', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = Buffer.concat([Buffer.from(join(proj, 'scripts', 'agent-tools') + '/nested-'), Buffer.from([0xff])]);
+  mkdirSync(dir);
+  const raw = Buffer.concat([dir, Buffer.from('/item-'), Buffer.from([0xfe])]);
+  const literal = Buffer.concat([dir, Buffer.from(String.raw`/item-\xfe`)]);
+  writeFileSync(raw, 'x');
+  writeFileSync(literal, 'x');
+  const rawRelative = Buffer.concat([Buffer.from('scripts/agent-tools/nested-'), Buffer.from([0xff]), Buffer.from('/item-'), Buffer.from([0xfe])]);
+  const literalRelative = Buffer.concat([Buffer.from('scripts/agent-tools/nested-'), Buffer.from([0xff]), Buffer.from(String.raw`/item-\xfe`)]);
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(table.stdout).toContain('nested-�/item-�` (non-UTF-8 path; see --json)');
+  expect(table.stdout).toContain(String.raw`nested-�/item-\\xfe` + '` (non-UTF-8 path; see --json)');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [String.raw`scripts/agent-tools/nested-�/item-\xfe`, 'scripts/agent-tools/nested-�/item-�'], fileEncodings: [{ index: 0, pathBytesBase64: literalRelative.toString('base64') }, { index: 1, pathBytesBase64: rawRelative.toString('base64') }] })]) }));
+});
+
+it('uses main Markdown escaping for newline and literal backslash filenames', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  for (const name of ['line\nbreak', String.raw`line\nbreak`, String.raw`part\name`, String.raw`part\\name`]) writeFileSync(join(dir, name), 'x');
+  const result = runCli(['list'], { proj, home });
+  for (const name of ['line\nbreak', String.raw`line\nbreak`, String.raw`part\name`, String.raw`part\\name`]) {
+    const displayed = JSON.stringify(`scripts/agent-tools/${name}`).slice(1, -1);
+    expect(result.stdout).toContain(`- \`${displayed}\``);
+  }
+});
+
+it('retains distinct byte identities when two non-UTF-8 filenames have the same display', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  const first = Buffer.concat([Buffer.from('scripts/agent-tools/item-'), Buffer.from([0xfe])]);
+  const second = Buffer.concat([Buffer.from('scripts/agent-tools/item-'), Buffer.from([0xff])]);
+  for (const byte of [0xfe, 0xff]) writeFileSync(Buffer.concat([Buffer.from(dir + '/item-'), Buffer.from([byte])]), 'x');
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: ['scripts/agent-tools/item-�', 'scripts/agent-tools/item-�'], fileEncodings: arrayContaining([objectContaining({ pathBytesBase64: first.toString('base64') }), objectContaining({ pathBytesBase64: second.toString('base64') })]) })]) }));
+});
+
+it('renders every row in a registry with 130,000 retired tools', () => {
+  const proj = newProj();
+  const home = newHome();
+  const tools = Array.from({ length: 130_000 }, (_, index) => ({ name: `tool-${String(index)}`, path: `scripts/agent-tools/tool-${String(index)}`, status: 'retired' }));
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), JSON.stringify({ tools }));
+  const result = spawnSync(process.execPath, [CLI, 'list'], {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' },
+    encoding: 'utf8', timeout: 25_000, maxBuffer: 64 * 1024 * 1024,
+  });
+  expect(result.error).toBeUndefined();
+  expect(result.stderr).toBe('');
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('| tool-0 |');
+  expect(result.stdout).toContain('| tool-129999 |');
+  expect(result.stdout.split('\n').filter((line) => line.startsWith('| tool-'))).toHaveLength(130_000);
+  expect(result.stdout).toContain('130000 tool(s)');
+  expect(result.stdout).toContain('## Summary');
+}, 30_000);
+
+
+it('keeps an accessible project tool selectable when the user registry is a FIFO', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'safe-project', '#!/bin/bash\necho selected\n');
+  writeProjectRegistry(proj, [{ name: 'safe-project', path: 'scripts/agent-tools/safe-project', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
+  const path = join(home, '.config', 'toolfab', 'registry.json');
+  expect(spawnSync('/usr/bin/mkfifo', [path]).status).toBe(0);
+  const result = spawnSync(process.execPath, [CLI, 'list', '--json'], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+  expect(result.error).toBeUndefined();
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+    objectContaining({ scope: 'project', tools: [objectContaining({ name: 'safe-project', run: 'npx toolfab run safe-project' })] }),
+    objectContaining({ scope: 'user', uninspected: arrayContaining([objectContaining({ path, reason: 'not a regular file' })]) }),
+  ]) }));
+  for (const args of [['show', 'safe-project', '--json'], ['run', 'safe-project']]) {
+    const selected = spawnSync(process.execPath, [CLI, ...args], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+    expect(selected.error).toBeUndefined();
+    expect(selected.status).toBe(0);
+    expect(selected.stdout).toContain(args[0] === 'run' ? 'selected' : 'safe-project');
+  }
+});
+
+it('inventories accessible user tools when the project registry is a FIFO', () => {
+  const proj = newProj();
+  const home = newHome();
+  const path = join(proj, '.claude', 'toolfab', 'registry.json');
+  expect(spawnSync('/usr/bin/mkfifo', [path]).status).toBe(0);
+  writeUserRegistry(home, [{ name: 'personal', path: 'use-only-toolfab-to-run/personal', status: 'draft' }]);
+  const result = spawnSync(process.execPath, [CLI, 'list', '--json'], { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' }, encoding: 'utf8', timeout: 2000 });
+  expect(result.error).toBeUndefined();
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([
+    objectContaining({ scope: 'project', uninspected: arrayContaining([objectContaining({ path, reason: 'not a regular file' })]) }),
+    objectContaining({ scope: 'user', tools: [objectContaining({ name: 'personal', run: null })] }),
+  ]) }));
+});
+
+it.skipIf(process.getuid?.() === 0)('reports an inaccessible registry without claiming registration is known', () => {
+  const proj = newProj();
+  const home = newHome();
+  const sha = writeLive(proj, 'hidden-registration', '#!/bin/sh\nexit 0\n');
+  writeProjectRegistry(proj, [{ name: 'hidden-registration', path: 'scripts/agent-tools/hidden-registration', status: 'approved', approvedSha256: sha }]);
+  chmodSync(join(proj, '.claude'), 0);
+  try {
+    const result = runCli(['list', '--json'], { proj, home });
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registry: objectContaining({ status: 'error' }), registrationKnown: false, files: ['scripts/agent-tools/hidden-registration'], uninspected: arrayContaining([objectContaining({ path: join(proj, '.claude', 'toolfab', 'registry.json'), reason: 'EACCES' })]) })]) }));
+  } finally { chmodSync(join(proj, '.claude'), 0o700); }
+});
+
+it.each([['dangling', 'missing', 'ENOENT'], ['loop', 'registry.json', 'ELOOP']])('reports a %s registry link and its reason', (_kind, target, reason) => {
+  const proj = newProj();
+  const home = newHome();
+  const path = join(proj, '.claude', 'toolfab', 'registry.json');
+  symlinkSync(target, path);
+  for (const args of [['list'], ['list', '--json']]) {
+    const result = runCli(args, { proj, home });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(reason);
+    if (args.length === 2) expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', registrationKnown: false, registry: objectContaining({ status: 'error' }), uninspected: arrayContaining([objectContaining({ path, reason })]) })]) }));
+  }
+});
+
+it.each(['project', 'user'])('uses the inspected %s registry if it is replaced by a FIFO before selection', (scope) => {
+  const proj = newProj();
+  const home = newHome();
+  const registry = scope === 'project' ? join(proj, '.claude', 'toolfab', 'registry.json') : join(home, '.config', 'toolfab', 'registry.json');
+  const fifo = scope === 'project' ? join(proj, '.claude', 'toolfab', 'replacement') : join(home, '.config', 'toolfab', 'replacement');
+  const content = '#!/bin/bash\nexit 0\n';
+  const sha = writeLive(proj, 'snapshot', content);
+  if (scope === 'project') writeProjectRegistry(proj, [{ name: 'snapshot', path: 'scripts/agent-tools/snapshot', status: 'approved', approvedSha256: sha }]);
+  else {
+    writeFileSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'snapshot'), content);
+    writeUserRegistry(home, [{ name: 'snapshot', path: 'use-only-toolfab-to-run/snapshot', status: 'approved', approvedSha256: sha }]);
+  }
+  expect(spawnSync('/usr/bin/mkfifo', [fifo]).status).toBe(0);
+  const preload = join(proj, 'replace-registry.cjs');
+  writeFileSync(preload, String.raw`
+const fs = require('node:fs');
+const { syncBuiltinESMExports } = require('node:module');
+const original = fs.readFileSync;
+let replaced = false;
+fs.readFileSync = function(path, ...args) {
+  const bytes = original.call(this, path, ...args);
+  if (!replaced && typeof path === 'number') {
+    try {
+      const opened = fs.fstatSync(path);
+      const current = fs.statSync(process.env.SNAPSHOT_REGISTRY);
+      if (opened.dev === current.dev && opened.ino === current.ino) {
+        replaced = true;
+        fs.renameSync(process.env.SNAPSHOT_FIFO, process.env.SNAPSHOT_REGISTRY);
+      }
+    } catch {}
+  }
+  return bytes;
+};
+syncBuiltinESMExports();
+`);
+  const result = spawnSync(process.execPath, ['--require', preload, CLI, 'list', '--json'], {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '', SNAPSHOT_REGISTRY: registry, SNAPSHOT_FIFO: fifo },
+    encoding: 'utf8', timeout: 2500,
+  });
+  expect(result.error).toBeUndefined();
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope, registry: objectContaining({ status: 'present' }), tools: [objectContaining({ name: 'snapshot', status: 'approved', run: 'npx toolfab run snapshot' })] })]) }));
 });

@@ -10,5 +10,6 @@
 uninspected: {
         path: string;
         reason: string;
+        pathBytesBase64?: string;
     }[];
 ```

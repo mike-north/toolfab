@@ -4,6 +4,8 @@
 
 ```ts
 
+import { join } from 'node:path';
+
 // @internal
 export const _ADMISSION_GATE_ID = "toolfab-admission";
 
@@ -87,7 +89,7 @@ export function _collectList(root?: string, resolveForRun?: boolean): {
 };
 
 // @internal
-export function _createRunLookup(projectDir: string | null, home: string, userStateDir: string): _RunLookup;
+export function _createRunLookup(projectDir: string | null, home: string, userStateDir: string, readSnapshot?: (path: string) => _RegistrySnapshot): _RunLookup;
 
 // @internal
 export function _defaultWatchlistPath(): string | null;
@@ -154,18 +156,33 @@ export function _hasSettingsBackups(path: string): boolean;
 export function _hostNamesProject(): boolean;
 
 // @internal
+export function _inspectionReason(error: unknown): string;
+
+// @internal
 export type _Interpreter = "bash" | "node";
 
 // @internal (undocumented)
 export interface _Inventory {
+    // (undocumented)
+    fileEncodings?: {
+        index: number;
+        pathBytesBase64: string;
+    }[];
     // (undocumented)
     files: string[];
     // (undocumented)
     uninspected: {
         path: string;
         reason: string;
+        pathBytesBase64?: string;
     }[];
 }
+
+// @internal
+export function _inventoryDisplayChild(parent: string, name: string, joinPath?: typeof join): string;
+
+// @internal
+export function _inventoryPathKey(path: Buffer, platform?: NodeJS.Platform): string;
 
 // @internal
 export function _isAdmissionConfigured(root: string): boolean;
@@ -286,6 +303,9 @@ export function _readJsonOrNull(path: string): unknown;
 export function _readRegistry(path: string): _Registry | null;
 
 // @internal
+export function _readRegularFile(path: string): Buffer;
+
+// @internal
 export function _readReplaces(value: unknown): readonly _ReplacementPrefix[] | null;
 
 // @internal
@@ -326,6 +346,14 @@ export interface _Registry {
 
 // @internal
 export function _registryPathFor(root: string): string;
+
+// @internal
+export type _RegistrySnapshot = {
+    status: "absent" | "invalid";
+} | {
+    status: "present";
+    registry: _Registry;
+};
 
 // @internal
 export function _renderLintReport(result: _LintResult): string;
@@ -498,12 +526,12 @@ export interface _ScopeReport {
     tools: {
         entry: _ToolEntry;
         identity: unknown;
-        verify: _VerifyStatus;
+        verify: _VerifyStatus | "UNINSPECTED";
         verifiedPath: string;
         name: string;
         path: string;
         status: string;
-        integrity: _VerifyStatus;
+        integrity: _VerifyStatus | "UNINSPECTED";
         purpose: string;
         usage: string;
         run: string | null;

@@ -46,7 +46,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { constants } from "node:os";
 import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _isInterpreter, _readShebang, type _Interpreter } from "../lib/interpreter.js";
-import { _readRegistry, _metadataText, type _ToolEntry } from "../lib/registry.js";
+import { _readRegistry, _metadataText, type _Registry, type _ToolEntry } from "../lib/registry.js";
 import {
   _isQuarantinedRegistryPath,
   _normalizePath,
@@ -120,11 +120,21 @@ export interface _RunLookup {
 
 type RegistryIndex = { status: "absent" | "invalid" } | { status: "present"; entries: Map<string, _ToolEntry[]> };
 
-/** Build the index from the same names and quarantines used for execution. */
-function indexRegistry(path: string, kind: "project" | "user", homeProject = false): RegistryIndex {
+/** One registry observation used to construct an indexed lookup. @internal */
+export type _RegistrySnapshot = { status: "absent" | "invalid" } | { status: "present"; registry: _Registry };
+
+/** Read a registry with the same absence and parse behavior as execution. */
+function readRegistrySnapshot(path: string): _RegistrySnapshot {
   if (!existsSync(path)) return { status: "absent" };
   const registry = _readRegistry(path);
-  if (!registry) return { status: "invalid" };
+  return registry ? { status: "present", registry } : { status: "invalid" };
+}
+
+/** Build the index from the same names and quarantines used for execution. */
+function indexRegistry(path: string, kind: "project" | "user", homeProject: boolean, readSnapshot: (path: string) => _RegistrySnapshot): RegistryIndex {
+  const snapshot = readSnapshot(path);
+  if (snapshot.status !== "present") return { status: snapshot.status };
+  const registry = snapshot.registry;
   const entries = new Map<string, _ToolEntry[]>();
   for (const tool of registry.tools) {
     if (tool === null || _isQuarantinedRegistryPath(tool.path, kind, homeProject)) continue;
@@ -138,7 +148,7 @@ function indexRegistry(path: string, kind: "project" | "user", homeProject = fal
 }
 
 /** Resolve names against lazily read, indexed registries; project lookup retains precedence. @internal */
-export function _createRunLookup(projectDir: string | null, home: string, userStateDir: string): _RunLookup {
+export function _createRunLookup(projectDir: string | null, home: string, userStateDir: string, readSnapshot: (path: string) => _RegistrySnapshot = readRegistrySnapshot): _RunLookup {
   const userRegPath = join(userStateDir, "registry.json");
   const regPath = projectDir ? _registryPathFor(projectDir) : null;
   let projectIndex: RegistryIndex | undefined;
@@ -146,9 +156,9 @@ export function _createRunLookup(projectDir: string | null, home: string, userSt
   const project = (): RegistryIndex => {
     if (projectIndex) return projectIndex;
     if (!projectDir || !regPath || _sameFile(regPath, userRegPath)) return projectIndex = { status: "absent" };
-    return projectIndex = indexRegistry(regPath, "project", _sameFile(projectDir, home));
+    return projectIndex = indexRegistry(regPath, "project", _sameFile(projectDir, home), readSnapshot);
   };
-  const user = (): RegistryIndex => userIndex ??= indexRegistry(userRegPath, "user");
+  const user = (): RegistryIndex => userIndex ??= indexRegistry(userRegPath, "user", false, readSnapshot);
   const select = (name: string): _RunSelection => {
     const projectRegistry = project();
     if (projectRegistry.status === "invalid") {
