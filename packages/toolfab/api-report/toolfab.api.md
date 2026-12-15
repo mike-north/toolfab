@@ -163,7 +163,7 @@ export interface _Inventory {
     // (undocumented)
     fileEncodings?: {
         index: number;
-        pathEncoding: "escaped";
+        pathBytesBase64: string;
     }[];
     // (undocumented)
     files: string[];
@@ -171,7 +171,7 @@ export interface _Inventory {
     uninspected: {
         path: string;
         reason: string;
-        pathEncoding?: "escaped";
+        pathBytesBase64?: string;
     }[];
 }
 

@@ -227,7 +227,7 @@ describe("toolfab list", () => {
     writeFileSync(join(dir, "color\u001b[31m"), "x");
     const result = runCli(["list"], { proj, home: newHome() });
     expect(result.stdout).toContain(String.raw`line\nbreak`);
-    expect(result.stdout.match(/line\\nbreak/g)).toHaveLength(2);
+    expect(result.stdout).toContain(String.raw`line\\nbreak`);
     expect(result.stdout).toContain(String.raw`color\u001b[31m`);
     expect(result.stdout).not.toContain("\u001b");
   });
@@ -523,12 +523,12 @@ it.each([false, true])('keeps invalid UTF-8 filenames distinct (json=%s)', (json
   const result = runCli(['list', ...(json ? ['--json'] : [])], { proj, home: newHome() });
   if (json) {
     const data: unknown = JSON.parse(result.stdout);
-    expect(data).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: "project", files: arrayContaining(['scripts/agent-tools/collision-\\xff', 'scripts/agent-tools/collision-\ufffd', 'scripts/agent-tools/collision-\ufeff', 'scripts/agent-tools/collision-', String.raw`scripts/agent-tools/collision-\xff`]) })]) }));
+    const raw = Buffer.concat([Buffer.from('scripts/agent-tools/collision-'), Buffer.from([0xff])]).toString('base64');
+    expect(data).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: "project", files: arrayContaining([String.raw`scripts/agent-tools/collision-\xff`, 'scripts/agent-tools/collision-\ufffd', 'scripts/agent-tools/collision-\ufeff', 'scripts/agent-tools/collision-']), fileEncodings: [objectContaining({ pathBytesBase64: raw })] })]) }));
   } else {
-    expect(result.stdout).toContain(String.raw`collision-\xff`);
-    expect(result.stdout).toContain('collision-\ufffd');
+    expect(result.stdout).toContain(String.raw`collision-\\xff`);
+    expect(result.stdout).toContain('collision-\ufffd` (non-UTF-8 path; see --json)');
     expect(result.stdout).toContain('collision-\ufeff');
-    expect(result.stdout).toContain(String.raw`collision-\xff` + '` (escaped bytes)');
   }
 });
 
@@ -669,11 +669,11 @@ it('preserves valid UTF-8 backslashes in table and JSON filenames', () => {
   for (const name of names) writeFileSync(join(dir, name), 'x');
   const table = runCli(['list'], { proj, home });
   const json = runCli(['list', '--json'], { proj, home });
-  for (const name of names) expect(table.stdout).toContain(`- \`scripts/agent-tools/${name}\``);
+  for (const name of names) expect(table.stdout).toContain(`- \`${JSON.stringify(`scripts/agent-tools/${name}`).slice(1, -1)}\``);
   expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: names.map((name) => `scripts/agent-tools/${name}`).sort() })]) }));
 });
 
-it('marks escaped non-UTF-8 paths separately from literal matching filenames', () => {
+it('marks non-UTF-8 paths separately from literal backslash filenames', () => {
   const proj = newProj();
   const home = newHome();
   const dir = join(proj, 'scripts', 'agent-tools');
@@ -681,13 +681,13 @@ it('marks escaped non-UTF-8 paths separately from literal matching filenames', (
   writeFileSync(join(dir, String.raw`part-\xff`), 'x');
   const table = runCli(['list'], { proj, home });
   const json = runCli(['list', '--json'], { proj, home });
-  expect(table.stdout).toContain(String.raw`part-\xff` + '` (escaped bytes)');
-  expect(table.stdout).toContain(String.raw`part-\xff` + '`\n');
-  const result: unknown = JSON.parse(json.stdout);
-  expect(result).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [String.raw`scripts/agent-tools/part-\xff`, String.raw`scripts/agent-tools/part-\xff`], fileEncodings: [objectContaining({ pathEncoding: 'escaped', index: expect.any(Number) as unknown })] })]) }));
+  expect(table.stdout).toContain('part-\ufffd` (non-UTF-8 path; see --json)');
+  expect(table.stdout).toContain(String.raw`part-\\xff` + '`\n');
+  const raw = Buffer.concat([Buffer.from('scripts/agent-tools/part-'), Buffer.from([0xff])]).toString('base64');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [String.raw`scripts/agent-tools/part-\xff`, 'scripts/agent-tools/part-\ufffd'], fileEncodings: [{ index: 1, pathBytesBase64: raw }] })]) }));
 });
 
-it('marks uninspected paths containing invalid UTF-8 bytes', () => {
+it('records bytes for uninspected paths containing invalid UTF-8', () => {
   const proj = newProj();
   const home = newHome();
   const dir = join(proj, 'scripts', 'agent-tools');
@@ -695,6 +695,48 @@ it('marks uninspected paths containing invalid UTF-8 bytes', () => {
   symlinkSync('/dev/null', path);
   const table = runCli(['list'], { proj, home });
   const json = runCli(['list', '--json'], { proj, home });
-  expect(table.stdout).toContain(String.raw`pipe-\xff` + '` (escaped bytes) (unsupported file type)');
-  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', uninspected: arrayContaining([objectContaining({ path: String.raw`scripts/agent-tools/pipe-\xff`, reason: 'unsupported file type', pathEncoding: 'escaped' })]) })]) }));
+  const raw = Buffer.concat([Buffer.from('scripts/agent-tools/pipe-'), Buffer.from([0xff])]).toString('base64');
+  expect(table.stdout).toContain('pipe-\ufffd` (non-UTF-8 path; see --json) (unsupported file type)');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', uninspected: arrayContaining([objectContaining({ path: 'scripts/agent-tools/pipe-\ufffd', reason: 'unsupported file type', pathBytesBase64: raw })]) })]) }));
+});
+
+it('records exact nested non-UTF-8 path bytes without escaping display text', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = Buffer.concat([Buffer.from(join(proj, 'scripts', 'agent-tools') + '/nested-'), Buffer.from([0xff])]);
+  mkdirSync(dir);
+  const raw = Buffer.concat([dir, Buffer.from('/item-'), Buffer.from([0xfe])]);
+  const literal = Buffer.concat([dir, Buffer.from(String.raw`/item-\xfe`)]);
+  writeFileSync(raw, 'x');
+  writeFileSync(literal, 'x');
+  const rawRelative = Buffer.concat([Buffer.from('scripts/agent-tools/nested-'), Buffer.from([0xff]), Buffer.from('/item-'), Buffer.from([0xfe])]);
+  const literalRelative = Buffer.concat([Buffer.from('scripts/agent-tools/nested-'), Buffer.from([0xff]), Buffer.from(String.raw`/item-\xfe`)]);
+  const table = runCli(['list'], { proj, home });
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(table.stdout).toContain('nested-�/item-�` (non-UTF-8 path; see --json)');
+  expect(table.stdout).toContain(String.raw`nested-�/item-\\xfe` + '` (non-UTF-8 path; see --json)');
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: [String.raw`scripts/agent-tools/nested-�/item-\xfe`, 'scripts/agent-tools/nested-�/item-�'], fileEncodings: [{ index: 0, pathBytesBase64: literalRelative.toString('base64') }, { index: 1, pathBytesBase64: rawRelative.toString('base64') }] })]) }));
+});
+
+it('uses main Markdown escaping for newline and literal backslash filenames', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  for (const name of ['line\nbreak', String.raw`line\nbreak`, String.raw`part\name`, String.raw`part\\name`]) writeFileSync(join(dir, name), 'x');
+  const result = runCli(['list'], { proj, home });
+  for (const name of ['line\nbreak', String.raw`line\nbreak`, String.raw`part\name`, String.raw`part\\name`]) {
+    const displayed = JSON.stringify(`scripts/agent-tools/${name}`).slice(1, -1);
+    expect(result.stdout).toContain(`- \`${displayed}\``);
+  }
+});
+
+it('retains distinct byte identities when two non-UTF-8 filenames have the same display', () => {
+  const proj = newProj();
+  const home = newHome();
+  const dir = join(proj, 'scripts', 'agent-tools');
+  const first = Buffer.concat([Buffer.from('scripts/agent-tools/item-'), Buffer.from([0xfe])]);
+  const second = Buffer.concat([Buffer.from('scripts/agent-tools/item-'), Buffer.from([0xff])]);
+  for (const byte of [0xfe, 0xff]) writeFileSync(Buffer.concat([Buffer.from(dir + '/item-'), Buffer.from([byte])]), 'x');
+  const json = runCli(['list', '--json'], { proj, home });
+  expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: ['scripts/agent-tools/item-�', 'scripts/agent-tools/item-�'], fileEncodings: arrayContaining([objectContaining({ pathBytesBase64: first.toString('base64') }), objectContaining({ pathBytesBase64: second.toString('base64') })]) })]) }));
 });

@@ -10,6 +10,6 @@
 uninspected: {
         path: string;
         reason: string;
-        pathEncoding?: "escaped";
+        pathBytesBase64?: string;
     }[];
 ```

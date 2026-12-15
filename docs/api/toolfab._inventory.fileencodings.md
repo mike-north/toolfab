@@ -9,6 +9,6 @@
 ```typescript
 fileEncodings?: {
         index: number;
-        pathEncoding: "escaped";
+        pathBytesBase64: string;
     }[];
 ```

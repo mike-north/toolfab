@@ -44,7 +44,7 @@ Description
 
 </td><td>
 
-{ index: number; pathEncoding: "escaped"; }\[\]
+{ index: number; pathBytesBase64: string; }\[\]
 
 
 </td><td>
@@ -80,7 +80,7 @@ string\[\]
 
 </td><td>
 
-{ path: string; reason: string; pathEncoding?: "escaped"; }\[\]
+{ path: string; reason: string; pathBytesBase64?: string; }\[\]
 
 
 </td><td>
