@@ -4,6 +4,11 @@
 > future delivery are historical. See [the extraction boundary](README.md) for
 > current ownership and the inherited implementation's limitations.
 
+> **Published-version findings.** The `toolfab@0.3.0` and `attest-it@0.10.1`
+> implementation does not yet satisfy this design. See the
+> [manual procedure](manual-tests/attest-it-admission-presence.md) for the
+> suite execution and signer-pin failures.
+
 # attest-it as the admission gate
 
 2026-07-19 · design for issue #76 · amended 2026-07-21 (#133, approval-channel requirement)
