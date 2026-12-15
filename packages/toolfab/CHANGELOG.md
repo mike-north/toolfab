@@ -1,5 +1,29 @@
 # toolfab
 
+## 0.4.0
+
+### Minor Changes
+
+- [#63](https://github.com/mike-north/toolfab/pull/63) [`1ca5a54`](https://github.com/mike-north/toolfab/commit/1ca5a54fdd572faff929214d9677076683512b91) Thanks [@mike-north-bot](https://github.com/mike-north-bot)! - Provide a versioned JSON inventory.
+
+- [#56](https://github.com/mike-north/toolfab/pull/56) [`969fa43`](https://github.com/mike-north/toolfab/commit/969fa43b25d6995cc52329340ad89396c4801190) Thanks [@mike-north](https://github.com/mike-north)! - Record optional command replacement prefixes with staged drafts and publish them on approval. Preserve approved names, resolve lifecycle targets safely, retain shared grants, and report legacy declarations and bounded usage candidates.
+
+- [#64](https://github.com/mike-north/toolfab/pull/64) [`28703d6`](https://github.com/mike-north/toolfab/commit/28703d6894fc71ca34fe35f58513fa134623a770) Thanks [@mike-north-bot](https://github.com/mike-north-bot)! - Show invocation details for a registered tool and require an example for new drafts.
+
+### Patch Changes
+
+- [#59](https://github.com/mike-north/toolfab/pull/59) [`ce78f94`](https://github.com/mike-north/toolfab/commit/ce78f94a7b5e4d012e42f9b226615ea6205c8f79) Thanks [@mike-north-bot](https://github.com/mike-north-bot)! - Clarify that approval rereads the staged file after the preview.
+
+- [#66](https://github.com/mike-north/toolfab/pull/66) [`e22e4fe`](https://github.com/mike-north/toolfab/commit/e22e4fe66541a247364d725e9733e9ec0831497e) Thanks [@mike-north-bot](https://github.com/mike-north-bot)! - Align inventory with registry selection and show pending draft state.
+
+- [#62](https://github.com/mike-north/toolfab/pull/62) [`1fafe7d`](https://github.com/mike-north/toolfab/commit/1fafe7de733be98c6ff622c13d858a4b8bd364bc) Thanks [@mike-north-bot](https://github.com/mike-north-bot)! - List unregistered files in tool directories.
+
+- [#58](https://github.com/mike-north/toolfab/pull/58) [`0ef139b`](https://github.com/mike-north/toolfab/commit/0ef139b7b8a71a41292b9b721fb7cd7e94224121) Thanks [@mike-north](https://github.com/mike-north)! - Show how to create a tool when the project inventory is empty.
+
+- [#64](https://github.com/mike-north/toolfab/pull/64) [`dbbe810`](https://github.com/mike-north/toolfab/commit/dbbe81032b4b6240d11f9c30b6ccce08643d71b4) Thanks [@mike-north-bot](https://github.com/mike-north-bot)! - Keep displayed tool commands runnable for project paths and examples.
+
+- [#65](https://github.com/mike-north/toolfab/pull/65) [`b465894`](https://github.com/mike-north/toolfab/commit/b4658946e5bf99c5bb04f571431c8b04cbc25c7e) Thanks [@mike-north](https://github.com/mike-north)! - Keep list inventories available for special files, inaccessible settings directories, and filenames containing invalid UTF-8. Preserve registered paths with relative project roots and Windows path separators, preserve path bytes in JSON, and report read errors. Render large registries without exceeding the argument limit. Preserve registry inspection errors and use the inspected registry snapshot for selection.
+
 ## 0.3.0
 
 ### Minor Changes

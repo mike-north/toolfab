@@ -3816,7 +3816,7 @@ function _nodeVersionWarning(version) {
 }
 
 // src/main.ts
-var VERSION = true ? "0.3.0" : "0.0.0";
+var VERSION = true ? "0.4.0" : "0.0.0";
 var HELP = `toolfab ${VERSION} \u2014 purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
