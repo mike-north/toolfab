@@ -146,21 +146,25 @@ it('does not report a shared project registry when host project paths are unusab
   expect(data).toMatchObject({ scopes: [expect.objectContaining({ scope: 'user' }) as unknown] });
 });
 
-it('compares an explicit inventory root against the selected session registry', async () => {
+it('compares an explicit inventory root against the selected session registry', () => {
   const project = newProj(); const inventory = newProj(); const home = newHome();
   const bytes = '#!/bin/bash\necho selected\n';
   const sha = writeLive(project, 'sample', bytes);
   writeProjectRegistry(project, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
   writeFileSync(join(home, '.config/toolfab/use-only-toolfab-to-run/sample'), bytes);
   writeUserRegistry(home, [{ name: 'sample', path: 'use-only-toolfab-to-run/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash' }]);
-  const priorHome = process.env['HOME']; const priorProject = process.env['TOOLFAB_PROJECT_DIR'];
-  process.env['HOME'] = home; process.env['TOOLFAB_PROJECT_DIR'] = project;
-  try {
-    const { _collectList } = await import('../src/commands/list.js');
-    const user = _collectList(inventory).reports.find((report) => report.label === 'User');
-    expect(user?.tools).toMatchObject([{ name: 'sample', run: null, shadowed: true }]);
-  } finally {
-    if (priorHome === undefined) delete process.env['HOME']; else process.env['HOME'] = priorHome;
-    if (priorProject === undefined) delete process.env['TOOLFAB_PROJECT_DIR']; else process.env['TOOLFAB_PROJECT_DIR'] = priorProject;
-  }
+  const program = `
+    import { createJiti } from 'jiti';
+    const jiti = createJiti(import.meta.url);
+    const { _collectList } = await jiti.import(process.argv[1]);
+    const user = _collectList(process.argv[2]).reports.find((report) => report.label === 'User');
+    process.stdout.write(JSON.stringify(user?.tools.map(({ name, run, shadowed }) => ({ name, run, shadowed }))));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', program, join(REPO_ROOT, 'packages/toolfab/src/commands/list.ts'), inventory], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', APPDATA: '', TOOLFAB_PROJECT_DIR: project, CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' },
+    encoding: 'utf8',
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout) as unknown).toEqual([{ name: 'sample', run: null, shadowed: true }]);
 });
