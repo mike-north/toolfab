@@ -740,3 +740,22 @@ it('retains distinct byte identities when two non-UTF-8 filenames have the same 
   const json = runCli(['list', '--json'], { proj, home });
   expect(JSON.parse(json.stdout) as unknown).toEqual(objectContaining({ scopes: arrayContaining([objectContaining({ scope: 'project', files: ['scripts/agent-tools/item-�', 'scripts/agent-tools/item-�'], fileEncodings: arrayContaining([objectContaining({ pathBytesBase64: first.toString('base64') }), objectContaining({ pathBytesBase64: second.toString('base64') })]) })]) }));
 });
+
+it('renders every row in a registry with 130,000 retired tools', () => {
+  const proj = newProj();
+  const home = newHome();
+  const tools = Array.from({ length: 130_000 }, (_, index) => ({ name: `tool-${String(index)}`, path: `scripts/agent-tools/tool-${String(index)}`, status: 'retired' }));
+  writeFileSync(join(proj, '.claude', 'toolfab', 'registry.json'), JSON.stringify({ tools }));
+  const result = spawnSync(process.execPath, [CLI, 'list'], {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: proj, HOME: home, XDG_CONFIG_HOME: '', APPDATA: '' },
+    encoding: 'utf8', timeout: 25_000, maxBuffer: 64 * 1024 * 1024,
+  });
+  expect(result.error).toBeUndefined();
+  expect(result.stderr).toBe('');
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('| tool-0 |');
+  expect(result.stdout).toContain('| tool-129999 |');
+  expect(result.stdout.split('\n').filter((line) => line.startsWith('| tool-'))).toHaveLength(130_000);
+  expect(result.stdout).toContain('130000 tool(s)');
+  expect(result.stdout).toContain('## Summary');
+}, 30_000);

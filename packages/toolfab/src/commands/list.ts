@@ -616,7 +616,7 @@ export function _runList(json = false): number {
     if (extraInventory) renderInventory(extraInventory, "project", true);
   }
   for (const report of reports) {
-    lines.push(...renderScope(report));
+    for (const line of renderScope(report)) lines.push(line);
     renderInventory(report.inventory, report.label.toLowerCase(), report.parseError);
   }
 
