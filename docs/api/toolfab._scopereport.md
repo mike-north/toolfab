@@ -62,7 +62,7 @@ boolean
 
 </td><td>
 
-{ identity: unknown; staged: [\_StagedDraft](./toolfab._stageddraft.md)<!-- -->; name: string; note: string; since: string; state: [\_DriftState](./toolfab._driftstate.md)<!-- -->; }\[\]
+{ entry: [\_ToolEntry](./toolfab._toolentry.md)<!-- -->; identity: unknown; staged: [\_StagedDraft](./toolfab._stageddraft.md)<!-- -->; name: string; note: string; since: string; state: [\_DriftState](./toolfab._driftstate.md)<!-- -->; }\[\]
 
 
 </td><td>

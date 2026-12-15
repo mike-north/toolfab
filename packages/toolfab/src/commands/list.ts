@@ -9,9 +9,9 @@ import { join, relative, resolve } from "node:path";
 import { _registeredToolName, _TOOL_NAME } from "../lib/run-rule.js";
 import { _readRegistry, _readStagedDraft, _metadataText, type _Registry, type _ToolEntry, type _StagedDraft } from "../lib/registry.js";
 import {
+  _isQuarantinedRegistryPath,
   _isLegacyUserRegistryPath,
   _USER_LIVE_DIR,
-  _projectRoot,
   _registryPathFor,
   _resolveHome,
   _resolveScope,
@@ -21,7 +21,7 @@ import {
   type _Scope,
 } from "../lib/scope.js";
 import { _verifyTool, type _VerifyStatus } from "./verify.js";
-import { _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
+import { _createRunLookup, _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
 import { _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _fencedCommand } from "../lib/command-markdown.js";
@@ -58,6 +58,7 @@ export interface _ScopeReport {
     malformedMatch: boolean;
   }[];
   drafts: {
+    entry: _ToolEntry;
     identity: unknown;
     staged: _StagedDraft;
     name: string;
@@ -169,11 +170,18 @@ function optionalText(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** A successful lookup establishes a unique registered name within its scope. */
+function sameRegistryEntry(left: _ToolEntry, right: _ToolEntry): boolean {
+  return _registeredToolName(left) === _registeredToolName(right) && left.path === right.path;
+}
+
 /** Observe a scope without repairing or changing it; unreadable data becomes a reportable condition. */
-function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _ScopeReport {
+function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget, followRegistryLink: boolean, projectAbsent = false): _ScopeReport {
   const regPath = scope.regPath;
+  if (projectAbsent) return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   try {
-    lstatSync(regPath);
+    if (followRegistryLink) statSync(regPath);
+    else lstatSync(regPath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { label, regPath, parseError: false, malformed: false, absent: true, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
@@ -188,7 +196,9 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
     return { label, regPath, parseError: true, malformed: false, absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, null, budget), tools: [], drafts: [] };
   }
 
-  const entries = scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
+  const entries = followRegistryLink
+    ? registry.tools.filter((tool) => !_isQuarantinedRegistryPath(tool?.path, scope.kind, scope.homeProject))
+    : scope.homeProject ? registry.tools.filter((tool) => !_isLegacyUserRegistryPath(tool?.path)) : registry.tools;
   const tools = entries
     .filter((t): t is _ToolEntry => Boolean(t))
     .map((entry) => {
@@ -226,7 +236,7 @@ function buildScopeReport(label: string, scope: _Scope, budget: ScanBudget): _Sc
         state = line.status === "OK" ? "pending" : "live-drifted-too";
       }
       const identity = _registeredToolName(entry);
-      return { identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
+      return { entry, identity, staged, name: _metadataText(identity ?? ""), note: optionalText(staged.note), since: optionalText(staged.since), state };
     });
 
   return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory: inspectDirectories(scope.kind, scope.root, scope.stateDir, scope, registry, budget), tools, drafts };
@@ -290,10 +300,8 @@ function renderScope(report: _ScopeReport): string[] {
   for (const t of report.tools) {
     const shadowNote = (t.shadowed ? " (shadowed by project tool)" : "") + (t.duplicate ? " (duplicate name)" : "") + (t.malformed ? " (malformed)" : "") + (t.identityUncertain ? " (identity uncertain)" : "") + (t.malformedMatch ? " (malformed matching entry)" : "");
     const command = t.run ?? "";
-    const needsFence = /[`|\r\n]/.test(command);
-    if (needsFence) commandsBelow.push({ name: t.name, command });
-    const commandCell = command ? (needsFence ? "see below" : `\`${command}\``) : "";
-    const runCell = commandCell || "``";
+    if (command) commandsBelow.push({ name: t.name, command });
+    const runCell = command ? "see below" : "``";
     lines.push(
       `| ${mdEscape(t.name)}${shadowNote} | \`${displayPath(t.path)}\` | ${mdEscape(t.status)} | ` +
         `${t.integrity} | ${mdEscape(t.purpose)} | \`${mdEscape(t.usage)}\` | ${runCell} |`,
@@ -356,21 +364,27 @@ function summaryLine(label: string, report: _ScopeReport): string {
 }
 
 /** Collect observations once, including a registry shared by both scopes. @internal */
-export function _collectList(root = _projectRoot()): { reports: _ScopeReport[]; conflated: boolean; extraInventory: _Inventory | null } {
+export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true): { reports: _ScopeReport[]; conflated: boolean; extraInventory: _Inventory | null } {
   const home = _resolveHome();
+  const userStateDir = home ? _userStateDir(home, process.env, process.platform) : null;
+  const sessionProject = _sessionProjectDir();
+  const sessionLookup = resolveForRun && home && userStateDir ? _createRunLookup(sessionProject, home, userStateDir) : null;
+  const projectLookup = resolveForRun && home && userStateDir
+    ? sessionProject === root && sessionLookup ? sessionLookup : _createRunLookup(root, home, userStateDir) : null;
 
   // A shared registry stores user-relative paths and belongs in the user report.
   const userRegistry = home ? _userRegistryPath(home) : null;
-  const conflated = userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
+  const projectAvailable = !resolveForRun || _sessionProjectDir() !== null || !_hostNamesProject();
+  const conflated = projectAvailable && userRegistry !== null && _sameFile(_registryPathFor(root), userRegistry);
 
   const budget: ScanBudget = { examined: 0, directories: new Map() };
   const reports: _ScopeReport[] = [];
-  if (!conflated) {
+  if (!conflated && projectAvailable) {
     const projectScope = _resolveScope(false, root);
-    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget));
+    if (projectScope.ok) reports.push(buildScopeReport("Project", projectScope.scope, budget, resolveForRun, projectLookup?.projectStatus() === "absent"));
   }
   const userScope = _resolveScope(true);
-  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget));
+  if (userScope.ok) reports.push(buildScopeReport("User", userScope.scope, budget, resolveForRun));
 
   for (const report of reports) {
     const counts = new Map<string, number>();
@@ -392,6 +406,17 @@ export function _collectList(root = _projectRoot()): { reports: _ScopeReport[]; 
   for (const tool of reports.find((report) => report.label === "User")?.tools ?? []) {
     tool.shadowed = typeof tool.identity === "string" && projectNames.has(tool.identity);
     if (tool.shadowed) tool.run = null;
+  }
+  const projectScope = _resolveScope(false, root);
+  if (resolveForRun && home && userStateDir && sessionLookup && projectLookup) for (const report of reports) for (const tool of report.tools) {
+    if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
+    let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir, sessionLookup);
+    if (!selected.ok && selected.notFound && !_hostNamesProject()) selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
+    if (!selected.ok) { tool.run = null; continue; }
+    if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
+    if (selected.tool.scope !== report.label.toLowerCase() || !sameRegistryEntry(selected.tool.entry, tool.entry)) { tool.run = null; continue; }
+    const scope = selected.tool.scope === "user" ? userScope : projectScope;
+    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -441,13 +466,18 @@ export function _runShow(name: string, json: boolean): number {
     noExample ? "No example is recorded; arguments may be required."
       : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required.",
   ].filter(Boolean).join(" ");
-  const inventory = _collectList().reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
+  const reports = _collectList().reports;
+  const inventory = reports.flatMap((report) => report.tools.filter((t) => t.identity === name && !t.shadowed).map((t) => ({ report, t })));
   const listed = inventory.length === 1 ? inventory[0] : undefined;
-  const selectionDiffers = listed !== undefined && (listed.report.label.toLowerCase() !== selected.scope || JSON.stringify(listed.t.entry) !== JSON.stringify(entry));
+  const selectionDiffers = listed !== undefined && (listed.report.label.toLowerCase() !== selected.scope || !sameRegistryEntry(listed.t.entry, entry));
+  const selectedReport = reports.find((report) => report.label.toLowerCase() === selected.scope);
+  const selectedEntry = selectedReport?.tools.find((item) => item.identity === name && sameRegistryEntry(item.entry, entry));
+  const draft = selectedReport?.drafts.find((item) => item.entry === selectedEntry?.entry);
   const tool = {
     name, scope: selected.scope, path: _metadataText(entry.path ?? ""), status: _metadataText(entry.status ?? ""),
     integrity: _verifyTool(entry, scope.scope).status, purpose: optionalText(entry.purpose), usage: optionalText(entry.args),
     ...(example ? { example } : {}), ...(exampleIssue ? { exampleIssue } : {}),
+    ...(draft ? { pendingDraft: { note: draft.note, since: draft.since, state: draft.state } } : {}),
     toolScope: optionalText(entry.scope), run: example ?? null,
     shadowed: false, duplicate: false, malformed: false, identityUncertain: false, malformedMatch: false,
     ...(selectionDiffers ? { selectionDiffers: true } : {}),
@@ -455,6 +485,7 @@ export function _runShow(name: string, json: boolean): number {
   if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, tool }) + "\n");
   else {
     const rows: [string, string][] = [["name", tool.name], ["purpose", tool.purpose], ["usage", tool.usage], ["scope", tool.toolScope], ["registry scope", tool.scope], ["status", tool.status], ["integrity", tool.integrity]];
+    if (draft) rows.push(["pending draft", draft.state]);
     process.stdout.write("| field | value |\n|---|---|\n" + rows.map(([key, value]) => `| ${key} | ${mdEscape(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")} |`).join("\n") + "\n\n");
     if (selectionDiffers) process.stdout.write("Run selects a different tool than list shows.\n\n");
     if (refusal) process.stdout.write(`Not runnable: ${refusal}\n`);
@@ -480,7 +511,7 @@ export function _runList(json = false): number {
       drafts: report.drafts.map((d) => ({ name: d.name, note: d.note, since: d.since, state: d.state })),
       files: report.inventory.files, uninspected: report.inventory.uninspected, registrationKnown: !report.parseError,
     }));
-    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_projectRoot()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
+    if (extraInventory) scopes.unshift({ scope: "project", malformed: false, registry: { path: _registryPathFor(_sessionProjectDir() ?? process.cwd()), status: "shared" }, tools: [], drafts: [], ...extraInventory, registrationKnown: false });
     process.stdout.write(JSON.stringify({ schemaVersion: 1, scopes }) + "\n");
     return anyBad ? 1 : 0;
   }

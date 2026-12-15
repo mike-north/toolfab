@@ -60,6 +60,38 @@ function plantedFolder(): string {
 }
 
 describe("toolfab run", () => {
+  it("preserves exact output for project priority, legacy quarantine, duplicates and invalid user paths", () => {
+    const proj = newProj(); const home = newHome();
+    const project = liveProjectTool(proj, "sample", "#!/bin/bash\necho project\n");
+    const personal = liveUserTool(home, "sample", "#!/bin/bash\necho personal\n");
+    writeProjectRegistry(proj, [project]);
+    writeUserRegistry(home, [personal]);
+    expect(runCli(["run", "sample"], { proj, home })).toEqual({ status: 0, stdout: "project\n", stderr: "" });
+
+    writeProjectRegistry(proj, []);
+    writeUserRegistry(home, [{ ...personal, path: "tools/sample" }, personal]);
+    expect(runCli(["run", "sample"], { proj, home })).toEqual({ status: 0, stdout: "personal\n", stderr: "" });
+
+    writeProjectRegistry(proj, [project, project]);
+    expect(runCli(["run", "sample"], { proj, home })).toEqual({
+      status: 126, stdout: "", stderr: `Error: more than one project registry entry is named "sample". Edit ${join(proj, ".claude/toolfab/registry.json")} so exactly one is.\n`,
+    });
+
+    writeProjectRegistry(proj, []);
+    writeUserRegistry(home, [{ ...personal, path: "sample" }]);
+    expect(runCli(["run", "sample"], { proj, home })).toEqual({ status: 126, stdout: "", stderr: 'Error: the user entry "sample" has an invalid path, so it cannot run.\n' });
+
+    writeUserRegistry(home, [personal, personal]);
+    expect(runCli(["run", "sample"], { proj, home })).toEqual({
+      status: 126, stdout: "", stderr: `Error: more than one user registry entry is named "sample". Edit ${join(home, ".config/toolfab/registry.json")} so exactly one is.\n`,
+    });
+
+    writeUserRegistry(home, [personal]);
+    writeFileSync(join(proj, ".claude/toolfab/registry.json"), "{");
+    expect(runCli(["run", "sample"], { proj, home })).toEqual({
+      status: 126, stdout: "", stderr: `Error: the project registry ${join(proj, ".claude/toolfab/registry.json")} is not valid JSON with a "tools" array, so no tool runs until it is fixed.\n`,
+    });
+  });
   it("runs an approved bash tool by name with its arguments, though the file is not executable", () => {
     const proj = newProj();
     const home = newHome();
@@ -219,9 +251,11 @@ describe("toolfab run", () => {
     const result = runCli(["run", "retired"], { proj: home, home });
     expect(result.status).toBe(127);
     expect(result.stdout).toBe("");
+    expect(result.stderr).toBe(`Error: no tool named "retired" in the project registry (${join(home, ".claude/toolfab/registry.json")}) or the user registry.\n`);
     const local = runCli(["run", "local"], { proj: home, home });
     expect(local.status).toBe(0);
     expect(local.stdout).toBe("local\n");
+    expect(local.stderr).toBe("");
   });
 
   it("runs a project tool when XDG_CONFIG_HOME is the home's .claude directory", () => {

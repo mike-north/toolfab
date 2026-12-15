@@ -8,6 +8,7 @@
 
 ```typescript
 drafts: {
+        entry: _ToolEntry;
         identity: unknown;
         staged: _StagedDraft;
         name: string;

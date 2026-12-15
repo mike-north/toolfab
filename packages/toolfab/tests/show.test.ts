@@ -69,7 +69,7 @@ it('refuses duplicate or malformed matching identities', () => {
   expect(show.stderr).toContain('npx toolfab list');
 });
 
-it('shows the list project when run selects a different project', () => {
+it('lists the same host project that run selects', () => {
   const host = newProj(); const cwd = newProj(); const home = newHome();
   const sha = writeLive(host, 'chosen', '#!/bin/bash\nprintf selected\\n\n');
   writeProjectRegistry(host, [{ name: 'chosen', path: 'scripts/agent-tools/chosen', status: 'approved', approvedSha256: sha, interpreter: 'bash', purpose: 'selected project' }]);
@@ -80,7 +80,7 @@ it('shows the list project when run selects a different project', () => {
   const show = runCli(['show', 'chosen'], { cwd, home, env });
   expect(show.status).toBe(0);
   expect(show.stdout).toContain('selected project');
-  expect(show.stdout).toContain('different tool than list');
+  expect(show.stdout).not.toContain('different tool than list');
   const noHost = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   expect(runCli(['run', 'chosen'], { cwd: host, home, env: noHost }).status).toBe(127);
   expect(runCli(['show', 'chosen'], { cwd: host, home, env: noHost }).status).toBe(0);
@@ -119,7 +119,7 @@ it('shows a project invocation without host variables', () => {
 });
 
 it.each([
-  [{ TOOLFAB_PROJECT_DIR: 'first', CLAUDE_PROJECT_DIR: 'second', CURSOR_PROJECT_DIR: '' }, 'second', 'first'],
+  [{ TOOLFAB_PROJECT_DIR: 'first', CLAUDE_PROJECT_DIR: 'second', CURSOR_PROJECT_DIR: '' }, 'first', 'first'],
   [{ TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: 'first', CURSOR_PROJECT_DIR: 'second' }, 'first', 'first'],
   [{ TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: 'first' }, 'first', 'first'],
 ])('list and show select the original host project', (variables, selected, runSelected) => {
@@ -189,7 +189,8 @@ it.each(['project`tick', 'project|pipe', 'project`````ticks|pipe'])( 'preserves 
   const row = table.stdout.split('\n').find((line) => line.startsWith('| sample |'));
   expect(row).toBeDefined();
   expect(row?.split('|')).toHaveLength(9);
-  expect(row).toContain('`npx toolfab run sample`');
+  expect(row).toContain('see below');
+  expect(table.stdout).toContain('```sh\nnpx toolfab run sample\n```');
   const output = runCli(['show', 'sample'], { cwd, home, env }).stdout;
   const fenced = /^(`{3,})sh\n([^\n]+)\n\1$/m.exec(output);
   if (!fenced?.[1] || !fenced[2]) throw new Error('fenced command missing');
@@ -232,7 +233,7 @@ it('preserves the list prefix and runnable show example for a project path conta
   mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
   const env = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: cwd, CURSOR_PROJECT_DIR: '' };
-  expect(runCli(['list'], { cwd, home, env }).stdout).toContain('`npx toolfab run sample`');
+  expect(runCli(['list'], { cwd, home, env }).stdout).toContain('```sh\nnpx toolfab run sample\n```');
   const out = runCli(['show', 'sample'], { cwd, home, env }).stdout;
   const match = /^(?:`{3,}|~{3,})sh\n(npx toolfab run [\s\S]*?)\n(?:`{3,}|~{3,})$/m.exec(out);
   if (!match?.[1]) throw new Error('missing fenced command');
@@ -241,7 +242,7 @@ it('preserves the list prefix and runnable show example for a project path conta
   expect(result.stdout).toBe('selected\n');
 });
 
-it('reports duplicate personal entries even when run ignores the legacy entry', () => {
+it('ignores legacy personal entries when selecting a tool', () => {
   const cwd = newProj(); const home = newHome();
   const content = '#!/bin/bash\necho selected\n';
   writeFileSync(join(home, '.config', 'toolfab', 'use-only-toolfab-to-run', 'same'), content);
@@ -254,7 +255,7 @@ it('reports duplicate personal entries even when run ignores the legacy entry', 
   const show = runCli(['show', 'same', '--json'], { cwd, home, env });
   expect(show.status).toBe(0);
   expect(show.stdout).toContain('npx toolfab run same');
-  expect(runCli(['list'], { cwd, home, env }).stdout).toContain('duplicate name');
+  expect(runCli(['list'], { cwd, home, env }).stdout).not.toContain('duplicate name');
 });
 
 it('creates the suggested draft in the selected host project', () => {
@@ -300,7 +301,7 @@ it('does not present a bare run command when no example exists', () => {
   const detail = runCli(['show', 'sample', '--json'], { proj, home }).stdout;
   expect(detail).toMatch(/no example.*arguments may be required/i);
   expect(detail).not.toContain('npx toolfab run sample');
-  expect(runCli(['list'], { proj, home }).stdout).toContain('`npx toolfab run sample`');
+  expect(runCli(['list'], { proj, home }).stdout).toContain('```sh\nnpx toolfab run sample\n```');
 });
 
 it.each(['\t', '\r', '\u001b', '\u007f'])('withholds commands for control characters in project paths: %j', (control) => {
@@ -316,7 +317,7 @@ it.each(['\t', '\r', '\u001b', '\u007f'])('withholds commands for control charac
   }
 });
 
-it('reports a dangling project registry even when run falls back to a personal tool', () => {
+it('treats a dangling project registry as absent when run falls back to a personal tool', () => {
   const proj = newProj(); const home = newHome();
   symlinkSync(join(proj, 'missing-registry'), join(proj, '.claude', 'toolfab', 'registry.json'));
   const content = '#!/bin/bash\necho personal\n';
@@ -327,7 +328,7 @@ it('reports a dangling project registry even when run falls back to a personal t
   expect(show.status).toBe(0);
   expect(show.stdout).toContain('npx toolfab run sample ok');
   const list = runCli(['list', '--json'], { proj, home });
-  expect(list.status).toBe(1);
+  expect(list.status).toBe(0);
 });
 
 it.each(['npx toolfab run sample café', "npx toolfab run sample 'literal $HOME'", 'npx toolfab run sample "two words"'])('accepts literal example arguments: %s', (example) => {
@@ -353,11 +354,11 @@ it('lists a runnable bare command when neither example nor arguments are declare
   writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', args: '' }]);
   const table = runCli(['list'], { proj, home });
   const json: unknown = JSON.parse(runCli(['list', '--json'], { proj, home }).stdout);
-  expect(table.stdout).toContain('`npx toolfab run sample`');
+  expect(table.stdout).toContain('```sh\nnpx toolfab run sample\n```');
   expect(json).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ tools: [expect.objectContaining({ run: 'npx toolfab run sample' }) as unknown] }) as unknown]) as unknown });
   mkdirSync(join(proj, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(proj, 'node_modules', '.bin', 'toolfab'));
-  const command = /`(npx toolfab run sample)`/.exec(table.stdout)?.[1];
+  const command = /```sh\n(npx toolfab run sample)\n```/.exec(table.stdout)?.[1];
   if (!command) throw new Error('missing command');
   const result = spawnSync('/bin/sh', ['-c', command], { cwd: proj, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: proj, CURSOR_PROJECT_DIR: '', npm_config_offline: 'true' } });
   expect(result.status, result.stderr).toBe(0);
@@ -413,7 +414,7 @@ it('keeps the bare list command for an unusable example when no arguments are de
   writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', args: '', example: 'npx toolfab run sample "bad!"' }]);
   const table = runCli(['list'], { proj, home }).stdout;
   const json: unknown = JSON.parse(runCli(['list', '--json'], { proj, home }).stdout);
-  expect(table).toContain('`npx toolfab run sample`');
+  expect(table).toContain('```sh\nnpx toolfab run sample\n```');
   expect(json).toMatchObject({ scopes: expect.arrayContaining([expect.objectContaining({ tools: [expect.objectContaining({ run: 'npx toolfab run sample' }) as unknown] }) as unknown]) as unknown });
   expect(runCli(['show', 'sample'], { proj, home }).stdout).toMatch(/invalid example/i);
 });
@@ -469,7 +470,7 @@ it('preserves the list run prefix regardless of example, usage, or integrity', (
     expect.objectContaining({ name: 'drifted', run: 'npx toolfab run drifted' }) as unknown,
   ] }) as unknown]) as unknown });
   const table = runCli(['list'], { proj, home }).stdout;
-  for (const name of ['with-example', 'without-example', 'drifted']) expect(table).toContain(`\`npx toolfab run ${name}\``);
+  for (const name of ['with-example', 'without-example', 'drifted']) expect(table).toContain(`\`\`\`sh\nnpx toolfab run ${name}\n\`\`\``);
 });
 
 it('runs fenced guidance from rendered output for a project path with underscores, spaces and an apostrophe', () => {
@@ -534,7 +535,7 @@ it('keeps the origin list prefix without host variables for project and personal
   const table = runCli(['list'], { cwd, home, env: noHost });
   const json: unknown = JSON.parse(runCli(['list', '--json'], { cwd, home, env: noHost }).stdout);
   const project = 'npx toolfab run project-tool'; const personal = 'npx toolfab run personal-tool';
-  for (const command of [project, personal]) expect(table.stdout).toContain(`\`${command}\``);
+  for (const command of [project, personal]) expect(table.stdout).toContain(`\`\`\`sh\n${command}\n\`\`\``);
   expect(json).toMatchObject({ scopes: expect.arrayContaining([
     expect.objectContaining({ scope: 'project', tools: [expect.objectContaining({ name: 'project-tool', run: project }) as unknown] }) as unknown,
     expect.objectContaining({ scope: 'user', tools: [expect.objectContaining({ name: 'personal-tool', run: personal }) as unknown] }) as unknown,
@@ -550,15 +551,15 @@ it('keeps the origin list prefix without host variables for project and personal
 
 it.each([
   ['no host variables', '', '', '', 'cwd'],
-  ['relative Claude project', '', 'claude-relative', '', 'claude-relative'],
-  ['relative Claude malformed registry', '', 'claude-relative', '', 'claude-relative', true],
+  ['relative Claude project', '', 'claude-relative', '', 'personal'],
+  ['relative Claude malformed registry', '', 'claude-relative', '', 'personal', true],
   ['absolute Claude project', '', 'CLAUDE_ABS', '', 'claude-absolute'],
-  ['relative Cursor project', '', '', 'cursor-relative', 'cursor-relative'],
+  ['relative Cursor project', '', '', 'cursor-relative', 'personal'],
   ['absolute Cursor project', '', '', 'CURSOR_ABS', 'cursor-absolute'],
-  ['relative toolfab project', 'toolfab-relative', '', '', 'cwd'],
-  ['absolute toolfab project', 'TOOLFAB_ABS', '', '', 'cwd'],
-  ['Claude takes precedence over Cursor and toolfab', 'TOOLFAB_ABS', 'claude-relative', 'CURSOR_ABS', 'claude-relative'],
-  ['Cursor takes precedence over toolfab', 'TOOLFAB_ABS', '', 'cursor-relative', 'cursor-relative'],
+  ['relative toolfab project', 'toolfab-relative', '', '', 'personal'],
+  ['absolute toolfab project', 'TOOLFAB_ABS', '', '', 'toolfab-absolute'],
+  ['toolfab takes precedence over Cursor and Claude', 'TOOLFAB_ABS', 'claude-relative', 'CURSOR_ABS', 'toolfab-absolute'],
+  ['toolfab takes precedence over relative Cursor', 'TOOLFAB_ABS', '', 'cursor-relative', 'toolfab-absolute'],
 ])('lists the original registry selection for %s', (_label, toolfabValue, claudeValue, cursorValue, selected, malformed = false) => {
   const cwd = newProj(); const home = newHome();
   const roots = new Map<string, string>([['cwd', cwd]]);
@@ -569,19 +570,26 @@ it.each([
     roots.set(name, root);
   }
   for (const [name, root] of roots) writeProjectRegistry(root, [{ name, path: `scripts/agent-tools/${name}`, status: 'draft', purpose: `registry-${name}` }]);
-  if (malformed) writeFileSync(join(roots.get(selected) ?? '', '.claude', 'toolfab', 'registry.json'), '{');
+  if (malformed) writeFileSync(join(roots.get('claude-relative') ?? '', '.claude', 'toolfab', 'registry.json'), '{');
   writeUserRegistry(home, [{ name: 'personal', path: 'use-only-toolfab-to-run/personal', status: 'draft', purpose: 'registry-personal' }]);
   const value = (input: string): string => input === 'CLAUDE_ABS' ? (roots.get('claude-absolute') ?? '') : input === 'CURSOR_ABS' ? (roots.get('cursor-absolute') ?? '') : input === 'TOOLFAB_ABS' ? (roots.get('toolfab-absolute') ?? '') : input;
   const env = { TOOLFAB_PROJECT_DIR: value(toolfabValue), CLAUDE_PROJECT_DIR: value(claudeValue), CURSOR_PROJECT_DIR: value(cursorValue) };
   const result = runCli(['list', '--json'], { cwd, home, env });
-  expect(result.status, result.stderr).toBe(malformed ? 1 : 0);
-  const expectedRoot = claudeValue && !claudeValue.endsWith('_ABS') ? claudeValue : cursorValue && !claudeValue && !cursorValue.endsWith('_ABS') ? cursorValue : roots.get(selected);
-  if (!expectedRoot) throw new Error('missing expected root');
+  expect(result.status, result.stderr).toBe(0);
   const data: unknown = JSON.parse(result.stdout);
   expect(data).toMatchObject({ scopes: expect.arrayContaining([
-    expect.objectContaining({ scope: 'project', registry: { path: join(expectedRoot, '.claude', 'toolfab', 'registry.json'), status: malformed ? 'error' : 'present' }, tools: malformed ? [] : [expect.objectContaining({ name: selected, purpose: `registry-${selected}` }) as unknown] }) as unknown,
     expect.objectContaining({ scope: 'user', registry: { path: join(home, '.config', 'toolfab', 'registry.json'), status: 'present' }, tools: [expect.objectContaining({ name: 'personal' }) as unknown] }) as unknown,
   ]) as unknown });
+  if (selected === 'personal') {
+    expect(result.stdout).not.toContain('registry-cwd');
+    expect(result.stdout).not.toContain('registry-claude-relative');
+  } else {
+    const expectedRoot = roots.get(selected);
+    if (!expectedRoot) throw new Error('missing expected root');
+    expect(data).toMatchObject({ scopes: expect.arrayContaining([
+      expect.objectContaining({ scope: 'project', registry: { path: join(expectedRoot, '.claude', 'toolfab', 'registry.json'), status: 'present' }, tools: [expect.objectContaining({ name: selected, purpose: `registry-${selected}` }) as unknown] }) as unknown,
+    ]) as unknown });
+  }
 });
 
 it('withholds an example when symlink traversal and registry path normalization select different projects', () => {
@@ -597,7 +605,7 @@ it('withholds an example when symlink traversal and registry path normalization 
   const show = runCli(['show', 'sample'], { cwd: listed, home, env });
   expect(show.status).toBe(0);
   expect(show.stdout).toContain('| purpose | executed |');
-  expect(show.stdout).toContain('different tool than list');
+  expect(show.stdout).not.toContain('different tool than list');
   expect(show.stdout).toContain('npx toolfab run sample');
   const json: unknown = JSON.parse(runCli(['show', 'sample', '--json'], { cwd: listed, home, env }).stdout);
   expect(json).toMatchObject({ tool: { purpose: 'executed', run: 'npx toolfab run sample' } });
@@ -636,7 +644,7 @@ it.each(['shared registry', 'linked project without registry', 'normalized proje
   const output = runCli(['show', 'sample'], { cwd: listed, home, env });
   expect(output.status, output.stderr).toBe(0);
   expect(output.stdout).toContain(`| purpose | ${expected} |`);
-  if (['shared registry', 'linked project without registry', 'normalized project path', 'no host'].includes(scenario)) expect(output.stdout).toContain('different tool than list');
+  expect(output.stdout).not.toContain('different tool than list');
   const command = /^(`{3,})sh\n([\s\S]*?)\n\1$/m.exec(output.stdout)?.[2];
   if (!command) throw new Error(`missing example: ${output.stdout}`);
   mkdirSync(join(listed, 'node_modules', '.bin'), { recursive: true });

@@ -47,7 +47,7 @@ function main(): void {
   const root = process.env['CLAUDE_PROJECT_DIR'] || process.env['CURSOR_PROJECT_DIR'] || (typeof input.cwd === 'string' ? input.cwd : '') || process.cwd();
   const home = resolveHome();
   const userDir = home ? userStateDir(home, process.env, process.platform) : null;
-  const { reports } = _collectList(root);
+  const { reports } = _collectList(root, false);
   const warnings = reports.filter((report) => report.parseError || report.malformed).map((report) => `Warning: ${report.label.toLowerCase()} registry ${warningPath(report.regPath)} is unreadable or malformed.`);
   // Keep registry order within each priority, giving pin-matching run guidance the most space.
   const entries = reports.flatMap((report) => report.tools.map((tool) => ({ report, tool })));
@@ -57,7 +57,8 @@ function main(): void {
     const userScope = report.label === 'User';
     const scope = report.label.toLowerCase();
     const entry = { name: tool.name, path: tool.path, args: tool.usage, permissionRule: typeof tool.entry.permissionRule === 'string' ? tool.entry.permissionRule : '' };
-    const notes = [tool.status === 'approved' ? '' : `status: ${clean(tool.status, 120)}`, tool.shadowed ? 'shadowed by project tool' : '', tool.duplicate ? 'duplicate name' : '', tool.malformed ? 'malformed' : '', tool.identityUncertain ? 'identity uncertain' : '', tool.malformedMatch ? 'malformed matching entry' : ''].filter(Boolean);
+    const draft = report.drafts.find((item) => item.entry === tool.entry);
+    const notes = [tool.status === 'approved' ? '' : `status: ${clean(tool.status, 120)}`, draft ? `pending draft: ${draft.state}` : '', tool.shadowed ? 'shadowed by project tool' : '', tool.duplicate ? 'duplicate name' : '', tool.malformed ? 'malformed' : '', tool.identityUncertain ? 'identity uncertain' : '', tool.malformedMatch ? 'malformed matching entry' : ''].filter(Boolean);
     const call = tool.run === null ? null : invocation(entry, userScope ? userDir ?? undefined : undefined);
     const guidance = tool.run === null ? '' : call === null ? _unsupportedInvocationPathNote(userScope) : `run: ${call}`;
     return `${clean(tool.name, 120)} [${scope}] — ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join('')}${guidance ? `; ${guidance}` : ''}`;
