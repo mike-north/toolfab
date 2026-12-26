@@ -1337,6 +1337,40 @@ describe("approve-guard: toolfab CLI commit runs are human-only", () => {
     expectDeny(pre("toolfab approve scripts/agent-tools/gh-x"), "human");
   });
 
+  // The docs and the CLI itself print the npx form, so it must be as human-only as the bare one.
+  it.each([
+    "npx toolfab approve scripts/agent-tools/gh-x",
+    "npx toolfab revoke scripts/agent-tools/gh-x",
+    "npx --yes toolfab@latest approve scripts/agent-tools/gh-x",
+    "npx -p toolfab toolfab approve scripts/agent-tools/gh-x",
+    "npx --package=toolfab -- toolfab approve scripts/agent-tools/gh-x",
+    "npm exec -- toolfab approve scripts/agent-tools/gh-x",
+    "npm exec toolfab -- approve scripts/agent-tools/gh-x",
+    "pnpm toolfab approve scripts/agent-tools/gh-x",
+    "pnpm --filter app exec toolfab approve scripts/agent-tools/gh-x",
+    "pnpm dlx toolfab approve scripts/agent-tools/gh-x",
+    "yarn dlx toolfab revoke scripts/agent-tools/gh-x",
+    "bunx toolfab approve scripts/agent-tools/gh-x",
+    "cd app && CI=1 npx toolfab approve scripts/agent-tools/gh-x",
+  ])("a package-runner commit run is denied: %s", (command) => {
+    expectDeny(pre(command), "human");
+  });
+
+  it.each([
+    "npx toolfab approve scripts/agent-tools/gh-x --dry-run",
+    "npx toolfab revoke scripts/agent-tools/gh-x --dry-run",
+    "npx toolfab approve --help",
+    "npx toolfab show approve",
+    "npx toolfab list",
+    "npx toolfab draft approve --example 'npx toolfab run approve'",
+    "npm install toolfab",
+    "pnpm --filter toolfab test approve",
+    "npx prettier toolfab approve",
+    'npm version patch -m "toolfab approve now refuses drafts"',
+  ])("a package-runner command that commits nothing passes: %s", (command) => {
+    expectAllow(pre(command));
+  });
+
   it("approve --dry-run is allowed (read-only preview)", () => {
     expectAllow(pre("node plugins/toolfab/scripts/toolfab.mjs approve scripts/agent-tools/gh-x --dry-run"));
   });
@@ -1422,6 +1456,10 @@ describe("approve-guard: toolfab CLI commit runs are human-only", () => {
 });
 
 describe("toolfab run must run on its own, in the session's project", () => {
+  it("a refused npx form is told to drop npx", () => {
+    expectDeny(pre("npx toolfab run foo 1"), "without `npx`");
+  });
+
   beforeEach(() => {
     writeRegistry("0".repeat(64), "approved");
   });

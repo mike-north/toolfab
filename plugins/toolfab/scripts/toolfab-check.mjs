@@ -164,7 +164,7 @@ function main() {
   if (typeof command !== "string" || !command.trim()) return;
   if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
     deny(
-      "Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` or subshell), and `--project` is not for agents. toolfab run always uses this session's project, whatever the current folder, so there is nothing to set up first. If this command only mentions toolfab in text, such as a multi-line commit message, write that text to a file and pass the file.",
+      "Run `toolfab run <name> [args]` as a command on its own, without `npx` or another package runner; piping its output or redirecting it is fine. Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` or subshell), and `--project` is not for agents. toolfab run always uses this session's project, whatever the current folder, so there is nothing to set up first. If this command only mentions toolfab in text, such as a multi-line commit message, write that text to a file and pass the file.",
       isCursor
     );
     return;
@@ -374,6 +374,8 @@ function invokesCommittingPromotion(command) {
     const exe = firstExecutable(segment);
     if (!exe) continue;
     const tokens = segment.trim().split(/\s+/).filter(Boolean).map(unquote);
+    const commits = !/--dry-run\b|--help\b|(^|\s)-h(\s|$)/.test(segment);
+    if (commits && packageRunnerVerbs(tokens, tokens.indexOf(unquote(exe))).some(isCommittingVerb)) return true;
     let scriptIdx = tokens.indexOf(unquote(exe));
     if (/^node(js)?$/.test(unquote(exe))) {
       let found = -1;
@@ -398,10 +400,30 @@ function invokesCommittingPromotion(command) {
         verb = tokens[i];
         break;
       }
-      if ((verb === "approve" || verb === "revoke") && !/--dry-run\b|--help\b|(^|\s)-h(\s|$)/.test(segment)) return true;
+      if (commits && isCommittingVerb(verb)) return true;
     }
   }
   return false;
+}
+function isCommittingVerb(verb) {
+  return verb === "approve" || verb === "revoke";
+}
+var PACKAGE_RUNNERS = /* @__PURE__ */ new Set(["npx", "pnpx", "bunx", "npm", "pnpm", "yarn", "bun"]);
+var RUNNER_SUBCOMMANDS = /* @__PURE__ */ new Set(["exec", "dlx", "x", "run"]);
+function packageRunnerVerbs(tokens, runnerIndex) {
+  if (!PACKAGE_RUNNERS.has(basename(tokens[runnerIndex] ?? ""))) return [];
+  const verbs = [];
+  for (let i = runnerIndex + 1; i < tokens.length; i++) {
+    const token = tokens[i] ?? "";
+    if (/^toolfab(?:@\S*)?$/.test(token)) {
+      const verb = tokens.slice(i + 1).find((next) => !next.startsWith("-"));
+      if (verb !== void 0) verbs.push(verb);
+      continue;
+    }
+    const optionValue = i > runnerIndex + 1 && /^-(?!-$)/.test(tokens[i - 1] ?? "");
+    if (!token.startsWith("-") && !RUNNER_SUBCOMMANDS.has(token) && !optionValue) break;
+  }
+  return verbs;
 }
 var WRAPPERS = /* @__PURE__ */ new Set(["bash", "sh", "env", "command", "exec", "sudo", "nohup", "time", "source", ".", "node"]);
 function firstExecutable(segment) {

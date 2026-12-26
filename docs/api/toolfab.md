@@ -870,6 +870,17 @@ Run an approved tool by name and resolve to its exit status.
 </td></tr>
 <tr><td>
 
+[\_runToolCommand(argumentsText)](./toolfab._runtoolcommand.md)
+
+
+</td><td>
+
+Format how to run an approved tool, for whoever reads the output. A session the plugin has bound to a project has the CLI on PATH, and its hook and the tool's allow rule accept only the bare command. Elsewhere the reader may have nothing but npx.
+
+
+</td></tr>
+<tr><td>
+
 [\_runVerify({ rawPath, nameOnly, userScope }, input)](./toolfab._runverify.md)
 
 

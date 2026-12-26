@@ -461,6 +461,9 @@ export function _runShow(name: string, json: boolean): number;
 export function _runTool(input: _RunOptions): Promise<number>;
 
 // @internal
+export function _runToolCommand(argumentsText: string): string;
+
+// @internal
 export function _runVerify(input: _VerifyOptions): number;
 
 // @internal
