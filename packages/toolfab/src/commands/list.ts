@@ -25,7 +25,7 @@ import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _verifyTool, type _VerifyLine, type _VerifyStatus } from "./verify.js";
 import { _createRunLookup, _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir, type _RegistrySnapshot } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
-import { _suggestToolfabCommand } from "../lib/suggested-command.js";
+import { _inBoundSession, _runToolCommand, _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _fencedCommand } from "../lib/command-markdown.js";
 import { _validExample } from "../lib/example.js";
 
@@ -365,7 +365,7 @@ function mdEscape(value: unknown): string {
 /** Form an invocation only from a shell-safe registered identity; usage is descriptive metadata. */
 function runLine(identity: unknown, _project: null): string | null {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _suggestToolfabCommand(`run ${identity}`);
+  return _runToolCommand(identity);
 }
 
 /** Render already-observed scope facts as escaped relay markdown for the author and reviewer. */
@@ -597,10 +597,11 @@ export function _runShow(name: string, json: boolean): number {
   const refusal = _runRefusal(selected, name);
   const valid = _validExample(name, entry.example);
   const pathUnprintable = explicitProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(explicitProject.replaceAll("\n", ""));
-  const canonical = _suggestToolfabCommand(`run ${name}`);
-  const prefix = explicitProject === null ? canonical : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
+  // Examples are stored in one form; only the prefix shown depends on where it will run.
+  const stored = _suggestToolfabCommand(`run ${name}`);
+  const prefix = explicitProject === null ? _runToolCommand(name) : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
   const example = !refusal && !pathUnprintable && valid && typeof entry.example === "string"
-    ? prefix + entry.example.slice(canonical.length) : undefined;
+    ? prefix + entry.example.slice(stored.length) : undefined;
   const noExample = entry.example === undefined || entry.example === null || entry.example === "";
   const exampleIssue = [
     pathUnprintable ? "Project path cannot be shown as a command." : "",
@@ -632,6 +633,7 @@ export function _runShow(name: string, json: boolean): number {
     if (refusal) process.stdout.write(`Not runnable: ${refusal}\n`);
     if (exampleIssue) process.stdout.write(`${exampleIssue}\n`);
     if (example) process.stdout.write(`example:\n\n${_fencedCommand(example)}\n\n`);
+    if (!refusal && _inBoundSession()) process.stdout.write(`Run \`${_runToolCommand(name)}\` as a command on its own, without \`npx\`.\n`);
   }
   return 0;
 }

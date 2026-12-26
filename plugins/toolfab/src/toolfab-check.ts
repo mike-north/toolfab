@@ -107,7 +107,7 @@ function main() {
   // `<toolfab> run <name>` itself.
   if (invokesToolfabRun(command) && !runsToolfabRunAlone(command)) {
     deny(
-      'Run `toolfab run <name> [args]` as a command on its own; piping its output or redirecting it is fine. ' +
+      'Run `toolfab run <name> [args]` as a command on its own, without `npx` or another package runner; piping its output or redirecting it is fine. ' +
         'Nothing may come before it in the same command (no `cd`, `;`, `&&`, variable assignment, `env`, `eval` ' +
         'or subshell), and `--project` is not for agents. toolfab run always uses this session\'s project, ' +
         'whatever the current folder, so there is nothing to set up first. If this command only mentions ' +
@@ -135,7 +135,8 @@ function main() {
     deny(
       'Promotion and retirement are human acts, run in the human\'s own terminal ' +
         '— never by an agent. Preview with `--dry-run`, then print the exact ' +
-        'command and ask the user to run it themselves. See `/toolfab:approve`.',
+        'command and ask the user to run it themselves. See `/toolfab:approve`. If this command only ' +
+        'mentions toolfab in text, write that text to a file with your file tool and pass the file.',
       isCursor,
     );
     return;
@@ -477,20 +478,23 @@ const WRAPPER_ARG_FLAGS: Record<string, Set<string> | undefined> = {
 // data argument (`cat`, `grep`, `rg`, editors reading the file, etc.).
 //
 // Two guarded shapes:
-//   - the `toolfab` CLI (a path ending in `toolfab.mjs`, or the bare
-//     `toolfab` bin): committing iff its verb is `approve` or `revoke` AND
-//     the segment carries no `--dry-run`/`--help` — every other verb is
-//     read-only;
+//   - the `toolfab` CLI (a path ending in `toolfab.mjs`, the bare `toolfab`
+//     bin, or a package runner such as `npx toolfab`): committing iff its
+//     verb is `approve` or `revoke` AND the segment carries no
+//     `--dry-run`/`--help` — every other verb is read-only;
 //   - the legacy `toolfab-approve.mjs` script: committing unless the
 //     segment carries `--dry-run`/`--verify`/`--help` (its old flag surface).
 function invokesCommittingPromotion(command: string) {
   const unquote = (t: string) => t.replace(/^['"]|['"]$/g, '');
   const isLegacyPath = (t: string) => /(^|\/)toolfab-approve\.mjs$/.test(unquote(t));
   const isCliPath = (t: string) => /(^|\/)toolfab(\.mjs)?$/.test(unquote(t));
-  for (const segment of commandSegments(command)) {
+  // A backslash-newline continues the same command; it does not separate two.
+  for (const segment of commandSegments(command.replace(/\\\r?\n/g, ' '))) {
     const exe = firstExecutable(segment);
     if (!exe) continue;
     const tokens = segment.trim().split(/\s+/).filter(Boolean).map(unquote);
+    const commits = !/--dry-run\b|--help\b|(^|\s)-h(\s|$)/.test(segment);
+    if (commits && packageRunnerVerbs(tokens, tokens.indexOf(unquote(exe))).some(isCommittingVerb)) return true;
     // Resolve the script token: the executable itself, or — when the
     // executable is node — its first non-flag argument.
     let scriptIdx = tokens.indexOf(unquote(exe));
@@ -518,10 +522,51 @@ function invokesCommittingPromotion(command: string) {
         verb = tokens[i];
         break;
       }
-      if ((verb === 'approve' || verb === 'revoke') && !/--dry-run\b|--help\b|(^|\s)-h(\s|$)/.test(segment)) return true;
+      if (commits && isCommittingVerb(verb)) return true;
     }
   }
   return false;
+}
+
+/** The verbs that change what may run; only a human runs them. */
+function isCommittingVerb(verb: string | null | undefined): boolean {
+  return verb === 'approve' || verb === 'revoke';
+}
+
+/** Commands that start a package's CLI by name, directly or after one of the subcommands below. */
+const PACKAGE_RUNNERS = new Set(['npx', 'pnpx', 'bunx', 'npm', 'pnpm', 'yarn', 'bun']);
+const RUNNER_SUBCOMMANDS = new Set(['exec', 'dlx', 'x', 'run']);
+/** Runner options that never take a value, so the word after one is what the runner starts. */
+const RUNNER_SWITCHES = new Set(['--', '-y', '--yes', '--no', '--no-install', '-q', '--quiet', '-s', '--silent', '-r', '--recursive', '--bun']);
+
+/**
+ * The toolfab verbs a package runner could start: the first argument after
+ * each `toolfab` (or `toolfab@<version>`) the runner may be launching. The
+ * search ends at the first word that is neither a runner option, an option's
+ * possible value, nor a launching subcommand, so toolfab named as another
+ * command's argument (`npm install toolfab`) is not an invocation. An option
+ * not known to be a switch may take a value, so `npx -p toolfab toolfab
+ * approve` considers both words. `yarn workspace <name>` launches like yarn.
+ */
+function packageRunnerVerbs(tokens: string[], runnerIndex: number): string[] {
+  if (!PACKAGE_RUNNERS.has(basename(tokens[runnerIndex] ?? ''))) return [];
+  const verbs: string[] = [];
+  for (let i = runnerIndex + 1; i < tokens.length; i++) {
+    const token = tokens[i] ?? '';
+    if (/^toolfab(?:@\S*)?$/.test(token)) {
+      const verb = tokens.slice(i + 1).find((next) => !next.startsWith('-'));
+      if (verb !== undefined) verbs.push(verb);
+      continue;
+    }
+    if (token === 'workspace' && i === runnerIndex + 1) {
+      i++;
+      continue;
+    }
+    const previous = tokens[i - 1] ?? '';
+    const optionValue = i > runnerIndex + 1 && previous.startsWith('-') && !RUNNER_SWITCHES.has(previous);
+    if (!token.startsWith('-') && !RUNNER_SUBCOMMANDS.has(token) && !optionValue) break;
+  }
+  return verbs;
 }
 
 /** Inherited wrapper recognition is preserved extraction debt; command-steering owns future invocation matching. */

@@ -523,6 +523,9 @@ it('points to show for details about one tool', () => {
   const { project, home } = fixture();
   try {
     registry(project, JSON.stringify({ tools: [entry('report')] }));
-    expect(run(project, home).stdout).toContain('npx toolfab show <name>');
+    // The Claude Code session setup puts the CLI on PATH, and its hook refuses npx for running a tool.
+    expect(run(project, home).stdout).toContain('run toolfab show <name>');
+    const cursor = spawnSync(process.execPath, [executable, '--cursor'], { input: JSON.stringify({ hook_event_name: 'sessionStart', cwd: project }), encoding: 'utf8', env: inventoryEnv(project, home) });
+    expect(cursor.stdout).toContain('run npx toolfab show <name>');
   } finally { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); }
 });

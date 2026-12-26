@@ -17,6 +17,10 @@ function warningPath(path: string): string {
   const chars = Array.from(clean(path, 100000));
   return chars.length <= 500 ? chars.join('') : `${chars.slice(0, 240).join('')}...${chars.slice(-257).join('')}`;
 }
+/** True when the session setup puts the CLI on PATH, so its commands need no `npx`. */
+function hostUsesRunRule(): boolean {
+  return !process.argv.includes('--cursor') && !!process.env['CLAUDE_PROJECT_DIR'];
+}
 /**
  * Use the run rule or the user-path fallback when the host sets up the CLI.
  * Withhold direct spellings that the invocation matcher cannot check.
@@ -24,9 +28,8 @@ function warningPath(path: string): string {
 function invocation(entry: { name: string; path: string; args: string; permissionRule: string }, stateDir?: string): string | null {
   const directPath = stateDir ? join(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
-  const hostUsesRunRule = !process.argv.includes('--cursor') && !!process.env['CLAUDE_PROJECT_DIR'];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
-  const byName = hostUsesRunRule && validName && (
+  const byName = hostUsesRunRule() && validName && (
     entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` ||
     (stateDir !== undefined && needsQuoting)
   );
@@ -64,7 +67,7 @@ function main(): void {
     return `${clean(tool.name, 120)} [${scope}] — ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join('')}${guidance ? `; ${guidance}` : ''}`;
   });
   if (warnings.length === 0 && lines.length === 0) return;
-  const result = [...warnings, ...(lines.length ? ['Toolfab inherited registry entries (status only; not execution authorization):', 'For details on one tool, run npx toolfab show <name>.'] : [])];
+  const result = [...warnings, ...(lines.length ? ['Toolfab inherited registry entries (status only; not execution authorization):', `For details on one tool, run ${hostUsesRunRule() ? '' : 'npx '}toolfab show <name>.`] : [])];
   const marker = 'Inventory truncated; inspect registries for remaining entries.';
   for (const line of lines) {
     if (Buffer.byteLength(output([...result, line, marker].join('\n'))) > OUTPUT_LIMIT) { result.push(marker); break; }

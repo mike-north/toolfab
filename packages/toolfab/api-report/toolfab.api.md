@@ -156,6 +156,9 @@ export function _hasSettingsBackups(path: string): boolean;
 export function _hostNamesProject(): boolean;
 
 // @internal
+export function _inBoundSession(): boolean;
+
+// @internal
 export function _inspectionReason(error: unknown): string;
 
 // @internal
@@ -459,6 +462,9 @@ export function _runShow(name: string, json: boolean): number;
 
 // @internal
 export function _runTool(input: _RunOptions): Promise<number>;
+
+// @internal
+export function _runToolCommand(argumentsText: string): string;
 
 // @internal
 export function _runVerify(input: _VerifyOptions): number;

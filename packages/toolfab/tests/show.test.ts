@@ -29,6 +29,28 @@ it('shows the same documented tool fields in JSON and a table', () => {
   }
 });
 
+it('prints the command the session hook accepts when the session is bound to a project', () => {
+  const proj = newProj(); const home = newHome();
+  const sha = writeLive(proj, 'sample', '#!/bin/bash\necho ok\n');
+  writeProjectRegistry(proj, [{ name: 'sample', path: 'scripts/agent-tools/sample', status: 'approved', approvedSha256: sha, interpreter: 'bash', permissionRule: 'Bash(toolfab run sample:*)', example: "npx toolfab run sample 'two words'" }]);
+  const session = { proj, home, env: { TOOLFAB_PROJECT_DIR: proj } };
+  const command = "toolfab run sample 'two words'";
+  expect(JSON.parse(runCli(['show', 'sample', '--json'], session).stdout) as unknown).toMatchObject({ tool: { example: command, run: command } });
+  const table = runCli(['show', 'sample'], session).stdout;
+  expect(table).toContain(`\n${command}\n`);
+  expect(table).toContain('on its own, without `npx`');
+  expect(table).not.toContain('npx toolfab run');
+  const list = runCli(['list'], session).stdout;
+  expect(list).toContain('\ntoolfab run sample\n');
+  expect(list).not.toContain('npx toolfab run');
+  const hook = spawnSync(process.execPath, [join(REPO_ROOT, 'plugins/toolfab/scripts/toolfab-check.mjs')], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: proj, tool_input: { command } }), encoding: 'utf8',
+    env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', CLAUDE_PROJECT_DIR: proj },
+  });
+  expect(hook.status, hook.stderr).toBe(0);
+  expect(hook.stdout).not.toContain('deny');
+});
+
 it('reports an unknown name with exit 127 and a runnable list command', () => {
   const result = runCli(['show', 'missing'], { proj: newProj(), home: newHome() });
   expect(result.status).toBe(127);
@@ -606,9 +628,9 @@ it('withholds an example when symlink traversal and registry path normalization 
   expect(show.status).toBe(0);
   expect(show.stdout).toContain('| purpose | executed |');
   expect(show.stdout).not.toContain('different tool than list');
-  expect(show.stdout).toContain('npx toolfab run sample');
+  expect(show.stdout).toContain('\ntoolfab run sample\n');
   const json: unknown = JSON.parse(runCli(['show', 'sample', '--json'], { cwd: listed, home, env }).stdout);
-  expect(json).toMatchObject({ tool: { purpose: 'executed', run: 'npx toolfab run sample' } });
+  expect(json).toMatchObject({ tool: { purpose: 'executed', run: 'toolfab run sample' } });
 });
 
 it.each(['shared registry', 'linked project without registry', 'normalized project path', 'no host', 'host project', 'personal'])('shows and executes the resolved tool: %s', (scenario) => {
@@ -649,7 +671,9 @@ it.each(['shared registry', 'linked project without registry', 'normalized proje
   if (!command) throw new Error(`missing example: ${output.stdout}`);
   mkdirSync(join(listed, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(listed, 'node_modules', '.bin', 'toolfab'));
-  const result = spawnSync('/bin/sh', ['-c', command], { cwd: listed, encoding: 'utf8', env: { ...process.env, ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
+  // The session hook that exports TOOLFAB_PROJECT_DIR also puts the CLI on PATH.
+  const path = env.TOOLFAB_PROJECT_DIR ? `${process.env['PATH'] ?? ''}${delimiter}${join(listed, 'node_modules', '.bin')}` : process.env['PATH'];
+  const result = spawnSync('/bin/sh', ['-c', command], { cwd: listed, encoding: 'utf8', env: { ...process.env, ...env, PATH: path, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toBe(`${expected}\n`);
 });

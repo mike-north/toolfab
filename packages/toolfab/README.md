@@ -73,7 +73,10 @@ in project then user order when both are available. Each scope has:
 
 `npx toolfab show <name> --json` writes `{ "schemaVersion": 1, "tool": ... }`.
 A usable `example` is a complete invocation, and `run` repeats it; otherwise
-`run` is null and `exampleIssue` explains why no invocation is shown. Without `--json`,
+`run` is null and `exampleIssue` explains why no invocation is shown. In an agent
+session, where the plugin sets `TOOLFAB_PROJECT_DIR`, show and list print
+`toolfab run <name>`, the only form the plugin's hook and the tool's permission
+rule accept. Elsewhere they print `npx toolfab run <name>`. Without `--json`,
 show renders the fields as a table. Unknown names exit 127 and point to list;
 ambiguous or malformed identities exit 1. List selects the project from
 `CLAUDE_PROJECT_DIR`, then `CURSOR_PROJECT_DIR`, then the current directory.

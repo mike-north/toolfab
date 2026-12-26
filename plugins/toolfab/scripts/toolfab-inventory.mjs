@@ -287,6 +287,12 @@ import { existsSync as existsSync2 } from "node:fs";
 function _suggestToolfabCommand(argumentsText) {
   return `npx toolfab ${argumentsText}`;
 }
+function _inBoundSession() {
+  return Boolean(process.env["TOOLFAB_PROJECT_DIR"]);
+}
+function _runToolCommand(argumentsText) {
+  return _inBoundSession() ? `toolfab run ${argumentsText}` : _suggestToolfabCommand(`run ${argumentsText}`);
+}
 
 // packages/toolfab/src/commands/verify.ts
 function _verifyTool(tool, scope) {
@@ -668,7 +674,7 @@ function buildScopeReport(label, scope, budget, followRegistryLink, snapshots) {
 }
 function runLine(identity, _project) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _suggestToolfabCommand(`run ${identity}`);
+  return _runToolCommand(identity);
 }
 function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true) {
   const home = _resolveHome();
@@ -805,12 +811,14 @@ function warningPath(path) {
   const chars = Array.from(clean(path, 1e5));
   return chars.length <= 500 ? chars.join("") : `${chars.slice(0, 240).join("")}...${chars.slice(-257).join("")}`;
 }
+function hostUsesRunRule() {
+  return !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
+}
 function invocation(entry, stateDir) {
   const directPath = stateDir ? join5(stateDir, entry.path) : entry.path;
   const validName = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(entry.name);
-  const hostUsesRunRule = !process.argv.includes("--cursor") && !!process.env["CLAUDE_PROJECT_DIR"];
   const needsQuoting = _needsInvocationPathQuoting(directPath);
-  const byName = hostUsesRunRule && validName && (entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` || stateDir !== void 0 && needsQuoting);
+  const byName = hostUsesRunRule() && validName && (entry.permissionRule === `Bash(toolfab run ${entry.name}:*)` || stateDir !== void 0 && needsQuoting);
   if (!byName && needsQuoting) return null;
   const path = byName ? `toolfab run ${entry.name}` : clean(directPath, 500);
   const args = clean(entry.args, 160);
@@ -842,7 +850,7 @@ function main() {
     return `${clean(tool.name, 120)} [${scope}] \u2014 ${clean(tool.purpose, 240)}${notes.map((note) => `; ${note}`).join("")}${guidance ? `; ${guidance}` : ""}`;
   });
   if (warnings.length === 0 && lines.length === 0) return;
-  const result = [...warnings, ...lines.length ? ["Toolfab inherited registry entries (status only; not execution authorization):", "For details on one tool, run npx toolfab show <name>."] : []];
+  const result = [...warnings, ...lines.length ? ["Toolfab inherited registry entries (status only; not execution authorization):", `For details on one tool, run ${hostUsesRunRule() ? "" : "npx "}toolfab show <name>.`] : []];
   const marker = "Inventory truncated; inspect registries for remaining entries.";
   for (const line of lines) {
     if (Buffer.byteLength(output([...result, line, marker].join("\n"))) > OUTPUT_LIMIT) {

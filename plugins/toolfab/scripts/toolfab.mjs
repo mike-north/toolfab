@@ -500,6 +500,12 @@ function _wasRetiredAs(tool, name) {
 function _suggestToolfabCommand(argumentsText) {
   return `npx toolfab ${argumentsText}`;
 }
+function _inBoundSession() {
+  return Boolean(process.env["TOOLFAB_PROJECT_DIR"]);
+}
+function _runToolCommand(argumentsText) {
+  return _inBoundSession() ? `toolfab run ${argumentsText}` : _suggestToolfabCommand(`run ${argumentsText}`);
+}
 
 // src/lib/lifecycle-target.ts
 function conflictingTargets(scope, verb, name, path, orphan) {
@@ -2524,7 +2530,7 @@ function mdEscape(value) {
 }
 function runLine(identity, _project) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _suggestToolfabCommand(`run ${identity}`);
+  return _runToolCommand(identity);
 }
 function renderScope(report) {
   const lines = [];
@@ -2743,9 +2749,9 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
   const refusal = _runRefusal(selected, name);
   const valid = _validExample(name, entry.example);
   const pathUnprintable = explicitProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(explicitProject.replaceAll("\n", ""));
-  const canonical = _suggestToolfabCommand(`run ${name}`);
-  const prefix = explicitProject === null ? canonical : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
-  const example = !refusal && !pathUnprintable && valid && typeof entry.example === "string" ? prefix + entry.example.slice(canonical.length) : void 0;
+  const stored = _suggestToolfabCommand(`run ${name}`);
+  const prefix = explicitProject === null ? _runToolCommand(name) : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
+  const example = !refusal && !pathUnprintable && valid && typeof entry.example === "string" ? prefix + entry.example.slice(stored.length) : void 0;
   const noExample = entry.example === void 0 || entry.example === null || entry.example === "";
   const exampleIssue = [
     pathUnprintable ? "Project path cannot be shown as a command." : "",
@@ -2792,6 +2798,8 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
 
 ${_fencedCommand(example)}
 
+`);
+    if (!refusal && _inBoundSession()) process.stdout.write(`Run \`${_runToolCommand(name)}\` as a command on its own, without \`npx\`.
 `);
   }
   return 0;

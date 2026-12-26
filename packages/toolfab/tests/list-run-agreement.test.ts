@@ -97,7 +97,7 @@ it('uses the run project priority and does not let an unreadable user registry h
   const env = { TOOLFAB_PROJECT_DIR: project, CLAUDE_PROJECT_DIR: other };
   const list = runCli(['list', '--json'], { home, env });
   expect(list.stdout).toContain('sample');
-  expect(list.stdout).toContain('npx toolfab run sample');
+  expect(list.stdout).toContain('"run":"toolfab run sample"');
   expect(runCli(['run', 'sample'], { home, env }).stdout).toContain('selected');
 });
 

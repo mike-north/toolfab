@@ -232,6 +232,17 @@ True when the host has named a project in any form, usable or not; --project is 
 </td></tr>
 <tr><td>
 
+[\_inBoundSession()](./toolfab._inboundsession.md)
+
+
+</td><td>
+
+True in a session the plugin has bound to a project. Such a session has the CLI on PATH, and its hook and each tool's allow rule accept only the bare command.
+
+
+</td></tr>
+<tr><td>
+
 [\_inspectionReason(error)](./toolfab._inspectionreason.md)
 
 
@@ -865,6 +876,17 @@ Describe the entry selected by the same lookup as run.
 </td><td>
 
 Run an approved tool by name and resolve to its exit status.
+
+
+</td></tr>
+<tr><td>
+
+[\_runToolCommand(argumentsText)](./toolfab._runtoolcommand.md)
+
+
+</td><td>
+
+Format how to run an approved tool; outside a bound session the reader may have nothing but npx.
 
 
 </td></tr>
