@@ -500,8 +500,11 @@ function _wasRetiredAs(tool, name) {
 function _suggestToolfabCommand(argumentsText) {
   return `npx toolfab ${argumentsText}`;
 }
+function _inBoundSession() {
+  return Boolean(process.env["TOOLFAB_PROJECT_DIR"]);
+}
 function _runToolCommand(argumentsText) {
-  return process.env["TOOLFAB_PROJECT_DIR"] ? `toolfab run ${argumentsText}` : _suggestToolfabCommand(`run ${argumentsText}`);
+  return _inBoundSession() ? `toolfab run ${argumentsText}` : _suggestToolfabCommand(`run ${argumentsText}`);
 }
 
 // src/lib/lifecycle-target.ts
@@ -2795,6 +2798,8 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
 
 ${_fencedCommand(example)}
 
+`);
+    if (!refusal && _inBoundSession()) process.stdout.write(`Run \`${_runToolCommand(name)}\` as a command on its own, without \`npx\`.
 `);
   }
   return 0;

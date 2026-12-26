@@ -156,6 +156,9 @@ export function _hasSettingsBackups(path: string): boolean;
 export function _hostNamesProject(): boolean;
 
 // @internal
+export function _inBoundSession(): boolean;
+
+// @internal
 export function _inspectionReason(error: unknown): string;
 
 // @internal

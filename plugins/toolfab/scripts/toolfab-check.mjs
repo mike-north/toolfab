@@ -171,7 +171,7 @@ function main() {
   }
   if (invokesCommittingPromotion(command)) {
     deny(
-      "Promotion and retirement are human acts, run in the human's own terminal \u2014 never by an agent. Preview with `--dry-run`, then print the exact command and ask the user to run it themselves. See `/toolfab:approve`.",
+      "Promotion and retirement are human acts, run in the human's own terminal \u2014 never by an agent. Preview with `--dry-run`, then print the exact command and ask the user to run it themselves. See `/toolfab:approve`. If this command only mentions toolfab in text, write that text to a file with your file tool and pass the file.",
       isCursor
     );
     return;
@@ -370,7 +370,7 @@ function invokesCommittingPromotion(command) {
   const unquote = (t) => t.replace(/^['"]|['"]$/g, "");
   const isLegacyPath = (t) => /(^|\/)toolfab-approve\.mjs$/.test(unquote(t));
   const isCliPath = (t) => /(^|\/)toolfab(\.mjs)?$/.test(unquote(t));
-  for (const segment of commandSegments(command)) {
+  for (const segment of commandSegments(command.replace(/\\\r?\n/g, " "))) {
     const exe = firstExecutable(segment);
     if (!exe) continue;
     const tokens = segment.trim().split(/\s+/).filter(Boolean).map(unquote);
@@ -410,6 +410,7 @@ function isCommittingVerb(verb) {
 }
 var PACKAGE_RUNNERS = /* @__PURE__ */ new Set(["npx", "pnpx", "bunx", "npm", "pnpm", "yarn", "bun"]);
 var RUNNER_SUBCOMMANDS = /* @__PURE__ */ new Set(["exec", "dlx", "x", "run"]);
+var RUNNER_SWITCHES = /* @__PURE__ */ new Set(["--", "-y", "--yes", "--no", "--no-install", "-q", "--quiet", "-s", "--silent", "-r", "--recursive", "--bun"]);
 function packageRunnerVerbs(tokens, runnerIndex) {
   if (!PACKAGE_RUNNERS.has(basename(tokens[runnerIndex] ?? ""))) return [];
   const verbs = [];
@@ -420,7 +421,12 @@ function packageRunnerVerbs(tokens, runnerIndex) {
       if (verb !== void 0) verbs.push(verb);
       continue;
     }
-    const optionValue = i > runnerIndex + 1 && /^-(?!-$)/.test(tokens[i - 1] ?? "");
+    if (token === "workspace" && i === runnerIndex + 1) {
+      i++;
+      continue;
+    }
+    const previous = tokens[i - 1] ?? "";
+    const optionValue = i > runnerIndex + 1 && previous.startsWith("-") && !RUNNER_SWITCHES.has(previous);
     if (!token.startsWith("-") && !RUNNER_SUBCOMMANDS.has(token) && !optionValue) break;
   }
   return verbs;

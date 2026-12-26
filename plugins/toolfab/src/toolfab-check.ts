@@ -135,7 +135,8 @@ function main() {
     deny(
       'Promotion and retirement are human acts, run in the human\'s own terminal ' +
         '— never by an agent. Preview with `--dry-run`, then print the exact ' +
-        'command and ask the user to run it themselves. See `/toolfab:approve`.',
+        'command and ask the user to run it themselves. See `/toolfab:approve`. If this command only ' +
+        'mentions toolfab in text, write that text to a file with your file tool and pass the file.',
       isCursor,
     );
     return;
@@ -487,7 +488,8 @@ function invokesCommittingPromotion(command: string) {
   const unquote = (t: string) => t.replace(/^['"]|['"]$/g, '');
   const isLegacyPath = (t: string) => /(^|\/)toolfab-approve\.mjs$/.test(unquote(t));
   const isCliPath = (t: string) => /(^|\/)toolfab(\.mjs)?$/.test(unquote(t));
-  for (const segment of commandSegments(command)) {
+  // A backslash-newline continues the same command; it does not separate two.
+  for (const segment of commandSegments(command.replace(/\\\r?\n/g, ' '))) {
     const exe = firstExecutable(segment);
     if (!exe) continue;
     const tokens = segment.trim().split(/\s+/).filter(Boolean).map(unquote);
@@ -534,15 +536,17 @@ function isCommittingVerb(verb: string | null | undefined): boolean {
 /** Commands that start a package's CLI by name, directly or after one of the subcommands below. */
 const PACKAGE_RUNNERS = new Set(['npx', 'pnpx', 'bunx', 'npm', 'pnpm', 'yarn', 'bun']);
 const RUNNER_SUBCOMMANDS = new Set(['exec', 'dlx', 'x', 'run']);
+/** Runner options that never take a value, so the word after one is what the runner starts. */
+const RUNNER_SWITCHES = new Set(['--', '-y', '--yes', '--no', '--no-install', '-q', '--quiet', '-s', '--silent', '-r', '--recursive', '--bun']);
 
 /**
  * The toolfab verbs a package runner could start: the first argument after
  * each `toolfab` (or `toolfab@<version>`) the runner may be launching. The
  * search ends at the first word that is neither a runner option, an option's
  * possible value, nor a launching subcommand, so toolfab named as another
- * command's argument (`npm install toolfab`) is not an invocation. Whether an
- * option takes a value is not known, so `npx -p toolfab toolfab approve`
- * considers both words.
+ * command's argument (`npm install toolfab`) is not an invocation. An option
+ * not known to be a switch may take a value, so `npx -p toolfab toolfab
+ * approve` considers both words. `yarn workspace <name>` launches like yarn.
  */
 function packageRunnerVerbs(tokens: string[], runnerIndex: number): string[] {
   if (!PACKAGE_RUNNERS.has(basename(tokens[runnerIndex] ?? ''))) return [];
@@ -554,7 +558,12 @@ function packageRunnerVerbs(tokens: string[], runnerIndex: number): string[] {
       if (verb !== undefined) verbs.push(verb);
       continue;
     }
-    const optionValue = i > runnerIndex + 1 && /^-(?!-$)/.test(tokens[i - 1] ?? '');
+    if (token === 'workspace' && i === runnerIndex + 1) {
+      i++;
+      continue;
+    }
+    const previous = tokens[i - 1] ?? '';
+    const optionValue = i > runnerIndex + 1 && previous.startsWith('-') && !RUNNER_SWITCHES.has(previous);
     if (!token.startsWith('-') && !RUNNER_SUBCOMMANDS.has(token) && !optionValue) break;
   }
   return verbs;

@@ -1352,6 +1352,9 @@ describe("approve-guard: toolfab CLI commit runs are human-only", () => {
     "yarn dlx toolfab revoke scripts/agent-tools/gh-x",
     "bunx toolfab approve scripts/agent-tools/gh-x",
     "cd app && CI=1 npx toolfab approve scripts/agent-tools/gh-x",
+    "npx toolfab \\\n  approve scripts/agent-tools/gh-x",
+    "yarn workspace app toolfab approve scripts/agent-tools/gh-x",
+    "yarn workspace app exec toolfab revoke scripts/agent-tools/gh-x",
   ])("a package-runner commit run is denied: %s", (command) => {
     expectDeny(pre(command), "human");
   });
@@ -1366,6 +1369,12 @@ describe("approve-guard: toolfab CLI commit runs are human-only", () => {
     "npm install toolfab",
     "pnpm --filter toolfab test approve",
     "npx prettier toolfab approve",
+    "npx toolfab approve \\\n  scripts/agent-tools/gh-x \\\n  --dry-run",
+    "npx -y vitest run toolfab approve",
+    "bunx --bun vitest run toolfab approve",
+    "pnpm -r test toolfab approve",
+    "npm run -s test toolfab approve",
+    "yarn workspace toolfab test approve",
     'npm version patch -m "toolfab approve now refuses drafts"',
   ])("a package-runner command that commits nothing passes: %s", (command) => {
     expectAllow(pre(command));

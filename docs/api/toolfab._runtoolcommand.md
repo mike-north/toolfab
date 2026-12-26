@@ -4,7 +4,7 @@
 
 ## \_runToolCommand() function
 
-Format how to run an approved tool, for whoever reads the output. A session the plugin has bound to a project has the CLI on PATH, and its hook and the tool's allow rule accept only the bare command. Elsewhere the reader may have nothing but npx.
+Format how to run an approved tool; outside a bound session the reader may have nothing but npx.
 
 **Signature:**
 

@@ -38,6 +38,7 @@ it('prints the command the session hook accepts when the session is bound to a p
   expect(JSON.parse(runCli(['show', 'sample', '--json'], session).stdout) as unknown).toMatchObject({ tool: { example: command, run: command } });
   const table = runCli(['show', 'sample'], session).stdout;
   expect(table).toContain(`\n${command}\n`);
+  expect(table).toContain('on its own, without `npx`');
   expect(table).not.toContain('npx toolfab run');
   const list = runCli(['list'], session).stdout;
   expect(list).toContain('\ntoolfab run sample\n');

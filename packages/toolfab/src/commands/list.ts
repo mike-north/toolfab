@@ -25,7 +25,7 @@ import { _sha256OfBytes } from "../lib/fsutil.js";
 import { _verifyTool, type _VerifyLine, type _VerifyStatus } from "./verify.js";
 import { _createRunLookup, _hostNamesProject, _runRefusal, _selectRunTool, _sessionProjectDir, type _RegistrySnapshot } from "./run.js";
 import { _formatPathArgument } from "../lib/invocation-path.js";
-import { _runToolCommand, _suggestToolfabCommand } from "../lib/suggested-command.js";
+import { _inBoundSession, _runToolCommand, _suggestToolfabCommand } from "../lib/suggested-command.js";
 import { _fencedCommand } from "../lib/command-markdown.js";
 import { _validExample } from "../lib/example.js";
 
@@ -633,6 +633,7 @@ export function _runShow(name: string, json: boolean): number {
     if (refusal) process.stdout.write(`Not runnable: ${refusal}\n`);
     if (exampleIssue) process.stdout.write(`${exampleIssue}\n`);
     if (example) process.stdout.write(`example:\n\n${_fencedCommand(example)}\n\n`);
+    if (!refusal && _inBoundSession()) process.stdout.write(`Run \`${_runToolCommand(name)}\` as a command on its own, without \`npx\`.\n`);
   }
   return 0;
 }
