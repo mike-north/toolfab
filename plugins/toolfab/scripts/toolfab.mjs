@@ -2528,9 +2528,16 @@ function buildScopeReport(label, scope, budget, followRegistryLink, snapshots) {
 function mdEscape(value) {
   return _metadataText(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`).replace(/`/g, "'").replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
-function runLine(identity, _project) {
+function pathUnprintable(path) {
+  return /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(path.replaceAll("\n", ""));
+}
+function runCommand(name, explicitProject) {
+  return explicitProject === null ? _runToolCommand(name) : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
+}
+function runLine(identity, explicitProject) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _runToolCommand(identity);
+  if (explicitProject !== null && pathUnprintable(explicitProject)) return null;
+  return runCommand(identity, explicitProject);
 }
 function renderScope(report) {
   const lines = [];
@@ -2688,12 +2695,14 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
       tool.run = null;
       continue;
     }
+    let explicitProject = null;
     let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir, sessionLookup);
     if (!selected.ok && selected.notFound && !_hostNamesProject()) {
       if (!projectLookup) {
         tool.run = null;
         continue;
       }
+      explicitProject = root;
       selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
     }
     if (!selected.ok) {
@@ -2706,7 +2715,7 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
       continue;
     }
     const scope = selected.tool.scope === "user" ? userScope : projectScope;
-    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
+    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, explicitProject) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join6(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -2748,13 +2757,13 @@ ${_fencedCommand(_suggestToolfabCommand("list"))}
   const entry = selected.entry;
   const refusal = _runRefusal(selected, name);
   const valid = _validExample(name, entry.example);
-  const pathUnprintable = explicitProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(explicitProject.replaceAll("\n", ""));
+  const projectUnprintable = explicitProject !== null && pathUnprintable(explicitProject);
   const stored = _suggestToolfabCommand(`run ${name}`);
-  const prefix = explicitProject === null ? _runToolCommand(name) : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
-  const example = !refusal && !pathUnprintable && valid && typeof entry.example === "string" ? prefix + entry.example.slice(stored.length) : void 0;
+  const prefix = runCommand(name, explicitProject);
+  const example = !refusal && !projectUnprintable && valid && typeof entry.example === "string" ? prefix + entry.example.slice(stored.length) : void 0;
   const noExample = entry.example === void 0 || entry.example === null || entry.example === "";
   const exampleIssue = [
-    pathUnprintable ? "Project path cannot be shown as a command." : "",
+    projectUnprintable ? "Project path cannot be shown as a command." : "",
     noExample ? "No example is recorded; arguments may be required." : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required."
   ].filter(Boolean).join(" ");
   const reports = _collectList().reports;
@@ -3403,14 +3412,14 @@ function _runDraft(opts) {
   const outsideProject = scope.kind === "project" && resolve5(scope.root) !== process.cwd();
   const lintTarget = scope.kind === "user" || outsideProject ? scope.stagedAbs(stagedPath) : stagedPath;
   const projectPrefix = outsideProject ? `CLAUDE_PROJECT_DIR=${_formatPathArgument(scope.root)} ` : "";
-  const pathUnprintable = /[\p{Cc}\p{Cf}\u2028\u2029]/u.test((lintTarget + projectPrefix).replaceAll("\n", ""));
-  const step = (number, command) => pathUnprintable ? `  ${String(number)}. Path cannot be shown as a command.
+  const pathUnprintable2 = /[\p{Cc}\p{Cf}\u2028\u2029]/u.test((lintTarget + projectPrefix).replaceAll("\n", ""));
+  const step = (number, command) => pathUnprintable2 ? `  ${String(number)}. Path cannot be shown as a command.
 ` : `  ${String(number)}. Run:
 
 ${_fencedCommand(command)}
 
 `;
-  const hint = (command) => pathUnprintable ? "(path cannot be shown as a command)" : `
+  const hint = (command) => pathUnprintable2 ? "(path cannot be shown as a command)" : `
 
 ${_fencedCommand(command)}
 

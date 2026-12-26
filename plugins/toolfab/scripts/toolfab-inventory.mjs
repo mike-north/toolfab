@@ -8,6 +8,9 @@ import { join as join5 } from "node:path";
 function _needsInvocationPathQuoting(path) {
   return path.length === 0 || /[^A-Za-z0-9._/+-]/.test(path);
 }
+function _formatPathArgument(path) {
+  return _needsInvocationPathQuoting(path) ? "'" + path.replaceAll("'", "'\\''") + "'" : path;
+}
 function _unsupportedInvocationPathNote(userScope) {
   const instruction = userScope ? "Move your toolfab state directory (XDG_CONFIG_HOME/APPDATA) to a path without spaces or shell metacharacters." : "Use a project tool path without spaces or shell metacharacters.";
   return `Toolfab can't check this location in a command yet. ${instruction}`;
@@ -672,9 +675,16 @@ function buildScopeReport(label, scope, budget, followRegistryLink, snapshots) {
   inventory.uninspected.sort((a, b) => a.path.localeCompare(b.path));
   return { label, regPath, parseError: false, malformed: tools.some((tool) => tool.malformed), absent: false, inventory, tools, drafts };
 }
-function runLine(identity, _project) {
+function pathUnprintable(path) {
+  return /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(path.replaceAll("\n", ""));
+}
+function runCommand(name, explicitProject) {
+  return explicitProject === null ? _runToolCommand(name) : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
+}
+function runLine(identity, explicitProject) {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _runToolCommand(identity);
+  if (explicitProject !== null && pathUnprintable(explicitProject)) return null;
+  return runCommand(identity, explicitProject);
 }
 function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRun = true) {
   const home = _resolveHome();
@@ -744,12 +754,14 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
       tool.run = null;
       continue;
     }
+    let explicitProject = null;
     let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir2, sessionLookup);
     if (!selected.ok && selected.notFound && !_hostNamesProject()) {
       if (!projectLookup) {
         tool.run = null;
         continue;
       }
+      explicitProject = root;
       selected = _selectRunTool(tool.identity, root, home, userStateDir2, projectLookup);
     }
     if (!selected.ok) {
@@ -762,7 +774,7 @@ function _collectList(root = _sessionProjectDir() ?? process.cwd(), resolveForRu
       continue;
     }
     const scope = selected.tool.scope === "user" ? userScope : projectScope;
-    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
+    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, explicitProject) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join3(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };

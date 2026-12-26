@@ -543,7 +543,7 @@ it('reports an invalid example even when the project path cannot be shown', () =
   expect(result.stdout).not.toContain('npx toolfab run sample "bad!"');
 });
 
-it('keeps the origin list prefix without host variables for project and personal tools', () => {
+it('lists commands that run as printed without host variables for project and personal tools', () => {
   const cwd = join(newProj(), "__tests__ folder's project"); const home = newHome();
   mkdirSync(join(cwd, '.claude', 'toolfab'), { recursive: true });
   mkdirSync(join(cwd, 'scripts', 'agent-tools'), { recursive: true });
@@ -556,7 +556,7 @@ it('keeps the origin list prefix without host variables for project and personal
   const noHost = { TOOLFAB_PROJECT_DIR: '', CLAUDE_PROJECT_DIR: '', CURSOR_PROJECT_DIR: '' };
   const table = runCli(['list'], { cwd, home, env: noHost });
   const json: unknown = JSON.parse(runCli(['list', '--json'], { cwd, home, env: noHost }).stdout);
-  const project = 'npx toolfab run project-tool'; const personal = 'npx toolfab run personal-tool';
+  const project = `npx toolfab run --project '${cwd.replaceAll("'", "'\\''")}' project-tool`; const personal = 'npx toolfab run personal-tool';
   for (const command of [project, personal]) expect(table.stdout).toContain(`\`\`\`sh\n${command}\n\`\`\``);
   expect(json).toMatchObject({ scopes: expect.arrayContaining([
     expect.objectContaining({ scope: 'project', tools: [expect.objectContaining({ name: 'project-tool', run: project }) as unknown] }) as unknown,
@@ -565,7 +565,7 @@ it('keeps the origin list prefix without host variables for project and personal
   mkdirSync(join(cwd, 'node_modules', '.bin'), { recursive: true });
   symlinkSync(CLI, join(cwd, 'node_modules', '.bin', 'toolfab'));
   for (const [command, expected] of [[project, 'project\n'], [personal, 'personal\n']] as const) {
-    const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...noHost, TOOLFAB_PROJECT_DIR: cwd, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
+    const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', env: { ...process.env, ...noHost, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '', npm_config_offline: 'true' } });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe(expected);
   }

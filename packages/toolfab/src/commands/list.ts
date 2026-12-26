@@ -362,10 +362,21 @@ function mdEscape(value: unknown): string {
     .replace(/\n/g, " ");
 }
 
+/** A path with control characters would not survive being copied from a displayed command. */
+function pathUnprintable(path: string): boolean {
+  return /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(path.replaceAll("\n", ""));
+}
+
+/** Name the project when run cannot find it by itself, as in a plain terminal. */
+function runCommand(name: string, explicitProject: string | null): string {
+  return explicitProject === null ? _runToolCommand(name) : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
+}
+
 /** Form an invocation only from a shell-safe registered identity; usage is descriptive metadata. */
-function runLine(identity: unknown, _project: null): string | null {
+function runLine(identity: unknown, explicitProject: string | null): string | null {
   if (typeof identity !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(identity)) return null;
-  return _runToolCommand(identity);
+  if (explicitProject !== null && pathUnprintable(explicitProject)) return null;
+  return runCommand(identity, explicitProject);
 }
 
 /** Render already-observed scope facts as escaped relay markdown for the author and reviewer. */
@@ -548,16 +559,18 @@ export function _collectList(root = _sessionProjectDir() ?? process.cwd(), resol
   if (resolveForRun && home && userStateDir) for (const report of reports) for (const tool of report.tools) {
     if (typeof tool.identity !== "string" || !_TOOL_NAME.test(tool.identity)) continue;
     if (!sessionLookup) { tool.run = null; continue; }
+    let explicitProject: string | null = null;
     let selected = _selectRunTool(tool.identity, sessionProject, home, userStateDir, sessionLookup);
     if (!selected.ok && selected.notFound && !_hostNamesProject()) {
       if (!projectLookup) { tool.run = null; continue; }
+      explicitProject = root;
       selected = _selectRunTool(tool.identity, root, home, userStateDir, projectLookup);
     }
     if (!selected.ok) { tool.run = null; continue; }
     if (report.label === "User") tool.shadowed = selected.tool.scope === "project";
     if (selected.tool.scope !== report.label.toLowerCase() || !sameRegistryEntry(selected.tool.entry, tool.entry)) { tool.run = null; continue; }
     const scope = selected.tool.scope === "user" ? userScope : projectScope;
-    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, null) : null;
+    tool.run = typeof tool.entry.name === "string" && typeof tool.entry.path === "string" && tool.entry.status === "approved" && scope.ok && scope.scope.normalizeRegistered(tool.entry.path) !== null ? runLine(tool.identity, explicitProject) : null;
   }
   const extraInventory = conflated ? inspectDirectories("project", root, join(root, ".claude", "toolfab"), null, null, budget) : null;
   return { reports, conflated, extraInventory };
@@ -596,15 +609,15 @@ export function _runShow(name: string, json: boolean): number {
   const entry = selected.entry;
   const refusal = _runRefusal(selected, name);
   const valid = _validExample(name, entry.example);
-  const pathUnprintable = explicitProject !== null && /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(explicitProject.replaceAll("\n", ""));
+  const projectUnprintable = explicitProject !== null && pathUnprintable(explicitProject);
   // Examples are stored in one form; only the prefix shown depends on where it will run.
   const stored = _suggestToolfabCommand(`run ${name}`);
-  const prefix = explicitProject === null ? _runToolCommand(name) : _suggestToolfabCommand(`run --project ${_formatPathArgument(explicitProject)} ${name}`);
-  const example = !refusal && !pathUnprintable && valid && typeof entry.example === "string"
+  const prefix = runCommand(name, explicitProject);
+  const example = !refusal && !projectUnprintable && valid && typeof entry.example === "string"
     ? prefix + entry.example.slice(stored.length) : undefined;
   const noExample = entry.example === undefined || entry.example === null || entry.example === "";
   const exampleIssue = [
-    pathUnprintable ? "Project path cannot be shown as a command." : "",
+    projectUnprintable ? "Project path cannot be shown as a command." : "",
     noExample ? "No example is recorded; arguments may be required."
       : valid ? "" : "Invalid example; no usable example is recorded; arguments may be required.",
   ].filter(Boolean).join(" ");

@@ -222,6 +222,12 @@ end of `PATH`, so this works without a global install; a global install is found
 reaches for `gh api repos/acme/widgets/pulls/42/comments` instead, toolfab stops the command and
 names the tool.
 
+To run it yourself in a terminal, outside an agent session, name the project:
+
+```sh
+npx toolfab run --project . pr-comments 42
+```
+
 To see what the agent will see without starting a session, feed the plugin's hooks a sample
 event from the project root (`<plugin-root>` is the directory your agent host installed the
 plugin into, the one containing `scripts/` and `skills/`):
