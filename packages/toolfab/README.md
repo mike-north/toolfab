@@ -76,7 +76,8 @@ A usable `example` is a complete invocation, and `run` repeats it; otherwise
 `run` is null and `exampleIssue` explains why no invocation is shown. In an agent
 session, where the plugin sets `TOOLFAB_PROJECT_DIR`, show and list print
 `toolfab run <name>`, the only form the plugin's hook and the tool's permission
-rule accept. Elsewhere they print `npx toolfab run <name>`. Without `--json`,
+rule accept. In a plain terminal they print `npx toolfab run --project <dir> <name>`
+for a project tool and `npx toolfab run <name>` for a personal one. Without `--json`,
 show renders the fields as a table. Unknown names exit 127 and point to list;
 ambiguous or malformed identities exit 1. List selects the project from
 `CLAUDE_PROJECT_DIR`, then `CURSOR_PROJECT_DIR`, then the current directory.
