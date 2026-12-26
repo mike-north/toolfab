@@ -7,7 +7,7 @@ The CLI output below describes the extracted local implementation. Its promotion
 A separate apply invocation rereads the staged file, so its bytes are not bound to those shown by dry-run.
 
 ```text
-toolfab 0.3.0 — purpose-built-tool lifecycle for the toolfab plugin
+toolfab 0.4.0 — purpose-built-tool lifecycle for the toolfab plugin
 
 Usage:
   toolfab run <name> [args...]                  Run an approved tool: the only way tools run
